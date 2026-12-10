@@ -1,0 +1,289 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RoutineBlock } from "@/lib/seeds/content";
+import type { ItemStatus } from "@/lib/types";
+import { todayISO } from "@/lib/plan-calendar";
+import {
+  computeRoutineSummaries,
+  ROUTINE_STATUS_CYCLE,
+  type DailyRoutineRecord,
+  type InteractionKind,
+  type RoutineInteraction,
+  type RoutineInvitation,
+  type RoutineItemRecord,
+} from "../types";
+import {
+  archiveRoutineItem,
+  createCustomRoutineItem,
+  createRoutineInteraction,
+  deleteRoutineInteraction,
+  fetchPartnershipSnapshot,
+  seedStarterRoutineForUser,
+  subscribePartnershipRealtime,
+  updateCustomRoutineItem,
+  upsertOwnRoutineStatus,
+} from "../services/shared-routines-client";
+
+export function useSharedPartnership(
+  partnership: RoutineInvitation | null,
+  myUserId: string | null
+) {
+  const [myItems, setMyItems] = useState<RoutineItemRecord[]>([]);
+  const [myEntries, setMyEntries] = useState<DailyRoutineRecord[]>([]);
+  const [partnerItems, setPartnerItems] = useState<RoutineItemRecord[]>([]);
+  const [partnerEntries, setPartnerEntries] = useState<DailyRoutineRecord[]>([]);
+  const [interactions, setInteractions] = useState<RoutineInteraction[]>([]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentKey = partnership && myUserId ? `${partnership.id}:${myUserId}` : null;
+
+  const reload = useCallback(async () => {
+    if (!partnership || !myUserId) return;
+    try {
+      const snap = await fetchPartnershipSnapshot(partnership, myUserId);
+      setMyItems(snap.myItems);
+      setMyEntries(snap.myEntries);
+      setPartnerItems(snap.partnerItems);
+      setPartnerEntries(snap.partnerEntries);
+      setInteractions(snap.interactions);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error cargando rutina compartida.");
+    } finally {
+      setLoadedKey(`${partnership.id}:${myUserId}`);
+    }
+  }, [partnership, myUserId]);
+
+  useEffect(() => {
+    if (!partnership || !myUserId) return;
+    let active = true;
+    const key = `${partnership.id}:${myUserId}`;
+
+    (async () => {
+      try {
+        const snap = await fetchPartnershipSnapshot(partnership, myUserId);
+        if (!active) return;
+        setMyItems(snap.myItems);
+        setMyEntries(snap.myEntries);
+        setPartnerItems(snap.partnerItems);
+        setPartnerEntries(snap.partnerEntries);
+        setInteractions(snap.interactions);
+        setError(null);
+      } catch (e) {
+        if (!active) return;
+        setError(e instanceof Error ? e.message : "Error cargando rutina compartida.");
+      } finally {
+        if (active) setLoadedKey(key);
+      }
+    })();
+
+    const unsub = subscribePartnershipRealtime(partnership.id, () => {
+      if (reloadTimer.current) clearTimeout(reloadTimer.current);
+      reloadTimer.current = setTimeout(() => {
+        if (active) void reload();
+      }, 250);
+    });
+
+    return () => {
+      active = false;
+      unsub();
+      if (reloadTimer.current) clearTimeout(reloadTimer.current);
+    };
+  }, [partnership, myUserId, reload]);
+
+  const loading = Boolean(currentKey && loadedKey !== currentKey);
+
+  const partnerId = useMemo(() => {
+    if (!partnership || !myUserId) return null;
+    return partnership.owner_id === myUserId
+      ? partnership.invitee_user_id
+      : partnership.owner_id;
+  }, [partnership, myUserId]);
+
+  const partnerName = useMemo(() => {
+    if (!partnership || !myUserId) return "Tu acompañante";
+    if (partnership.owner_id === myUserId) {
+      return partnership.invitee_display_name || partnership.invitee_email.split("@")[0] || "Acompañante";
+    }
+    return partnership.owner_display_name || "Anfitrión";
+  }, [partnership, myUserId]);
+
+  const myName = useMemo(() => {
+    if (!partnership || !myUserId) return "Tú";
+    if (partnership.owner_id === myUserId) {
+      return partnership.owner_display_name || "Tú";
+    }
+    return partnership.invitee_display_name || partnership.invitee_email.split("@")[0] || "Tú";
+  }, [partnership, myUserId]);
+
+  const today = todayISO();
+
+  const myStats = useMemo(
+    () => computeRoutineSummaries(myItems, myEntries, today, 7),
+    [myItems, myEntries, today]
+  );
+
+  const partnerStats = useMemo(
+    () => computeRoutineSummaries(partnerItems, partnerEntries, today, 7),
+    [partnerItems, partnerEntries, today]
+  );
+
+  const cycleMyItem = useCallback(
+    async (date: string, item: RoutineItemRecord) => {
+      if (!myUserId) return;
+      const existing = myEntries.find((e) => e.date === date && e.item_key === item.item_key);
+      const cur: ItemStatus = existing?.status ?? "pending";
+      const next = ROUTINE_STATUS_CYCLE[(ROUTINE_STATUS_CYCLE.indexOf(cur) + 1) % ROUTINE_STATUS_CYCLE.length];
+
+      // Optimistic update
+      const optimisticId = existing?.id ?? `opt-${date}-${item.item_key}`;
+      setMyEntries((prev) => {
+        const idx = prev.findIndex((e) => e.date === date && e.item_key === item.item_key);
+        const row: DailyRoutineRecord = {
+          id: optimisticId,
+          user_id: myUserId,
+          date,
+          item_key: item.item_key,
+          block: item.block,
+          status: next,
+          notes: existing?.notes ?? "",
+          updated_at: new Date().toISOString(),
+        };
+        if (idx === -1) return [row, ...prev];
+        const copy = [...prev];
+        copy[idx] = row;
+        return copy;
+      });
+
+      try {
+        const saved = await upsertOwnRoutineStatus({
+          userId: myUserId,
+          date,
+          itemKey: item.item_key,
+          block: item.block,
+          status: next,
+          notes: existing?.notes ?? "",
+        });
+        setMyEntries((prev) =>
+          prev.map((e) =>
+            e.date === date && e.item_key === item.item_key ? saved : e
+          )
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "No se pudo guardar el check.");
+        void reload();
+      }
+    },
+    [myUserId, myEntries, reload]
+  );
+
+  const addMyItem = useCallback(
+    async (block: RoutineBlock, label: string, description = "") => {
+      if (!myUserId) return;
+      const created = await createCustomRoutineItem({
+        userId: myUserId,
+        block,
+        label,
+        description,
+        sortOrder: myItems.length + 1,
+      });
+      setMyItems((prev) => [...prev, created]);
+    },
+    [myUserId, myItems.length]
+  );
+
+  const editMyItem = useCallback(
+    async (id: string, patch: { label?: string; description?: string; block?: RoutineBlock }) => {
+      const updated = await updateCustomRoutineItem({ id, ...patch });
+      setMyItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
+    },
+    []
+  );
+
+  const removeMyItem = useCallback(async (id: string) => {
+    await archiveRoutineItem(id);
+    setMyItems((prev) => prev.filter((i) => i.id !== id));
+  }, []);
+
+  const applyStarterTemplate = useCallback(async () => {
+    if (!myUserId) return;
+    const seeded = await seedStarterRoutineForUser(myUserId);
+    setMyItems((prev) => {
+      const byKey = new Map(prev.map((i) => [i.item_key, i]));
+      seeded.forEach((s) => byKey.set(s.item_key, s));
+      return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
+    });
+  }, [myUserId]);
+
+  const sendInteraction = useCallback(
+    async (params: {
+      targetUserId: string;
+      date: string;
+      kind: InteractionKind;
+      body?: string;
+      emoji?: string;
+      itemKey?: string | null;
+    }) => {
+      if (!partnership || !myUserId) return;
+
+      // Prevent duplicate gentle nudges on the same item and day
+      if (params.kind === "nudge") {
+        const duplicate = interactions.some(
+          (i) =>
+            i.kind === "nudge" &&
+            i.author_id === myUserId &&
+            i.target_user_id === params.targetUserId &&
+            i.date === params.date &&
+            (i.item_key ?? null) === (params.itemKey ?? null)
+        );
+        if (duplicate) {
+          throw new Error("Ya enviaste un recordatorio para este hábito hoy.");
+        }
+      }
+
+      const created = await createRoutineInteraction({
+        partnershipId: partnership.id,
+        authorId: myUserId,
+        targetUserId: params.targetUserId,
+        date: params.date,
+        itemKey: params.itemKey ?? null,
+        kind: params.kind,
+        body: params.body,
+        emoji: params.emoji,
+      });
+      setInteractions((prev) => [created, ...prev]);
+    },
+    [partnership, myUserId, interactions]
+  );
+
+  const removeInteraction = useCallback(async (id: string) => {
+    await deleteRoutineInteraction(id);
+    setInteractions((prev) => prev.filter((i) => i.id !== id));
+  }, []);
+
+  return {
+    loading,
+    error,
+    reload,
+    partnerId,
+    partnerName,
+    myName,
+    myItems,
+    myEntries,
+    myStats,
+    partnerItems,
+    partnerEntries,
+    partnerStats,
+    interactions,
+    cycleMyItem,
+    addMyItem,
+    editMyItem,
+    removeMyItem,
+    applyStarterTemplate,
+    sendInteraction,
+    removeInteraction,
+  };
+}

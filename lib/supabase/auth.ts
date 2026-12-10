@@ -17,10 +17,18 @@ export async function getUser(): Promise<User | null> {
   return data.user ?? null;
 }
 
-export async function signInWithGoogle() {
+function buildCallbackUrl(nextPath?: string): string {
+  const base = `${window.location.origin}/auth/callback`;
+  if (!nextPath || !nextPath.startsWith("/") || nextPath.startsWith("//")) {
+    return base;
+  }
+  return `${base}?next=${encodeURIComponent(nextPath)}`;
+}
+
+export async function signInWithGoogle(nextPath?: string) {
   const sb = tryCreateClient();
   if (!sb) throw new Error("Supabase no configurado");
-  const redirectTo = `${window.location.origin}/auth/callback`;
+  const redirectTo = buildCallbackUrl(nextPath);
   return sb.auth.signInWithOAuth({
     provider: "google",
     options: {
@@ -31,7 +39,7 @@ export async function signInWithGoogle() {
 }
 
 /** Magic link al correo (signup abierto). */
-export async function signInWithEmail(email: string) {
+export async function signInWithEmail(email: string, nextPath?: string) {
   const sb = tryCreateClient();
   if (!sb) throw new Error("Supabase no configurado");
   const clean = email.trim().toLowerCase();
@@ -41,7 +49,7 @@ export async function signInWithEmail(email: string) {
   return sb.auth.signInWithOtp({
     email: clean,
     options: {
-      emailRedirectTo: `${window.location.origin}/auth/callback`,
+      emailRedirectTo: buildCallbackUrl(nextPath),
       shouldCreateUser: true,
     },
   });

@@ -5,8 +5,10 @@ import type {
   Book,
   BookNote,
   ExerciseLog,
+  ItemStatus,
   JournalEntry,
   ReadingLog,
+  RoutineEntry,
   SoftwareSession,
   SoftwareWeekly,
   TradingEntry,
@@ -15,6 +17,7 @@ import { tryCreateClient } from "./client";
 import { computeDailyScore } from "@/lib/scoring";
 import { todayISO } from "@/lib/plan-calendar";
 import { migrateData } from "@/lib/storage";
+import { ROUTINE_ITEMS, type RoutineBlock } from "@/lib/seeds/content";
 
 function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
   const map = new Map<string, T>();
@@ -55,6 +58,7 @@ export async function pullCloudData(): Promise<AppData | null> {
       tradeRes,
       exRes,
       jourRes,
+      routinesRes,
     ] = await Promise.all([
       sb.from("books").select("*").eq("user_id", userId),
       sb.from("book_notes").select("*").eq("user_id", userId),
@@ -64,6 +68,7 @@ export async function pullCloudData(): Promise<AppData | null> {
       sb.from("trading_entries").select("*").eq("user_id", userId),
       sb.from("exercise_logs").select("*").eq("user_id", userId),
       sb.from("journal_entries").select("*").eq("user_id", userId),
+      sb.from("daily_routines").select("*").eq("user_id", userId),
     ]);
 
     if (booksRes.data?.length) {
@@ -179,6 +184,25 @@ export async function pullCloudData(): Promise<AppData | null> {
       (app.journal_entries || []).forEach((j) => map.set(j.date, j));
       journal_entries.forEach((j) => map.set(j.date, j));
       app = { ...app, journal_entries: [...map.values()] };
+    }
+
+    if (routinesRes.data?.length) {
+      const map = new Map<string, RoutineEntry>();
+      (app.routines || []).forEach((r) => map.set(`${r.date}::${r.item_key}`, r));
+      routinesRes.data.forEach((r) => {
+        const key = `${r.date}::${r.item_key}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            id: r.id,
+            date: r.date,
+            item_key: r.item_key,
+            block: r.block as RoutineBlock,
+            status: (r.status || "pending") as ItemStatus,
+            notes: r.notes ?? "",
+          });
+        }
+      });
+      app = { ...app, routines: [...map.values()] };
     }
   } catch (e) {
     console.warn("pull module tables", e);
@@ -335,8 +359,36 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     manana_hare: j.manana_hare || "",
     weekly_notes: j.weekly_notes || "",
   }));
-  // Las 8 tablas suben en paralelo (antes eran secuenciales una por una)
-  await Promise.all([
+
+  const nowIso = new Date().toISOString();
+  const routineDefs = ROUTINE_ITEMS.map((item, idx) => ({
+    user_id: userId,
+    item_key: item.key,
+    block: item.block,
+    label: item.label,
+    description: item.description ?? "",
+    sort_order: idx + 1,
+    is_active: true,
+    is_custom: false,
+    updated_at: nowIso,
+  }));
+
+  // Deduplicate routines by (date, item_key) to satisfy unique(user_id, date, item_key)
+  const routinesByKey = new Map<string, Record<string, unknown>>();
+  for (const r of app.routines ?? []) {
+    routinesByKey.set(`${r.date}::${r.item_key}`, {
+      user_id: userId,
+      date: r.date,
+      item_key: r.item_key,
+      block: r.block,
+      status: r.status,
+      notes: r.notes || "",
+      updated_at: nowIso,
+    });
+  }
+  const dailyRoutines = [...routinesByKey.values()];
+
+  const tasks: Promise<unknown>[] = [
     upsertRows("books", books),
     upsertRows("book_notes", bookNotes),
     upsertRows("reading_logs", readingLogs),
@@ -345,5 +397,52 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     upsertRows("trading_entries", trading),
     upsertRows("exercise_logs", exercise),
     upsertRows("journal_entries", journal),
-  ]);
+    upsertRows("routine_items", routineDefs, "user_id,item_key"),
+    upsertRows("daily_routines", dailyRoutines, "user_id,date,item_key"),
+  ];
+
+  const profileName = app.profile?.name?.trim();
+  if (profileName) {
+    tasks.push(
+      upsertRows(
+        "profiles",
+        [{ id: userId, name: profileName, updated_at: nowIso }],
+        "id"
+      )
+    );
+  }
+
+  await Promise.all(tasks);
+}
+
+/**
+ * Syncs a single daily routine check directly to Postgres so accountability
+ * partners see updates via Realtime immediately without waiting for snapshot debounce.
+ */
+export async function syncRoutineStatusNow(
+  date: string,
+  itemKey: string,
+  block: RoutineBlock,
+  status: ItemStatus,
+  notes = ""
+): Promise<void> {
+  const sb = tryCreateClient();
+  if (!sb) return;
+  const { data: auth } = await sb.auth.getSession();
+  const userId = auth.session?.user?.id;
+  if (!userId) return;
+
+  const { error } = await sb.from("daily_routines").upsert(
+    {
+      user_id: userId,
+      date,
+      item_key: itemKey,
+      block,
+      status,
+      notes,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,date,item_key" }
+  );
+  if (error) console.warn("syncRoutineStatusNow", error.message);
 }
