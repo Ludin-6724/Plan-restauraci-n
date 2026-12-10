@@ -23,6 +23,7 @@ import {
   updateCustomRoutineItem,
   upsertOwnRoutineStatus,
 } from "../services/shared-routines-client";
+import { notifyPartnerPush } from "@/features/notifications/push-client";
 
 export function useSharedPartnership(
   partnership: RoutineInvitation | null,
@@ -239,6 +240,7 @@ export function useSharedPartnership(
       body?: string;
       emoji?: string;
       itemKey?: string | null;
+      itemLabel?: string;
     }) => {
       if (!partnership || !myUserId) return;
 
@@ -253,7 +255,7 @@ export function useSharedPartnership(
             (i.item_key ?? null) === (params.itemKey ?? null)
         );
         if (duplicate) {
-          throw new Error("Ya enviaste un recordatorio para este hábito hoy.");
+          throw new Error("Ya enviaste ánimo para este hábito hoy.");
         }
       }
 
@@ -268,6 +270,16 @@ export function useSharedPartnership(
         emoji: params.emoji,
       });
       setInteractions((prev) => [created, ...prev]);
+
+      if (params.kind !== "verify") {
+        void notifyPartnerPush({
+          kind: params.kind,
+          partnershipId: partnership.id,
+          targetUserId: params.targetUserId,
+          itemLabel: params.itemLabel,
+          body: params.body,
+        });
+      }
     },
     [partnership, myUserId, interactions]
   );
@@ -316,6 +328,14 @@ export function useSharedPartnership(
         body,
       });
       setInteractions((prev) => [created, ...prev]);
+
+      void notifyPartnerPush({
+        kind: "verify",
+        partnershipId: partnership.id,
+        targetUserId: params.targetUserId,
+        itemLabel: params.itemLabel,
+        body,
+      });
     },
     [partnership, myUserId, interactions]
   );

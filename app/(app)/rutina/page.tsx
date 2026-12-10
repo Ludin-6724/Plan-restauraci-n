@@ -22,6 +22,7 @@ import { usePersist } from "@/lib/use-persist";
 import { isAutoRoutineKey } from "@/lib/routine-sync";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { syncCustomRoutineItemNow, syncRoutineStatusNow } from "@/lib/supabase/cloud";
+import { notifyPartnersPillarsCompleted } from "@/features/notifications/push-client";
 import { OwnerAccompanimentView } from "@/features/routine-sharing/components/OwnerAccompanimentView";
 import {
   fetchIncomingVerificationsForDate,
@@ -160,21 +161,36 @@ function RutinaPageContent() {
 
   const handleSetPillarStatus = useCallback(
     (key: MorningPillarKey, next: ItemStatus) => {
+      const prevDoneCount = MORNING_PILLAR_KEYS.filter(
+        (k) => byKey.get(k)?.status === "done"
+      ).length;
+      const wasDone = byKey.get(key)?.status === "done";
       setRoutineStatus(date, key, next);
       void syncRoutineStatusNow(date, key, "manana", next, byKey.get(key)?.notes ?? "");
+      if (next === "done" && !wasDone && prevDoneCount === 4) {
+        void notifyPartnersPillarsCompleted();
+      }
     },
     [byKey, date, setRoutineStatus]
   );
 
   const handleSaveMorningEntry = useCallback(
     (next: MorningRitualEntry) => {
+      const prevDoneCount = MORNING_PILLAR_KEYS.filter(
+        (k) => byKey.get(k)?.status === "done"
+      ).length;
       saveMorningRitual(next);
       const evals = evaluateMorningPillars(next);
+      let newlyDone = 0;
       for (const key of MORNING_PILLAR_KEYS) {
         const curStatus = byKey.get(key)?.status ?? "pending";
         if (evals[key].status === "done" && curStatus !== "done" && curStatus !== "skipped") {
+          newlyDone += 1;
           void syncRoutineStatusNow(date, key, "manana", "done", "");
         }
+      }
+      if (prevDoneCount < 5 && prevDoneCount + newlyDone >= 5) {
+        void notifyPartnersPillarsCompleted();
       }
       if (isSanctuaryDone(next)) {
         const curSanctuary = byKey.get("santuario_nocturno")?.status ?? "pending";
@@ -239,8 +255,6 @@ function RutinaPageContent() {
     return s === "done" || s === "partial";
   }).length;
 
-  const totalDone = pillarsDone + otherDone;
-
   const ritualByDate = useMemo(() => {
     const map = new Map<string, MorningRitualEntry>();
     for (const m of data.morning_rituals ?? []) {
@@ -290,7 +304,7 @@ function RutinaPageContent() {
     <div className="space-y-4">
       <PageHeader
         title="Rutina del día"
-        subtitle={`${totalDone}/${allItems.length} completados · Propósito: ${purposeDisplay}`}
+        subtitle={`5 Pilares: ${pillarsDone}/5 · Opcionales: ${otherDone}/${otherItems.length} · Propósito: ${purposeDisplay}`}
         action={
           <PrimaryButton
             onClick={() => setAddModalOpen(true)}
@@ -328,7 +342,7 @@ function RutinaPageContent() {
           }`}
         >
           <ListTodo size={14} className={tab === "habits" ? "text-primary-bright" : ""} />
-          <span>Hábitos</span>
+          <span>Opcionales</span>
           <span className="text-[10px] opacity-80">
             ({otherDone}/{otherItems.length})
           </span>
@@ -388,7 +402,7 @@ function RutinaPageContent() {
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
             <p className="text-xs text-muted">
-              Toca <strong>Marcar</strong> para registrar un hábito en 1 toque. Palabra, verdades, lecturas, diario y cuerpo también se marcan solos al registrarlos.
+              <strong>Hábitos opcionales / complementarios:</strong> tu compromiso central son los 5 Pilares. Estos son opcionales (Palabra, verdades, lecturas, diario y cuerpo también se marcan solos).
             </p>
             <SecondaryButton
               onClick={() => setAddModalOpen(true)}

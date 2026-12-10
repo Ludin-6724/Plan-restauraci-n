@@ -23,6 +23,7 @@ import { useSharedPartnership } from "../hooks/useSharedPartnership";
 import { PartnerRoutineViewer } from "./PartnerRoutineViewer";
 import { CustomRoutineEditor } from "./CustomRoutineEditor";
 import { AccountabilityFeed } from "./AccountabilityFeed";
+import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 export function SharedRoutineWorkspace({ token }: { token: string }) {
   const { user } = useData();
@@ -440,6 +441,8 @@ export function SharedRoutineWorkspace({ token }: { token: string }) {
           {shared.error}
         </GlassCard>
       )}
+
+      <PushToggleCard compact />
 
       {/* Mobile tab selector */}
       <div className="grid grid-cols-3 gap-1.5 lg:hidden">

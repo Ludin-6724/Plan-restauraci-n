@@ -11,6 +11,7 @@ import { useSharedPartnership } from "../hooks/useSharedPartnership";
 import { InvitePartnerPanel } from "./InvitePartnerPanel";
 import { PartnerRoutineViewer } from "./PartnerRoutineViewer";
 import { AccountabilityFeed } from "./AccountabilityFeed";
+import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 export function OwnerAccompanimentView({
   onActiveCountChange,
@@ -116,6 +117,8 @@ export function OwnerAccompanimentView({
 
   return (
     <div className="space-y-5">
+      <PushToggleCard compact />
+
       <InvitePartnerPanel
         ownerDisplayName={data.profile.name || user.email?.split("@")[0] || ""}
         sentInvitations={sent}

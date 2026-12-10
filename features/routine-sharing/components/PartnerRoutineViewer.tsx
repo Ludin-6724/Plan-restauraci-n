@@ -46,6 +46,7 @@ export function PartnerRoutineViewer({
     body?: string;
     emoji?: string;
     itemKey?: string | null;
+    itemLabel?: string;
   }) => Promise<void>;
   onToggleVerify: (params: {
     targetUserId: string;
@@ -111,6 +112,18 @@ export function PartnerRoutineViewer({
   }, [interactions, myUserId, selectedDate, partnerUserId]);
 
   const dayVerifiedByMe = verifiedKeysByMe.has("__day__");
+  const allCompleted = activeItems.length > 0 && doneCount >= activeItems.length;
+  const dayAlreadyNudged = useMemo(
+    () =>
+      interactions.some(
+        (int) =>
+          int.kind === "nudge" &&
+          int.date === selectedDate &&
+          int.target_user_id === partnerUserId &&
+          !int.item_key
+      ),
+    [interactions, selectedDate, partnerUserId]
+  );
 
   const handleToggleOk = async (itemKey: string | null, itemLabel?: string) => {
     if (!partnerUserId) return;
@@ -145,7 +158,8 @@ export function PartnerRoutineViewer({
     kind: InteractionKind,
     emoji: string,
     body: string,
-    itemKey: string | null = null
+    itemKey: string | null = null,
+    itemLabel?: string
   ) => {
     if (!partnerUserId) return;
     setBusyKey(key);
@@ -158,9 +172,12 @@ export function PartnerRoutineViewer({
         emoji,
         body,
         itemKey,
+        itemLabel,
       });
       setFeedbackMsg(
-        kind === "nudge" ? "Recordatorio suave enviado." : `${emoji} Ánimo enviado a ${partnerName}.`
+        kind === "nudge"
+          ? `💪 Ánimo enviado a ${partnerName}.`
+          : `${emoji} Ánimo enviado a ${partnerName}.`
       );
       setTimeout(() => setFeedbackMsg(null), 2500);
     } catch (e) {
@@ -209,21 +226,49 @@ export function PartnerRoutineViewer({
           <div className="pt-2 border-t border-line space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="text-[11px] text-subtle">
-                Revisa su avance y dale visto bueno (OK) o ánimo rápido:
+                {allCompleted
+                  ? "¡Completó todos sus pilares! Ya puedes darle OK ✓ al día."
+                  : "Da OK ✓ en cada pilar completado o anímale en los pendientes."}
               </p>
-              <button
-                type="button"
-                disabled={busyKey !== null}
-                onClick={() => void handleToggleOk(null)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition active:scale-95 ${
-                  dayVerifiedByMe
-                    ? "border-primary-bright bg-primary/24 text-ink"
-                    : "border-primary/40 bg-primary/12 text-ink hover:bg-primary/20"
-                }`}
-              >
-                <CheckCircle2 size={14} className="text-primary-bright" />
-                {dayVerifiedByMe ? "✓ OK dado al día" : "Dar OK al día ✓"}
-              </button>
+              {allCompleted || dayVerifiedByMe ? (
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => void handleToggleOk(null)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition active:scale-95 ${
+                    dayVerifiedByMe
+                      ? "border-primary-bright bg-primary/24 text-ink"
+                      : "border-primary/45 bg-primary/14 text-ink hover:bg-primary/22"
+                  }`}
+                >
+                  <CheckCircle2 size={14} className="text-primary-bright" />
+                  {dayVerifiedByMe ? "✓ OK dado al día" : "Dar OK al día ✓"}
+                </button>
+              ) : (
+                isToday && (
+                  <button
+                    type="button"
+                    disabled={busyKey !== null || dayAlreadyNudged}
+                    onClick={() =>
+                      void sendQuick(
+                        "nudge-day",
+                        "nudge",
+                        "💪",
+                        `¡Ánimo ${partnerName}! Aún estás a tiempo de completar tus pilares de hoy.`,
+                        null
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                      dayAlreadyNudged
+                        ? "border-line text-subtle opacity-60 cursor-default"
+                        : "border-primary/40 bg-primary/10 text-ink hover:bg-primary/20 active:scale-95"
+                    }`}
+                  >
+                    <Bell size={13} className="text-primary-bright" />
+                    {dayAlreadyNudged ? "Ánimo enviado hoy" : "Animar a completar hoy 💪"}
+                  </button>
+                )
+              )}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {CHEER_PRESETS.map((preset) => (
@@ -272,6 +317,7 @@ export function PartnerRoutineViewer({
               <div className="space-y-1.5">
                 {blockItems.map((item) => {
                   const status = byKey.get(item.item_key)?.status ?? "pending";
+                  const isCompleted = status === "done" || status === "partial";
                   const alreadyNudged = nudgedKeysToday.has(item.item_key);
                   const isOk = verifiedKeysByMe.has(item.item_key);
                   return (
@@ -300,7 +346,8 @@ export function PartnerRoutineViewer({
                           {statusLabelEs(status)}
                         </span>
 
-                        {partnerUserId && (
+                        {/* OK ✓ only enabled when the pillar/item is completed (or to toggle off an existing OK) */}
+                        {partnerUserId && (isCompleted || isOk) && (
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -310,21 +357,21 @@ export function PartnerRoutineViewer({
                                 ? `Quitar OK en "${item.label}"`
                                 : `Dar visto bueno (OK) en "${item.label}"`
                             }
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition active:scale-95 ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition active:scale-95 ${
                               isOk
                                 ? "border-primary-bright bg-primary/24 text-ink"
-                                : "border-line bg-surface-raised hover:border-primary-bright text-muted hover:text-ink"
+                                : "border-primary/45 bg-primary/14 hover:bg-primary/24 text-ink"
                             }`}
                           >
                             <CheckCircle2
                               size={12}
-                              className={isOk ? "text-primary-bright" : ""}
+                              className="text-primary-bright"
                             />
-                            <span>{isOk ? "OK ✓" : "Dar OK"}</span>
+                            <span>{isOk ? "OK ✓" : "Dar OK ✓"}</span>
                           </button>
                         )}
 
-                        {partnerUserId && status === "done" && (
+                        {partnerUserId && isCompleted && (
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -334,7 +381,8 @@ export function PartnerRoutineViewer({
                                 "cheer",
                                 "👏",
                                 `¡Bien por completar "${item.label}"!`,
-                                item.item_key
+                                item.item_key,
+                                item.label
                               )
                             }
                             title={`Felicitar por "${item.label}"`}
@@ -344,7 +392,8 @@ export function PartnerRoutineViewer({
                           </button>
                         )}
 
-                        {partnerUserId && isToday && status === "pending" && (
+                        {/* When NOT completed yet: offer Encourage / Remind instead of OK */}
+                        {partnerUserId && !isCompleted && isToday && (
                           <button
                             type="button"
                             disabled={busyKey !== null || alreadyNudged}
@@ -352,24 +401,25 @@ export function PartnerRoutineViewer({
                               void sendQuick(
                                 `nudge-${item.item_key}`,
                                 "nudge",
-                                "🔔",
-                                `¿Cómo vas con "${item.label}"? ¡Ánimo!`,
-                                item.item_key
+                                "💪",
+                                `¡Ánimo con "${item.label}"! Tú puedes completarlo hoy.`,
+                                item.item_key,
+                                item.label
                               )
                             }
                             title={
                               alreadyNudged
-                                ? "Ya enviaste recordatorio hoy"
-                                : `Enviar recordatorio suave sobre "${item.label}"`
+                                ? "Ya enviaste ánimo hoy"
+                                : `Animar a completar "${item.label}"`
                             }
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] transition ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
                               alreadyNudged
                                 ? "border-line text-subtle opacity-60 cursor-default"
-                                : "border-line bg-surface-raised hover:border-primary-bright text-muted hover:text-ink"
+                                : "border-line bg-surface-raised hover:border-primary-bright text-ink active:scale-95"
                             }`}
                           >
-                            <Bell size={12} />
-                            <span>{alreadyNudged ? "Recordado" : "Recordar"}</span>
+                            <Bell size={12} className={alreadyNudged ? "" : "text-primary-bright"} />
+                            <span>{alreadyNudged ? "Animado" : "Animar 💪"}</span>
                           </button>
                         )}
                       </div>

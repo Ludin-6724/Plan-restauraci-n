@@ -22,6 +22,7 @@ import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { weekdayIndex } from "@/lib/plan-calendar";
 import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
 import { syncRoutineStatusNow } from "@/lib/supabase/cloud";
+import { notifyPartnersPillarsCompleted } from "@/features/notifications/push-client";
 import { ArrowRight, Check, Circle, HeartPulse, Sunrise, TrendingUp } from "lucide-react";
 import { computeDailyScore } from "@/lib/scoring";
 import {
@@ -121,8 +122,14 @@ export default function DashboardPage() {
   const toggleHomePillar = (key: MorningPillarKey) => {
     const cur = todayRoutineByKey.get(key)?.status ?? "pending";
     const next = cur === "done" ? "pending" : "done";
+    const prevDone = MORNING_PILLAR_KEYS.filter(
+      (k) => todayRoutineByKey.get(k)?.status === "done"
+    ).length;
     setRoutineStatus(today, key, next);
     void syncRoutineStatusNow(today, key, "manana", next, todayRoutineByKey.get(key)?.notes ?? "");
+    if (next === "done" && cur !== "done" && prevDone === 4) {
+      void notifyPartnersPillarsCompleted();
+    }
   };
 
   return (
