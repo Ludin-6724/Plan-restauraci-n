@@ -10,13 +10,19 @@ import {
   planDayNumber,
   todayISO,
 } from "@/lib/plan-calendar";
-import { purposeForWeekday, PHASE_MILESTONES } from "@/lib/seeds/content";
+import {
+  MORNING_PILLAR_KEYS,
+  PHASE_MILESTONES,
+  purposeForWeekday,
+  type MorningPillarKey,
+} from "@/lib/seeds/content";
 import { getPack } from "@/lib/packs";
 import { buildPlanSummary, getFocus } from "@/lib/focus-areas";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { weekdayIndex } from "@/lib/plan-calendar";
 import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
-import { HeartPulse, TrendingUp, Check, Circle } from "lucide-react";
+import { syncRoutineStatusNow } from "@/lib/supabase/cloud";
+import { ArrowRight, Check, Circle, HeartPulse, Sunrise, TrendingUp } from "lucide-react";
 import { computeDailyScore } from "@/lib/scoring";
 import {
   averageScore,
@@ -26,8 +32,16 @@ import {
   scoresForLastDays,
 } from "@/lib/home-insights";
 
+const PILLAR_SHORT_LABELS: Record<MorningPillarKey, string> = {
+  pilar_despertar: "1. Despertar",
+  pilar_gratitud: "2. Gratitud",
+  pilar_visualizacion: "3. Visualizar",
+  pilar_accion: "4. Acción",
+  pilar_identidad: "5. Identidad",
+};
+
 export default function DashboardPage() {
-  const { data } = useData();
+  const { data, setRoutineStatus } = useData();
   const today = todayISO();
   const dayNum = planDayNumber(data.profile.plan_start_date, today);
   const phase = phaseForDay(dayNum);
@@ -63,7 +77,7 @@ export default function DashboardPage() {
     last7[last7.length - 1] ??
     computeDailyScore(data, today, null);
 
-  const pillars = useMemo(() => pillarStatus(todayScore), [todayScore]);
+  const pillars = pillarStatus(todayScore);
   const pillarsDone = pillars.filter((p) => p.done).length;
 
   // Propósito: chip enlaza a software o trading según el día
@@ -91,12 +105,97 @@ export default function DashboardPage() {
   );
   const primaryLabel = getFocus(data.profile.settings.primary_focus)?.label;
 
+  const todayRoutineByKey = new Map(
+    data.routines.filter((r) => r.date === today).map((r) => [r.item_key, r])
+  );
+
+  const pillarsDoneCount = MORNING_PILLAR_KEYS.filter((k) => {
+    const s = todayRoutineByKey.get(k)?.status;
+    return s === "done" || s === "partial";
+  }).length;
+
+  const firstPendingPillar =
+    MORNING_PILLAR_KEYS.find((k) => todayRoutineByKey.get(k)?.status !== "done") ??
+    "pilar_despertar";
+
+  const toggleHomePillar = (key: MorningPillarKey) => {
+    const cur = todayRoutineByKey.get(key)?.status ?? "pending";
+    const next = cur === "done" ? "pending" : "done";
+    setRoutineStatus(today, key, next);
+    void syncRoutineStatusNow(today, key, "manana", next, todayRoutineByKey.get(key)?.notes ?? "");
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
         title={`Hola, ${data.profile.name || "amigo"}`}
         subtitle={formatDisplayDate(today)}
       />
+
+      {/* ——— Acceso rápido 1 toque: Ritual Matutino de hoy ——— */}
+      <GlassCard className="border-primary/40 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">
+              <Sunrise size={13} /> Ritual Matutino de hoy
+            </p>
+            <h2 className="text-base font-semibold text-ink mt-0.5">
+              {pillarsDoneCount === 5
+                ? "¡Completaste tus 5 pilares hoy!"
+                : `${pillarsDoneCount}/5 pilares registrados`}
+            </h2>
+          </div>
+          <Link
+            href="/rutina?tab=habitos"
+            className="text-xs text-primary-bright hover:underline shrink-0"
+          >
+            Todos ({completion.done}/{completion.total})
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {MORNING_PILLAR_KEYS.map((key) => {
+            const done = todayRoutineByKey.get(key)?.status === "done";
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => toggleHomePillar(key)}
+                title="Toca para marcar o desmarcar rápido"
+                className={`pillar-chip cursor-pointer transition active:scale-95 ${
+                  done ? "pillar-chip--done" : "pillar-chip--todo"
+                }`}
+              >
+                {done ? <Check size={12} strokeWidth={2.5} /> : <Circle size={12} />}
+                <span>{PILLAR_SHORT_LABELS[key]}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <Link
+            href={
+              pillarsDoneCount === 5
+                ? "/rutina"
+                : `/rutina?pilar=${firstPendingPillar}`
+            }
+            className="flex-1 sm:flex-none"
+          >
+            <PrimaryButton className="w-full sm:w-auto !py-2.5 !px-4 text-xs inline-flex items-center justify-center gap-1.5">
+              <span>
+                {pillarsDoneCount === 5
+                  ? "Abrir mi rutina"
+                  : `Registrar ${PILLAR_SHORT_LABELS[firstPendingPillar]}`}
+              </span>
+              <ArrowRight size={14} />
+            </PrimaryButton>
+          </Link>
+          <span className="text-[11px] text-subtle">
+            Toca un chip arriba para marcar en 1 toque, o entra al modo guiado.
+          </span>
+        </div>
+      </GlassCard>
 
       <GlassCard className="card-spiritual space-y-3">
         <p className="text-xs uppercase tracking-widest text-spiritual">Frase de temporada</p>

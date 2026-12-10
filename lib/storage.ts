@@ -141,6 +141,7 @@ export function createInitialData(packId: ContentPackId = DEFAULT_PACK_ID): AppD
     verse_marks: [],
     morning_rituals: [],
     morning_ritual_config: defaultMorningRitualConfig(),
+    custom_routine_items: [],
   };
   return applyPackToData(empty, packId);
 }
@@ -191,6 +192,9 @@ export function migrateData(raw: AppData): AppData {
     ...defaultMorningRitualConfig(),
     ...(raw.morning_ritual_config ?? {}),
   };
+  if (!Array.isArray(data.custom_routine_items)) {
+    data.custom_routine_items = [];
+  }
   // Sección Pastorado eliminada: no persistir en nuevos guardados
   delete (data as { pastoring?: unknown }).pastoring;
   if (Array.isArray(data.phase_milestones)) {

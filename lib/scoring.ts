@@ -1,5 +1,5 @@
 import type { AppData, DailyScore } from "./types";
-import { ROUTINE_ITEMS, purposeForWeekday } from "./seeds/content";
+import { allRoutineItemsFor, purposeForWeekday } from "./seeds/content";
 import { weekdayIndex } from "./plan-calendar";
 import { purposeLabelFor, tradingEnabledFor } from "./purpose";
 
@@ -19,18 +19,19 @@ export function computeDailyScore(data: AppData, date: string, prevScore?: numbe
   const breakdown: Record<string, number> = {};
 
   // Rutina
-  const activeKeySet = new Set(ROUTINE_ITEMS.map((i) => i.key));
+  const allItems = allRoutineItemsFor(data.custom_routine_items);
+  const activeKeySet = new Set(allItems.map((i) => i.key));
   const dayRoutines = data.routines.filter(
     (r) => r.date === date && activeKeySet.has(r.item_key)
   );
   const doneCount = dayRoutines.filter((r) => r.status === "done" || r.status === "partial").length;
-  const totalItems = ROUTINE_ITEMS.length;
+  const totalItems = allItems.length;
   const rutinaRatio = totalItems ? doneCount / totalItems : 0;
   breakdown.rutina = Math.round(rutinaRatio * 100) / 100;
   if (rutinaRatio >= 0.8) reasons_up.push(`Rutina sólida (${doneCount}/${totalItems} ítems)`);
   else if (rutinaRatio === 0) reasons_down.push("No marcaste ningún ítem de la rutina del día");
   else {
-    const missing = ROUTINE_ITEMS.filter((i) => {
+    const missing = allItems.filter((i) => {
       const e = dayRoutines.find((r) => r.item_key === i.key);
       return !e || e.status === "pending" || e.status === "skipped";
     });

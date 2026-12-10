@@ -17,6 +17,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Sunrise,
   TreePine,
   TrendingUp,
   Archive,
@@ -140,6 +141,7 @@ export function allRegisterItems(): NavItem[] {
 }
 
 const HOME: NavItem = NAV_BY_HREF["/"];
+const RUTINA: NavItem = { ...NAV_BY_HREF["/rutina"], icon: Sunrise };
 
 const SIDEBAR_KEY = "bosque-sidebar-open";
 
@@ -285,7 +287,9 @@ export function AppNav() {
 
   const registrarActive =
     sheet === "registrar" ||
-    [...registerHrefs].some((h) => h !== "/panico" && isActive(pathname, h));
+    [...registerHrefs].some(
+      (h) => h !== "/panico" && h !== "/rutina" && isActive(pathname, h)
+    );
   const menuActive = sheet === "menu";
 
   return (
@@ -328,8 +332,17 @@ export function AppNav() {
           </button>
         </div>
         <nav className="flex-1 overflow-y-auto p-2 space-y-3">
-          <DesktopLink item={HOME} pathname={pathname} />
-          {registerGroups.map((group) => (
+          <div className="space-y-0.5">
+            <DesktopLink item={HOME} pathname={pathname} />
+            <DesktopLink item={RUTINA} pathname={pathname} />
+          </div>
+          {registerGroups
+            .map((group) => ({
+              ...group,
+              items: group.items.filter((i) => i.href !== "/rutina"),
+            }))
+            .filter((g) => g.items.length > 0)
+            .map((group) => (
             <div key={group.id}>
               <p className="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wider text-subtle font-semibold">
                 {group.title}
@@ -369,23 +382,12 @@ export function AppNav() {
             icon={Home}
             active={pathname === "/" && !sheet}
           />
-          <button
-            type="button"
-            onClick={() => setSheet((s) => (s === "registrar" ? null : "registrar"))}
-            className={`flex flex-col items-center gap-0.5 py-1.5 min-w-0 rounded-xl text-[10px] transition active:scale-95 ${
-              registrarActive ? "text-primary-bright" : "text-muted"
-            }`}
-            aria-expanded={sheet === "registrar"}
-          >
-            <span
-              className={`flex items-center justify-center w-9 h-7 rounded-full transition ${
-                registrarActive ? "bg-primary/16" : ""
-              }`}
-            >
-              <PenLine size={20} />
-            </span>
-            Registrar
-          </button>
+          <BottomTab
+            href="/rutina"
+            label="Rutina"
+            icon={Sunrise}
+            active={isActive(pathname, "/rutina") && !sheet}
+          />
           <Link
             href="/panico"
             aria-label="Protocolo de pánico"
@@ -408,12 +410,23 @@ export function AppNav() {
               Pánico
             </span>
           </Link>
-          <BottomTab
-            href="/archivo"
-            label="Archivo"
-            icon={Archive}
-            active={isActive(pathname, "/archivo") && !sheet}
-          />
+          <button
+            type="button"
+            onClick={() => setSheet((s) => (s === "registrar" ? null : "registrar"))}
+            className={`flex flex-col items-center gap-0.5 py-1.5 min-w-0 rounded-xl text-[10px] transition active:scale-95 ${
+              registrarActive ? "text-primary-bright" : "text-muted"
+            }`}
+            aria-expanded={sheet === "registrar"}
+          >
+            <span
+              className={`flex items-center justify-center w-9 h-7 rounded-full transition ${
+                registrarActive ? "bg-primary/16" : ""
+              }`}
+            >
+              <PenLine size={20} />
+            </span>
+            Registrar
+          </button>
           <button
             type="button"
             onClick={() => setSheet((s) => (s === "menu" ? null : "menu"))}

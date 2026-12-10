@@ -6,7 +6,6 @@ import type { ItemStatus } from "@/lib/types";
 import { todayISO } from "@/lib/plan-calendar";
 import {
   computeRoutineSummaries,
-  ROUTINE_STATUS_CYCLE,
   type DailyRoutineRecord,
   type InteractionKind,
   type RoutineInteraction,
@@ -136,7 +135,8 @@ export function useSharedPartnership(
       if (!myUserId) return;
       const existing = myEntries.find((e) => e.date === date && e.item_key === item.item_key);
       const cur: ItemStatus = existing?.status ?? "pending";
-      const next = ROUTINE_STATUS_CYCLE[(ROUTINE_STATUS_CYCLE.indexOf(cur) + 1) % ROUTINE_STATUS_CYCLE.length];
+      // 1-tap toggle: pending/partial/skipped -> done, done -> pending
+      const next: ItemStatus = cur === "done" ? "pending" : "done";
 
       // Optimistic update
       const optimisticId = existing?.id ?? `opt-${date}-${item.item_key}`;

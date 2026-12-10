@@ -17,7 +17,11 @@ import { tryCreateClient } from "./client";
 import { computeDailyScore } from "@/lib/scoring";
 import { todayISO } from "@/lib/plan-calendar";
 import { migrateData } from "@/lib/storage";
-import { ROUTINE_ITEMS, type RoutineBlock } from "@/lib/seeds/content";
+import {
+  BASE_ROUTINE_KEY_SET,
+  allRoutineItemsFor,
+  type RoutineBlock,
+} from "@/lib/seeds/content";
 
 function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
   const map = new Map<string, T>();
@@ -361,7 +365,7 @@ async function syncAllModuleTables(userId: string, app: AppData) {
   }));
 
   const nowIso = new Date().toISOString();
-  const routineDefs = ROUTINE_ITEMS.map((item, idx) => ({
+  const routineDefs = allRoutineItemsFor(app.custom_routine_items).map((item, idx) => ({
     user_id: userId,
     item_key: item.key,
     block: item.block,
@@ -369,7 +373,7 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     description: item.description ?? "",
     sort_order: idx + 1,
     is_active: true,
-    is_custom: false,
+    is_custom: !BASE_ROUTINE_KEY_SET.has(item.key),
     share_with_partner: Boolean(item.shareWithPartner),
     updated_at: nowIso,
   }));
@@ -446,4 +450,37 @@ export async function syncRoutineStatusNow(
     { onConflict: "user_id,date,item_key" }
   );
   if (error) console.warn("syncRoutineStatusNow", error.message);
+}
+
+/** Upserts or archives a user-created custom routine item immediately in Postgres. */
+export async function syncCustomRoutineItemNow(params: {
+  itemKey: string;
+  block: RoutineBlock;
+  label: string;
+  description?: string;
+  shareWithPartner: boolean;
+  isActive: boolean;
+}): Promise<void> {
+  const sb = tryCreateClient();
+  if (!sb) return;
+  const { data: auth } = await sb.auth.getSession();
+  const userId = auth.session?.user?.id;
+  if (!userId) return;
+
+  const { error } = await sb.from("routine_items").upsert(
+    {
+      user_id: userId,
+      item_key: params.itemKey,
+      block: params.block,
+      label: params.label,
+      description: params.description ?? "",
+      sort_order: 100,
+      is_active: params.isActive,
+      is_custom: true,
+      share_with_partner: params.shareWithPartner,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,item_key" }
+  );
+  if (error) console.warn("syncCustomRoutineItemNow", error.message);
 }

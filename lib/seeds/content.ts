@@ -126,6 +126,32 @@ export const ROUTINE_ITEMS: RoutineItemDef[] = [
   },
 ];
 
+export const BASE_ROUTINE_KEY_SET = new Set(ROUTINE_ITEMS.map((i) => i.key));
+
+/** Combines seeded Bosque + 5-Pillar items with active user-created custom habits. */
+export function allRoutineItemsFor(
+  custom?: {
+    key: string;
+    block: RoutineBlock;
+    label: string;
+    description?: string;
+    shareWithPartner?: boolean;
+    active?: boolean;
+  }[]
+): RoutineItemDef[] {
+  if (!custom?.length) return ROUTINE_ITEMS;
+  const extras: RoutineItemDef[] = custom
+    .filter((c) => c.active !== false)
+    .map((c) => ({
+      key: c.key,
+      block: c.block,
+      label: c.label,
+      description: c.description?.trim() || undefined,
+      shareWithPartner: Boolean(c.shareWithPartner),
+    }));
+  return [...ROUTINE_ITEMS, ...extras];
+}
+
 export const BLOCK_ORDER: RoutineBlock[] = ["manana", "proposito", "tarde", "noche"];
 
 export const BLOCK_TITLES: Record<RoutineBlock, string> = {

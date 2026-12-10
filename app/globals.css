@@ -660,10 +660,11 @@ a .glass-card:hover {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
-  padding: 0.85rem 0.75rem;
-  min-height: 3rem;
+  padding: 0.85rem 0.85rem;
+  min-height: 3.1rem;
   border-radius: 0.9rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
+  background: rgba(16, 50, 35, 0.42);
   transition: background 0.12s, border-color 0.12s, transform 0.1s;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -673,10 +674,11 @@ a .glass-card:hover {
 }
 .check-row:hover {
   background: var(--acc-08);
+  border-color: var(--acc-35);
 }
 .check-row.done {
-  border-color: var(--acc-35);
-  background: var(--acc-13);
+  border-color: var(--acc-48);
+  background: var(--acc-16);
 }
 .check-row.partial {
   border-color: rgba(240, 185, 91, 0.42);
@@ -2016,10 +2018,12 @@ html[data-theme="blanco"] nav.lg\:hidden {
 /* Check rows legibles */
 html[data-theme="blanco"] .check-row {
   color: var(--text);
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(11, 40, 32, 0.14);
 }
 html[data-theme="blanco"] .check-row.done {
-  background: rgba(11, 61, 54, 0.08);
-  border-color: rgba(11, 61, 54, 0.22);
+  background: rgba(11, 61, 54, 0.1);
+  border-color: rgba(11, 61, 54, 0.34);
 }
 
 /* Bosque de fondo en Blanco: forzar atmósfera clara (por si fallan vars derivadas) */

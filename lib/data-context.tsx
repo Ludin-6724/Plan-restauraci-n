@@ -16,6 +16,7 @@ import type {
   AppData,
   Book,
   BookNote,
+  CustomRoutineItem,
   ExerciseLog,
   HolinessLog,
   ItemStatus,
@@ -39,7 +40,7 @@ import type {
   WeeklyBoardCell,
 } from "./types";
 import type { RoutineBlock } from "./seeds/content";
-import { ROUTINE_ITEMS } from "./seeds/content";
+import { allRoutineItemsFor } from "./seeds/content";
 import { todayISO, weekStartISO } from "./plan-calendar";
 import { applyDerivedSync } from "./derived-sync";
 import { applyPackToData, type ContentPackId } from "./packs";
@@ -58,6 +59,17 @@ interface DataContextValue {
   ensureDayRoutines: (date: string) => void;
   saveMorningRitual: (entry: MorningRitualEntry) => void;
   updateMorningRitualConfig: (patch: Partial<MorningRitualConfig>) => void;
+  addCustomRoutineItem: (input: {
+    block: RoutineBlock;
+    label: string;
+    description?: string;
+    shareWithPartner?: boolean;
+  }) => CustomRoutineItem;
+  updateCustomRoutineItem: (
+    id: string,
+    patch: Partial<Pick<CustomRoutineItem, "label" | "description" | "block" | "shareWithPartner" | "active">>
+  ) => void;
+  deleteCustomRoutineItem: (id: string) => void;
   toggleTruthActive: (id: string) => void;
   addCustomTruth: (text: string, block: Truth["block"]) => void;
   updateTruth: (id: string, text: string) => void;
@@ -117,6 +129,7 @@ const DataContext = createContext<DataContextValue | null>(null);
 const DERIVED_INPUT_KEYS = [
   "routines",
   "morning_rituals",
+  "custom_routine_items",
   "weekly_board",
   "phase_milestones",
   "scripture_logs",
@@ -416,7 +429,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         commit((prev) => {
           const idx = prev.routines.findIndex((r) => r.date === date && r.item_key === itemKey);
           if (idx === -1) {
-            const def = ROUTINE_ITEMS.find((i) => i.key === itemKey);
+            const def = allRoutineItemsFor(prev.custom_routine_items).find(
+              (i) => i.key === itemKey
+            );
             if (!def) return prev;
             return {
               ...prev,
@@ -472,6 +487,49 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             ...(prev.morning_ritual_config ?? {}),
             ...patch,
           },
+        }));
+      },
+
+      addCustomRoutineItem: (input) => {
+        const cleanLabel = input.label.trim();
+        const slug = cleanLabel
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 28);
+        const item: CustomRoutineItem = {
+          id: uid(),
+          key: `custom_${slug || "habito"}_${Math.random().toString(36).slice(2, 6)}`,
+          block: input.block,
+          label: cleanLabel,
+          description: (input.description ?? "").trim(),
+          shareWithPartner: Boolean(input.shareWithPartner),
+          active: true,
+        };
+        commit((prev) => ({
+          ...prev,
+          custom_routine_items: [...(prev.custom_routine_items ?? []), item],
+        }));
+        return item;
+      },
+
+      updateCustomRoutineItem: (id, patch) => {
+        commit((prev) => ({
+          ...prev,
+          custom_routine_items: (prev.custom_routine_items ?? []).map((item) =>
+            item.id === id ? { ...item, ...patch } : item
+          ),
+        }));
+      },
+
+      deleteCustomRoutineItem: (id) => {
+        commit((prev) => ({
+          ...prev,
+          custom_routine_items: (prev.custom_routine_items ?? []).filter(
+            (item) => item.id !== id
+          ),
         }));
       },
 
@@ -1050,8 +1108,10 @@ export function useData(): DataContextValue {
 export function useRoutineCompletion(date: string = todayISO()) {
   const { data } = useData();
   return useMemo(() => {
-    const day = data.routines.filter((r) => r.date === date);
-    const total = ROUTINE_ITEMS.length;
+    const allItems = allRoutineItemsFor(data.custom_routine_items);
+    const activeKeys = new Set(allItems.map((i) => i.key));
+    const day = data.routines.filter((r) => r.date === date && activeKeys.has(r.item_key));
+    const total = allItems.length;
     const done = day.filter((r) => r.status === "done" || r.status === "partial").length;
     const fullDone = day.filter((r) => r.status === "done").length;
     return {
@@ -1060,12 +1120,14 @@ export function useRoutineCompletion(date: string = todayISO()) {
       fullDone,
       percent: total ? Math.round((done / total) * 100) : 0,
     };
-  }, [data.routines, date]);
+  }, [data.routines, data.custom_routine_items, date]);
 }
 
 export function useStreak() {
   const { data } = useData();
   return useMemo(() => {
+    const allItems = allRoutineItemsFor(data.custom_routine_items);
+    const total = allItems.length;
     // Simple streak: consecutive days ending today with >= 80% done
     let streak = 0;
     const byDate = new Map<string, RoutineEntry[]>();
@@ -1079,7 +1141,7 @@ export function useStreak() {
       const iso = formatLocalDate(d);
       const list = byDate.get(iso) ?? [];
       const done = list.filter((r) => r.status === "done" || r.status === "partial").length;
-      const pct = ROUTINE_ITEMS.length ? done / ROUTINE_ITEMS.length : 0;
+      const pct = total ? done / total : 0;
       if (pct >= 0.8) {
         streak++;
         d.setDate(d.getDate() - 1);
@@ -1091,7 +1153,7 @@ export function useStreak() {
       }
     }
     return streak;
-  }, [data.routines]);
+  }, [data.routines, data.custom_routine_items]);
 }
 
 function formatLocalDate(d: Date): string {

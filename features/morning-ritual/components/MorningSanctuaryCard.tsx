@@ -43,6 +43,7 @@ export function MorningSanctuaryCard({
   date,
   entry,
   config,
+  defaultOpen = false,
   onSaveEntry,
   onUpdateConfig,
   onOpenAccompaniment,
@@ -50,11 +51,12 @@ export function MorningSanctuaryCard({
   date: string;
   entry: MorningRitualEntry | undefined;
   config: MorningRitualConfig;
+  defaultOpen?: boolean;
   onSaveEntry: (next: MorningRitualEntry) => void;
   onUpdateConfig: (patch: Partial<MorningRitualConfig>) => void;
   onOpenAccompaniment: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [readMode, setReadMode] = useState(false);
 
   const current = entry ?? createEmptyMorningRitual(date, config.default_mode);

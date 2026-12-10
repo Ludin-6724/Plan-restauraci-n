@@ -1,5 +1,9 @@
 import type { AppData, ItemStatus } from "./types";
-import { MORNING_PILLAR_KEYS, ROUTINE_ITEMS, type RoutineBlock } from "./seeds/content";
+import {
+  MORNING_PILLAR_KEYS,
+  allRoutineItemsFor,
+  type RoutineBlock,
+} from "./seeds/content";
 import { todayISO, toLocalISODate } from "./plan-calendar";
 import {
   evaluateMorningPillars,
@@ -149,7 +153,8 @@ export function applyRoutineSync(data: AppData, date: string = todayISO()): AppD
   const evidence = evidenceDoneKeys(data, date);
   const existing = new Set(data.routines.filter((r) => r.date === date).map((r) => r.item_key));
 
-  const missing = ROUTINE_ITEMS.filter((i) => !existing.has(i.key));
+  const allItems = allRoutineItemsFor(data.custom_routine_items);
+  const missing = allItems.filter((i) => !existing.has(i.key));
   let changed = missing.length > 0;
 
   let routines = data.routines;

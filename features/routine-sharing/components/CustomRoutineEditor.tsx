@@ -314,7 +314,7 @@ export function CustomRoutineEditor({
       ) : (
         <>
           <p className="text-xs text-subtle px-1">
-            Toca un hábito para marcar: pendiente → hecho → parcial → omitido. Tu acompañante verá los cambios en vivo.
+            Toca <strong>Marcar</strong> para registrar cada hábito en 1 toque. Tu acompañante verá tus avances en vivo y podrá darte OK ✓.
           </p>
           {BLOCK_ORDER.map((block: RoutineBlock) => {
             const blockItems = activeItems.filter((i) => i.block === block);
@@ -366,31 +366,51 @@ export function CustomRoutineEditor({
                       );
                     }
 
+                    const isDone = status === "done";
                     return (
                       <div key={item.id} className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void onCycleItem(selectedDate, item)}
-                          className={`check-row w-full text-left flex-1 ${
-                            status === "done" ? "done" : status === "partial" ? "partial" : ""
+                        <div
+                          className={`check-row w-full justify-between items-center gap-2 flex-1 ${
+                            isDone ? "done" : status === "partial" ? "partial" : ""
                           }`}
                         >
-                          <RoutineStatusIcon status={status} />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm text-ink font-medium flex items-center gap-2 flex-wrap">
-                              <span>{item.label}</span>
-                              {verifiedByPartner.has(item.item_key) && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary/20 text-primary-bright border border-primary/40">
-                                  <CheckCircle2 size={10} />
-                                  OK de {partnerName || "acompañante"}
-                                </span>
+                          <button
+                            type="button"
+                            onClick={() => void onCycleItem(selectedDate, item)}
+                            className="flex items-start gap-2.5 text-left flex-1 min-w-0"
+                          >
+                            <div className="mt-0.5">
+                              <RoutineStatusIcon status={status} />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-ink font-medium flex items-center gap-2 flex-wrap">
+                                <span>{item.label}</span>
+                                {verifiedByPartner.has(item.item_key) && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary/20 text-primary-bright border border-primary/40">
+                                    <CheckCircle2 size={10} />
+                                    OK de {partnerName || "acompañante"}
+                                  </span>
+                                )}
+                              </p>
+                              {item.description && (
+                                <p className="text-xs text-subtle">{item.description}</p>
                               )}
-                            </p>
-                            {item.description && (
-                              <p className="text-xs text-subtle">{item.description}</p>
-                            )}
-                          </div>
-                        </button>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void onCycleItem(selectedDate, item)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 shrink-0 ${
+                              isDone
+                                ? "border-primary-bright bg-primary/24 text-ink"
+                                : "border-primary/45 bg-primary/12 text-ink hover:bg-primary/22"
+                            }`}
+                          >
+                            <Check size={13} className={isDone ? "text-primary-bright" : ""} />
+                            <span>{isDone ? "Hecho" : "Marcar"}</span>
+                          </button>
+                        </div>
 
                         {manageMode && (
                           <div className="flex items-center gap-1 shrink-0">

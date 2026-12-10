@@ -65,6 +65,16 @@ export interface RoutineEntry {
   notes: string;
 }
 
+export interface CustomRoutineItem {
+  id: string;
+  key: string;
+  block: RoutineBlock;
+  label: string;
+  description: string;
+  shareWithPartner: boolean;
+  active: boolean;
+}
+
 export type MorningRitualMode = "full" | "minimum";
 
 export type MorningActionCategory = "salud" | "relaciones" | "carrera" | "otro";
@@ -323,4 +333,5 @@ export interface AppData {
   verse_marks: VerseMark[];
   morning_rituals?: MorningRitualEntry[];
   morning_ritual_config?: MorningRitualConfig;
+  custom_routine_items?: CustomRoutineItem[];
 }
