@@ -483,6 +483,7 @@ export function SharedRoutineWorkspace({ token }: { token: string }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <div className={mobileTab === "partner" ? "block" : "hidden lg:block"}>
           <PartnerRoutineViewer
+            myUserId={user.id}
             partnerName={shared.partnerName}
             partnerUserId={shared.partnerId}
             items={shared.partnerItems}
@@ -493,12 +494,16 @@ export function SharedRoutineWorkspace({ token }: { token: string }) {
             onSelectDate={setSelectedDate}
             interactions={shared.interactions}
             onInteract={shared.sendInteraction}
+            onToggleVerify={shared.toggleVerify}
           />
         </div>
 
         <div className={mobileTab === "mine" ? "block" : "hidden lg:block"}>
           <CustomRoutineEditor
             title={`Mi rutina (${shared.myName})`}
+            myUserId={user.id}
+            partnerName={shared.partnerName}
+            interactions={shared.interactions}
             items={shared.myItems}
             entries={shared.myEntries}
             week={shared.myStats.week}
@@ -510,6 +515,7 @@ export function SharedRoutineWorkspace({ token }: { token: string }) {
             onEditItem={shared.editMyItem}
             onDeleteItem={shared.removeMyItem}
             onApplyStarterTemplate={shared.applyStarterTemplate}
+            onApplyFivePillarsTemplate={shared.applyFivePillarsTemplate}
           />
         </div>
       </div>

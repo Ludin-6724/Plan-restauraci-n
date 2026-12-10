@@ -4,7 +4,7 @@ import { parseLocalDate, toLocalISODate } from "@/lib/plan-calendar";
 import { subDays } from "date-fns";
 
 export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
-export type InteractionKind = "comment" | "cheer" | "nudge";
+export type InteractionKind = "comment" | "cheer" | "nudge" | "verify";
 
 export interface RoutineInvitation {
   id: string;
@@ -46,6 +46,7 @@ export interface RoutineItemRecord {
   sort_order: number;
   is_active: boolean;
   is_custom: boolean;
+  share_with_partner?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -86,6 +87,34 @@ export interface StarterRoutineItem {
   label: string;
   description: string;
 }
+
+export const FIVE_PILLARS_ROUTINE_TEMPLATE: StarterRoutineItem[] = [
+  {
+    block: "manana",
+    label: "Pilar 1 · Despertar consciente (5 min)",
+    description: "Antes de levantarte: 3 preguntas clave para salir del piloto automático",
+  },
+  {
+    block: "manana",
+    label: "Pilar 2 · Programación de la gratitud (5 min)",
+    description: "3 gratitudes específicas (sin respuestas genéricas)",
+  },
+  {
+    block: "manana",
+    label: "Pilar 3 · Visualización de resultados (10 min)",
+    description: "Imaginar el día ideal involucrando todos los sentidos",
+  },
+  {
+    block: "manana",
+    label: "Pilar 4 · Compromiso de acción",
+    description: "3 acciones proactivas con especificidad y horario exacto",
+  },
+  {
+    block: "manana",
+    label: "Pilar 5 · Declaración de identidad (5 min)",
+    description: "Escribir o declarar en voz alta: «Hoy elijo ser…»",
+  },
+];
 
 export const STARTER_ROUTINE_TEMPLATE: StarterRoutineItem[] = [
   {

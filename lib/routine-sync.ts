@@ -1,6 +1,10 @@
 import type { AppData, ItemStatus } from "./types";
-import { ROUTINE_ITEMS, type RoutineBlock } from "./seeds/content";
+import { MORNING_PILLAR_KEYS, ROUTINE_ITEMS, type RoutineBlock } from "./seeds/content";
 import { todayISO, toLocalISODate } from "./plan-calendar";
+import {
+  evaluateMorningPillars,
+  isSanctuaryDone,
+} from "@/features/morning-ritual/progression";
 
 function hasText(s: string | undefined | null): boolean {
   return Boolean(s && s.trim().length > 0);
@@ -26,6 +30,12 @@ function isIEBook(title: string, author: string): boolean {
 
 /** Keys de rutina que se marcan solas con evidencia de otros módulos. */
 export const AUTO_ROUTINE_KEYS = new Set([
+  "pilar_despertar",
+  "pilar_gratitud",
+  "pilar_visualizacion",
+  "pilar_accion",
+  "pilar_identidad",
+  "santuario_nocturno",
   "palabra",
   "verdades",
   "verdades_noche",
@@ -111,6 +121,20 @@ export function evidenceDoneKeys(data: AppData, date: string): Set<string> {
   // Libro custom u otro: cuenta como lectura del día → al menos un check de lectura
   if (anyReading && !murphy && !ie) {
     done.add("murphy"); // “lectura hecha” en el slot de lectura principal
+  }
+
+  // Los 5 Pilares del Ritual Matutino + Santuario nocturno
+  const morningEntry = (data.morning_rituals ?? []).find((m) => m.date === date);
+  if (morningEntry) {
+    const evals = evaluateMorningPillars(morningEntry);
+    for (const key of MORNING_PILLAR_KEYS) {
+      if (evals[key].status === "done") {
+        done.add(key);
+      }
+    }
+    if (isSanctuaryDone(morningEntry)) {
+      done.add("santuario_nocturno");
+    }
   }
 
   return done;

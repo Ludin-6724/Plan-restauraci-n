@@ -164,6 +164,7 @@ export function OwnerAccompanimentView({
           </div>
 
           <PartnerRoutineViewer
+            myUserId={user.id}
             partnerName={shared.partnerName}
             partnerUserId={shared.partnerId}
             items={shared.partnerItems}
@@ -174,6 +175,7 @@ export function OwnerAccompanimentView({
             onSelectDate={setSelectedDate}
             interactions={shared.interactions}
             onInteract={shared.sendInteraction}
+            onToggleVerify={shared.toggleVerify}
           />
 
           <AccountabilityFeed

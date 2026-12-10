@@ -1,7 +1,13 @@
 "use client";
 
 import { todayISO } from "./plan-calendar";
-import type { AppData, Profile } from "./types";
+import type {
+  AppData,
+  MorningRitualConfig,
+  MorningRitualEntry,
+  MorningRitualMode,
+  Profile,
+} from "./types";
 import {
   applyPackToData,
   DEFAULT_PACK_ID,
@@ -55,6 +61,48 @@ export function defaultProfile(): Profile {
   };
 }
 
+export function defaultMorningRitualConfig(): MorningRitualConfig {
+  return {
+    default_mode: "full",
+    future_self_letter: "",
+    future_self_updated_at: null,
+    verbal_commitment_signed_at: null,
+    verbal_commitment_wake_time: "06:00",
+    family_agreement_done: false,
+  };
+}
+
+export function createEmptyMorningRitual(
+  date: string,
+  mode: MorningRitualMode = "full"
+): MorningRitualEntry {
+  return {
+    date,
+    mode,
+    p1_feeling: "",
+    p1_top3: "",
+    p1_person_type: "",
+    p2_gratitudes: ["", "", ""],
+    p3_scene: "",
+    p3_minutes_done: 0,
+    p3_completed: false,
+    p4_actions: [
+      { id: "act_1", category: "salud", action: "", time: "07:00", completed: false },
+      { id: "act_2", category: "carrera", action: "", time: "09:00", completed: false },
+      { id: "act_3", category: "relaciones", action: "", time: "19:00", completed: false },
+    ],
+    p5_declaration: "",
+    p5_declared_aloud: false,
+    sanctuary_checks: {
+      phone_away: false,
+      clean_space: false,
+      tools_ready: false,
+      plan_visible: false,
+    },
+    updated_at: new Date().toISOString(),
+  };
+}
+
 /**
  * Datos iniciales vacíos + pack por defecto (solo plantilla).
  * Siempre onboarding_done: false → el test de bienvenida se muestra.
@@ -91,6 +139,8 @@ export function createInitialData(packId: ContentPackId = DEFAULT_PACK_ID): AppD
     phase_milestones: [],
     study_notes: [],
     verse_marks: [],
+    morning_rituals: [],
+    morning_ritual_config: defaultMorningRitualConfig(),
   };
   return applyPackToData(empty, packId);
 }
@@ -134,6 +184,13 @@ export function migrateData(raw: AppData): AppData {
   if (typeof data.profile.settings.focus_note !== "string") {
     data.profile.settings.focus_note = "";
   }
+  if (!Array.isArray(data.morning_rituals)) {
+    data.morning_rituals = [];
+  }
+  data.morning_ritual_config = {
+    ...defaultMorningRitualConfig(),
+    ...(raw.morning_ritual_config ?? {}),
+  };
   // Sección Pastorado eliminada: no persistir en nuevos guardados
   delete (data as { pastoring?: unknown }).pastoring;
   if (Array.isArray(data.phase_milestones)) {

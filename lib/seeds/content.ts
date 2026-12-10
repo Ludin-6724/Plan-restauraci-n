@@ -51,23 +51,79 @@ export interface RoutineItemDef {
   block: RoutineBlock;
   label: string;
   description?: string;
+  /** Si es true, este ítem se expone al acompañante en /acompanar/[token] vía RLS. */
+  shareWithPartner?: boolean;
 }
 
+export const MORNING_PILLAR_KEYS = [
+  "pilar_despertar",
+  "pilar_gratitud",
+  "pilar_visualizacion",
+  "pilar_accion",
+  "pilar_identidad",
+] as const;
+
+export type MorningPillarKey = (typeof MORNING_PILLAR_KEYS)[number];
+
 export const ROUTINE_ITEMS: RoutineItemDef[] = [
-  { key: "agua_luz", block: "manana", label: "Agua + luz", description: "Beber agua y abrir cortina o salir 2 min" },
-  { key: "oracion", block: "manana", label: "Oración breve y honesta", description: "10–15 min de conversación con Dios" },
-  { key: "palabra", block: "manana", label: "Palabra", description: "Lectura del pasaje del día" },
-  { key: "verdades", block: "manana", label: "Verdades / confesiones", description: "Repetir verdades activas" },
-  { key: "cuerpo_am", block: "manana", label: "Cuerpo (estirar / caminar)", description: "10–20 min" },
-  { key: "proposito_trabajo", block: "proposito", label: "Bloque de propósito", description: "Software, trading o descanso según el día" },
-  { key: "murphy", block: "tarde", label: "Lectura: Mente subconsciente", description: "20–30 min" },
-  { key: "ie", block: "tarde", label: "Lectura: Inteligencia emocional", description: "15–25 min (días alternos OK)" },
-  { key: "diario", block: "tarde", label: "Diario de 3 líneas", description: "Gracias / verdad / mañana haré" },
-  { key: "revision", block: "noche", label: "Revisión del día sin juicios" },
-  { key: "arrepentimiento", block: "noche", label: "Arrepentimiento concreto (si aplica)" },
-  { key: "verdades_noche", block: "noche", label: "Verdades de la noche" },
-  { key: "oracion_sueno", block: "noche", label: "Oración de entrega del sueño" },
-  { key: "higiene_sueno", block: "noche", label: "Higiene de sueño", description: "Celular fuera; horario estable" },
+  // Los 5 Pilares del Ritual Matutino (compartibles con el acompañante)
+  {
+    key: "pilar_despertar",
+    block: "manana",
+    label: "Pilar 1 · Despertar consciente (5 min)",
+    description: "Antes de levantarte: 3 preguntas para salir del piloto automático",
+    shareWithPartner: true,
+  },
+  {
+    key: "pilar_gratitud",
+    block: "manana",
+    label: "Pilar 2 · Programación de la gratitud (5 min)",
+    description: "3 gratitudes específicas (sin respuestas genéricas)",
+    shareWithPartner: true,
+  },
+  {
+    key: "pilar_visualizacion",
+    block: "manana",
+    label: "Pilar 3 · Visualización de resultados (10 min)",
+    description: "Imaginar el día ideal involucrando todos los sentidos",
+    shareWithPartner: true,
+  },
+  {
+    key: "pilar_accion",
+    block: "manana",
+    label: "Pilar 4 · Compromiso de acción",
+    description: "3 acciones proactivas con especificidad y horario exacto",
+    shareWithPartner: true,
+  },
+  {
+    key: "pilar_identidad",
+    block: "manana",
+    label: "Pilar 5 · Declaración de identidad (5 min)",
+    description: "Escribir o declarar en voz alta: «Hoy elijo ser…»",
+    shareWithPartner: true,
+  },
+  // Anclas de Bosque (privadas, no se muestran al acompañante)
+  { key: "agua_luz", block: "manana", label: "Agua + luz", description: "Beber agua y abrir cortina o salir 2 min", shareWithPartner: false },
+  { key: "oracion", block: "manana", label: "Oración breve y honesta", description: "10–15 min de conversación con Dios", shareWithPartner: false },
+  { key: "palabra", block: "manana", label: "Palabra", description: "Lectura del pasaje del día", shareWithPartner: false },
+  { key: "verdades", block: "manana", label: "Verdades / confesiones", description: "Repetir verdades activas", shareWithPartner: false },
+  { key: "cuerpo_am", block: "manana", label: "Cuerpo (estirar / caminar)", description: "10–20 min", shareWithPartner: false },
+  { key: "proposito_trabajo", block: "proposito", label: "Bloque de propósito", description: "Software, trading o descanso según el día", shareWithPartner: false },
+  { key: "murphy", block: "tarde", label: "Lectura: Mente subconsciente", description: "20–30 min", shareWithPartner: false },
+  { key: "ie", block: "tarde", label: "Lectura: Inteligencia emocional", description: "15–25 min (días alternos OK)", shareWithPartner: false },
+  { key: "diario", block: "tarde", label: "Diario de 3 líneas", description: "Gracias / verdad / mañana haré", shareWithPartner: false },
+  { key: "revision", block: "noche", label: "Revisión del día sin juicios", shareWithPartner: false },
+  { key: "arrepentimiento", block: "noche", label: "Arrepentimiento concreto (si aplica)", shareWithPartner: false },
+  { key: "verdades_noche", block: "noche", label: "Verdades de la noche", shareWithPartner: false },
+  { key: "oracion_sueno", block: "noche", label: "Oración de entrega del sueño", shareWithPartner: false },
+  { key: "higiene_sueno", block: "noche", label: "Higiene de sueño", description: "Celular fuera; horario estable", shareWithPartner: false },
+  {
+    key: "santuario_nocturno",
+    block: "noche",
+    label: "Preparación nocturna (Santuario matutino)",
+    description: "Teléfono en modo avión/otra habitación, espacio limpio, cuaderno, agua y plan listo",
+    shareWithPartner: false,
+  },
 ];
 
 export const BLOCK_ORDER: RoutineBlock[] = ["manana", "proposito", "tarde", "noche"];

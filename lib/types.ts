@@ -65,6 +65,58 @@ export interface RoutineEntry {
   notes: string;
 }
 
+export type MorningRitualMode = "full" | "minimum";
+
+export type MorningActionCategory = "salud" | "relaciones" | "carrera" | "otro";
+
+export interface MorningActionCommitment {
+  id: string;
+  category: MorningActionCategory;
+  action: string;
+  /** Hora exacta (HH:MM) para el compromiso proactivo */
+  time: string;
+  completed: boolean;
+}
+
+export interface MorningSanctuaryChecks {
+  phone_away: boolean;
+  clean_space: boolean;
+  tools_ready: boolean;
+  plan_visible: boolean;
+}
+
+export interface MorningRitualEntry {
+  date: string;
+  mode: MorningRitualMode;
+  // Pilar 1: Despertar consciente (5 min)
+  p1_feeling: string;
+  p1_top3: string;
+  p1_person_type: string;
+  // Pilar 2: Programación de la gratitud (5 min)
+  p2_gratitudes: [string, string, string];
+  // Pilar 3: Visualización de resultados (10 min)
+  p3_scene: string;
+  p3_minutes_done: number;
+  p3_completed: boolean;
+  // Pilar 4: Compromiso de acción
+  p4_actions: MorningActionCommitment[];
+  // Pilar 5: Declaración de identidad (5 min)
+  p5_declaration: string;
+  p5_declared_aloud: boolean;
+  // Preparación nocturna ("Santuario matutino")
+  sanctuary_checks: MorningSanctuaryChecks;
+  updated_at: string;
+}
+
+export interface MorningRitualConfig {
+  default_mode: MorningRitualMode;
+  future_self_letter: string;
+  future_self_updated_at: string | null;
+  verbal_commitment_signed_at: string | null;
+  verbal_commitment_wake_time: string;
+  family_agreement_done: boolean;
+}
+
 export interface TruthSession {
   id: string;
   date: string;
@@ -269,4 +321,6 @@ export interface AppData {
   phase_milestones: PhaseMilestone[];
   study_notes: StudyNote[];
   verse_marks: VerseMark[];
+  morning_rituals?: MorningRitualEntry[];
+  morning_ritual_config?: MorningRitualConfig;
 }

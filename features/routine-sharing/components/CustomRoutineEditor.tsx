@@ -4,12 +4,20 @@ import { useMemo, useState } from "react";
 import { BLOCK_ORDER, BLOCK_TITLES, type RoutineBlock } from "@/lib/seeds/content";
 import { formatDisplayDate } from "@/lib/plan-calendar";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
-import { Pencil, Plus, Sparkles, Trash2, Check, X } from "lucide-react";
-import type { DailyRoutineRecord, DaySummary, RoutineItemRecord } from "../types";
+import { CheckCircle2, Pencil, Plus, Sparkles, Sunrise, Trash2, Check, X } from "lucide-react";
+import type {
+  DailyRoutineRecord,
+  DaySummary,
+  RoutineInteraction,
+  RoutineItemRecord,
+} from "../types";
 import { RoutineStatusIcon, SevenDayStrip } from "./RoutineStatusBadge";
 
 export function CustomRoutineEditor({
   title = "Mi rutina del día",
+  myUserId,
+  partnerName,
+  interactions = [],
   items,
   entries,
   week,
@@ -21,8 +29,12 @@ export function CustomRoutineEditor({
   onEditItem,
   onDeleteItem,
   onApplyStarterTemplate,
+  onApplyFivePillarsTemplate,
 }: {
   title?: string;
+  myUserId?: string;
+  partnerName?: string;
+  interactions?: RoutineInteraction[];
   items: RoutineItemRecord[];
   entries: DailyRoutineRecord[];
   week: DaySummary[];
@@ -37,6 +49,7 @@ export function CustomRoutineEditor({
   ) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
   onApplyStarterTemplate: () => Promise<void>;
+  onApplyFivePillarsTemplate?: () => Promise<void>;
 }) {
   const [manageMode, setManageMode] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -88,11 +101,31 @@ export function CustomRoutineEditor({
     }
   };
 
-  const handleSeed = async () => {
+  const verifiedByPartner = useMemo(() => {
+    const set = new Set<string>();
+    if (!myUserId) return set;
+    interactions.forEach((int) => {
+      if (
+        int.kind === "verify" &&
+        int.target_user_id === myUserId &&
+        int.author_id !== myUserId &&
+        int.date === selectedDate
+      ) {
+        set.add(int.item_key ?? "__day__");
+      }
+    });
+    return set;
+  }, [interactions, myUserId, selectedDate]);
+
+  const handleSeed = async (kind: "five_pillars" | "general") => {
     setBusy(true);
     setErr(null);
     try {
-      await onApplyStarterTemplate();
+      if (kind === "five_pillars" && onApplyFivePillarsTemplate) {
+        await onApplyFivePillarsTemplate();
+      } else {
+        await onApplyStarterTemplate();
+      }
     } catch (error) {
       setErr(error instanceof Error ? error.message : "No se pudo crear la plantilla.");
     } finally {
@@ -128,7 +161,15 @@ export function CustomRoutineEditor({
             <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold">
               Tu espacio interactivo
             </p>
-            <h2 className="text-lg font-semibold text-ink mt-0.5">{title}</h2>
+            <h2 className="text-lg font-semibold text-ink mt-0.5 flex items-center gap-2 flex-wrap">
+              <span>{title}</span>
+              {verifiedByPartner.has("__day__") && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-primary/20 text-primary-bright border border-primary/40">
+                  <CheckCircle2 size={12} />
+                  OK de {partnerName || "tu acompañante"}
+                </span>
+              )}
+            </h2>
             <p className="text-xs text-subtle capitalize">{formatDisplayDate(selectedDate)}</p>
           </div>
           <div className="text-right">
@@ -248,9 +289,23 @@ export function CustomRoutineEditor({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <PrimaryButton disabled={busy} onClick={() => void handleSeed()} className="text-xs !py-2.5">
-              {busy ? "Creando…" : "Usar plantilla base (6 hábitos)"}
-            </PrimaryButton>
+            {onApplyFivePillarsTemplate && (
+              <PrimaryButton
+                disabled={busy}
+                onClick={() => void handleSeed("five_pillars")}
+                className="text-xs !py-2.5 inline-flex items-center gap-1.5"
+              >
+                <Sunrise size={14} />
+                {busy ? "Creando…" : "Usar los 5 Pilares del Ritual Matutino"}
+              </PrimaryButton>
+            )}
+            <SecondaryButton
+              disabled={busy}
+              onClick={() => void handleSeed("general")}
+              className="text-xs !py-2.5"
+            >
+              Plantilla general (6 hábitos)
+            </SecondaryButton>
             <SecondaryButton onClick={() => setShowAddForm(true)} className="text-xs !py-2.5">
               Crear desde cero
             </SecondaryButton>
@@ -322,7 +377,15 @@ export function CustomRoutineEditor({
                         >
                           <RoutineStatusIcon status={status} />
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-ink font-medium">{item.label}</p>
+                            <p className="text-sm text-ink font-medium flex items-center gap-2 flex-wrap">
+                              <span>{item.label}</span>
+                              {verifiedByPartner.has(item.item_key) && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary/20 text-primary-bright border border-primary/40">
+                                  <CheckCircle2 size={10} />
+                                  OK de {partnerName || "acompañante"}
+                                </span>
+                              )}
+                            </p>
                             {item.description && (
                               <p className="text-xs text-subtle">{item.description}</p>
                             )}

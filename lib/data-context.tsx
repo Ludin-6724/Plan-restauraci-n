@@ -20,6 +20,8 @@ import type {
   HolinessLog,
   ItemStatus,
   JournalEntry,
+  MorningRitualConfig,
+  MorningRitualEntry,
   PanicEpisode,
   Profile,
   ReadingLog,
@@ -54,6 +56,8 @@ interface DataContextValue {
   updateSettings: (patch: Partial<Profile["settings"]>) => void;
   setRoutineStatus: (date: string, itemKey: string, status: ItemStatus, notes?: string) => void;
   ensureDayRoutines: (date: string) => void;
+  saveMorningRitual: (entry: MorningRitualEntry) => void;
+  updateMorningRitualConfig: (patch: Partial<MorningRitualConfig>) => void;
   toggleTruthActive: (id: string) => void;
   addCustomTruth: (text: string, block: Truth["block"]) => void;
   updateTruth: (id: string, text: string) => void;
@@ -112,6 +116,7 @@ const DataContext = createContext<DataContextValue | null>(null);
 /** Colecciones que applyDerivedSync lee: si ninguna cambió de referencia, se omite. */
 const DERIVED_INPUT_KEYS = [
   "routines",
+  "morning_rituals",
   "weekly_board",
   "phase_milestones",
   "scripture_logs",
@@ -436,6 +441,38 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           };
           return { ...prev, routines };
         });
+      },
+
+      saveMorningRitual: (entry) => {
+        commit((prev) => {
+          const list = prev.morning_rituals ?? [];
+          const stamped: MorningRitualEntry = {
+            ...entry,
+            updated_at: new Date().toISOString(),
+          };
+          const idx = list.findIndex((m) => m.date === entry.date);
+          const nextList =
+            idx === -1
+              ? [stamped, ...list]
+              : list.map((m, i) => (i === idx ? stamped : m));
+          return { ...prev, morning_rituals: nextList };
+        });
+      },
+
+      updateMorningRitualConfig: (patch) => {
+        commit((prev) => ({
+          ...prev,
+          morning_ritual_config: {
+            default_mode: "full",
+            future_self_letter: "",
+            future_self_updated_at: null,
+            verbal_commitment_signed_at: null,
+            verbal_commitment_wake_time: "06:00",
+            family_agreement_done: false,
+            ...(prev.morning_ritual_config ?? {}),
+            ...patch,
+          },
+        }));
       },
 
       toggleTruthActive: (id) => {

@@ -145,6 +145,9 @@ export function AccountabilityFeed({
                     {item.kind === "cheer" && (
                       <span className="tag tag--accent !text-[9px] !py-0">Ánimo</span>
                     )}
+                    {item.kind === "verify" && (
+                      <span className="tag tag--accent !text-[9px] !py-0">OK ✓</span>
+                    )}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span>{timeStr}</span>

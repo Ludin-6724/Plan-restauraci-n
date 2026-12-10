@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { BLOCK_ORDER, BLOCK_TITLES, type RoutineBlock } from "@/lib/seeds/content";
 import { formatDisplayDate, todayISO } from "@/lib/plan-calendar";
 import { GlassCard } from "@/components/ui/Glass";
-import { Bell, Sparkles } from "lucide-react";
+import { Bell, CheckCircle2, Sparkles } from "lucide-react";
 import {
   CHEER_PRESETS,
   type DailyRoutineRecord,
@@ -16,6 +16,7 @@ import {
 import { RoutineStatusIcon, SevenDayStrip, statusLabelEs } from "./RoutineStatusBadge";
 
 export function PartnerRoutineViewer({
+  myUserId,
   partnerName,
   partnerUserId,
   items,
@@ -26,7 +27,9 @@ export function PartnerRoutineViewer({
   onSelectDate,
   interactions,
   onInteract,
+  onToggleVerify,
 }: {
+  myUserId: string;
   partnerName: string;
   partnerUserId: string | null;
   items: RoutineItemRecord[];
@@ -43,6 +46,12 @@ export function PartnerRoutineViewer({
     body?: string;
     emoji?: string;
     itemKey?: string | null;
+  }) => Promise<void>;
+  onToggleVerify: (params: {
+    targetUserId: string;
+    date: string;
+    itemKey?: string | null;
+    itemLabel?: string;
   }) => Promise<void>;
 }) {
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -85,6 +94,51 @@ export function PartnerRoutineViewer({
     });
     return set;
   }, [interactions, selectedDate, partnerUserId]);
+
+  const verifiedKeysByMe = useMemo(() => {
+    const set = new Set<string>();
+    interactions.forEach((int) => {
+      if (
+        int.kind === "verify" &&
+        int.author_id === myUserId &&
+        int.date === selectedDate &&
+        int.target_user_id === partnerUserId
+      ) {
+        set.add(int.item_key ?? "__day__");
+      }
+    });
+    return set;
+  }, [interactions, myUserId, selectedDate, partnerUserId]);
+
+  const dayVerifiedByMe = verifiedKeysByMe.has("__day__");
+
+  const handleToggleOk = async (itemKey: string | null, itemLabel?: string) => {
+    if (!partnerUserId) return;
+    const key = `ok-${itemKey ?? "day"}`;
+    setBusyKey(key);
+    setFeedbackMsg(null);
+    try {
+      const wasVerified = verifiedKeysByMe.has(itemKey ?? "__day__");
+      await onToggleVerify({
+        targetUserId: partnerUserId,
+        date: selectedDate,
+        itemKey,
+        itemLabel,
+      });
+      setFeedbackMsg(
+        wasVerified
+          ? "Visto bueno retirado."
+          : itemLabel
+            ? `✓ OK registrado en «${itemLabel}».`
+            : `✓ OK registrado para el día de ${partnerName}.`
+      );
+      setTimeout(() => setFeedbackMsg(null), 2500);
+    } catch (e) {
+      setFeedbackMsg(e instanceof Error ? e.message : "No se pudo actualizar el OK.");
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const sendQuick = async (
     key: string,
@@ -152,8 +206,25 @@ export function PartnerRoutineViewer({
         />
 
         {partnerUserId && (
-          <div className="pt-2 border-t border-line space-y-2">
-            <p className="text-[11px] text-subtle">Enviar ánimo rápido:</p>
+          <div className="pt-2 border-t border-line space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] text-subtle">
+                Revisa su avance y dale visto bueno (OK) o ánimo rápido:
+              </p>
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => void handleToggleOk(null)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition active:scale-95 ${
+                  dayVerifiedByMe
+                    ? "border-primary-bright bg-primary/24 text-ink"
+                    : "border-primary/40 bg-primary/12 text-ink hover:bg-primary/20"
+                }`}
+              >
+                <CheckCircle2 size={14} className="text-primary-bright" />
+                {dayVerifiedByMe ? "✓ OK dado al día" : "Dar OK al día ✓"}
+              </button>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {CHEER_PRESETS.map((preset) => (
                 <button
@@ -202,6 +273,7 @@ export function PartnerRoutineViewer({
                 {blockItems.map((item) => {
                   const status = byKey.get(item.item_key)?.status ?? "pending";
                   const alreadyNudged = nudgedKeysToday.has(item.item_key);
+                  const isOk = verifiedKeysByMe.has(item.item_key);
                   return (
                     <div
                       key={item.id}
@@ -223,10 +295,34 @@ export function PartnerRoutineViewer({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                         <span className="text-[10px] uppercase tracking-wide text-subtle hidden sm:inline">
                           {statusLabelEs(status)}
                         </span>
+
+                        {partnerUserId && (
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => void handleToggleOk(item.item_key, item.label)}
+                            title={
+                              isOk
+                                ? `Quitar OK en "${item.label}"`
+                                : `Dar visto bueno (OK) en "${item.label}"`
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition active:scale-95 ${
+                              isOk
+                                ? "border-primary-bright bg-primary/24 text-ink"
+                                : "border-line bg-surface-raised hover:border-primary-bright text-muted hover:text-ink"
+                            }`}
+                          >
+                            <CheckCircle2
+                              size={12}
+                              className={isOk ? "text-primary-bright" : ""}
+                            />
+                            <span>{isOk ? "OK ✓" : "Dar OK"}</span>
+                          </button>
+                        )}
 
                         {partnerUserId && status === "done" && (
                           <button

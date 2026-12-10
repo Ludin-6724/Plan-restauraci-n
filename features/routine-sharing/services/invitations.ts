@@ -93,12 +93,13 @@ export async function backfillOwnerRoutineData(ownerId: string, ownerName?: stri
     sort_order: idx + 1,
     is_active: true,
     is_custom: false,
+    share_with_partner: Boolean(item.shareWithPartner),
     updated_at: nowIso,
   }));
 
   await admin
     .from("routine_items")
-    .upsert(seedItems, { onConflict: "user_id,item_key", ignoreDuplicates: true });
+    .upsert(seedItems, { onConflict: "user_id,item_key" });
 
   const { data: snap } = await admin
     .from("app_snapshots")

@@ -6,6 +6,7 @@ import type { ItemStatus } from "@/lib/types";
 import { subDays } from "date-fns";
 import { parseLocalDate, todayISO, toLocalISODate } from "@/lib/plan-calendar";
 import {
+  FIVE_PILLARS_ROUTINE_TEMPLATE,
   STARTER_ROUTINE_TEMPLATE,
   slugifyItemKey,
   type DailyRoutineRecord,
@@ -140,6 +141,7 @@ export async function createCustomRoutineItem(params: {
       sort_order: params.sortOrder ?? 100,
       is_active: true,
       is_custom: true,
+      share_with_partner: true,
       updated_at: new Date().toISOString(),
     })
     .select("*")
@@ -151,20 +153,30 @@ export async function createCustomRoutineItem(params: {
   return data as RoutineItemRecord;
 }
 
-export async function seedStarterRoutineForUser(userId: string): Promise<RoutineItemRecord[]> {
+export async function seedRoutineTemplateForUser(
+  userId: string,
+  template: "five_pillars" | "general"
+): Promise<RoutineItemRecord[]> {
   const sb = tryCreateClient();
   if (!sb) throw new Error("Supabase no configurado");
 
   const nowIso = new Date().toISOString();
-  const rows = STARTER_ROUTINE_TEMPLATE.map((item, idx) => ({
+  const source =
+    template === "five_pillars"
+      ? FIVE_PILLARS_ROUTINE_TEMPLATE
+      : STARTER_ROUTINE_TEMPLATE;
+  const prefix = template === "five_pillars" ? "pilar_partner" : "starter";
+
+  const rows = source.map((item, idx) => ({
     user_id: userId,
-    item_key: `starter_${idx + 1}`,
+    item_key: `${prefix}_${idx + 1}`,
     block: item.block,
     label: item.label,
     description: item.description,
     sort_order: idx + 1,
     is_active: true,
     is_custom: true,
+    share_with_partner: true,
     updated_at: nowIso,
   }));
 
@@ -175,6 +187,98 @@ export async function seedStarterRoutineForUser(userId: string): Promise<Routine
 
   if (error) throw new Error(error.message);
   return (data ?? []) as RoutineItemRecord[];
+}
+
+export async function seedStarterRoutineForUser(userId: string): Promise<RoutineItemRecord[]> {
+  return seedRoutineTemplateForUser(userId, "general");
+}
+
+export interface IncomingVerificationSummary {
+  byItemKey: Record<string, string[]>;
+  dayVerifiers: string[];
+}
+
+/**
+ * Loads partner OK verifications received by `userId` for a specific date
+ * across all active partnerships (used to show live "✓ OK" badges on /rutina).
+ */
+export async function fetchIncomingVerificationsForDate(
+  userId: string,
+  date: string
+): Promise<IncomingVerificationSummary> {
+  const sb = tryCreateClient();
+  if (!sb) return { byItemKey: {}, dayVerifiers: [] };
+
+  const [invRes, verRes] = await Promise.all([
+    sb
+      .from("routine_invitations")
+      .select("id, owner_id, owner_display_name, invitee_user_id, invitee_display_name, invitee_email")
+      .eq("status", "accepted")
+      .is("revoked_at", null),
+    sb
+      .from("routine_interactions")
+      .select("author_id, item_key, partnership_id")
+      .eq("target_user_id", userId)
+      .eq("date", date)
+      .eq("kind", "verify"),
+  ]);
+
+  const nameByAuthor = new Map<string, string>();
+  for (const inv of invRes.data ?? []) {
+    if (inv.owner_id === userId && inv.invitee_user_id) {
+      nameByAuthor.set(
+        inv.invitee_user_id,
+        inv.invitee_display_name || inv.invitee_email?.split("@")[0] || "Acompañante"
+      );
+    } else if (inv.invitee_user_id === userId) {
+      nameByAuthor.set(inv.owner_id, inv.owner_display_name || "Acompañante");
+    }
+  }
+
+  const byItemKey: Record<string, string[]> = {};
+  const dayVerifiersSet = new Set<string>();
+
+  for (const row of verRes.data ?? []) {
+    if (row.author_id === userId) continue;
+    const label = nameByAuthor.get(row.author_id) || "Acompañante";
+    if (!row.item_key) {
+      dayVerifiersSet.add(label);
+    } else {
+      const list = byItemKey[row.item_key] ?? [];
+      if (!list.includes(label)) list.push(label);
+      byItemKey[row.item_key] = list;
+    }
+  }
+
+  return {
+    byItemKey,
+    dayVerifiers: [...dayVerifiersSet],
+  };
+}
+
+export function subscribeIncomingVerifications(
+  userId: string,
+  onChange: () => void
+): () => void {
+  const sb = tryCreateClient();
+  if (!sb) return () => {};
+  const channel = sb
+    .channel(`verifications:${userId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "routine_interactions",
+        filter: `target_user_id=eq.${userId}`,
+      },
+      onChange
+    )
+    .subscribe();
+
+  return () => {
+    void sb.removeChannel(channel);
+  };
 }
 
 export async function updateCustomRoutineItem(params: {

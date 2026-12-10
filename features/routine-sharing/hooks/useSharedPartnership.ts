@@ -19,7 +19,7 @@ import {
   createRoutineInteraction,
   deleteRoutineInteraction,
   fetchPartnershipSnapshot,
-  seedStarterRoutineForUser,
+  seedRoutineTemplateForUser,
   subscribePartnershipRealtime,
   updateCustomRoutineItem,
   upsertOwnRoutineStatus,
@@ -208,15 +208,28 @@ export function useSharedPartnership(
     setMyItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
-  const applyStarterTemplate = useCallback(async () => {
-    if (!myUserId) return;
-    const seeded = await seedStarterRoutineForUser(myUserId);
-    setMyItems((prev) => {
-      const byKey = new Map(prev.map((i) => [i.item_key, i]));
-      seeded.forEach((s) => byKey.set(s.item_key, s));
-      return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
-    });
-  }, [myUserId]);
+  const applyTemplate = useCallback(
+    async (template: "five_pillars" | "general") => {
+      if (!myUserId) return;
+      const seeded = await seedRoutineTemplateForUser(myUserId, template);
+      setMyItems((prev) => {
+        const byKey = new Map(prev.map((i) => [i.item_key, i]));
+        seeded.forEach((s) => byKey.set(s.item_key, s));
+        return [...byKey.values()].sort((a, b) => a.sort_order - b.sort_order);
+      });
+    },
+    [myUserId]
+  );
+
+  const applyStarterTemplate = useCallback(
+    () => applyTemplate("general"),
+    [applyTemplate]
+  );
+
+  const applyFivePillarsTemplate = useCallback(
+    () => applyTemplate("five_pillars"),
+    [applyTemplate]
+  );
 
   const sendInteraction = useCallback(
     async (params: {
@@ -264,6 +277,49 @@ export function useSharedPartnership(
     setInteractions((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
+  const toggleVerify = useCallback(
+    async (params: {
+      targetUserId: string;
+      date: string;
+      itemKey?: string | null;
+      itemLabel?: string;
+    }) => {
+      if (!partnership || !myUserId) return;
+      const keyNorm = params.itemKey ?? null;
+      const existing = interactions.find(
+        (i) =>
+          i.kind === "verify" &&
+          i.author_id === myUserId &&
+          i.target_user_id === params.targetUserId &&
+          i.date === params.date &&
+          (i.item_key ?? null) === keyNorm
+      );
+
+      if (existing) {
+        await deleteRoutineInteraction(existing.id);
+        setInteractions((prev) => prev.filter((i) => i.id !== existing.id));
+        return;
+      }
+
+      const body = params.itemLabel
+        ? `OK verificado en «${params.itemLabel}»`
+        : "OK verificado en la rutina del día";
+
+      const created = await createRoutineInteraction({
+        partnershipId: partnership.id,
+        authorId: myUserId,
+        targetUserId: params.targetUserId,
+        date: params.date,
+        itemKey: keyNorm,
+        kind: "verify",
+        emoji: "✅",
+        body,
+      });
+      setInteractions((prev) => [created, ...prev]);
+    },
+    [partnership, myUserId, interactions]
+  );
+
   return {
     loading,
     error,
@@ -283,7 +339,9 @@ export function useSharedPartnership(
     editMyItem,
     removeMyItem,
     applyStarterTemplate,
+    applyFivePillarsTemplate,
     sendInteraction,
+    toggleVerify,
     removeInteraction,
   };
 }

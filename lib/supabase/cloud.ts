@@ -370,6 +370,7 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     sort_order: idx + 1,
     is_active: true,
     is_custom: false,
+    share_with_partner: Boolean(item.shareWithPartner),
     updated_at: nowIso,
   }));
 

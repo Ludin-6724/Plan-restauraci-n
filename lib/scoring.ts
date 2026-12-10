@@ -19,7 +19,10 @@ export function computeDailyScore(data: AppData, date: string, prevScore?: numbe
   const breakdown: Record<string, number> = {};
 
   // Rutina
-  const dayRoutines = data.routines.filter((r) => r.date === date);
+  const activeKeySet = new Set(ROUTINE_ITEMS.map((i) => i.key));
+  const dayRoutines = data.routines.filter(
+    (r) => r.date === date && activeKeySet.has(r.item_key)
+  );
   const doneCount = dayRoutines.filter((r) => r.status === "done" || r.status === "partial").length;
   const totalItems = ROUTINE_ITEMS.length;
   const rutinaRatio = totalItems ? doneCount / totalItems : 0;
