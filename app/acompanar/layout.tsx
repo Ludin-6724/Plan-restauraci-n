@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useData } from "@/lib/data-context";
 import { signOut } from "@/lib/supabase/auth";
 import { LogOut, TreePine } from "lucide-react";
+import { NotificationBell } from "@/features/notifications/components/NotificationBell";
 
 /**
  * Isolated layout for routine-sharing guests (/acompanar and /acompanar/[token]).
@@ -31,6 +32,7 @@ export default function AcompanarLayout({
               <span className="text-xs text-subtle truncate hidden sm:inline max-w-[200px]">
                 {user.email}
               </span>
+              <NotificationBell scope="guest" />
               <button
                 type="button"
                 onClick={async () => {

@@ -576,6 +576,12 @@ function RutinaPageContent() {
   );
 }
 
+function RutinaPageRouter() {
+  const searchParams = useSearchParams();
+  const routeKey = `${searchParams.get("tab") ?? ""}:${searchParams.get("pilar") ?? ""}`;
+  return <RutinaPageContent key={routeKey} />;
+}
+
 export default function RutinaPage() {
   return (
     <Suspense
@@ -583,7 +589,7 @@ export default function RutinaPage() {
         <div className="py-12 text-center text-sm text-muted">Cargando tu rutina…</div>
       }
     >
-      <RutinaPageContent />
+      <RutinaPageRouter />
     </Suspense>
   );
 }

@@ -8,6 +8,7 @@ import { AppNav } from "@/components/nav/AppNav";
 import { ForestAudio } from "@/components/forest/ForestAudio";
 import { LoginScreen } from "@/components/auth/LoginScreen";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { NotificationBell } from "@/features/notifications/components/NotificationBell";
 
 function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
   const searchParams = useSearchParams();
@@ -60,13 +61,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ForestAudio />
       <main className="main-pad relative z-20">
         <div className={`content-center${wide ? " content-center--wide" : ""}`}>
-          <div className="flex justify-end mb-2">
+          <div className="flex items-center justify-end gap-2.5 mb-2">
             <span className="text-[10px] text-subtle uppercase tracking-wide">
               {cloudStatus === "syncing" && "Sincronizando…"}
               {cloudStatus === "saved" && "En la nube"}
               {cloudStatus === "error" && "Error de nube"}
               {cloudStatus === "offline" && "Local"}
             </span>
+            <NotificationBell scope="app" />
           </div>
           <div>{children}</div>
         </div>
