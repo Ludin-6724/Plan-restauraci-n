@@ -181,6 +181,8 @@ export interface MorningProgressionStats {
   currentStage: MorningMilestoneDef;
   nextMilestone: MorningMilestoneDef | null;
   evolutionUnlocked: boolean;
+  /** True when the user has prior history, had 0 pillars yesterday, and today is still < 5 */
+  missedYesterday: boolean;
 }
 
 /**
@@ -255,6 +257,14 @@ export function computeMorningProgression(
     nextMilestone = MORNING_MILESTONES[1];
   }
 
+  const yesterdayIso = toLocalISODate(subDays(base, 1));
+  const hadPriorActivityBeforeYesterday = [...countByDate.entries()].some(
+    ([d, set]) => d < yesterdayIso && set.size > 0
+  );
+  const yesterdayCount = countByDate.get(yesterdayIso)?.size ?? 0;
+  const missedYesterday =
+    hadPriorActivityBeforeYesterday && yesterdayCount === 0 && todayDone < 5;
+
   return {
     todayDone,
     streakDays,
@@ -262,5 +272,6 @@ export function computeMorningProgression(
     currentStage,
     nextMilestone,
     evolutionUnlocked: progressDays >= 90,
+    missedYesterday,
   };
 }

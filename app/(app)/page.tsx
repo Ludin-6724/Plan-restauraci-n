@@ -23,6 +23,7 @@ import { weekdayIndex } from "@/lib/plan-calendar";
 import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
 import { syncRoutineStatusNow } from "@/lib/supabase/cloud";
 import { notifyPartnersPillarsCompleted } from "@/features/notifications/push-client";
+import { MorningCompassCard } from "@/features/morning-ritual/components/MorningCompassCard";
 import { ArrowRight, Check, Circle, HeartPulse, Sunrise, TrendingUp } from "lucide-react";
 import { computeDailyScore } from "@/lib/scoring";
 import {
@@ -42,7 +43,7 @@ const PILLAR_SHORT_LABELS: Record<MorningPillarKey, string> = {
 };
 
 export default function DashboardPage() {
-  const { data, setRoutineStatus } = useData();
+  const { data, setRoutineStatus, saveMorningRitual } = useData();
   const today = todayISO();
   const dayNum = planDayNumber(data.profile.plan_start_date, today);
   const phase = phaseForDay(dayNum);
@@ -118,6 +119,8 @@ export default function DashboardPage() {
   const firstPendingPillar =
     MORNING_PILLAR_KEYS.find((k) => todayRoutineByKey.get(k)?.status !== "done") ??
     "pilar_despertar";
+
+  const todayMorningEntry = (data.morning_rituals ?? []).find((m) => m.date === today);
 
   const toggleHomePillar = (key: MorningPillarKey) => {
     const cur = todayRoutineByKey.get(key)?.status ?? "pending";
@@ -203,6 +206,22 @@ export default function DashboardPage() {
           </span>
         </div>
       </GlassCard>
+
+      {todayMorningEntry && (
+        <MorningCompassCard
+          entry={todayMorningEntry}
+          allPillarsDone={pillarsDoneCount === 5}
+          compact
+          onToggleAction={(actionId) => {
+            saveMorningRitual({
+              ...todayMorningEntry,
+              p4_actions: todayMorningEntry.p4_actions.map((a) =>
+                a.id === actionId ? { ...a, completed: !a.completed } : a
+              ),
+            });
+          }}
+        />
+      )}
 
       <GlassCard className="card-spiritual space-y-3">
         <p className="text-xs uppercase tracking-widest text-spiritual">Frase de temporada</p>

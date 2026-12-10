@@ -23,6 +23,7 @@ import { useSharedPartnership } from "../hooks/useSharedPartnership";
 import { PartnerRoutineViewer } from "./PartnerRoutineViewer";
 import { CustomRoutineEditor } from "./CustomRoutineEditor";
 import { AccountabilityFeed } from "./AccountabilityFeed";
+import { SharedProgressHero } from "./SharedProgressHero";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 export function SharedRoutineWorkspace({ token }: { token: string }) {
@@ -442,7 +443,19 @@ export function SharedRoutineWorkspace({ token }: { token: string }) {
         </GlassCard>
       )}
 
-      <PushToggleCard compact />
+      <PushToggleCard compact isInviteeOnly />
+
+      <SharedProgressHero
+        myName={shared.myName}
+        partnerName={shared.partnerName}
+        myToday={shared.mySharedToday}
+        partnerToday={shared.partnerStats.todaySummary}
+        days14={shared.sharedProgress.days14}
+        sharedStreak={shared.sharedProgress.sharedStreak}
+        bothCount14={shared.sharedProgress.bothCount14}
+        partnerLastActivityAt={shared.partnerLastActivityAt}
+        onSelectDate={setSelectedDate}
+      />
 
       {/* Mobile tab selector */}
       <div className="grid grid-cols-3 gap-1.5 lg:hidden">

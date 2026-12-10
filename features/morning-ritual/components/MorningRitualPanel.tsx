@@ -24,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
+import { MorningCompassCard } from "./MorningCompassCard";
 import type {
   ItemStatus,
   MorningActionCategory,
@@ -137,6 +138,7 @@ export function MorningRitualPanel({
   onSaveEntry,
   onUpdateConfig,
   onSetPillarStatus,
+  onOpenAccompaniment,
 }: {
   date: string;
   entry: MorningRitualEntry | undefined;
@@ -149,6 +151,7 @@ export function MorningRitualPanel({
   onSaveEntry: (next: MorningRitualEntry) => void;
   onUpdateConfig: (patch: Partial<MorningRitualConfig>) => void;
   onSetPillarStatus: (key: MorningPillarKey, status: ItemStatus) => void;
+  onOpenAccompaniment?: () => void;
 }) {
   const current: MorningRitualEntry = useMemo(
     () => entry ?? createEmptyMorningRitual(date, config.default_mode),
@@ -461,22 +464,46 @@ export function MorningRitualPanel({
         </div>
       )}
 
-      {/* Celebratory summary when all 5 pillars are complete */}
-      {pillarsDoneToday === 5 && (
-        <GlassCard className="border-primary/45 bg-primary/12 space-y-2 !py-3.5">
-          <div className="flex items-center gap-2 text-primary-bright font-semibold text-sm">
-            <CheckCircle2 size={17} />
-            <span>¡Ritual Matutino completado (5/5 pilares)!</span>
+      {/* Never-Miss-Twice anti-abandonment banner */}
+      {progression.missedYesterday && pillarsDoneToday < 5 && (
+        <GlassCard className="border-warning/45 bg-warning/10 !py-3 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-ink">
+                Regla de oro: nunca falles dos días seguidos
+              </p>
+              <p className="text-xs text-muted">
+                Ayer quedó en pausa — hoy no necesitas perfección, solo volver al camino aunque sea en 5–10 minutos.
+              </p>
+            </div>
+            {!isMin && (
+              <SecondaryButton
+                onClick={() => {
+                  switchMode("minimum");
+                  flashToast("✓ Modo mínimo activado (≤10 min). ¡Vamos por el Pilar 1!");
+                }}
+                className="!py-1.5 !px-3 text-xs shrink-0 self-start sm:self-center"
+              >
+                Activar Modo mínimo (≤10m)
+              </SecondaryButton>
+            )}
           </div>
-          {current.p5_declaration.trim() && (
-            <p className="text-sm text-ink italic">
-              «Hoy elijo ser {current.p5_declaration.trim()}»
-            </p>
-          )}
-          <p className="text-xs text-muted">
-            Tu progreso ya está sincronizado para que tu acompañante pueda darte OK ✓.
-          </p>
         </GlassCard>
+      )}
+
+      {/* Editorial Daily Compass when all 5 pillars are complete */}
+      {pillarsDoneToday === 5 && (
+        <MorningCompassCard
+          entry={current}
+          allPillarsDone
+          onToggleAction={(actionId) => {
+            const nextActions = current.p4_actions.map((a) =>
+              a.id === actionId ? { ...a, completed: !a.completed } : a
+            );
+            patchEntry({ p4_actions: nextActions });
+          }}
+          onOpenAccompaniment={onOpenAccompaniment}
+        />
       )}
 
       {viewMode === "quick" ? (

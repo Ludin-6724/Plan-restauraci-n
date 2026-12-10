@@ -11,6 +11,7 @@ import { useSharedPartnership } from "../hooks/useSharedPartnership";
 import { InvitePartnerPanel } from "./InvitePartnerPanel";
 import { PartnerRoutineViewer } from "./PartnerRoutineViewer";
 import { AccountabilityFeed } from "./AccountabilityFeed";
+import { SharedProgressHero } from "./SharedProgressHero";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 export function OwnerAccompanimentView({
@@ -165,6 +166,18 @@ export function OwnerAccompanimentView({
               Hoy {shared.partnerName}: {shared.partnerStats.todaySummary.pct}%
             </span>
           </div>
+
+          <SharedProgressHero
+            myName={data.profile.name || "Tú"}
+            partnerName={shared.partnerName}
+            myToday={shared.mySharedToday}
+            partnerToday={shared.partnerStats.todaySummary}
+            days14={shared.sharedProgress.days14}
+            sharedStreak={shared.sharedProgress.sharedStreak}
+            bothCount14={shared.sharedProgress.bothCount14}
+            partnerLastActivityAt={shared.partnerLastActivityAt}
+            onSelectDate={setSelectedDate}
+          />
 
           <PartnerRoutineViewer
             myUserId={user.id}

@@ -394,6 +394,7 @@ function RutinaPageContent() {
           onSaveEntry={handleSaveMorningEntry}
           onUpdateConfig={updateMorningRitualConfig}
           onSetPillarStatus={handleSetPillarStatus}
+          onOpenAccompaniment={() => setTab("shared")}
         />
       )}
 

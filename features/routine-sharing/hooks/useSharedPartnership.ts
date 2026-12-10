@@ -6,6 +6,7 @@ import type { ItemStatus } from "@/lib/types";
 import { todayISO } from "@/lib/plan-calendar";
 import {
   computeRoutineSummaries,
+  computeSharedStreakAnd14Days,
   type DailyRoutineRecord,
   type InteractionKind,
   type RoutineInteraction,
@@ -130,6 +131,46 @@ export function useSharedPartnership(
     () => computeRoutineSummaries(partnerItems, partnerEntries, today, 7),
     [partnerItems, partnerEntries, today]
   );
+
+  // Only compare partner-visible items for fair side-by-side shared rings
+  const mySharedItems = useMemo(() => {
+    const shared = myItems.filter((i) => i.share_with_partner !== false);
+    return shared.length > 0 ? shared : myItems;
+  }, [myItems]);
+
+  const mySharedToday = useMemo(
+    () => computeRoutineSummaries(mySharedItems, myEntries, today, 7).todaySummary,
+    [mySharedItems, myEntries, today]
+  );
+
+  const sharedProgress = useMemo(
+    () =>
+      computeSharedStreakAnd14Days(
+        mySharedItems,
+        myEntries,
+        partnerItems,
+        partnerEntries,
+        today
+      ),
+    [mySharedItems, myEntries, partnerItems, partnerEntries, today]
+  );
+
+  const partnerLastActivityAt = useMemo(() => {
+    const timestamps: string[] = [];
+    for (const e of partnerEntries) {
+      if (e.updated_at && (e.status === "done" || e.status === "partial")) {
+        timestamps.push(e.updated_at);
+      }
+    }
+    for (const i of interactions) {
+      if (partnerId && i.author_id === partnerId) {
+        timestamps.push(i.created_at);
+      }
+    }
+    if (timestamps.length === 0) return null;
+    timestamps.sort((a, b) => b.localeCompare(a));
+    return timestamps[0];
+  }, [partnerEntries, interactions, partnerId]);
 
   const cycleMyItem = useCallback(
     async (date: string, item: RoutineItemRecord) => {
@@ -350,9 +391,12 @@ export function useSharedPartnership(
     myItems,
     myEntries,
     myStats,
+    mySharedToday,
     partnerItems,
     partnerEntries,
     partnerStats,
+    sharedProgress,
+    partnerLastActivityAt,
     interactions,
     cycleMyItem,
     addMyItem,

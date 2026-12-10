@@ -212,6 +212,66 @@ export function computeRoutineSummaries(
   return { week, streak, todaySummary };
 }
 
+export interface Shared14DayCell {
+  date: string;
+  myPct: number;
+  partnerPct: number;
+  mySolid: boolean;
+  partnerSolid: boolean;
+  bothSolid: boolean;
+}
+
+export function computeSharedStreakAnd14Days(
+  myItems: RoutineItemRecord[],
+  myEntries: DailyRoutineRecord[],
+  partnerItems: RoutineItemRecord[],
+  partnerEntries: DailyRoutineRecord[],
+  today: string
+): {
+  days14: Shared14DayCell[];
+  sharedStreak: number;
+  bothCount14: number;
+} {
+  const my14 = computeRoutineSummaries(myItems, myEntries, today, 14).week;
+  const partner14 = computeRoutineSummaries(partnerItems, partnerEntries, today, 14).week;
+
+  const myMap = new Map(my14.map((d) => [d.date, d]));
+  const partnerMap = new Map(partner14.map((d) => [d.date, d]));
+
+  const days14: Shared14DayCell[] = my14.map((m) => {
+    const p = partnerMap.get(m.date) ?? { date: m.date, done: 0, total: 0, pct: 0 };
+    const mySolid = m.total > 0 && m.pct >= 70;
+    const partnerSolid = p.total > 0 && p.pct >= 70;
+    return {
+      date: m.date,
+      myPct: m.pct,
+      partnerPct: p.pct,
+      mySolid,
+      partnerSolid,
+      bothSolid: mySolid && partnerSolid,
+    };
+  });
+
+  const bothCount14 = days14.filter((d) => d.bothSolid).length;
+
+  // Shared consecutive streak ending today (or yesterday if today is still in progress)
+  let sharedStreak = 0;
+  const lastIdx = days14.length - 1;
+  const startIdx = days14[lastIdx]?.bothSolid ? lastIdx : lastIdx - 1;
+  for (let i = startIdx; i >= 0; i--) {
+    if (days14[i]?.bothSolid) {
+      sharedStreak += 1;
+    } else {
+      break;
+    }
+  }
+
+  // Silence unused warning cleanly
+  void myMap;
+
+  return { days14, sharedStreak, bothCount14 };
+}
+
 export function slugifyItemKey(label: string): string {
   const normalized = label
     .normalize("NFD")
