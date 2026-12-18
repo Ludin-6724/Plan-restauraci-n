@@ -312,12 +312,12 @@ export function AiAgentShellLauncher() {
           onClick={handleMascotClick}
           aria-label="Asistente Colibrí: arrastra para moverlo o haz clic para conversar (Cmd+K)"
           title="Asistente Colibrí · Arrastra para mover o clic para abrir (⌘K)"
-          className="hummingbird-mascot-shell relative flex h-full w-full cursor-grab active:cursor-grabbing items-center justify-center rounded-full border border-emerald-500/45 bg-surface-raised/90 shadow-xl backdrop-blur-md hover:border-emerald-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="hummingbird-mascot-shell relative flex h-full w-full cursor-grab active:cursor-grabbing items-center justify-center rounded-full border border-emerald-500/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-emerald-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <HummingbirdMascot
-            size={52}
+            size={58}
             animated
-            className="drop-shadow-[0_4px_8px_rgba(6,78,59,0.28)]"
+            className="drop-shadow-[0_6px_12px_rgba(4,28,18,0.45)]"
           />
         </button>
 

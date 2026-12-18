@@ -98,8 +98,6 @@ dialog::backdrop {
   .ai-orb,
   .ai-orb-listening,
   .hummingbird-body-group,
-  .hummingbird-wing-front,
-  .hummingbird-wing-back,
   .hummingbird-mascot-aura {
     animation: none !important;
   }
@@ -115,12 +113,12 @@ dialog::backdrop {
  * Hummingbird (Colibrí) Draggable Mascot Animations (GPU-composited only)
  * ============================================================================ */
 
-.hummingbird-svg {
+.hummingbird-mascot {
   overflow: visible;
 }
 
 .hummingbird-flip {
-  transform-origin: 32px 32px;
+  transform-origin: center center;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -134,41 +132,16 @@ dialog::backdrop {
   transform: scaleX(1);
 }
 
-.hummingbird-wing-front {
-  transform-origin: 30px 32px;
-}
-
-.hummingbird-wing-back {
-  transform-origin: 31px 29px;
-}
-
 .hummingbird-animated .hummingbird-body-group {
-  transform-origin: 32px 32px;
-  animation: hummingbird-hover 3.1s ease-in-out infinite;
+  transform-origin: center center;
+  animation: hummingbird-hover 2.8s ease-in-out infinite;
 }
 
-.hummingbird-animated .hummingbird-wing-front {
-  animation: hummingbird-wing-front-beat 0.34s ease-in-out infinite;
-}
-
-.hummingbird-animated .hummingbird-wing-back {
-  animation: hummingbird-wing-back-beat 0.34s ease-in-out infinite;
-}
-
-/* Rapid energetic flight mode while dragging or thinking */
+/* Energetic flight hover while dragging or thinking */
 .hummingbird-flying .hummingbird-body-group,
 [data-dragging="true"] .hummingbird-body-group {
-  animation: hummingbird-fly-bob 0.55s ease-in-out infinite;
-}
-
-.hummingbird-flying .hummingbird-wing-front,
-[data-dragging="true"] .hummingbird-wing-front {
-  animation: hummingbird-wing-front-beat 0.13s ease-in-out infinite;
-}
-
-.hummingbird-flying .hummingbird-wing-back,
-[data-dragging="true"] .hummingbird-wing-back {
-  animation: hummingbird-wing-back-beat 0.13s ease-in-out infinite;
+  transform-origin: center center;
+  animation: hummingbird-fly-bob 0.42s ease-in-out infinite;
 }
 
 .hummingbird-mascot-shell {
@@ -231,30 +204,10 @@ dialog::backdrop {
 @keyframes hummingbird-fly-bob {
   0%,
   100% {
-    transform: translate3d(0, -1px, 0) rotate(6deg);
+    transform: translate3d(0, -1.5px, 0) rotate(5deg) scale(1.02);
   }
   50% {
-    transform: translate3d(0, 1.5px, 0) rotate(10deg);
-  }
-}
-
-@keyframes hummingbird-wing-front-beat {
-  0%,
-  100% {
-    transform: rotate(-10deg) scaleY(1);
-  }
-  50% {
-    transform: rotate(34deg) scaleY(0.42);
-  }
-}
-
-@keyframes hummingbird-wing-back-beat {
-  0%,
-  100% {
-    transform: rotate(12deg) scaleY(1);
-  }
-  50% {
-    transform: rotate(-28deg) scaleY(0.45);
+    transform: translate3d(0, 1.8px, 0) rotate(9deg) scale(0.99);
   }
 }
 
