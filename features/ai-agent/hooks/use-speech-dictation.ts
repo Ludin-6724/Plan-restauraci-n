@@ -155,6 +155,7 @@ export function useSpeechDictation({
     } catch {
       shouldAutoSendRef.current = false;
       setIsListening(false);
+      onErrorRef.current?.("start-failed");
     }
   }, [lang]);
 

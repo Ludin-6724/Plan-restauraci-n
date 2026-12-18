@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -80,11 +80,20 @@ type ChatMessage =
       retryImageDataUrl?: string | null;
     };
 
+export interface BosqueAiAssistantHandle {
+  attachSharedPayload: (payload: { imageDataUrl?: string | null; text?: string | null }) => void;
+  startVoice: () => void;
+}
+
 export interface BosqueAiAssistantProps {
   isOpen: boolean;
   autoListenToken: number;
   onCloseModal: () => void;
   onActivitiesMutated: () => Promise<void>;
+  /** Optional imperative handle for standalone `/colibri` shared media & voice handoff. */
+  apiRef?: RefObject<BosqueAiAssistantHandle | null>;
+  /** Optional callback invoked when speech recognition fails; return true to handle UI externally. */
+  onVoiceErrorCode?: (code: string) => boolean | void;
 }
 
 function makeId(): string {
@@ -157,6 +166,8 @@ export function BosqueAiAssistant({
   autoListenToken,
   onCloseModal,
   onActivitiesMutated,
+  apiRef,
+  onVoiceErrorCode,
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -697,6 +708,8 @@ export function BosqueAiAssistant({
       void sendMessage(finalText);
     },
     onError: (code) => {
+      const handled = onVoiceErrorCode?.(code);
+      if (handled) return;
       setVoiceError(
         code === "not-allowed"
           ? "Permiso de micrófono denegado en el navegador."
@@ -704,6 +717,26 @@ export function BosqueAiAssistant({
       );
     },
   });
+
+  useImperativeHandle(
+    apiRef,
+    () => ({
+      attachSharedPayload: ({ imageDataUrl, text }) => {
+        if (imageDataUrl) {
+          setPendingImageDataUrl(imageDataUrl);
+          setVoiceError(null);
+        }
+        if (text) {
+          setInputText((prev) => (prev.trim() ? prev : text));
+        }
+      },
+      startVoice: () => {
+        setVoiceError(null);
+        speech.startListening();
+      },
+    }),
+    [speech]
+  );
 
   const handleSelectImageFile = useCallback(async (file: File) => {
     if (!ALLOWED_IMAGE_TYPES.has(file.type)) {

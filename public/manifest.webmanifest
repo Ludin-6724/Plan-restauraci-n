@@ -1,18 +1,103 @@
 {
+  "id": "/",
   "name": "Bosque de Restauración",
   "short_name": "Bosque",
   "description": "Plan de restauración: fe, mente, cuerpo, pánico, software y trading",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#071a12",
   "theme_color": "#071a12",
   "lang": "es",
   "icons": [
     {
+      "src": "/icons/bosque-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/bosque-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/bosque-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "Colibrí — Asistente IA",
+      "short_name": "Colibrí",
+      "description": "Abre el chat completo del asistente Colibrí",
+      "url": "/colibri?source=shortcut",
+      "icons": [
+        {
+          "src": "/icons/colibri-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Hablar con Colibrí",
+      "short_name": "Dictar",
+      "description": "Abre Colibrí listo para dictado por voz",
+      "url": "/colibri?voice=1&source=shortcut",
+      "icons": [
+        {
+          "src": "/icons/colibri-voice-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tickets IBKR",
+      "short_name": "Trading",
+      "description": "Revisa tus tickets guardados y operaciones abiertas",
+      "url": "/trading?source=shortcut",
+      "icons": [
+        {
+          "src": "/icons/trading-shortcut-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "share_target": {
+    "action": "/colibri/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "image",
+          "accept": [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp"
+          ]
+        }
+      ]
+    }
+  }
 }
