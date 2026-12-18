@@ -11,39 +11,38 @@
   "lang": "es",
   "icons": [
     {
-      "src": "/icons/bosque-192.png",
+      "src": "/icons/bosque-192.png?v=3",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/bosque-512.png",
+      "src": "/icons/bosque-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/bosque-maskable-512.png",
+      "src": "/icons/bosque-maskable-512.png?v=3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ],
   "shortcuts": [
     {
       "name": "Colibrí",
       "short_name": "Colibrí",
-      "description": "Abre tu asistente Colibrí",
+      "description": "Abre directamente tu asistente Colibrí",
       "url": "/colibri?source=shortcut",
       "icons": [
         {
-          "src": "/icons/colibri-192.png?v=2",
+          "src": "/icons/colibri-96.png?v=3",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/colibri-192.png?v=3",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -56,7 +55,12 @@
       "url": "/colibri?voice=1&source=shortcut",
       "icons": [
         {
-          "src": "/icons/colibri-voice-192.png?v=2",
+          "src": "/icons/colibri-voice-96.png?v=3",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/colibri-voice-192.png?v=3",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -69,7 +73,12 @@
       "url": "/trading?source=shortcut",
       "icons": [
         {
-          "src": "/icons/trading-shortcut-192.png",
+          "src": "/icons/trading-shortcut-96.png?v=3",
+          "sizes": "96x96",
+          "type": "image/png"
+        },
+        {
+          "src": "/icons/trading-shortcut-192.png?v=3",
           "sizes": "192x192",
           "type": "image/png"
         }

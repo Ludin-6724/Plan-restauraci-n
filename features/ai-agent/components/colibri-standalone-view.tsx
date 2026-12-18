@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Mic, Smartphone, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
@@ -12,37 +12,13 @@ import {
 } from "./bosque-ai-assistant";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { consumeSharedColibriPayload } from "../utils/share-payload";
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
-
-function subscribeStandalone(callback: () => void) {
-  if (typeof window === "undefined" || !window.matchMedia) return () => {};
-  const mq = window.matchMedia("(display-mode: standalone)");
-  mq.addEventListener("change", callback);
-  return () => mq.removeEventListener("change", callback);
-}
-
-function getStandaloneClient(): boolean {
-  if (typeof window === "undefined") return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return (
-    Boolean(nav.standalone) ||
-    Boolean(window.matchMedia?.("(display-mode: standalone)").matches)
-  );
-}
-
-function getStandaloneServer(): boolean {
-  return false;
-}
+import { usePwaInstallState } from "../utils/pwa-install-store";
 
 /**
- * Pure standalone full-screen (100dvh) Colibrí experience (`/colibri`).
- * - Pure Colibrí identity only (no Bosque branding clutter).
- * - Prominent floating "Instalar Colibrí" pill when opened in a browser tab.
- * - Supports `?voice=1` 1-tap launch and `?shared=1` Android Share Target handoff.
+ * Isolated lightweight full-screen (100dvh) Colibrí view (`/colibri`).
+ * - No 3D WebGL `<ForestBackground />`, no `AppNav`, no `ForestAudio`.
+ * - Inherits the single root `/manifest.webmanifest` + `/sw.js` so Android WebAPK
+ *   pinned `shortcuts` open `/colibri` seamlessly with shared Supabase session cookies.
  */
 export function ColibriStandaloneView() {
   const { ready, user, cloudStatus, refreshFromCloud } = useData();
@@ -52,6 +28,9 @@ export function ColibriStandaloneView() {
 
   const assistantApiRef = useRef<BosqueAiAssistantHandle | null>(null);
   const voiceColdStartRef = useRef(searchParams.get("voice") === "1");
+
+  const { canPromptNative, isStandalone, triggerNativeInstallPrompt } =
+    usePwaInstallState();
 
   const [autoListenToken] = useState(() =>
     searchParams.get("voice") === "1" ? 1 : 0
@@ -67,44 +46,18 @@ export function ColibriStandaloneView() {
     }
     return null;
   });
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(
     () => searchParams.get("install") === "1"
   );
   const [dismissedFloatingInstall, setDismissedFloatingInstall] = useState(false);
 
-  const isStandalone = useSyncExternalStore(
-    subscribeStandalone,
-    getStandaloneClient,
-    getStandaloneServer
-  );
-
-  // Clean `?install=1` from URL once initial install prompt state is hydrated
+  // Clean `?install=1` from URL once hydrated
   useEffect(() => {
     if (searchParams.get("install") !== "1") return;
     router.replace("/colibri", { scroll: false });
   }, [router, searchParams]);
-  useEffect(() => {
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-    const onAppInstalled = () => {
-      setDeferredPrompt(null);
-      setShowInstallGuide(false);
-      setDismissedFloatingInstall(true);
-    };
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    window.addEventListener("appinstalled", onAppInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onAppInstalled);
-    };
-  }, []);
 
-  // Consume Android Share Target screenshot/text saved by the Service Worker in Cache API.
-  // Wait until auth/data is ready so `<BosqueAiAssistant />` is mounted and `assistantApiRef` is attached.
+  // Consume Android Share Target screenshot/text saved by the Service Worker in Cache API
   useEffect(() => {
     if (!ready || (supabaseConfigured && !user)) return;
     if (searchParams.get("shared") !== "1") return;
@@ -139,21 +92,15 @@ export function ColibriStandaloneView() {
   }, [ready, router, searchParams, supabaseConfigured, user]);
 
   const handleInstallClick = useCallback(async () => {
-    if (deferredPrompt) {
-      try {
-        await deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
-        if (choice.outcome === "accepted") {
-          setDismissedFloatingInstall(true);
-          setShowInstallGuide(false);
-        }
-      } finally {
-        setDeferredPrompt(null);
+    if (canPromptNative) {
+      const outcome = await triggerNativeInstallPrompt();
+      if (outcome === "accepted") {
+        setShowInstallGuide(true);
+        return;
       }
-      return;
     }
     setShowInstallGuide((prev) => !prev);
-  }, [deferredPrompt]);
+  }, [canPromptNative, triggerNativeInstallPrompt]);
 
   const handleVoiceErrorCode = useCallback((code: string) => {
     if (
@@ -172,13 +119,11 @@ export function ColibriStandaloneView() {
     assistantApiRef.current?.startVoice();
   }, []);
 
-  const handleNoopClose = useCallback(() => {
-    // Standalone page navigates directly when opening manual views
-  }, []);
+  const handleNoopClose = useCallback(() => {}, []);
 
   if (!ready) {
     return (
-      <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 text-muted relative z-10">
+      <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10">
         <HummingbirdMascot size={64} animated flying facing="right" />
         <p className="text-xs font-medium">Despertando a Colibrí…</p>
       </div>
@@ -190,7 +135,7 @@ export function ColibriStandaloneView() {
   }
 
   return (
-    <div className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas/94 backdrop-blur-md md:border-x md:border-line/70">
+    <div className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas md:border-x md:border-line/70">
       {/* Pure Colibrí Minimal Header */}
       <header className="flex items-center justify-between gap-2 border-b border-line bg-surface-raised/95 px-3.5 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -254,7 +199,7 @@ export function ColibriStandaloneView() {
         />
       </div>
 
-      {/* Floating "Instalar Colibrí" Pill + Contextual Sheet (visible in browser until installed) */}
+      {/* Floating "Instalar Colibrí" Pill + Android Shortcut Drag Guide */}
       {!isStandalone && !dismissedFloatingInstall && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[5.1rem] z-30 mx-auto flex max-w-2xl flex-col items-end gap-2 px-3.5">
           {showInstallGuide && (
@@ -264,18 +209,22 @@ export function ColibriStandaloneView() {
                   <Smartphone size={16} className="mt-0.5 shrink-0 text-primary-bright" />
                   <div className="space-y-1.5">
                     <p className="font-semibold text-ink">
-                      Instalar Colibrí en tu pantalla de inicio
+                      Fijar ícono propio de Colibrí en Android
                     </p>
-                    <ol className="list-decimal pl-4 space-y-1 text-[11px] text-muted leading-relaxed">
+                    <ol className="list-decimal pl-4 space-y-1.5 text-[11px] text-muted leading-relaxed">
                       <li>
-                        En Chrome toca el menú <strong>⋮</strong> (arriba a la derecha) →{" "}
-                        <strong>Agregar a la pantalla principal</strong> →{" "}
-                        <strong>Instalar</strong> o <strong>Crear acceso directo</strong>.
+                        <strong>Instala la PWA actualizada:</strong> en Chrome toca{" "}
+                        <strong>⋮ → Instalar aplicación</strong>.{" "}
+                        <span className="text-subtle">
+                          (Si tenías un ícono viejo de Bosque instalado antes de hoy, bórralo
+                          primero e instálalo de nuevo una vez).
+                        </span>
                       </li>
                       <li>
-                        <strong>Si Chrome dice que Bosque ya está instalada:</strong> mantén
-                        presionado el ícono de Bosque en tu inicio y arrastra{" "}
-                        <strong>Colibrí</strong> afuera como ícono propio.
+                        <strong>Arrastra a Colibrí:</strong> mantén presionado el ícono de{" "}
+                        <strong>Bosque</strong> en tu celular hasta que salga{" "}
+                        <strong>«Colibrí»</strong> → mantén presionada esa etiqueta y{" "}
+                        <strong>arrástrala a tu pantalla de inicio</strong>.
                       </li>
                     </ol>
                   </div>

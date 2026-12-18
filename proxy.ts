@@ -2,11 +2,10 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 /**
- * Enables a dedicated Colibrí hostname (e.g. `colibri-*.vercel.app` or `colibri.<domain>`)
- * to mount `/colibri` at root `/` with an origin-root manifest (`scope: "/"`) and service worker,
- * guaranteeing a 100% separate Android WebAPK with zero same-origin collision against Bosque.
- *
- * On the main Bosque hostname, all requests pass through untouched.
+ * Optional subdomain routing (`colibri.<custom-domain>` or `colibri-*.vercel.app`):
+ * - Rewrites `/` -> `/colibri` and `/manifest.webmanifest` -> `/colibri/root-manifest.webmanifest`.
+ * - On the primary Bosque domain, passes through untouched so the entire origin uses
+ *   ONE unified `/manifest.webmanifest` + `/sw.js` with pinnable Android `shortcuts`.
  */
 export function proxy(request: NextRequest) {
   const host = (
@@ -25,16 +24,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  if (
-    url.pathname === "/manifest.webmanifest" ||
-    url.pathname === "/colibri/manifest.webmanifest"
-  ) {
+  if (url.pathname === "/manifest.webmanifest") {
     url.pathname = "/colibri/root-manifest.webmanifest";
-    return NextResponse.rewrite(url);
-  }
-
-  if (url.pathname === "/sw.js") {
-    url.pathname = "/colibri/sw.js";
     return NextResponse.rewrite(url);
   }
 
@@ -42,5 +33,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/manifest.webmanifest", "/colibri/manifest.webmanifest", "/sw.js"],
+  matcher: ["/", "/manifest.webmanifest"],
 };

@@ -1,32 +1,45 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import {
+  setDeferredInstallPrompt,
+  type BeforeInstallPromptEvent,
+} from "@/features/ai-agent/utils/pwa-install-store";
 
 /**
- * Registers the appropriate scoped Service Worker automatically so Android Chrome
- * satisfies full WebAPK installability & Web Share Target criteria without waiting
- * for the user to manually enable Web Push first.
- *
- * - `/colibri*` registers `/colibri/sw.js` with scope `/colibri`.
- * - All other routes register `/sw.js` with scope `/`.
+ * Registers the single root Service Worker (`/sw.js`, scope `/`) across the entire origin
+ * (avoiding nested SW scope conflicts on Android Chrome) and captures `beforeinstallprompt`
+ * globally on initial page load so Menú, Ajustes, and `/colibri` can invoke native WebAPK
+ * installation without losing the browser event.
  */
 export function PwaRegistrar() {
-  const pathname = usePathname();
-
   useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (typeof window === "undefined") return;
 
-    const isColibriScope = pathname === "/colibri" || pathname?.startsWith("/colibri/");
-    const swUrl = isColibriScope ? "/colibri/sw.js" : "/sw.js";
-    const swScope = isColibriScope ? "/colibri" : "/";
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/" })
+        .catch(() => {
+          // Ignore registration errors on non-secure dev hosts or restricted webviews
+        });
+    }
 
-    navigator.serviceWorker
-      .register(swUrl, { scope: swScope })
-      .catch(() => {
-        // Ignore registration errors on non-secure dev hosts or restricted webviews
-      });
-  }, [pathname]);
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const onAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+    };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
 
   return null;
 }
