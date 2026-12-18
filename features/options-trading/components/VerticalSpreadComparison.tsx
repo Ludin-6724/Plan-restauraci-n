@@ -2,6 +2,7 @@
 
 import { ArrowRightLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import type { ComputedContractMetrics, TrafficVerdict, VerticalSpreadSuggestion } from "../types";
+import { ConceptTooltip } from "./ConceptTooltip";
 
 interface VerticalSpreadComparisonProps {
   verdict: TrafficVerdict;
@@ -48,7 +49,7 @@ export function VerticalSpreadComparison({
         <div className="flex items-center gap-2">
           <ArrowRightLeft size={16} className="text-amber-600 dark:text-amber-400" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
-            Compra Simple vs. Vertical Spread ({spreadLabel})
+            Compra Simple vs. <ConceptTooltip concept="VERTICAL_SPREAD">Vertical Spread</ConceptTooltip> ({spreadLabel})
           </h3>
         </div>
         {verdict === "AMBER" && (

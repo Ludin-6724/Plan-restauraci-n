@@ -14,6 +14,8 @@ import type { RiskConfigRecord } from "../services/trading-repository";
 import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 import { parseLocaleNumber } from "../engine/number-normalizer";
 import { GreeksImpactVisual } from "./GreeksImpactVisual";
+import { PayoffCurveChart } from "./PayoffCurveChart";
+import { ActionRecommendationCard } from "./ActionRecommendationCard";
 import { VerticalSpreadComparison } from "./VerticalSpreadComparison";
 import { ExtractedChainTable } from "./ExtractedChainTable";
 import { DisciplineGatePanel } from "./DisciplineGatePanel";
@@ -213,6 +215,27 @@ export function VerdictTrafficLight({
           )}
         </div>
       </div>
+
+      {/* 2.5) Responsive SVG Payoff Return (%) Curves: Simple vs. Vertical Spread */}
+      {evaluation.optimalContract && (
+        <PayoffCurveChart
+          symbol={chain.symbol}
+          direction={evaluation.direction}
+          underlyingPrice={chain.underlyingPrice}
+          single={evaluation.optimalContract}
+          spread={evaluation.verticalSpread}
+          invalidationPrice={invalidationNum}
+          selectedMode={selectedMode}
+        />
+      )}
+
+      {/* 2.6) Plain-Spanish TWS Action Recommendation (Camino Simple vs. Camino Spread) */}
+      <ActionRecommendationCard
+        chain={chain}
+        evaluation={evaluation}
+        selectedMode={selectedMode}
+        onSelectSpread={() => setSelectedMode("SPREAD")}
+      />
 
       {/* 3) Graphic Greeks Impact & Spot -> Break-even Distance Bar */}
       {evaluation.optimalContract && (

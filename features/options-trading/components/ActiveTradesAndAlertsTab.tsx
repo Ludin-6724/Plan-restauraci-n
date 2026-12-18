@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Bell, Check, Clock, ShieldAlert, Target, X } from "lucide-react";
 import type { OptionsAlertRecord, OptionsTradeRecord } from "../services/trading-repository";
 import { parseLocaleNumber } from "../engine/number-normalizer";
+import { ActiveTradePlaybook } from "./ActiveTradePlaybook";
 
 interface ActiveTradesAndAlertsTabProps {
   trades: OptionsTradeRecord[];
   alerts: OptionsAlertRecord[];
+  highlightedTradeId?: string | null;
   submitting: boolean;
   onTakePartial: (
     tradeId: string,
@@ -54,6 +56,7 @@ function formatDateTime(iso: string): string {
 export function ActiveTradesAndAlertsTab({
   trades,
   alerts,
+  highlightedTradeId = null,
   submitting,
   onTakePartial,
   onCloseTrade,
@@ -139,6 +142,15 @@ export function ActiveTradesAndAlertsTab({
                     </span>
                   </div>
                 </div>
+
+                {/* Live Playbook: Qué SÍ hacer (checklist) y Qué NO hacer (reglas rojas) */}
+                <ActiveTradePlaybook
+                  trade={t}
+                  antiThetaAlert={alerts.find(
+                    (a) => a.trade_id === t.id && a.alert_type === "ANTI_THETA_30PCT"
+                  )}
+                  highlighted={highlightedTradeId === t.id}
+                />
 
                 {/* Mechanical Partial Target Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/45 px-3 py-2 text-xs">

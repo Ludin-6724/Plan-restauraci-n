@@ -683,6 +683,8 @@ export async function createOptionsTrade(params: {
       horizon,
       dteAtOpen: Number(analysis.dte_days),
       expirationDate: analysis.expiration_date ? String(analysis.expiration_date) : null,
+      entryPrice: entryFill,
+      invalidationUnderlyingPrice: inv,
       partialTargetPrice40: sizing.partialTargetPrice40,
       partialTargetPrice50: sizing.partialTargetPrice50,
       openedAt: now,

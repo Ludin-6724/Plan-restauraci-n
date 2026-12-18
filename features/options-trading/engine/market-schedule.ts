@@ -1,4 +1,5 @@
 import type { ScheduledAlertDraft, TradeHorizon } from "../types";
+import { roundToTick } from "./number-normalizer";
 
 export const NY_TIMEZONE = "America/New_York";
 const MARKET_OPEN_MIN = 9 * 60 + 30; // 09:30 ET
@@ -162,6 +163,14 @@ export function addNyMarketMinutes(startUtc: Date, marketMinutes: number): Date 
  * 2) PARTIAL_TAKE_PROFIT (mechanical +40% to +50% scale-out & stop-to-entry reminder)
  * 3) GAMMA_THETA_RED_ZONE (< 5 DTE warning, or 15:00 ET same day if DTE <= 2)
  */
+export function getAntiThetaMarketMinutes(horizon: TradeHorizon): number {
+  return horizon === "INTRADAY" ? 54 : horizon === "SHORT" ? 234 : 819;
+}
+
+export function computeAntiThetaDeadline(openedAt: Date, horizon: TradeHorizon): Date {
+  return addNyMarketMinutes(openedAt, getAntiThetaMarketMinutes(horizon));
+}
+
 export function buildOpenTradeAlerts(params: {
   tradeId: string;
   symbol: string;
@@ -169,6 +178,8 @@ export function buildOpenTradeAlerts(params: {
   horizon: TradeHorizon;
   dteAtOpen: number;
   expirationDate: string | null; // YYYY-MM-DD
+  entryPrice?: number;
+  invalidationUnderlyingPrice?: number;
   partialTargetPrice40: number;
   partialTargetPrice50: number;
   openedAt: Date;
@@ -180,16 +191,25 @@ export function buildOpenTradeAlerts(params: {
     horizon,
     dteAtOpen,
     expirationDate,
+    entryPrice,
+    invalidationUnderlyingPrice,
     partialTargetPrice40,
     partialTargetPrice50,
     openedAt,
   } = params;
 
   const actionUrl = `/trading?trade=${tradeId}`;
+  const partialTargetPrice45 =
+    entryPrice && entryPrice > 0
+      ? roundToTick(entryPrice * 1.45, 0.01)
+      : roundToTick((partialTargetPrice40 + partialTargetPrice50) / 2, 0.01);
+  const stopLabel =
+    invalidationUnderlyingPrice && invalidationUnderlyingPrice > 0
+      ? `${symbol} $${invalidationUnderlyingPrice.toFixed(2)}`
+      : `tu stop técnico en ${symbol}`;
 
   // 1) Anti-Theta (30% of planned regular-session market window)
-  // INTRADAY: 30% of 180 min = 54 min | SHORT: 30% of 2 sessions (780m) = 234m | SWING: 30% of 7 sessions (2730m) = 819m
-  const antiThetaMarketMinutes = horizon === "INTRADAY" ? 54 : horizon === "SHORT" ? 234 : 819;
+  const antiThetaMarketMinutes = getAntiThetaMarketMinutes(horizon);
   const antiThetaAt = addNyMarketMinutes(openedAt, antiThetaMarketMinutes);
 
   // 2) Partial Take Profit check-in (+40% to +50% mechanical scale-out)
@@ -226,18 +246,28 @@ export function buildOpenTradeAlerts(params: {
     {
       alertType: "ANTI_THETA_30PCT",
       scheduledFor: antiThetaAt.toISOString(),
-      title: `⏱ Alerta Anti-Theta · ${symbol} ${strikeLabel}`,
-      body: "Consumiste 30% de la ventana planeada. Si el precio sigue lateral y no rompió a favor, sal y protege tu capital.",
+      title: `⏱ Límite Anti-Theta (30%) · ${symbol} ${strikeLabel}`,
+      body: `30% del tiempo consumido: si ${symbol} sigue lateral, sal ya. Stop fijo en ${stopLabel}. PROHIBIDO promediar a la baja, bajar el stop o volver un Intradía en Swing.`,
       actionUrl,
-      metadata: { horizon, antiThetaMarketMinutes },
+      metadata: {
+        horizon,
+        antiThetaMarketMinutes,
+        partialTargetPrice45,
+        invalidationUnderlyingPrice: invalidationUnderlyingPrice ?? null,
+      },
     },
     {
       alertType: "PARTIAL_TAKE_PROFIT",
       scheduledFor: partialAt.toISOString(),
-      title: `🎯 Toma Parcial 50% · ${symbol} ${strikeLabel}`,
-      body: `Regla mecánica: cierra 50% entre +40% ($${partialTargetPrice40.toFixed(2)}) y +50% ($${partialTargetPrice50.toFixed(2)}) y mueve stop a entrada.`,
+      title: `🎯 Toma Parcial +45% ($${partialTargetPrice45.toFixed(2)}) · ${symbol} ${strikeLabel}`,
+      body: `Deja puesta en TWS orden Límite de venta del 50% en $${partialTargetPrice45.toFixed(2)} (+45%, rango $${partialTargetPrice40.toFixed(2)}–$${partialTargetPrice50.toFixed(2)}) y sube stop a entrada. Stop activo: ${stopLabel}. PROHIBIDO promediar a la baja.`,
       actionUrl,
-      metadata: { partialTargetPrice40, partialTargetPrice50 },
+      metadata: {
+        partialTargetPrice40,
+        partialTargetPrice45,
+        partialTargetPrice50,
+        invalidationUnderlyingPrice: invalidationUnderlyingPrice ?? null,
+      },
     },
     {
       alertType: "GAMMA_THETA_RED_ZONE",
@@ -245,10 +275,14 @@ export function buildOpenTradeAlerts(params: {
       title: `🔴 Zona Roja Gamma/Theta · ${symbol} ${strikeLabel}`,
       body:
         dteAtOpen <= 2
-          ? "Contrato con <= 2 DTE cerca del cierre. Cierra o rola antes de la aceleración final."
-          : "Entrando a < 5 DTE. Cierra o rola la posición; prohibido regalar prima a la curva final de Theta.",
+          ? `<= 2 DTE cerca del cierre (stop ${stopLabel}). Cierra o rola hoy — PROHIBIDO convertir un Intradía perdedor en Swing.`
+          : `Entrando a < 5 DTE (stop ${stopLabel}). Cierra o rola hoy — PROHIBIDO promediar a la baja ni mover la invalidación.`,
       actionUrl,
-      metadata: { dteAtOpen, expirationDate },
+      metadata: {
+        dteAtOpen,
+        expirationDate,
+        invalidationUnderlyingPrice: invalidationUnderlyingPrice ?? null,
+      },
     },
   ];
 }

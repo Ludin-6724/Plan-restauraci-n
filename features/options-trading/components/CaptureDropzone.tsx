@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Loader2, Upload, X } from "lucide-react";
 import type { TradeDirection, TradeHorizon } from "../types";
+import { ConceptTooltip } from "./ConceptTooltip";
 
 interface CaptureDropzoneProps {
   direction: TradeDirection;
@@ -144,7 +145,15 @@ export function CaptureDropzone({
                       : "border-line bg-surface-soft/50 text-muted hover:text-ink"
                   }`}
                 >
-                  <span className="text-xs font-semibold">{h.label}</span>
+                  <span className="text-xs font-semibold">
+                    {h.id === "INTRADAY" ? (
+                      <ConceptTooltip concept="INTRADIA">{h.label}</ConceptTooltip>
+                    ) : h.id === "SWING" ? (
+                      <ConceptTooltip concept="SWING">{h.label}</ConceptTooltip>
+                    ) : (
+                      h.label
+                    )}
+                  </span>
                   <span className="text-[10px] text-subtle">{h.hint}</span>
                 </button>
               );

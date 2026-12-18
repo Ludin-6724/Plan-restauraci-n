@@ -39,6 +39,7 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
   const [direction, setDirection] = useState<TradeDirection>("BULLISH");
   const [horizon, setHorizon] = useState<TradeHorizon>("SWING");
   const [configOpen, setConfigOpen] = useState(false);
+  const [highlightedTradeId, setHighlightedTradeId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const isCoolOff = Boolean(ws.circuitBreaker?.isCoolOffActive);
@@ -208,7 +209,10 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
               submitting={ws.submitting}
               onOpenTrade={async (payload) => {
                 const res = await ws.recordTrade(payload);
-                if (res) setTab("active");
+                if (res) {
+                  setHighlightedTradeId(res.trade.id);
+                  setTab("active");
+                }
               }}
               onDiscardTrade={async (payload) => {
                 const res = await ws.recordTrade(payload);
@@ -224,6 +228,7 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
         <ActiveTradesAndAlertsTab
           trades={ws.trades}
           alerts={ws.alerts}
+          highlightedTradeId={highlightedTradeId}
           submitting={ws.submitting}
           onTakePartial={(id, body) => ws.updateTrade(id, body)}
           onCloseTrade={(id, body) => ws.updateTrade(id, body)}

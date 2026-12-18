@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseLocaleNumber } from "../number-normalizer";
+import { buildPayoffChartData, singleExpirationReturnPct, spreadExpirationReturnPct } from "../payoff-curve";
 import { evaluateOptionsChain, QUANT_THRESHOLDS } from "../quant-engine";
 import { computePositionSizing } from "../position-sizing";
 import {
@@ -385,6 +386,8 @@ describe("market-schedule — NY market sweep window & alerts", () => {
       horizon: "SWING",
       dteAtOpen: 28,
       expirationDate: "2027-01-15", // 5 days before = Sun Jan 10 -> rolls back to Fri Jan 8 09:35 ET
+      entryPrice: 12.82,
+      invalidationUnderlyingPrice: 722.5,
       partialTargetPrice40: 17.95,
       partialTargetPrice50: 19.23,
       openedAt,
@@ -400,6 +403,13 @@ describe("market-schedule — NY market sweep window & alerts", () => {
     expect(redZoneNy.dateISO).toBe("2027-01-08");
     expect(redZoneNy.hour).toBe(9);
     expect(redZoneNy.minute).toBe(35);
+    // Verify enriched Web Push bodies carry exact +45% ($18.59), invalidation ($722.50), and PROHIBIDO rules
+    expect(alerts[0].body).toContain("$722.50");
+    expect(alerts[0].body).toContain("PROHIBIDO");
+    expect(alerts[1].title).toContain("$18.59");
+    expect(alerts[1].body).toContain("$18.59");
+    expect(alerts[1].body).toContain("$722.50");
+    expect(alerts[2].body).toContain("$722.50");
   });
 
   it("schedules DISCARDED audit at 16:05 ET same day or next Monday if after 16:05 ET Friday", () => {
@@ -424,5 +434,60 @@ describe("market-schedule — NY market sweep window & alerts", () => {
     expect(nextMondayNy.dateISO).toBe("2026-12-21");
     expect(nextMondayNy.hour).toBe(16);
     expect(nextMondayNy.minute).toBe(5);
+  });
+});
+
+describe("payoff-curve — deterministic SVG expiration return curves", () => {
+  it("computes -100% floor, exact 0% break-even, and spread max return ceiling", () => {
+    const bull = evaluateOptionsChain({
+      chain: SPY_REAL_CHAIN,
+      direction: "BULLISH",
+      horizon: "SWING",
+    });
+
+    const single = bull.optimalContract!;
+    const spread = bull.verticalSpread!;
+
+    expect(
+      singleExpirationReturnPct({
+        direction: "BULLISH",
+        strike: single.strike,
+        midPrice: single.midPrice,
+        underlyingAtExpiry: single.strike - 5,
+      })
+    ).toBe(-100);
+
+    expect(
+      singleExpirationReturnPct({
+        direction: "BULLISH",
+        strike: single.strike,
+        midPrice: single.midPrice,
+        underlyingAtExpiry: single.breakevenPrice,
+      })
+    ).toBeCloseTo(0, 1);
+
+    const spreadAtCap = spreadExpirationReturnPct({
+      direction: "BULLISH",
+      longStrike: spread.longLeg.strike,
+      shortStrike: spread.shortLeg.strike,
+      netDebitPerShare: spread.netDebitPerShare,
+      underlyingAtExpiry: spread.shortLeg.strike + 10,
+    });
+    const expectedCap = ((spread.width - spread.netDebitPerShare) / spread.netDebitPerShare) * 100;
+    expect(spreadAtCap).toBeCloseTo(expectedCap, 1);
+
+    const data = buildPayoffChartData({
+      direction: "BULLISH",
+      underlyingPrice: SPY_REAL_CHAIN.underlyingPrice,
+      single,
+      spread,
+      invalidationPrice: 721,
+    });
+
+    expect(data.invalidationPrice).toBe(721);
+    expect(data.xMin).toBeLessThan(721);
+    expect(data.xMax).toBeGreaterThan(single.breakevenPrice);
+    expect(data.spreadMaxReturnPct).toBeCloseTo(expectedCap, 0);
+    expect(data.points.length).toBeGreaterThan(50);
   });
 });
