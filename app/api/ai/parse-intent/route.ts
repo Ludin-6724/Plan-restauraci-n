@@ -1,0 +1,224 @@
+import { after, NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { GeminiConfigError } from "@/lib/gemini/client";
+import { chatTurnSchema } from "@/features/ai-agent/types/envelope";
+import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
+import {
+  BOSQUE_AGENT_RESPONSE_SCHEMA,
+  normalizeBosqueOperation,
+  STATIC_AGENT_RULES,
+} from "@/features/ai-agent/utils/prompt-and-schema";
+import {
+  AiParseError,
+  AiTimeoutError,
+  runAgentIntentRouter,
+} from "@/features/ai-agent/services/agent-router";
+import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrator";
+import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 25;
+
+const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary
+
+const requestBodySchema = z.object({
+  message: z.string().trim().min(1).max(1500),
+  history: z.array(chatTurnSchema).max(8).optional().default([]),
+  draftQueue: z.array(bosqueOperationSchema).max(5).optional().default([]),
+  activeDraftIndex: z.number().int().min(0).max(4).nullable().optional().default(null),
+  clientDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  clientTimezoneOffsetMin: z.number().int().min(-840).max(840).optional().default(360),
+  imageDataUrl: z.string().max(MAX_IMAGE_BASE64_CHARS).nullable().optional().default(null),
+});
+
+function parseImageDataUrl(
+  dataUrl: string | null | undefined
+): { mimeType: string; base64Data: string } | null {
+  if (!dataUrl) return null;
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(
+    dataUrl.trim()
+  );
+  if (!match) return null;
+  return {
+    mimeType: match[1]!,
+    base64Data: match[2]!.replace(/\s+/g, ""),
+  };
+}
+
+export async function POST(request: Request) {
+  const startedAt = performance.now();
+  let userId: string | null = null;
+  let hasImage = false;
+  let outcome = "error";
+
+  try {
+    const sb = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await sb.auth.getUser();
+    if (authError || !user) {
+      outcome = "unauthorized";
+      return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+    userId = user.id;
+
+    const rawBody = await request.json().catch(() => null);
+    const parsedBody = requestBodySchema.safeParse(rawBody);
+    if (!parsedBody.success) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "Solicitud inválida.", issues: parsedBody.error.issues },
+        { status: 400 }
+      );
+    }
+
+    const {
+      message,
+      history,
+      draftQueue,
+      activeDraftIndex,
+      clientTimezoneOffsetMin,
+      imageDataUrl,
+    } = parsedBody.data;
+
+    const parsedImage = parseImageDataUrl(imageDataUrl);
+    if (imageDataUrl && !parsedImage) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "Imagen inválida. Usa PNG, JPEG o WEBP de hasta 5 MB." },
+        { status: 400 }
+      );
+    }
+    hasImage = Boolean(parsedImage);
+
+    const now = new Date();
+    const today = parsedBody.data.clientDate ?? now.toISOString().slice(0, 10);
+
+    const hydrated = await hydrateAgentContext({
+      userId: user.id,
+      today,
+      nowIso: now.toISOString(),
+      clientTimezoneOffsetMin,
+    });
+
+    const result = await runAgentIntentRouter({
+      message,
+      image: parsedImage,
+      staticRulesPrefix: STATIC_AGENT_RULES,
+      dynamicContextLines: hydrated.dynamicContextLines,
+      responseSchema: BOSQUE_AGENT_RESPONSE_SCHEMA,
+      operationSchema: bosqueOperationSchema,
+      history,
+      draftQueue,
+      activeDraftIndex,
+      normalizeOperation: (op) => normalizeBosqueOperation(op, today),
+      defaultConversationFallback:
+        "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
+    });
+
+    const uid = user.id;
+    after(async () => {
+      await logAiUsageSafely({
+        userId: uid,
+        status: "ok",
+        conversationAction: result.data.conversation_action,
+        operationsCount: result.data.operations.length,
+        usage: result.usage,
+        hasImage,
+      });
+    });
+
+    outcome = "success";
+    metric("ai_agent.parse_intent.completed", 1, {
+      outcome: "success",
+      action: result.data.conversation_action,
+      fallback: String(result.usage.usedFallback),
+      multimodal: String(hasImage),
+    });
+
+    return NextResponse.json({
+      envelope: result.data,
+      catalogs: hydrated.catalogs,
+      usage: result.usage,
+    });
+  } catch (err) {
+    if (err instanceof GeminiConfigError) {
+      outcome = "config_error";
+      return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+
+    if (err instanceof AiTimeoutError) {
+      outcome = "timeout";
+      if (userId) {
+        const uid = userId;
+        after(async () => {
+          await logAiUsageSafely({
+            userId: uid,
+            status: "timeout",
+            usage: {
+              model: err.model,
+              usedFallback: err.usedFallback,
+              latencyMs: err.latencyMs,
+            },
+            hasImage,
+          });
+        });
+      }
+      metric("ai_agent.parse_intent.completed", 1, { outcome: "timeout" });
+      return NextResponse.json({ error: err.message }, { status: 504 });
+    }
+
+    if (err instanceof AiParseError) {
+      outcome = "parse_error";
+      if (userId) {
+        const uid = userId;
+        after(async () => {
+          await logAiUsageSafely({
+            userId: uid,
+            status: "parse_error",
+            usage: err.usage,
+            hasImage,
+          });
+        });
+      }
+      metric("ai_agent.parse_intent.completed", 1, { outcome: "parse_error" });
+      return NextResponse.json({ error: err.message }, { status: 422 });
+    }
+
+    if (userId) {
+      const uid = userId;
+      after(async () => {
+        await logAiUsageSafely({
+          userId: uid,
+          status: "error",
+          usage: { latencyMs: Math.round(performance.now() - startedAt) },
+          hasImage,
+        });
+      });
+    }
+
+    metric("ai_agent.parse_intent.completed", 1, { outcome: "error" });
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Error inesperado procesando tu solicitud.",
+      },
+      { status: 500 }
+    );
+  } finally {
+    metric(
+      "ai_agent.parse_intent.duration_ms",
+      Math.round(performance.now() - startedAt),
+      { outcome }
+    );
+  }
+}

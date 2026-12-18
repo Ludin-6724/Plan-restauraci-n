@@ -1,0 +1,185 @@
+import type { BosqueOperationType } from "../types/bosque-operations";
+
+export type LocalFollowUpAction = "confirm" | "modify" | "cancel" | "patch";
+
+export interface BosqueLocalPatch {
+  currentOptionPrice?: number;
+  minutes?: number;
+  routineStatus?: "done" | "partial" | "skipped" | "pending";
+}
+
+export interface LocalFastPathResult<TPatch = BosqueLocalPatch> {
+  action: LocalFollowUpAction | null;
+  patch?: TPatch;
+  summary: string | null;
+}
+
+export function normalizeVoiceText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[.,;!?¡¿]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Safety barrier: negations, error corrections, topic switches, or questions
+ * MUST ALWAYS defer to the LLM Intent Router (`return { action: null }`).
+ */
+const DEFAULT_DEFER_TO_LLM_RE =
+  /\b(no|not|but|pero|error|wrong|mistake|equivoc\w*|instead|en vez|mejor|sino|also|tambien|ademas|aparte|wait|espera|why|how|what|who|where|por que|como|cuanto|cual|quien|donde|que)\b/;
+
+const DEFAULT_EDIT_IN_CHAT_RE =
+  /\b(change|fix|correct|update|cambiar|cambia|corregir|corrige|modificar|modifica|editar|edita)\b/;
+
+const SHORT_CANCEL_RE =
+  /^(cancel|discard|nevermind|never mind|abort|don t save|cancelar|cancela|descartar|descarta|anular|no guardar|borrar borrador|cancelar borrador|descartar borrador)$/;
+
+const OPEN_FORM_RE =
+  /^(modify|edit|modificar|editar)$|\b(open form|manual form|edit in form|abrir formulario|en formulario|en el formulario|editar en formulario|formulario manual)\b/;
+
+const CONFIRM_RE =
+  /\b(confirm|save|yes|ok|okay|done|looks good|confirmar|confirmo|confirma|guardar|guarda|listo|correcto|aceptar|acepto|dale|si|solo eso|nada mas|es todo)\b/;
+
+/**
+ * Domain action verbs/nouns that signal a new write instruction or question -> always defer to LLM.
+ */
+export const BOSQUE_DOMAIN_SIGNAL_RE =
+  /\b(compre|comprar|compro|cerre|cerrar|cierra|vendi|vender|ticket|tickets|opcion|opciones|trade|trades|recuerdame|recordatorio|alerta|revisa|revisar|rentable|stop|parcial|entrene|entrenar|camine|caminar|ejercicio|diario|habito|pilar|pilares|rutina|software|sesion|meta|anota|anotar|agrega|agregar|crea|crear|marca|marcar|sube|subir|captura|fue|era)\b/;
+
+export interface InterpretFastPathOptions<TPatch> {
+  activeOperationType?: BosqueOperationType | null;
+  domainOperationSignalRe?: RegExp;
+  extractDomainPatch?: (normalizedText: string) => {
+    patch?: TPatch;
+    notes: string[];
+  };
+  maxWords?: number;
+}
+
+function extractBosqueDefaultPatch(
+  rawTranscript: string,
+  normalizedText: string,
+  activeOperationType?: BosqueOperationType | null
+): { patch?: BosqueLocalPatch; notes: string[] } {
+  if (!activeOperationType) return { notes: [] };
+
+  // Direct option price reply on active TRADE_HEALTH_CHECK (e.g. "$5.10" or "5,25" or "a 4.80")
+  if (activeOperationType === "TRADE_HEALTH_CHECK") {
+    const m = /^(?:a\s+|en\s+|precio\s+)?\$?\s*(\d+(?:[.,]\d{1,4})?)\s*(?:usd|dolares?)?$/i.exec(
+      rawTranscript.trim()
+    );
+    if (m) {
+      const val = Number(m[1]!.replace(",", "."));
+      if (Number.isFinite(val) && val >= 0 && val <= 1000) {
+        return {
+          patch: { currentOptionPrice: val },
+          notes: [`precio opción $${val.toFixed(2)}`],
+        };
+      }
+    }
+  }
+
+  // Direct minutes reply on active EXERCISE_LOG or WORK_SESSION (e.g. "35 min", "45 minutos")
+  if (activeOperationType === "EXERCISE_LOG" || activeOperationType === "WORK_SESSION") {
+    const m = /^(\d{1,3})\s*(?:m|min|mins|minuto|minutos)$/.exec(normalizedText);
+    if (m) {
+      const mins = Number(m[1]);
+      if (Number.isInteger(mins) && mins >= 1 && mins <= 600) {
+        return {
+          patch: { minutes: mins },
+          notes: [`${mins} minutos`],
+        };
+      }
+    }
+  }
+
+  return { notes: [] };
+}
+
+/**
+ * Deterministic <5ms local fast-path for short, unambiguous, negation-free
+ * follow-up commands when an active draft is open.
+ *
+ * Returns `{ action: null }` on ANY negation, question, correction, domain verb,
+ * multi-topic signal, or utterance > 6 words so the Gemini Intent Router handles it.
+ */
+export function interpretLocalFollowUp<TPatch = BosqueLocalPatch>(
+  rawTranscript: string,
+  options?: InterpretFastPathOptions<TPatch>
+): LocalFastPathResult<TPatch> {
+  if (rawTranscript.includes("?") || rawTranscript.includes("¿")) {
+    return { action: null, summary: null };
+  }
+
+  const norm = normalizeVoiceText(rawTranscript);
+  if (!norm) return { action: null, summary: null };
+
+  const words = norm.split(" ").filter(Boolean);
+  const maxWords = options?.maxWords ?? 6;
+
+  // 1. Explicit short cancel phrases only (<= 4 words)
+  if (words.length <= 4 && SHORT_CANCEL_RE.test(norm)) {
+    return { action: "cancel", summary: "Borrador descartado." };
+  }
+
+  // 2. Safety barrier: negations, corrections, pivots, or questions -> ALWAYS defer to LLM
+  if (DEFAULT_DEFER_TO_LLM_RE.test(norm)) {
+    return { action: null, summary: null };
+  }
+
+  // 3. Domain operation verbs/nouns -> ALWAYS defer to LLM
+  const domainRe = options?.domainOperationSignalRe ?? BOSQUE_DOMAIN_SIGNAL_RE;
+  if (domainRe.test(norm)) {
+    return { action: null, summary: null };
+  }
+
+  // 4. Utterances > 6 words -> ALWAYS defer to LLM
+  if (words.length > maxWords) {
+    return { action: null, summary: null };
+  }
+
+  // 5. Explicit request to open manual form
+  if (OPEN_FORM_RE.test(norm)) {
+    return { action: "modify", summary: "Abriendo vista manual…" };
+  }
+
+  // 6. Natural in-chat edit verbs -> defer to LLM
+  if (DEFAULT_EDIT_IN_CHAT_RE.test(norm)) {
+    return { action: null, summary: null };
+  }
+
+  const extracted = options?.extractDomainPatch
+    ? options.extractDomainPatch(norm)
+    : (extractBosqueDefaultPatch(rawTranscript, norm, options?.activeOperationType) as {
+        patch?: TPatch;
+        notes: string[];
+      });
+
+  const hasPatch = Boolean(extracted?.patch);
+  const notes = extracted?.notes ?? [];
+  const wantsConfirm = CONFIRM_RE.test(norm);
+
+  if (wantsConfirm && (hasPatch || words.length <= 3)) {
+    return {
+      action: "confirm",
+      patch: extracted?.patch,
+      summary:
+        notes.length > 0
+          ? `Aplicado (${notes.join(", ")}) y confirmando…`
+          : "Confirmando y guardando…",
+    };
+  }
+
+  if (hasPatch) {
+    return {
+      action: "patch",
+      patch: extracted?.patch,
+      summary: notes.length > 0 ? `Actualizado: ${notes.join(", ")}.` : "Actualizado.",
+    };
+  }
+
+  return { action: null, summary: null };
+}

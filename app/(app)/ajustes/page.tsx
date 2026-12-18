@@ -9,6 +9,7 @@ import { SOUND_SCENES } from "@/components/forest/ForestAudio";
 import { ThemePicker } from "@/components/theme/ThemePicker";
 import { getPack } from "@/lib/packs";
 import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
+import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
 
 export default function AjustesPage() {
   const { data, user, cloudStatus, updateProfile, updateSettings, exportJson, importJson, resetAll, forceSync } =
@@ -245,6 +246,8 @@ export default function AjustesPage() {
         </div>
         {msg && <p className="text-xs text-primary-bright">{msg}</p>}
       </GlassCard>
+
+      <AiUsagePanel />
 
       <GlassCard className="space-y-2 border-danger/45">
         <h2 className="text-sm font-semibold text-danger-text">Zona de peligro</h2>

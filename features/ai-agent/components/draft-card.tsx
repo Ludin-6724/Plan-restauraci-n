@@ -1,0 +1,262 @@
+"use client";
+
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Loader2,
+  Trash2,
+} from "lucide-react";
+import type {
+  AgentRoutineStatus,
+  BosqueOperation,
+} from "../types/bosque-operations";
+import type { MappedBosqueDraft } from "../utils/map-to-domain";
+
+interface DraftCardProps {
+  draft: MappedBosqueDraft;
+  isActive: boolean;
+  executing: boolean;
+  onPatchDraft: (nextOp: BosqueOperation) => void;
+  onConfirm: () => void;
+  onDiscard: () => void;
+  onOpenManual: (href: string) => void;
+}
+
+const ROUTINE_STATUS_CHIPS: Array<{ value: AgentRoutineStatus; label: string }> = [
+  { value: "done", label: "Hecho" },
+  { value: "partial", label: "Parcial" },
+  { value: "skipped", label: "Omitido" },
+  { value: "pending", label: "Pendiente" },
+];
+
+function computeIsoHoursAhead(hoursAhead: number): string {
+  return new Date(Date.now() + hoursAhead * 60 * 60 * 1000).toISOString();
+}
+
+export function DraftCard({
+  draft,
+  isActive,
+  executing,
+  onPatchDraft,
+  onConfirm,
+  onDiscard,
+  onOpenManual,
+}: DraftCardProps) {
+  const op = draft.operation;
+
+  const handleApplyReminderPreset = (hoursAhead: number) => {
+    if (!op.trade_reminder_data) return;
+    onPatchDraft({
+      ...op,
+      trade_reminder_data: {
+        ...op.trade_reminder_data,
+        scheduled_for_iso: computeIsoHoursAhead(hoursAhead),
+      },
+    });
+  };
+
+  return (
+    <div
+      className={`rounded-2xl border p-3.5 space-y-2.5 transition ${
+        isActive
+          ? "border-primary/60 bg-surface-raised shadow-md"
+          : "border-line bg-surface-raised/70 opacity-90"
+      }`}
+    >
+      {/* Card Header */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-primary/40 bg-primary/14 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-bright">
+              {draft.badgeLabel}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                draft.isReadyToConfirm
+                  ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
+                  : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+              }`}
+            >
+              {draft.isReadyToConfirm ? "Listo para confirmar" : "Faltan datos"}
+            </span>
+          </div>
+          <p className="mt-1 text-xs sm:text-sm font-semibold text-ink">{draft.title}</p>
+          <p className="text-[11px] text-subtle">{draft.subtitle}</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onDiscard}
+          disabled={executing}
+          aria-label="Descartar borrador"
+          className="rounded-lg p-1 text-subtle hover:text-rose-500 transition"
+        >
+          <Trash2 size={14} />
+        </button>
+      </div>
+
+      {/* Structured Detail Rows */}
+      {draft.detailRows.length > 0 && (
+        <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-line/80 bg-surface-soft/45 p-2.5 sm:grid-cols-2">
+          {draft.detailRows.map((row, idx) => (
+            <div key={`${row.label}-${idx}`} className="text-[11px]">
+              <span className="text-subtle">{row.label}: </span>
+              <span className="font-medium text-ink">{row.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Zero-Token Inline Quick-Edit Chips */}
+      {op.operation_type === "ROUTINE_LOG" &&
+        op.routine_data?.sub_action !== "ADD_CUSTOM_HABIT" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ROUTINE_STATUS_CHIPS.map((chip) => {
+              const active = op.routine_data?.status === chip.value;
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() =>
+                    onPatchDraft({
+                      ...op,
+                      routine_data: {
+                        ...op.routine_data!,
+                        status: chip.value,
+                      },
+                    })
+                  }
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    active
+                      ? "border-primary bg-primary text-white"
+                      : "border-line bg-surface-soft text-muted hover:text-ink"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+      {op.operation_type === "TRADE_REMINDER" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { label: "En 1h", hours: 1 },
+            { label: "En 3h", hours: 3 },
+            { label: "En 24h", hours: 24 },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => handleApplyReminderPreset(preset.hours)}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-[10px] font-medium text-ink hover:border-primary"
+            >
+              <Clock size={10} />
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {op.operation_type === "EXERCISE_LOG" && op.exercise_data && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              onPatchDraft({
+                ...op,
+                exercise_data: {
+                  ...op.exercise_data!,
+                  circuit_done: !op.exercise_data!.circuit_done,
+                  walk_only: false,
+                },
+              })
+            }
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+              op.exercise_data.circuit_done
+                ? "border-primary bg-primary text-white"
+                : "border-line bg-surface-soft text-muted"
+            }`}
+          >
+            Circuito
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onPatchDraft({
+                ...op,
+                exercise_data: {
+                  ...op.exercise_data!,
+                  walk_only: !op.exercise_data!.walk_only,
+                  circuit_done: false,
+                },
+              })
+            }
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+              op.exercise_data.walk_only
+                ? "border-primary bg-primary text-white"
+                : "border-line bg-surface-soft text-muted"
+            }`}
+          >
+            Solo caminata
+          </button>
+        </div>
+      )}
+
+      {/* Warnings */}
+      {draft.warnings.length > 0 && (
+        <div className="space-y-1">
+          {draft.warnings.map((w, idx) => (
+            <div
+              key={idx}
+              className="rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5"
+            >
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Missing data guidance */}
+      {!draft.isReadyToConfirm && draft.followUpQuestion && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/[0.08] px-2.5 py-1.5 text-xs text-ink">
+          {draft.followUpQuestion}
+        </p>
+      )}
+
+      {/* Footer Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line/70">
+        <button
+          type="button"
+          onClick={() => onOpenManual(draft.manualHref)}
+          className="inline-flex items-center gap-1 text-[11px] text-subtle hover:text-ink"
+        >
+          Abrir vista manual <ExternalLink size={11} />
+        </button>
+
+        <button
+          type="button"
+          disabled={!draft.isReadyToConfirm || executing}
+          onClick={onConfirm}
+          className="btn-primary !py-1.5 !px-3.5 text-xs font-semibold"
+        >
+          {executing ? (
+            <>
+              <Loader2 size={13} className="animate-spin" />
+              Guardando…
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={13} />
+              Confirmar
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,200 @@
+export interface GeminiTokenUsage {
+  promptTokens: number;
+  cachedTokens: number;
+  candidatesTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+}
+
+export interface GeminiModelTariff {
+  /** Standard uncached input price in USD per 1,000,000 tokens. */
+  inputPer1MUsd: number;
+  /** Implicit/explicit cached input price in USD per 1,000,000 tokens. */
+  cachedInputPer1MUsd: number;
+  /** Output (candidates + thoughts) price in USD per 1,000,000 tokens. */
+  outputPer1MUsd: number;
+}
+
+const MODEL_TARIFFS: Array<{ match: string; tariff: GeminiModelTariff }> = [
+  {
+    match: "gemini-3.5-flash-lite",
+    tariff: { inputPer1MUsd: 0.3, cachedInputPer1MUsd: 0.03, outputPer1MUsd: 2.5 },
+  },
+  {
+    match: "gemini-3.1-flash-lite",
+    tariff: { inputPer1MUsd: 0.25, cachedInputPer1MUsd: 0.025, outputPer1MUsd: 1.5 },
+  },
+  {
+    match: "gemini-2.5-flash-lite",
+    tariff: { inputPer1MUsd: 0.1, cachedInputPer1MUsd: 0.03, outputPer1MUsd: 0.4 },
+  },
+  {
+    match: "gemini-2.5-flash",
+    tariff: { inputPer1MUsd: 0.3, cachedInputPer1MUsd: 0.03, outputPer1MUsd: 2.5 },
+  },
+  {
+    match: "gemini-2.0-flash-lite",
+    tariff: { inputPer1MUsd: 0.075, cachedInputPer1MUsd: 0.01875, outputPer1MUsd: 0.3 },
+  },
+];
+
+const DEFAULT_TARIFF: GeminiModelTariff = {
+  inputPer1MUsd: 0.3,
+  cachedInputPer1MUsd: 0.03,
+  outputPer1MUsd: 2.5,
+};
+
+export function getGeminiModelTariff(model: string): GeminiModelTariff {
+  const normalized = model.trim().toLowerCase();
+  for (const entry of MODEL_TARIFFS) {
+    if (normalized.includes(entry.match)) {
+      return entry.tariff;
+    }
+  }
+  return DEFAULT_TARIFF;
+}
+
+function clampNonNegativeInt(value: number | undefined | null): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return Math.round(value);
+}
+
+export function normalizeGeminiTokenUsage(raw?: {
+  promptTokenCount?: number | null;
+  cachedContentTokenCount?: number | null;
+  candidatesTokenCount?: number | null;
+  thoughtsTokenCount?: number | null;
+  totalTokenCount?: number | null;
+}): GeminiTokenUsage {
+  const promptTokens = clampNonNegativeInt(raw?.promptTokenCount);
+  const cachedTokens = Math.min(
+    promptTokens,
+    clampNonNegativeInt(raw?.cachedContentTokenCount)
+  );
+  const candidatesTokens = clampNonNegativeInt(raw?.candidatesTokenCount);
+  const thoughtsTokens = clampNonNegativeInt(raw?.thoughtsTokenCount);
+  const computedTotal = promptTokens + candidatesTokens + thoughtsTokens;
+  const totalTokens = Math.max(
+    clampNonNegativeInt(raw?.totalTokenCount),
+    computedTotal
+  );
+
+  return {
+    promptTokens,
+    cachedTokens,
+    candidatesTokens,
+    thoughtsTokens,
+    totalTokens,
+  };
+}
+
+export function roundUsd6(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Estimates real USD cost for a single Gemini API call.
+ * Per @google/genai UsageMetadata, promptTokens already includes cachedTokens.
+ */
+export function estimateGeminiCostUsd(
+  usage: GeminiTokenUsage,
+  model: string
+): number {
+  const tariff = getGeminiModelTariff(model);
+  const cachedTokens = Math.min(usage.promptTokens, Math.max(0, usage.cachedTokens));
+  const uncachedInputTokens = Math.max(0, usage.promptTokens - cachedTokens);
+  const outputTokens =
+    Math.max(0, usage.candidatesTokens) + Math.max(0, usage.thoughtsTokens);
+
+  const usd =
+    (uncachedInputTokens / 1_000_000) * tariff.inputPer1MUsd +
+    (cachedTokens / 1_000_000) * tariff.cachedInputPer1MUsd +
+    (outputTokens / 1_000_000) * tariff.outputPer1MUsd;
+
+  return roundUsd6(usd);
+}
+
+export function estimateCacheSavingsUsd(
+  usage: GeminiTokenUsage,
+  model: string
+): number {
+  const tariff = getGeminiModelTariff(model);
+  const cachedTokens = Math.min(usage.promptTokens, Math.max(0, usage.cachedTokens));
+  const deltaPer1M = Math.max(0, tariff.inputPer1MUsd - tariff.cachedInputPer1MUsd);
+  return roundUsd6((cachedTokens / 1_000_000) * deltaPer1M);
+}
+
+export interface CreditBudgetSummary {
+  budgetUsd: number | null;
+  spentSinceStartUsd: number;
+  spentSinceStartLocal: number;
+  remainingUsd: number | null;
+  remainingLocal: number | null;
+  usedPct: number | null;
+  estimatedMonthlyBurnUsd: number;
+  estimatedMonthlyBurnLocal: number;
+  projectedMonthsRemaining: number | null;
+}
+
+export function computeCreditBudgetSummary(input: {
+  budgetUsd: number | null;
+  spentSinceStartUsd: number;
+  spentLast30dUsd: number;
+  usdToLocalRate?: number;
+}): CreditBudgetSummary {
+  const rate =
+    input.usdToLocalRate && input.usdToLocalRate > 0 ? input.usdToLocalRate : 1;
+  const spentSinceStartUsd = roundUsd6(input.spentSinceStartUsd);
+  const spentSinceStartLocal = Math.round(spentSinceStartUsd * rate * 100) / 100;
+  const estimatedMonthlyBurnUsd = roundUsd6(input.spentLast30dUsd);
+  const estimatedMonthlyBurnLocal =
+    Math.round(estimatedMonthlyBurnUsd * rate * 100) / 100;
+
+  if (input.budgetUsd === null || !Number.isFinite(input.budgetUsd)) {
+    return {
+      budgetUsd: null,
+      spentSinceStartUsd,
+      spentSinceStartLocal,
+      remainingUsd: null,
+      remainingLocal: null,
+      usedPct: null,
+      estimatedMonthlyBurnUsd,
+      estimatedMonthlyBurnLocal,
+      projectedMonthsRemaining: null,
+    };
+  }
+
+  const budgetUsd = Math.max(0, Math.round(input.budgetUsd * 100) / 100);
+  const remainingUsd = Math.max(0, roundUsd6(budgetUsd - spentSinceStartUsd));
+  const remainingLocal = Math.round(remainingUsd * rate * 100) / 100;
+  const usedPct =
+    budgetUsd > 0
+      ? Math.min(100, Math.round((spentSinceStartUsd / budgetUsd) * 1000) / 10)
+      : 0;
+  const projectedMonthsRemaining =
+    estimatedMonthlyBurnUsd > 0 && remainingUsd > 0
+      ? Math.round((remainingUsd / estimatedMonthlyBurnUsd) * 10) / 10
+      : null;
+
+  return {
+    budgetUsd,
+    spentSinceStartUsd,
+    spentSinceStartLocal,
+    remainingUsd,
+    remainingLocal,
+    usedPct,
+    estimatedMonthlyBurnUsd,
+    estimatedMonthlyBurnLocal,
+    projectedMonthsRemaining,
+  };
+}
+
+export function formatUsd(amountUsd: number, maxDecimals = 4): string {
+  if (!Number.isFinite(amountUsd)) return "$0.00";
+  const abs = Math.abs(amountUsd);
+  const decimals = abs >= 1 ? 2 : abs >= 0.01 ? 3 : maxDecimals;
+  return `$${amountUsd.toFixed(decimals)}`;
+}

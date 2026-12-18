@@ -1,0 +1,690 @@
+import { randomUUID } from "node:crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  createCustomTradeReminder,
+  deleteUserAlert,
+  DisciplineGateError,
+  getOrInitRiskConfig,
+  updateOptionsTrade,
+} from "@/features/options-trading/services/trading-repository";
+import { runTradeProfitabilityCheckin } from "@/features/options-trading/services/agent-tools-ready";
+import type { ReceiptUndoTarget } from "../types/envelope";
+import type {
+  AgentContextCatalogs,
+  BosqueOperation,
+} from "../types/bosque-operations";
+import { buildBosqueActionDraft } from "../utils/map-to-domain";
+
+export interface ExecutionReceiptResult {
+  ok: true;
+  receiptTitle: string;
+  receiptDetail: string;
+  detailLines: string[];
+  undoTarget: ReceiptUndoTarget;
+  domainRefresh: "trading" | "activities";
+}
+
+function weekStartForIso(dateIso: string): string {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  const day = dt.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  dt.setUTCDate(dt.getUTCDate() + diff);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Authoritative server-side executor for a single confirmed BosqueOperation.
+ * Always validates via `buildBosqueActionDraft` against live hydrated catalogs
+ * and returns a structured `ReceiptUndoTarget` for 1-click Undo.
+ */
+export async function executeBosqueOperation(params: {
+  userId: string;
+  operation: BosqueOperation;
+  catalogs: AgentContextCatalogs;
+}): Promise<ExecutionReceiptResult> {
+  const { userId, operation, catalogs } = params;
+  const mapped = buildBosqueActionDraft(operation, catalogs, catalogs.today);
+  if (!mapped.isReadyToConfirm) {
+    throw new DisciplineGateError(
+      mapped.followUpQuestion ||
+        `Faltan datos obligatorios: ${mapped.missingFields.join(", ")}.`
+    );
+  }
+
+  const admin = createAdminClient();
+
+  switch (operation.operation_type) {
+    case "TRADE_HEALTH_CHECK": {
+      const d = operation.trade_health_data!;
+      const trade = mapped.resolvedTrade!;
+      const prevLastCheckinAt = trade.lastCheckinAt;
+      const prevLastCheckedPrice = trade.lastCheckedOptionPrice;
+
+      const res = await runTradeProfitabilityCheckin({
+        userId,
+        tradeId: trade.id,
+        currentOptionPrice: d.current_option_price!,
+        currentUnderlyingPrice: d.current_underlying_price ?? null,
+        userNote: d.user_note ?? undefined,
+        source: "AGENT",
+      });
+
+      const m = res.health.metrics;
+      const detailLines = [
+        `${res.health.headline} (${res.health.isStillProfitableForward ? "Sigue rentable hacia adelante" : "No compensa mantener"})`,
+        `PnL abierto: ${m.unrealizedPnlUsd >= 0 ? "+" : ""}$${m.unrealizedPnlUsd.toFixed(2)} (${m.unrealizedPnlPct >= 0 ? "+" : ""}${m.unrealizedPnlPct.toFixed(1)}%) · R/R futuro: ${m.forwardRewardToRisk !== null ? `${m.forwardRewardToRisk.toFixed(2)}x` : "—"} · ${m.remainingDte} DTE`,
+        ...(res.aiAdvice?.verdictSummary ? [res.aiAdvice.verdictSummary] : [res.health.deterministicSummary]),
+        ...(res.aiAdvice?.twsNextSteps?.slice(0, 2) ?? res.health.twsRuleChecklist.slice(0, 2)),
+      ];
+
+      return {
+        ok: true,
+        receiptTitle: `Revisión guardada · ${trade.symbol} ${trade.strikeLabel}`,
+        receiptDetail: `Precio evaluado $${d.current_option_price!.toFixed(2)} → ${res.health.action}`,
+        detailLines,
+        undoTarget: {
+          kind: "TRADE_CHECKIN",
+          checkinId: res.checkin.id,
+          tradeId: trade.id,
+          prevLastCheckinAt,
+          prevLastCheckedPrice,
+        },
+        domainRefresh: "trading",
+      };
+    }
+
+    case "TRADE_REMINDER": {
+      const d = operation.trade_reminder_data!;
+      const trade = mapped.resolvedTrade!;
+      const alert = await createCustomTradeReminder({
+        userId,
+        tradeId: trade.id,
+        scheduledForIso: d.scheduled_for_iso!,
+        title: d.title || `Revisar ${trade.symbol} ${trade.strikeLabel}`,
+        body: d.body ?? undefined,
+      });
+
+      return {
+        ok: true,
+        receiptTitle: `Recordatorio programado · ${trade.symbol} ${trade.strikeLabel}`,
+        receiptDetail: alert.title,
+        detailLines: [
+          `Programado para: ${new Intl.DateTimeFormat("es-MX", {
+            month: "short",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          }).format(new Date(alert.scheduled_for))}`,
+          alert.body,
+        ],
+        undoTarget: {
+          kind: "TRADE_REMINDER",
+          alertId: alert.id,
+        },
+        domainRefresh: "trading",
+      };
+    }
+
+    case "TRADE_UPDATE": {
+      const d = operation.trade_update_data!;
+      const trade = mapped.resolvedTrade!;
+
+      // Snapshot prior trade, pending alerts, and risk config for atomic 1-click Undo
+      const [{ data: priorTrade }, { data: priorAlerts }, priorRisk] = await Promise.all([
+        admin
+          .from("options_trades")
+          .select("*")
+          .eq("id", trade.id)
+          .eq("user_id", userId)
+          .single(),
+        admin
+          .from("options_alerts")
+          .select("id, status")
+          .eq("trade_id", trade.id)
+          .eq("user_id", userId),
+        getOrInitRiskConfig(userId),
+      ]);
+
+      const priorAlertIds = new Set((priorAlerts ?? []).map((a) => String(a.id)));
+      const priorPendingAlertIds = (priorAlerts ?? [])
+        .filter((a) => a.status === "PENDING")
+        .map((a) => String(a.id));
+
+      let computedPnl = d.realized_pnl_usd ?? undefined;
+      if (d.sub_action === "CLOSE" && computedPnl === undefined && d.exit_price !== null && d.exit_price !== undefined) {
+        const entry = trade.entryFillPrice ?? trade.entryLimitMid;
+        const remaining = Math.max(1, trade.contractsOpened - trade.partialContractsClosed);
+        computedPnl = Math.round((d.exit_price - entry) * 100 * remaining * 100) / 100;
+      }
+
+      const res = await updateOptionsTrade({
+        userId,
+        tradeId: trade.id,
+        action: d.sub_action,
+        entryFillPrice: d.entry_fill_price ?? undefined,
+        contractsOpened:
+          d.contracts_opened ?? (trade.contractsRecommended > 0 ? trade.contractsRecommended : undefined),
+        commissionUsd: d.commission_usd ?? undefined,
+        invalidationUnderlyingPrice:
+          d.invalidation_underlying_price ?? trade.invalidationUnderlyingPrice ?? undefined,
+        partialContractsClosed: d.partial_contracts_closed ?? undefined,
+        partialExitPrice: d.partial_exit_price ?? undefined,
+        stopMovedToBreakeven: d.stop_moved_to_breakeven !== false,
+        exitPrice: d.exit_price ?? undefined,
+        realizedPnlUsd: computedPnl,
+        closeReason: d.close_reason ?? undefined,
+        discardReason: d.discard_reason ?? undefined,
+        thesisNotes: d.thesis_notes ?? undefined,
+        lessonNotes: d.lesson_notes ?? undefined,
+      });
+
+      const { data: postAlerts } = await admin
+        .from("options_alerts")
+        .select("id, status")
+        .eq("trade_id", trade.id)
+        .eq("user_id", userId);
+
+      const createdAlertIds = (postAlerts ?? [])
+        .map((a) => String(a.id))
+        .filter((id) => !priorAlertIds.has(id));
+      const cancelledAlertIds = (postAlerts ?? [])
+        .filter(
+          (a) =>
+            priorPendingAlertIds.includes(String(a.id)) &&
+            (a.status === "CANCELLED" || a.status === "ACKNOWLEDGED")
+        )
+        .map((a) => String(a.id));
+
+      const previousTradePatch: Record<string, unknown> = priorTrade
+        ? {
+            status: priorTrade.status,
+            entry_fill_price: priorTrade.entry_fill_price,
+            contracts_opened: priorTrade.contracts_opened,
+            contracts_recommended: priorTrade.contracts_recommended,
+            commission_usd: priorTrade.commission_usd,
+            invalidation_underlying_price: priorTrade.invalidation_underlying_price,
+            estimated_risk_per_contract_usd: priorTrade.estimated_risk_per_contract_usd,
+            total_planned_risk_usd: priorTrade.total_planned_risk_usd,
+            partial_target_price_40: priorTrade.partial_target_price_40,
+            partial_target_price_50: priorTrade.partial_target_price_50,
+            partial_taken_at: priorTrade.partial_taken_at,
+            partial_contracts_closed: priorTrade.partial_contracts_closed,
+            partial_exit_price: priorTrade.partial_exit_price,
+            stop_moved_to_breakeven: priorTrade.stop_moved_to_breakeven,
+            opened_at: priorTrade.opened_at,
+            closed_at: priorTrade.closed_at,
+            exit_price: priorTrade.exit_price,
+            realized_pnl_usd: priorTrade.realized_pnl_usd,
+            close_reason: priorTrade.close_reason,
+            discard_reason: priorTrade.discard_reason,
+            thesis_notes: priorTrade.thesis_notes,
+            lesson_notes: priorTrade.lesson_notes,
+            cool_off_override_warning: priorTrade.cool_off_override_warning,
+          }
+        : {};
+
+      const updated = res.trade;
+      const summaryLine =
+        d.sub_action === "CONFIRM_FILL"
+          ? `Activado en OPEN: ${updated.contracts_opened} cts @ $${(updated.entry_fill_price ?? updated.entry_limit_mid).toFixed(2)} · Stop $${updated.invalidation_underlying_price?.toFixed(2)}`
+          : d.sub_action === "TAKE_PARTIAL"
+            ? `Parcial tomado (${updated.partial_contracts_closed} cts) · Stop a Breakeven`
+            : d.sub_action === "CLOSE"
+              ? `Cerrado con PnL ${(updated.realized_pnl_usd ?? 0) >= 0 ? "+" : ""}$${(updated.realized_pnl_usd ?? 0).toFixed(2)}`
+              : d.sub_action === "DISCARD_PLANNED"
+                ? "Ticket guardado descartado y alertas canceladas"
+                : "Ticket guardado actualizado";
+
+      return {
+        ok: true,
+        receiptTitle: mapped.title,
+        receiptDetail: summaryLine,
+        detailLines: [
+          summaryLine,
+          ...(res.circuitBreakerTripped
+            ? ["Circuit Breaker 24h activado tras este cierre."]
+            : []),
+        ],
+        undoTarget: {
+          kind: "TRADE_SNAPSHOT",
+          tradeId: trade.id,
+          previousTradePatch,
+          createdAlertIds,
+          cancelledAlertIds,
+          previousCoolOffUntil: priorRisk.cool_off_until,
+          previousCoolOffReason: priorRisk.cool_off_reason,
+        },
+        domainRefresh: "trading",
+      };
+    }
+
+    case "ROUTINE_LOG": {
+      const d = operation.routine_data!;
+      if (d.sub_action === "ADD_CUSTOM_HABIT") {
+        const label = d.new_habit_label!;
+        const block = d.new_habit_block!;
+        const itemKey = `custom_${label
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_|_$/g, "")
+          .slice(0, 32)}_${randomUUID().slice(0, 6)}`;
+
+        const { data: inserted, error } = await admin
+          .from("routine_items")
+          .insert({
+            user_id: userId,
+            item_key: itemKey,
+            block,
+            label,
+            description: d.new_habit_description ?? "",
+            sort_order: 100,
+            is_active: true,
+            is_custom: true,
+          })
+          .select("id, item_key")
+          .single();
+
+        if (error || !inserted) {
+          throw new Error(`No se pudo crear el hábito: ${error?.message ?? "error"}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Hábito creado · ${label}`,
+          receiptDetail: `Bloque ${block}`,
+          detailLines: [`Agregado a tu rutina diaria en el bloque «${block}».`],
+          undoTarget: {
+            kind: "CUSTOM_HABIT",
+            routineItemId: String(inserted.id),
+            itemKey: String(inserted.item_key),
+          },
+          domainRefresh: "activities",
+        };
+      }
+
+      const item = mapped.resolvedRoutineItem!;
+      const targetDate = operation.date || catalogs.today;
+      const newStatus = d.status ?? "done";
+
+      const { data: existing } = await admin
+        .from("daily_routines")
+        .select("status, notes, block")
+        .eq("user_id", userId)
+        .eq("date", targetDate)
+        .eq("item_key", item.key)
+        .maybeSingle();
+
+      const { error } = await admin.from("daily_routines").upsert(
+        {
+          user_id: userId,
+          date: targetDate,
+          item_key: item.key,
+          block: item.block,
+          status: newStatus,
+          notes: d.notes ?? (existing?.notes ? String(existing.notes) : ""),
+        },
+        { onConflict: "user_id,date,item_key" }
+      );
+
+      if (error) {
+        throw new Error(`No se pudo actualizar la rutina: ${error.message}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: mapped.title,
+        receiptDetail: `${targetDate} · ${item.label}`,
+        detailLines: [`Estado actualizado a «${newStatus}» para el ${targetDate}.`],
+        undoTarget: {
+          kind: "ROUTINE_STATUS",
+          date: targetDate,
+          itemKey: item.key,
+          existed: Boolean(existing),
+          previousRow: existing
+            ? {
+                status: String(existing.status),
+                notes: String(existing.notes ?? ""),
+                block: String(existing.block),
+              }
+            : null,
+        },
+        domainRefresh: "activities",
+      };
+    }
+
+    case "EXERCISE_LOG": {
+      const d = operation.exercise_data!;
+      const { data: inserted, error } = await admin
+        .from("exercise_logs")
+        .insert({
+          user_id: userId,
+          date: operation.date || catalogs.today,
+          minutes: d.minutes!,
+          circuit_done: Boolean(d.circuit_done),
+          walk_only: Boolean(d.walk_only),
+          rpe: d.rpe ?? 6,
+          notes: d.notes ?? "",
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo registrar el ejercicio: ${error?.message ?? "error"}`);
+      }
+
+      // Mark cuerpo_am done in daily_routines automatically
+      await admin.from("daily_routines").upsert(
+        {
+          user_id: userId,
+          date: operation.date || catalogs.today,
+          item_key: "cuerpo_am",
+          block: "manana",
+          status: "done",
+          notes: "",
+        },
+        { onConflict: "user_id,date,item_key" }
+      );
+
+      return {
+        ok: true,
+        receiptTitle: `Ejercicio registrado · ${d.minutes} min`,
+        receiptDetail: `${operation.date} · RPE ${d.rpe ?? 6}/10`,
+        detailLines: [
+          `${d.minutes} minutos (${d.walk_only ? "caminata" : d.circuit_done ? "circuito" : "sesión general"}).`,
+        ],
+        undoTarget: {
+          kind: "EXERCISE_LOG",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+      };
+    }
+
+    case "WORK_SESSION": {
+      const d = operation.work_session_data!;
+      const targetDate = operation.date || catalogs.today;
+      if (d.sub_action === "SET_WEEKLY_GOAL") {
+        const weekStart = weekStartForIso(targetDate);
+        const { data: existing } = await admin
+          .from("software_weekly")
+          .select("deliverable_text, done")
+          .eq("user_id", userId)
+          .eq("week_start", weekStart)
+          .maybeSingle();
+
+        const { error } = await admin.from("software_weekly").upsert(
+          {
+            user_id: userId,
+            week_start: weekStart,
+            deliverable_text: d.deliverable!,
+            done: Boolean(d.weekly_done),
+          },
+          { onConflict: "user_id,week_start" }
+        );
+
+        if (error) {
+          throw new Error(`No se pudo actualizar la meta semanal: ${error.message}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: "Meta semanal actualizada",
+          receiptDetail: d.deliverable!,
+          detailLines: [`Semana del ${weekStart} · ${d.weekly_done ? "Completada" : "En progreso"}`],
+          undoTarget: {
+            kind: "SOFTWARE_WEEKLY",
+            weekStart,
+            existed: Boolean(existing),
+            previousRow: existing
+              ? {
+                  deliverable_text: String(existing.deliverable_text ?? ""),
+                  done: Boolean(existing.done),
+                }
+              : null,
+          },
+          domainRefresh: "activities",
+        };
+      }
+
+      const { data: inserted, error } = await admin
+        .from("software_sessions")
+        .insert({
+          user_id: userId,
+          date: targetDate,
+          minutes: d.minutes!,
+          deliverable: d.deliverable!,
+          notes: d.notes ?? "",
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo registrar la sesión de trabajo: ${error?.message ?? "error"}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `Sesión registrada · ${d.minutes} min`,
+        receiptDetail: d.deliverable!,
+        detailLines: [`${targetDate} · ${d.minutes} min · ${d.deliverable}`],
+        undoTarget: {
+          kind: "SOFTWARE_SESSION",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+      };
+    }
+
+    case "JOURNAL_NOTE": {
+      const d = operation.journal_data!;
+      const targetDate = operation.date || catalogs.today;
+      const { data: existing } = await admin
+        .from("journal_entries")
+        .select("gracias, verdad, manana_hare, weekly_notes")
+        .eq("user_id", userId)
+        .eq("date", targetDate)
+        .maybeSingle();
+
+      const merged = {
+        user_id: userId,
+        date: targetDate,
+        gracias: d.gracias ?? String(existing?.gracias ?? ""),
+        verdad: d.verdad ?? String(existing?.verdad ?? ""),
+        manana_hare: d.manana_hare ?? String(existing?.manana_hare ?? ""),
+        weekly_notes: d.weekly_notes ?? String(existing?.weekly_notes ?? ""),
+      };
+
+      const { error } = await admin
+        .from("journal_entries")
+        .upsert(merged, { onConflict: "user_id,date" });
+
+      if (error) {
+        throw new Error(`No se pudo guardar en el diario: ${error.message}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `Diario actualizado · ${targetDate}`,
+        receiptDetail: "Entrada guardada preservando campos previos",
+        detailLines: [
+          ...(d.gracias ? [`Gracias: ${d.gracias}`] : []),
+          ...(d.verdad ? [`Verdad: ${d.verdad}`] : []),
+          ...(d.manana_hare ? [`Mañana haré: ${d.manana_hare}`] : []),
+          ...(d.weekly_notes ? [`Nota semanal: ${d.weekly_notes}`] : []),
+        ],
+        undoTarget: {
+          kind: "JOURNAL_ENTRY",
+          date: targetDate,
+          existed: Boolean(existing),
+          previousRow: existing
+            ? {
+                gracias: String(existing.gracias ?? ""),
+                verdad: String(existing.verdad ?? ""),
+                manana_hare: String(existing.manana_hare ?? ""),
+                weekly_notes: String(existing.weekly_notes ?? ""),
+              }
+            : null,
+        },
+        domainRefresh: "activities",
+      };
+    }
+  }
+}
+
+/**
+ * Compensating 1-click Undo executor strictly scoped to `userId`.
+ */
+export async function undoBosqueOperation(params: {
+  userId: string;
+  undoTarget: ReceiptUndoTarget;
+}): Promise<{ ok: true; domainRefresh: "trading" | "activities" }> {
+  const { userId, undoTarget } = params;
+  const admin = createAdminClient();
+
+  switch (undoTarget.kind) {
+    case "TRADE_CHECKIN": {
+      await admin
+        .from("options_trade_checkins")
+        .delete()
+        .eq("id", undoTarget.checkinId)
+        .eq("user_id", userId);
+      await admin
+        .from("options_trades")
+        .update({
+          last_checkin_at: undoTarget.prevLastCheckinAt,
+          last_checked_option_price: undoTarget.prevLastCheckedPrice,
+        })
+        .eq("id", undoTarget.tradeId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "trading" };
+    }
+
+    case "TRADE_REMINDER": {
+      await deleteUserAlert({ userId, alertId: undoTarget.alertId });
+      return { ok: true, domainRefresh: "trading" };
+    }
+
+    case "TRADE_SNAPSHOT": {
+      if (Object.keys(undoTarget.previousTradePatch).length > 0) {
+        await admin
+          .from("options_trades")
+          .update(undoTarget.previousTradePatch)
+          .eq("id", undoTarget.tradeId)
+          .eq("user_id", userId);
+      }
+      if (undoTarget.createdAlertIds.length > 0) {
+        await admin
+          .from("options_alerts")
+          .delete()
+          .in("id", undoTarget.createdAlertIds)
+          .eq("user_id", userId);
+      }
+      if (undoTarget.cancelledAlertIds.length > 0) {
+        await admin
+          .from("options_alerts")
+          .update({ status: "PENDING", acknowledged_at: null })
+          .in("id", undoTarget.cancelledAlertIds)
+          .eq("user_id", userId);
+      }
+      if (undoTarget.previousCoolOffUntil !== undefined) {
+        await admin
+          .from("options_risk_config")
+          .update({
+            cool_off_until: undoTarget.previousCoolOffUntil,
+            cool_off_reason: undoTarget.previousCoolOffReason ?? "",
+          })
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "trading" };
+    }
+
+    case "ROUTINE_STATUS": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin
+          .from("daily_routines")
+          .update({
+            status: undoTarget.previousRow.status,
+            notes: undoTarget.previousRow.notes,
+          })
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date)
+          .eq("item_key", undoTarget.itemKey);
+      } else {
+        await admin
+          .from("daily_routines")
+          .delete()
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date)
+          .eq("item_key", undoTarget.itemKey);
+      }
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "CUSTOM_HABIT": {
+      await admin
+        .from("routine_items")
+        .delete()
+        .eq("id", undoTarget.routineItemId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "EXERCISE_LOG": {
+      await admin
+        .from("exercise_logs")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "SOFTWARE_SESSION": {
+      await admin
+        .from("software_sessions")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "SOFTWARE_WEEKLY": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin
+          .from("software_weekly")
+          .update({
+            deliverable_text: undoTarget.previousRow.deliverable_text,
+            done: undoTarget.previousRow.done,
+          })
+          .eq("user_id", userId)
+          .eq("week_start", undoTarget.weekStart);
+      } else {
+        await admin
+          .from("software_weekly")
+          .delete()
+          .eq("user_id", userId)
+          .eq("week_start", undoTarget.weekStart);
+      }
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "JOURNAL_ENTRY": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin
+          .from("journal_entries")
+          .update(undoTarget.previousRow)
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date);
+      } else {
+        await admin
+          .from("journal_entries")
+          .delete()
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date);
+      }
+      return { ok: true, domainRefresh: "activities" };
+    }
+  }
+}

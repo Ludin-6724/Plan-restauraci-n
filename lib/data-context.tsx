@@ -44,7 +44,11 @@ import { allRoutineItemsFor } from "./seeds/content";
 import { todayISO, weekStartISO } from "./plan-calendar";
 import { applyDerivedSync } from "./derived-sync";
 import { applyPackToData, type ContentPackId } from "./packs";
-import { pullCloudData, pushCloudData } from "./supabase/cloud";
+import {
+  pullAuthoritativeActivities,
+  pullCloudData,
+  pushCloudData,
+} from "./supabase/cloud";
 import { getUser, onAuthChange } from "./supabase/auth";
 import type { User } from "@supabase/supabase-js";
 
@@ -120,6 +124,7 @@ interface DataContextValue {
     }
   ) => void;
   forceSync: () => Promise<void>;
+  refreshFromCloud: () => Promise<void>;
   refreshScores: () => void;
 }
 
@@ -1077,6 +1082,23 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         }
         const r = await pushCloudData(current);
         setCloudStatus(r.ok ? "saved" : "error");
+      },
+
+      refreshFromCloud: async () => {
+        const current = dataRef.current ?? data;
+        const uid = userIdRef.current;
+        if (!current || !uid) return;
+        const updated = await pullAuthoritativeActivities(current);
+        if (!updated) return;
+        const synced = applyDerivedSync(updated, todayISO());
+        dataRef.current = synced;
+        setData(synced);
+        try {
+          saveData(synced, uid);
+        } catch {
+          /* ignore */
+        }
+        await pushCloudData(synced);
       },
 
       refreshScores: () => {

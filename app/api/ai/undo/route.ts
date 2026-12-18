@@ -1,0 +1,125 @@
+import { NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { undoBosqueOperation } from "@/features/ai-agent/services/operation-executor";
+import type { ReceiptUndoTarget } from "@/features/ai-agent/types/envelope";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const undoTargetSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("TRADE_CHECKIN"),
+    checkinId: z.string().uuid(),
+    tradeId: z.string().uuid(),
+    prevLastCheckinAt: z.string().nullable(),
+    prevLastCheckedPrice: z.number().nullable(),
+  }),
+  z.object({
+    kind: z.literal("TRADE_REMINDER"),
+    alertId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("TRADE_SNAPSHOT"),
+    tradeId: z.string().uuid(),
+    previousTradePatch: z.record(z.string(), z.unknown()),
+    createdAlertIds: z.array(z.string().uuid()),
+    cancelledAlertIds: z.array(z.string().uuid()),
+    previousCoolOffUntil: z.string().nullable().optional(),
+    previousCoolOffReason: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("ROUTINE_STATUS"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    itemKey: z.string().min(1),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        status: z.string(),
+        notes: z.string(),
+        block: z.string(),
+      })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal("CUSTOM_HABIT"),
+    routineItemId: z.string().uuid(),
+    itemKey: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("EXERCISE_LOG"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("SOFTWARE_SESSION"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("SOFTWARE_WEEKLY"),
+    weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        deliverable_text: z.string(),
+        done: z.boolean(),
+      })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal("JOURNAL_ENTRY"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        gracias: z.string(),
+        verdad: z.string(),
+        manana_hare: z.string(),
+        weekly_notes: z.string(),
+      })
+      .nullable(),
+  }),
+]);
+
+export async function POST(request: Request) {
+  try {
+    const sb = await createClient();
+    const {
+      data: { user },
+      error,
+    } = await sb.auth.getUser();
+    if (error || !user) {
+      return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+
+    const rawBody = await request.json().catch(() => null);
+    const parsed = z.object({ undoTarget: undoTargetSchema }).safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Referencia de reversión inválida." },
+        { status: 400 }
+      );
+    }
+
+    const res = await undoBosqueOperation({
+      userId: user.id,
+      undoTarget: parsed.data.undoTarget as ReceiptUndoTarget,
+    });
+
+    metric("ai_agent.undo.completed", 1, {
+      outcome: "success",
+      kind: parsed.data.undoTarget.kind,
+    });
+
+    return NextResponse.json(res);
+  } catch (err) {
+    metric("ai_agent.undo.completed", 1, { outcome: "error" });
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "No se pudo deshacer la operación.",
+      },
+      { status: 500 }
+    );
+  }
+}

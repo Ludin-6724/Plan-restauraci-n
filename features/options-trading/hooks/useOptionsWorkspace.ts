@@ -111,6 +111,17 @@ export function useOptionsWorkspace() {
     };
   }, []);
 
+  // Stay live-synced whenever the conversational AI assistant executes or undoes a trading operation
+  useEffect(() => {
+    const onExternalTradingUpdate = () => {
+      void refreshAll();
+    };
+    window.addEventListener("bosque:trading-updated", onExternalTradingUpdate);
+    return () => {
+      window.removeEventListener("bosque:trading-updated", onExternalTradingUpdate);
+    };
+  }, [refreshAll]);
+
   const runAnalysis = useCallback(
     async (params: { file: File; direction: TradeDirection; horizon: TradeHorizon }) => {
       setAnalyzing(true);

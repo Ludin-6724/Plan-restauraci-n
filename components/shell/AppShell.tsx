@@ -9,6 +9,7 @@ import { ForestAudio } from "@/components/forest/ForestAudio";
 import { LoginScreen } from "@/components/auth/LoginScreen";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { NotificationBell } from "@/features/notifications/components/NotificationBell";
+import { AiAgentShellLauncher } from "@/features/ai-agent/components/ai-agent-shell-launcher";
 
 function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
   const searchParams = useSearchParams();
@@ -68,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {cloudStatus === "error" && "Error de nube"}
               {cloudStatus === "offline" && "Local"}
             </span>
+            <AiAgentShellLauncher />
             <NotificationBell scope="app" />
           </div>
           <div>{children}</div>

@@ -1,0 +1,130 @@
+import { z } from "zod";
+
+export const AGENT_CONVERSATION_ACTIONS = [
+  "CREATE_OPERATIONS",
+  "UPDATE_DRAFT",
+  "REPLACE_DRAFT",
+  "DISCARD_DRAFT",
+  "CONVERSATION",
+] as const;
+export type AgentConversationAction =
+  (typeof AGENT_CONVERSATION_ACTIONS)[number];
+
+export const AGENT_DRAFT_STATES = ["READY", "MISSING_DATA"] as const;
+export type AgentDraftState = (typeof AGENT_DRAFT_STATES)[number];
+
+export const AGENT_CONFIDENCE_LEVELS = ["HIGH", "MEDIUM", "LOW"] as const;
+export type AgentConfidenceLevel = (typeof AGENT_CONFIDENCE_LEVELS)[number];
+
+export const chatTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  text: z.string().trim().min(1).max(600),
+});
+export type ChatTurn = z.infer<typeof chatTurnSchema>;
+
+export interface AiRequestUsageMeta {
+  model: string;
+  usedFallback: boolean;
+  promptTokens: number;
+  cachedTokens: number;
+  candidatesTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  latencyMs: number;
+}
+
+/**
+ * Wraps any domain-specific operation Zod schema inside the multi-topic
+ * Intent Router envelope (0..5 independent operations per turn).
+ */
+export function createAgentResponseSchema<TOperation extends z.ZodTypeAny>(
+  operationSchema: TOperation
+) {
+  return z.object({
+    conversation_action: z.enum(AGENT_CONVERSATION_ACTIONS),
+    target_draft_index: z
+      .number()
+      .int()
+      .min(0)
+      .max(10)
+      .nullable()
+      .optional()
+      .default(null),
+    assistant_reply: z.string().nullable().optional().default(null),
+    operations: z.array(operationSchema).max(5).optional().default([]),
+  });
+}
+
+export interface AgentEnvelope<TOperation> {
+  conversation_action: AgentConversationAction;
+  target_draft_index: number | null;
+  assistant_reply: string | null;
+  operations: TOperation[];
+}
+
+export type ReceiptUndoTarget =
+  | {
+      kind: "TRADE_CHECKIN";
+      checkinId: string;
+      tradeId: string;
+      prevLastCheckinAt: string | null;
+      prevLastCheckedPrice: number | null;
+    }
+  | {
+      kind: "TRADE_REMINDER";
+      alertId: string;
+    }
+  | {
+      kind: "TRADE_SNAPSHOT";
+      tradeId: string;
+      previousTradePatch: Record<string, unknown>;
+      createdAlertIds: string[];
+      cancelledAlertIds: string[];
+      previousCoolOffUntil?: string | null;
+      previousCoolOffReason?: string;
+    }
+  | {
+      kind: "ROUTINE_STATUS";
+      date: string;
+      itemKey: string;
+      existed: boolean;
+      previousRow: {
+        status: string;
+        notes: string;
+        block: string;
+      } | null;
+    }
+  | {
+      kind: "CUSTOM_HABIT";
+      routineItemId: string;
+      itemKey: string;
+    }
+  | {
+      kind: "EXERCISE_LOG";
+      recordId: string;
+    }
+  | {
+      kind: "SOFTWARE_SESSION";
+      recordId: string;
+    }
+  | {
+      kind: "SOFTWARE_WEEKLY";
+      weekStart: string;
+      existed: boolean;
+      previousRow: {
+        deliverable_text: string;
+        done: boolean;
+      } | null;
+    }
+  | {
+      kind: "JOURNAL_ENTRY";
+      date: string;
+      existed: boolean;
+      previousRow: {
+        gracias: string;
+        verdad: string;
+        manana_hare: string;
+        weekly_notes: string;
+      } | null;
+    };

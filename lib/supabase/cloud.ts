@@ -215,6 +215,121 @@ export async function pullCloudData(): Promise<AppData | null> {
   return app;
 }
 
+/**
+ * Refreshes activity slices directly from authoritative relational Supabase tables
+ * after server-side AI agent writes or 1-click Undo operations.
+ */
+export async function pullAuthoritativeActivities(
+  currentApp: AppData
+): Promise<AppData | null> {
+  const sb = tryCreateClient();
+  if (!sb) return null;
+  const { data: auth } = await sb.auth.getSession();
+  if (!auth.session?.user) return null;
+  const userId = auth.session.user.id;
+
+  const [routinesRes, customItemsRes, exRes, softSessRes, softWeekRes, jourRes] =
+    await Promise.all([
+      sb.from("daily_routines").select("*").eq("user_id", userId),
+      sb
+        .from("routine_items")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("is_custom", true),
+      sb.from("exercise_logs").select("*").eq("user_id", userId),
+      sb.from("software_sessions").select("*").eq("user_id", userId),
+      sb.from("software_weekly").select("*").eq("user_id", userId),
+      sb.from("journal_entries").select("*").eq("user_id", userId),
+    ]);
+
+  let next: AppData = { ...currentApp };
+
+  if (routinesRes.data) {
+    next = {
+      ...next,
+      routines: routinesRes.data.map((r) => ({
+        id: String(r.id),
+        date: String(r.date),
+        item_key: String(r.item_key),
+        block: r.block as RoutineBlock,
+        status: (r.status || "pending") as ItemStatus,
+        notes: String(r.notes ?? ""),
+      })),
+    };
+  }
+
+  if (customItemsRes.data) {
+    next = {
+      ...next,
+      custom_routine_items: customItemsRes.data.map((c) => ({
+        id: String(c.id),
+        key: String(c.item_key),
+        block: c.block as RoutineBlock,
+        label: String(c.label),
+        description: String(c.description ?? ""),
+        shareWithPartner: false,
+        active: c.is_active !== false,
+      })),
+    };
+  }
+
+  if (exRes.data) {
+    next = {
+      ...next,
+      exercise_logs: exRes.data.map((e) => ({
+        id: String(e.id),
+        date: String(e.date),
+        minutes: Number(e.minutes ?? 0),
+        circuit_done: Boolean(e.circuit_done),
+        walk_only: Boolean(e.walk_only),
+        rpe: Number(e.rpe ?? 0),
+        notes: String(e.notes ?? ""),
+      })),
+    };
+  }
+
+  if (softSessRes.data) {
+    next = {
+      ...next,
+      software_sessions: softSessRes.data.map((s) => ({
+        id: String(s.id),
+        date: String(s.date),
+        minutes: Number(s.minutes ?? 0),
+        deliverable: String(s.deliverable ?? ""),
+        notes: String(s.notes ?? ""),
+      })),
+    };
+  }
+
+  if (softWeekRes.data) {
+    next = {
+      ...next,
+      software_weekly: softWeekRes.data.map((w) => ({
+        id: String(w.id),
+        week_start: String(w.week_start),
+        deliverable_text: String(w.deliverable_text ?? ""),
+        done: Boolean(w.done),
+      })),
+    };
+  }
+
+  if (jourRes.data) {
+    next = {
+      ...next,
+      journal_entries: jourRes.data.map((j) => ({
+        id: String(j.id),
+        date: String(j.date),
+        gracias: String(j.gracias ?? ""),
+        verdad: String(j.verdad ?? ""),
+        manana_hare: String(j.manana_hare ?? ""),
+        weekly_notes: String(j.weekly_notes ?? ""),
+      })),
+    };
+  }
+
+  return next;
+}
+
 export async function pushCloudData(appData: AppData): Promise<{ ok: boolean; error?: string }> {
   const sb = tryCreateClient();
   if (!sb) return { ok: false, error: "Sin Supabase" };

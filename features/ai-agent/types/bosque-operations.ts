@@ -1,0 +1,202 @@
+import { z } from "zod";
+import {
+  AGENT_CONFIDENCE_LEVELS,
+  AGENT_DRAFT_STATES,
+  createAgentResponseSchema,
+  type AgentEnvelope,
+} from "./envelope";
+
+export const BOSQUE_OPERATION_TYPES = [
+  "TRADE_HEALTH_CHECK",
+  "TRADE_REMINDER",
+  "TRADE_UPDATE",
+  "ROUTINE_LOG",
+  "EXERCISE_LOG",
+  "WORK_SESSION",
+  "JOURNAL_NOTE",
+] as const;
+export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
+
+export const TRADE_UPDATE_SUB_ACTIONS = [
+  "CONFIRM_FILL",
+  "TAKE_PARTIAL",
+  "CLOSE",
+  "DISCARD_PLANNED",
+  "UPDATE_PLANNED",
+] as const;
+export type TradeUpdateSubAction = (typeof TRADE_UPDATE_SUB_ACTIONS)[number];
+
+export const ROUTINE_SUB_ACTIONS = ["SET_STATUS", "ADD_CUSTOM_HABIT"] as const;
+export type RoutineSubAction = (typeof ROUTINE_SUB_ACTIONS)[number];
+
+export const ROUTINE_STATUSES = ["done", "partial", "skipped", "pending"] as const;
+export type AgentRoutineStatus = (typeof ROUTINE_STATUSES)[number];
+
+export const ROUTINE_BLOCKS = ["manana", "proposito", "tarde", "noche"] as const;
+export type AgentRoutineBlock = (typeof ROUTINE_BLOCKS)[number];
+
+export const WORK_SUB_ACTIONS = ["LOG_SESSION", "SET_WEEKLY_GOAL"] as const;
+export type WorkSubAction = (typeof WORK_SUB_ACTIONS)[number];
+
+export const tradeHealthDataSchema = z.object({
+  trade_ref: z.string().nullable().optional().default(null),
+  current_option_price: z.number().nonnegative().nullable().optional().default(null),
+  current_underlying_price: z.number().positive().nullable().optional().default(null),
+  user_note: z.string().nullable().optional().default(null),
+});
+
+export const tradeReminderDataSchema = z.object({
+  trade_ref: z.string().nullable().optional().default(null),
+  scheduled_for_iso: z.string().nullable().optional().default(null),
+  title: z.string().nullable().optional().default(null),
+  body: z.string().nullable().optional().default(null),
+});
+
+export const tradeUpdateDataSchema = z.object({
+  trade_ref: z.string().nullable().optional().default(null),
+  sub_action: z.enum(TRADE_UPDATE_SUB_ACTIONS),
+  entry_fill_price: z.number().positive().nullable().optional().default(null),
+  contracts_opened: z.number().int().positive().nullable().optional().default(null),
+  commission_usd: z.number().nonnegative().nullable().optional().default(null),
+  invalidation_underlying_price: z.number().positive().nullable().optional().default(null),
+  partial_contracts_closed: z.number().int().positive().nullable().optional().default(null),
+  partial_exit_price: z.number().nonnegative().nullable().optional().default(null),
+  stop_moved_to_breakeven: z.boolean().nullable().optional().default(true),
+  exit_price: z.number().nonnegative().nullable().optional().default(null),
+  realized_pnl_usd: z.number().finite().nullable().optional().default(null),
+  close_reason: z.string().nullable().optional().default(null),
+  discard_reason: z.string().nullable().optional().default(null),
+  thesis_notes: z.string().nullable().optional().default(null),
+  lesson_notes: z.string().nullable().optional().default(null),
+});
+
+export const routineDataSchema = z.object({
+  sub_action: z.enum(ROUTINE_SUB_ACTIONS).optional().default("SET_STATUS"),
+  item_ref: z.string().nullable().optional().default(null),
+  status: z.enum(ROUTINE_STATUSES).nullable().optional().default("done"),
+  notes: z.string().nullable().optional().default(null),
+  new_habit_label: z.string().nullable().optional().default(null),
+  new_habit_block: z.enum(ROUTINE_BLOCKS).nullable().optional().default(null),
+  new_habit_description: z.string().nullable().optional().default(null),
+});
+
+export const exerciseDataSchema = z.object({
+  minutes: z.number().int().positive().max(600).nullable().optional().default(null),
+  circuit_done: z.boolean().nullable().optional().default(false),
+  walk_only: z.boolean().nullable().optional().default(false),
+  rpe: z.number().int().min(1).max(10).nullable().optional().default(6),
+  notes: z.string().nullable().optional().default(null),
+});
+
+export const workSessionDataSchema = z.object({
+  sub_action: z.enum(WORK_SUB_ACTIONS).optional().default("LOG_SESSION"),
+  minutes: z.number().int().positive().max(960).nullable().optional().default(null),
+  deliverable: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+  weekly_done: z.boolean().nullable().optional().default(false),
+});
+
+export const journalDataSchema = z.object({
+  gracias: z.string().nullable().optional().default(null),
+  verdad: z.string().nullable().optional().default(null),
+  manana_hare: z.string().nullable().optional().default(null),
+  weekly_notes: z.string().nullable().optional().default(null),
+});
+
+export const bosqueOperationSchema = z
+  .object({
+    state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
+    missing_fields: z.array(z.string()).optional().default([]),
+    follow_up_question: z.string().nullable().optional().default(null),
+    operation_type: z.enum(BOSQUE_OPERATION_TYPES),
+    confidence: z.enum(AGENT_CONFIDENCE_LEVELS),
+    human_summary: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    warnings: z.array(z.string()).optional().default([]),
+    trade_health_data: tradeHealthDataSchema.nullable().optional().default(null),
+    trade_reminder_data: tradeReminderDataSchema.nullable().optional().default(null),
+    trade_update_data: tradeUpdateDataSchema.nullable().optional().default(null),
+    routine_data: routineDataSchema.nullable().optional().default(null),
+    exercise_data: exerciseDataSchema.nullable().optional().default(null),
+    work_session_data: workSessionDataSchema.nullable().optional().default(null),
+    journal_data: journalDataSchema.nullable().optional().default(null),
+  })
+  .superRefine((op, ctx) => {
+    const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
+      TRADE_HEALTH_CHECK: "trade_health_data",
+      TRADE_REMINDER: "trade_reminder_data",
+      TRADE_UPDATE: "trade_update_data",
+      ROUTINE_LOG: "routine_data",
+      EXERCISE_LOG: "exercise_data",
+      WORK_SESSION: "work_session_data",
+      JOURNAL_NOTE: "journal_data",
+    };
+
+    const key = requiredFieldByType[op.operation_type];
+    if (!op[key]) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: `${key} is required when operation_type is ${op.operation_type}`,
+      });
+    }
+  });
+
+export type BosqueOperation = z.infer<typeof bosqueOperationSchema>;
+export const bosqueAgentResponseSchema = createAgentResponseSchema(bosqueOperationSchema);
+export type BosqueAgentEnvelope = AgentEnvelope<BosqueOperation>;
+
+export interface HydratedTradeItem {
+  id: string;
+  symbol: string;
+  status: "PLANNED" | "OPEN" | "CLOSED" | "DISCARDED";
+  strategyType: string;
+  direction: "BULLISH" | "BEARISH";
+  horizon: string;
+  longStrike: number;
+  shortStrike: number | null;
+  strikeLabel: string;
+  expirationDate: string | null;
+  dteAtDecision: number;
+  entryLimitMid: number;
+  entryFillPrice: number | null;
+  contractsRecommended: number;
+  contractsOpened: number;
+  partialContractsClosed: number;
+  partialTaken: boolean;
+  underlyingPriceAtEntry: number;
+  invalidationUnderlyingPrice: number | null;
+  partialTargetPrice40: number | null;
+  partialTargetPrice50: number | null;
+  lastCheckedOptionPrice: number | null;
+  lastCheckinAt: string | null;
+  realizedPnlUsd: number | null;
+  thesisNotes: string;
+}
+
+export interface HydratedAlertItem {
+  id: string;
+  tradeId: string;
+  alertType: string;
+  status: string;
+  scheduledFor: string;
+  title: string;
+}
+
+export interface HydratedRoutineItem {
+  key: string;
+  label: string;
+  block: AgentRoutineBlock;
+  todayStatus: AgentRoutineStatus;
+  isCustom: boolean;
+}
+
+export interface AgentContextCatalogs {
+  today: string;
+  trades: HydratedTradeItem[];
+  alerts: HydratedAlertItem[];
+  routineItems: HydratedRoutineItem[];
+  coolOffActive: boolean;
+  coolOffReason: string;
+  maxRiskPerTradeUsd: number;
+}
