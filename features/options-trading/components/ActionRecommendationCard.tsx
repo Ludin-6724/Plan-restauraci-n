@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Layers, Compass } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardPaste, Layers, Compass } from "lucide-react";
 import type {
   NormalizedOptionsChain,
   QuantEvaluationResult,
 } from "../types";
+import { buildSecondCapturePrompt, type SecondCapturePrompt } from "../engine/ibkr-ticket";
 import { ConceptTooltip } from "./ConceptTooltip";
 
 interface ActionRecommendationCardProps {
@@ -12,6 +13,7 @@ interface ActionRecommendationCardProps {
   evaluation: QuantEvaluationResult;
   selectedMode: "SINGLE" | "SPREAD";
   onSelectSpread: () => void;
+  onRequestSecondCapture?: (prompt: SecondCapturePrompt) => void;
 }
 
 export function ActionRecommendationCard({
@@ -19,10 +21,12 @@ export function ActionRecommendationCard({
   evaluation,
   selectedMode,
   onSelectSpread,
+  onRequestSecondCapture,
 }: ActionRecommendationCardProps) {
   const { verdict, optimalContract, verticalSpread, reasons, direction, horizon } = evaluation;
   const sideWord = direction === "BULLISH" ? "Call" : "Put";
   const reasonCodes = new Set(reasons.map((r) => r.code));
+  const secondCapturePrompt = buildSecondCapturePrompt(chain, evaluation);
 
   // Build plain-Spanish guidance for the "Camino Simple (1 sola opción)" path
   const simplePathTips: string[] = [];
@@ -177,6 +181,18 @@ export function ActionRecommendationCard({
               )}
               .
             </p>
+            {secondCapturePrompt && onRequestSecondCapture && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => onRequestSecondCapture(secondCapturePrompt)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/60 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-primary/20 transition"
+                >
+                  <ClipboardPaste size={13} className="text-primary-bright" />
+                  Pegar 2.ª captura ({secondCapturePrompt.targetDteLabel}) y comparar
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Path 2: Step-by-step Vertical Spread in TWS */}

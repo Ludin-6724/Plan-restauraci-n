@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
 import type { TradeDirection, TradeHorizon } from "../types";
+import type { SecondCapturePrompt } from "../engine/ibkr-ticket";
 import type {
   DisciplineSummaryStats,
   OptionsAlertRecord,
@@ -48,6 +49,8 @@ export function useOptionsWorkspace() {
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<AnalyzeApiResponse | null>(null);
+  const [previousAnalysis, setPreviousAnalysis] = useState<AnalyzeApiResponse | null>(null);
+  const [pendingSecondCapture, setPendingSecondCapture] = useState<SecondCapturePrompt | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [actionBanner, setActionBanner] = useState<{
@@ -110,8 +113,15 @@ export function useOptionsWorkspace() {
       setAnalyzing(true);
       setAnalyzeError(null);
       setActionBanner(null);
+      const preserveForCompare = pendingSecondCapture !== null ? analysis : null;
       try {
         const res = await analyzeOptionsScreenshot(params);
+        if (preserveForCompare) {
+          setPreviousAnalysis(preserveForCompare);
+          setPendingSecondCapture(null);
+        } else {
+          setPreviousAnalysis(null);
+        }
         setAnalysis(res);
         return res;
       } catch (err) {
@@ -123,11 +133,33 @@ export function useOptionsWorkspace() {
         setAnalyzing(false);
       }
     },
-    []
+    [analysis, pendingSecondCapture]
   );
+
+  const requestSecondCapture = useCallback((prompt: SecondCapturePrompt) => {
+    setPendingSecondCapture(prompt);
+    setAnalyzeError(null);
+  }, []);
+
+  const cancelSecondCapture = useCallback(() => {
+    setPendingSecondCapture(null);
+  }, []);
+
+  const swapWithPreviousAnalysis = useCallback(() => {
+    if (!previousAnalysis || !analysis) return;
+    const prev = previousAnalysis;
+    setPreviousAnalysis(analysis);
+    setAnalysis(prev);
+  }, [analysis, previousAnalysis]);
+
+  const clearComparison = useCallback(() => {
+    setPreviousAnalysis(null);
+  }, []);
 
   const clearAnalysis = useCallback(() => {
     setAnalysis(null);
+    setPreviousAnalysis(null);
+    setPendingSecondCapture(null);
     setAnalyzeError(null);
   }, []);
 
@@ -282,11 +314,17 @@ export function useOptionsWorkspace() {
     analyzing,
     analyzeError,
     analysis,
+    previousAnalysis,
+    pendingSecondCapture,
     submitting,
     actionBanner,
     clearActionBanner: () => setActionBanner(null),
     refreshAll,
     runAnalysis,
+    requestSecondCapture,
+    cancelSecondCapture,
+    swapWithPreviousAnalysis,
+    clearComparison,
     clearAnalysis,
     recordTrade,
     updateTrade,

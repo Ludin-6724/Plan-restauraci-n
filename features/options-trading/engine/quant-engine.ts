@@ -205,6 +205,14 @@ export function evaluateOptionsChain(params: {
   const optimalContract = pickOptimalContract(sameSideContracts, horizon);
 
   const executionWarnings: ExecutionWarning[] = [];
+  if (chain.isDelayedData === true) {
+    executionWarnings.push({
+      code: "DELAYED_DATA",
+      title: "Datos retrasados (Delayed Data · ~15 min)",
+      detail:
+        "IBKR muestra cotizaciones con 15 minutos de retraso. NUNCA envíes orden Market: verifica el precio en vivo o habilita datos en tiempo real antes de colocar tu orden Límite.",
+    });
+  }
   if (vwapDistancePct !== null) {
     if (direction === "BULLISH" && vwapDistancePct > QUANT_THRESHOLDS.vwapExtensionWarnPct) {
       executionWarnings.push({

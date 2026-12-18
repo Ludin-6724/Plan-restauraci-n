@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   BookOpenCheck,
@@ -40,6 +40,8 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
   const [horizon, setHorizon] = useState<TradeHorizon>("SWING");
   const [configOpen, setConfigOpen] = useState(false);
   const [highlightedTradeId, setHighlightedTradeId] = useState<string | null>(null);
+  const [dropzoneResetKey, setDropzoneResetKey] = useState(0);
+  const dropzoneAnchorRef = useRef<HTMLDivElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const isCoolOff = Boolean(ws.circuitBreaker?.isCoolOffActive);
@@ -188,8 +190,9 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
 
       {/* Section 1: Analyzer (Ctrl+V) */}
       {tab === "analyzer" && (
-        <div className="space-y-4">
+        <div ref={dropzoneAnchorRef} className="space-y-4">
           <CaptureDropzone
+            key={dropzoneResetKey}
             direction={direction}
             horizon={horizon}
             onDirectionChange={setDirection}
@@ -197,16 +200,26 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
             onAnalyze={(file) => void ws.runAnalysis({ file, direction, horizon })}
             analyzing={ws.analyzing}
             error={ws.analyzeError}
+            secondCapturePrompt={ws.pendingSecondCapture}
+            onCancelSecondCapture={ws.cancelSecondCapture}
           />
 
           {ws.analysis && (
             <VerdictTrafficLight
               key={ws.analysis.analysisId}
               analysis={ws.analysis}
+              previousAnalysis={ws.previousAnalysis}
               config={ws.config}
               circuitBreaker={ws.circuitBreaker}
               panicBlocked={panicBlocked}
               submitting={ws.submitting}
+              onRequestSecondCapture={(prompt) => {
+                ws.requestSecondCapture(prompt);
+                setDropzoneResetKey((k) => k + 1);
+                dropzoneAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              onSwapToPrevious={ws.swapWithPreviousAnalysis}
+              onClearComparison={ws.clearComparison}
               onOpenTrade={async (payload) => {
                 const res = await ws.recordTrade(payload);
                 if (res) {

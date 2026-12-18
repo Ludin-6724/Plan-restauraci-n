@@ -18,6 +18,7 @@ INTERACTIVE BROKERS MIRROR TABLE LAYOUT:
   - "Último VI" -> iv_general_pct
   - "Rango IV 52S" -> iv_rank_52w
   - "Porc. VI 52S" -> iv_percentile_52w
+  - Yellow clock icon / "Delayed Data" / "Datos retrasados" badge -> is_delayed_data = true (emit null if no market-data status indicator is visible)
 
 CRITICAL NUMBER & CELL NORMALIZATION RULES:
 1. European decimal commas MUST be converted to standard JSON dot decimals:

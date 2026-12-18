@@ -87,6 +87,12 @@ export const OptionsChainWireSchema = z.object({
     .number()
     .nullable()
     .describe("52-week IV Percentile ('Porc. VI 52S' / 'IV Pctl'), numeric without % sign."),
+  is_delayed_data: z
+    .boolean()
+    .nullable()
+    .describe(
+      "True if IBKR shows a yellow clock icon, 'Delayed Data', 'Datos retrasados', or delayed quotes badge; false if live real-time badge is clearly shown; null if not visible."
+    ),
   extraction_confidence: z
     .enum(["high", "medium", "low"])
     .describe("OCR clarity. Set 'low' if numbers are blurry, cropped, or columns misaligned."),
@@ -267,6 +273,7 @@ export function normalizeAndAuditWireChain(raw: unknown): ChainCoherenceResult {
       w.iv_percentile_52w !== null && Number.isFinite(w.iv_percentile_52w)
         ? w.iv_percentile_52w
         : null,
+    isDelayedData: w.is_delayed_data ?? null,
     extractionConfidence: w.extraction_confidence,
     ocrNotes: w.ocr_notes.map((n) => n.trim()).filter(Boolean),
     normalizationWarnings: warnings,

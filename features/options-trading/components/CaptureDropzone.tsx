@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Loader2, Upload, X } from "lucide-react";
 import type { TradeDirection, TradeHorizon } from "../types";
+import type { SecondCapturePrompt } from "../engine/ibkr-ticket";
 import { ConceptTooltip } from "./ConceptTooltip";
 
 interface CaptureDropzoneProps {
@@ -13,6 +14,8 @@ interface CaptureDropzoneProps {
   onAnalyze: (file: File) => void;
   analyzing: boolean;
   error: string | null;
+  secondCapturePrompt?: SecondCapturePrompt | null;
+  onCancelSecondCapture?: () => void;
 }
 
 const HORIZONS: Array<{ id: TradeHorizon; label: string; hint: string }> = [
@@ -31,6 +34,8 @@ export function CaptureDropzone({
   onAnalyze,
   analyzing,
   error,
+  secondCapturePrompt = null,
+  onCancelSecondCapture,
 }: CaptureDropzoneProps) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -93,6 +98,27 @@ export function CaptureDropzone({
 
   return (
     <section className="glass-card space-y-4">
+      {secondCapturePrompt && (
+        <div className="rounded-xl border border-primary/50 bg-primary/10 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-2">
+          <div className="text-xs leading-snug space-y-0.5">
+            <p className="font-bold text-ink">
+              Modo 2.ª captura comparativa · {secondCapturePrompt.symbol} ({secondCapturePrompt.currentDte} DTE →{" "}
+              {secondCapturePrompt.targetDteLabel})
+            </p>
+            <p className="text-muted">{secondCapturePrompt.ibkrInstruction}</p>
+          </div>
+          {onCancelSecondCapture && (
+            <button
+              type="button"
+              onClick={onCancelSecondCapture}
+              className="rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-muted hover:text-ink"
+            >
+              Cancelar
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Row 1: Minimal pre-analysis inputs (Thesis + Horizon) */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
         <div className="lg:col-span-5 space-y-1.5">

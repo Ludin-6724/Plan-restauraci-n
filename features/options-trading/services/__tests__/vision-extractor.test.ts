@@ -20,6 +20,7 @@ const VALID_WIRE: OptionsChainWire = {
   iv_series_pct: 14.7,
   iv_rank_52w: 21,
   iv_percentile_52w: 57,
+  is_delayed_data: false,
   extraction_confidence: "high",
   ocr_notes: [],
   rows: [
@@ -157,5 +158,21 @@ describe("vision-extractor — Google Cloud direct (gemini-helium -> gemini-4-ne
     expect(res.modelUsed).toBe(DEFAULT_FALLBACK_VISION_MODEL);
     expect(res.usedFallbackModel).toBe(true);
     expect(res.fallbackReason).toContain("primary_error");
+  });
+
+  it("propagates is_delayed_data=true from OCR schema to normalized chain", async () => {
+    const runner = vi.fn<VisionModelRunner>(async ({ model }) => ({
+      output: { ...VALID_WIRE, is_delayed_data: true },
+      resolvedModelId: model,
+    }));
+
+    const res = await extractOptionsChainFromImage({
+      imageBuffer: Buffer.from("fake-png"),
+      mediaType: "image/png",
+      userId: "user-1",
+      runner,
+    });
+
+    expect(res.chain.isDelayedData).toBe(true);
   });
 });

@@ -13,21 +13,32 @@ import type { AnalyzeApiResponse } from "../services/trading-api-client";
 import type { RiskConfigRecord } from "../services/trading-repository";
 import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 import { parseLocaleNumber } from "../engine/number-normalizer";
+import {
+  buildIbkrOrderTicket,
+  compareChainSnapshots,
+  type SecondCapturePrompt,
+} from "../engine/ibkr-ticket";
 import { GreeksImpactVisual } from "./GreeksImpactVisual";
 import { PayoffCurveChart } from "./PayoffCurveChart";
 import { ActionRecommendationCard } from "./ActionRecommendationCard";
+import { IbkrTicketGuideCard } from "./IbkrTicketGuideCard";
+import { SecondCaptureComparisonBar } from "./SecondCaptureComparisonBar";
 import { VerticalSpreadComparison } from "./VerticalSpreadComparison";
 import { ExtractedChainTable } from "./ExtractedChainTable";
 import { DisciplineGatePanel } from "./DisciplineGatePanel";
 
 interface VerdictTrafficLightProps {
   analysis: AnalyzeApiResponse;
+  previousAnalysis?: AnalyzeApiResponse | null;
   config: RiskConfigRecord | null;
   circuitBreaker: CircuitBreakerStatus | null;
   panicBlocked: boolean;
   submitting: boolean;
   onOpenTrade: Parameters<typeof DisciplineGatePanel>[0]["onOpenTrade"];
   onDiscardTrade: Parameters<typeof DisciplineGatePanel>[0]["onDiscardTrade"];
+  onRequestSecondCapture?: (prompt: SecondCapturePrompt) => void;
+  onSwapToPrevious?: () => void;
+  onClearComparison?: () => void;
 }
 
 const VERDICT_META = {
@@ -56,12 +67,16 @@ const VERDICT_META = {
 
 export function VerdictTrafficLight({
   analysis,
+  previousAnalysis = null,
   config,
   circuitBreaker,
   panicBlocked,
   submitting,
   onOpenTrade,
   onDiscardTrade,
+  onRequestSecondCapture,
+  onSwapToPrevious,
+  onClearComparison,
 }: VerdictTrafficLightProps) {
   const { chain, evaluation, visionMeta } = analysis;
   const defaultMode: "SINGLE" | "SPREAD" =
@@ -99,9 +114,32 @@ export function VerdictTrafficLight({
   };
 
   const invalidationNum = parseLocaleNumber(invalidationInput);
+  const ibkrTicket = buildIbkrOrderTicket({
+    chain,
+    evaluation,
+    selectedMode,
+    invalidationPrice: invalidationNum,
+    maxRiskUsd: config?.max_risk_per_trade_usd ?? 200,
+    sizingMode: config?.sizing_mode ?? "stop_estimated",
+    maxContractsHardLimit: config?.max_contracts_hard_limit ?? 10,
+  });
+  const comparison = previousAnalysis
+    ? compareChainSnapshots(
+        { chain: previousAnalysis.chain, evaluation: previousAnalysis.evaluation },
+        { chain, evaluation }
+      )
+    : null;
 
   return (
     <div className="space-y-4">
+      {comparison && onSwapToPrevious && onClearComparison && (
+        <SecondCaptureComparisonBar
+          comparison={comparison}
+          onSwapToPrevious={onSwapToPrevious}
+          onClearComparison={onClearComparison}
+        />
+      )}
+
       {/* 1) Extracted Market Header Strip */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <HeaderMetric
@@ -235,7 +273,11 @@ export function VerdictTrafficLight({
         evaluation={evaluation}
         selectedMode={selectedMode}
         onSelectSpread={() => setSelectedMode("SPREAD")}
+        onRequestSecondCapture={onRequestSecondCapture}
       />
+
+      {/* 2.7) Copy-Ready Interactive Brokers Order Ticket Guide */}
+      {ibkrTicket && <IbkrTicketGuideCard ticket={ibkrTicket} />}
 
       {/* 3) Graphic Greeks Impact & Spot -> Break-even Distance Bar */}
       {evaluation.optimalContract && (

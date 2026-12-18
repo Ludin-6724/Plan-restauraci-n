@@ -55,6 +55,7 @@ export interface NormalizedOptionsChain {
   ivSeriesPct: number | null;
   ivRank52w: number | null;
   ivPercentile52w: number | null;
+  isDelayedData?: boolean | null;
   extractionConfidence: ExtractionConfidence;
   ocrNotes: string[];
   normalizationWarnings: string[];
@@ -112,7 +113,12 @@ export interface VerdictReason {
 }
 
 export interface ExecutionWarning {
-  code: "EXTENDED_ABOVE_VWAP" | "EXTENDED_BELOW_VWAP" | "LOW_OCR_CONFIDENCE" | "MISSING_IV_METRICS";
+  code:
+    | "DELAYED_DATA"
+    | "EXTENDED_ABOVE_VWAP"
+    | "EXTENDED_BELOW_VWAP"
+    | "LOW_OCR_CONFIDENCE"
+    | "MISSING_IV_METRICS";
   title: string;
   detail: string;
 }
