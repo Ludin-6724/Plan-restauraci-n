@@ -1,0 +1,296 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useData } from "@/lib/data-context";
+import { todayISO } from "@/lib/plan-calendar";
+import type { TradeDirection, TradeHorizon } from "../types";
+import type {
+  DisciplineSummaryStats,
+  OptionsAlertRecord,
+  OptionsTradeRecord,
+  RiskConfigRecord,
+} from "../services/trading-repository";
+import type { CircuitBreakerStatus } from "../services/circuit-breaker";
+import {
+  acknowledgeTradingAlert,
+  analyzeOptionsScreenshot,
+  fetchRiskConfig,
+  fetchTradesAndBreaker,
+  fetchTradingAlerts,
+  patchOptionsTrade,
+  saveRiskConfig,
+  submitTradeDecision,
+  type AnalyzeApiResponse,
+} from "../services/trading-api-client";
+
+const EMPTY_STATS: DisciplineSummaryStats = {
+  openCount: 0,
+  closedCount: 0,
+  winCount: 0,
+  lossCount: 0,
+  netRealizedPnlUsd: 0,
+  discardedCount: 0,
+  discardedAuditedCount: 0,
+  totalMoneySavedUsd: 0,
+};
+
+export function useOptionsWorkspace() {
+  const { addTradingEntry, updateTradingRules, data } = useData();
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [config, setConfig] = useState<RiskConfigRecord | null>(null);
+  const [circuitBreaker, setCircuitBreaker] = useState<CircuitBreakerStatus | null>(null);
+  const [trades, setTrades] = useState<OptionsTradeRecord[]>([]);
+  const [stats, setStats] = useState<DisciplineSummaryStats>(EMPTY_STATS);
+  const [alerts, setAlerts] = useState<OptionsAlertRecord[]>([]);
+
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<AnalyzeApiResponse | null>(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    tone: "ok" | "warn" | "error";
+    text: string;
+  } | null>(null);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [tradesRes, configRes, alertsRes] = await Promise.all([
+        fetchTradesAndBreaker(),
+        fetchRiskConfig(),
+        fetchTradingAlerts(),
+      ]);
+      setLoadError(null);
+      setTrades(tradesRes.trades);
+      setStats(tradesRes.stats);
+      setCircuitBreaker(tradesRes.circuitBreaker);
+      setConfig(configRes.config);
+      setAlerts(alertsRes.alerts);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "No se pudo cargar el módulo de opciones.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [tradesRes, configRes, alertsRes] = await Promise.all([
+          fetchTradesAndBreaker(),
+          fetchRiskConfig(),
+          fetchTradingAlerts(),
+        ]);
+        if (cancelled) return;
+        setLoadError(null);
+        setTrades(tradesRes.trades);
+        setStats(tradesRes.stats);
+        setCircuitBreaker(tradesRes.circuitBreaker);
+        setConfig(configRes.config);
+        setAlerts(alertsRes.alerts);
+      } catch (err) {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : "No se pudo cargar el módulo de opciones."
+        );
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const runAnalysis = useCallback(
+    async (params: { file: File; direction: TradeDirection; horizon: TradeHorizon }) => {
+      setAnalyzing(true);
+      setAnalyzeError(null);
+      setActionBanner(null);
+      try {
+        const res = await analyzeOptionsScreenshot(params);
+        setAnalysis(res);
+        return res;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Error al analizar la captura de opciones.";
+        setAnalyzeError(message);
+        return null;
+      } finally {
+        setAnalyzing(false);
+      }
+    },
+    []
+  );
+
+  const clearAnalysis = useCallback(() => {
+    setAnalysis(null);
+    setAnalyzeError(null);
+  }, []);
+
+  const recordTrade = useCallback(
+    async (payload: Parameters<typeof submitTradeDecision>[0]) => {
+      setSubmitting(true);
+      setActionBanner(null);
+      try {
+        const res = await submitTradeDecision(payload);
+        setCircuitBreaker(res.circuitBreaker);
+
+        // Lightweight bridge to Bosque DataContext so DailyScore / Tablero / Archivo credit discipline
+        const t = res.trade;
+        const strikeLabel = t.short_strike
+          ? `${t.long_strike}/${t.short_strike}`
+          : `${t.long_strike}`;
+        addTradingEntry({
+          date: todayISO(),
+          thesis:
+            t.status === "OPEN"
+              ? `${t.symbol} ${t.strategy_type} ${strikeLabel} · Límite $${t.entry_limit_mid.toFixed(2)} (${t.contracts_opened} cts) · Stop subyacente $${t.invalidation_underlying_price?.toFixed(2) ?? "—"}`
+              : `${t.symbol} ${strikeLabel} (${t.verdict_at_entry})`,
+          emotion: t.emotion_score ?? 5,
+          result: t.status === "OPEN" ? "ABIERTA" : "DESCARTADA",
+          lesson: t.thesis_notes || "",
+          skipped_reason:
+            t.status === "DISCARDED"
+              ? `Filtro cuantitativo (${t.verdict_at_entry}): ${t.discard_reason}`
+              : "",
+        });
+
+        await refreshAll();
+        setActionBanner({
+          tone: "ok",
+          text:
+            payload.action === "OPEN"
+              ? `Trade ${t.symbol} abierto (${t.contracts_opened} cts) · ${res.alertsCreated} alertas programadas.`
+              : `Setup ${t.symbol} guardado como DESCARTADO · Auditoría programada a las 16:05 ET.`,
+        });
+        return res;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "No se pudo registrar la decisión.";
+        setActionBanner({ tone: "error", text: message });
+        return null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [addTradingEntry, refreshAll]
+  );
+
+  const updateTrade = useCallback(
+    async (tradeId: string, body: Parameters<typeof patchOptionsTrade>[1]) => {
+      setSubmitting(true);
+      setActionBanner(null);
+      try {
+        const res = await patchOptionsTrade(tradeId, body);
+        setCircuitBreaker(res.circuitBreaker);
+        await refreshAll();
+
+        if (res.circuitBreakerTripped) {
+          setActionBanner({
+            tone: "warn",
+            text:
+              res.circuitBreaker.coolOffReason ||
+              "Circuit Breaker activado (24h COOL-OFF). Modo estudio y descarte siguen activos.",
+          });
+        } else if (body.action === "TAKE_PARTIAL") {
+          setActionBanner({
+            tone: "ok",
+            text: "Toma parcial registrada y stop movido a entrada.",
+          });
+        } else if (body.action === "CLOSE") {
+          setActionBanner({
+            tone: "ok",
+            text: `Operación cerrada (PnL $${(body.realizedPnlUsd ?? 0).toFixed(2)}). Alertas pendientes canceladas.`,
+          });
+        } else {
+          setActionBanner({
+            tone: "ok",
+            text: "Auditoría 16:05 ET guardada en tu registro de disciplina.",
+          });
+        }
+        return res;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "No se pudo actualizar la operación.";
+        setActionBanner({ tone: "error", text: message });
+        return null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [refreshAll]
+  );
+
+  const updateConfig = useCallback(
+    async (patch: Parameters<typeof saveRiskConfig>[0]) => {
+      setSubmitting(true);
+      try {
+        const res = await saveRiskConfig(patch);
+        setConfig(res.config);
+        setCircuitBreaker(res.circuitBreaker);
+        // Keep legacy DataContext rules synced as backup mirror
+        updateTradingRules({
+          max_daily_loss: res.config.max_daily_loss_usd,
+          max_weekly_loss: res.config.max_weekly_loss_usd,
+          rules_text: res.config.rules_notes || data.trading_rules.rules_text,
+        });
+        setActionBanner({ tone: "ok", text: "Configuración de riesgo guardada." });
+        return res;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "No se pudo guardar la configuración.";
+        setActionBanner({ tone: "error", text: message });
+        return null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [data.trading_rules.rules_text, updateTradingRules]
+  );
+
+  const markAlert = useCallback(
+    async (alertId: string, status: "ACKNOWLEDGED" | "DISMISSED") => {
+      try {
+        await acknowledgeTradingAlert(alertId, status);
+        setAlerts((prev) =>
+          prev
+            .map((a) => (a.id === alertId ? { ...a, status } : a))
+            .filter((a) => a.status !== "DISMISSED")
+        );
+      } catch (err) {
+        setActionBanner({
+          tone: "error",
+          text: err instanceof Error ? err.message : "No se pudo actualizar la alerta.",
+        });
+      }
+    },
+    []
+  );
+
+  return {
+    loading,
+    loadError,
+    config,
+    circuitBreaker,
+    trades,
+    stats,
+    alerts,
+    analyzing,
+    analyzeError,
+    analysis,
+    submitting,
+    actionBanner,
+    clearActionBanner: () => setActionBanner(null),
+    refreshAll,
+    runAnalysis,
+    clearAnalysis,
+    recordTrade,
+    updateTrade,
+    updateConfig,
+    markAlert,
+  };
+}

@@ -64,7 +64,7 @@ const NAV_BY_HREF: Record<string, NavItem> = {
   "/ejercicio": { href: "/ejercicio", label: "Cuerpo", icon: Dumbbell, hint: "Ejercicio / caminata" },
   "/panico": { href: "/panico", label: "Pánico", icon: HeartPulse, hint: "Protocolo y registro" },
   "/software": { href: "/software", label: "Software", icon: Code2, hint: "Sesión y meta semanal" },
-  "/trading": { href: "/trading", label: "Trading", icon: LineChart, hint: "Journal y reglas" },
+  "/trading": { href: "/trading", label: "Trading", icon: LineChart, hint: "Analizador visual de opciones" },
   "/lecturas": { href: "/lecturas", label: "Lecturas", icon: Brain, hint: "Libros y notas" },
   "/tablero": { href: "/tablero", label: "Tablero", icon: LayoutGrid, hint: "Pilares de la semana" },
   "/santidad": { href: "/santidad", label: "Santidad", icon: Shield, hint: "Líneas y log de luz", spiritual: true },

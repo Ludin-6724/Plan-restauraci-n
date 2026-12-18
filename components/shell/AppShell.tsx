@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const pathname = usePathname();
   // Estudio bíblico trabaja en dos columnas: necesita todo el ancho disponible
-  const wide = pathname?.startsWith("/palabra") ?? false;
+  const wide = (pathname?.startsWith("/palabra") || pathname?.startsWith("/trading")) ?? false;
 
   if (!ready) {
     return (

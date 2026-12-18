@@ -1,0 +1,295 @@
+"use client";
+
+import { useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  OctagonAlert,
+  Sparkles,
+} from "lucide-react";
+import type { AnalyzeApiResponse } from "../services/trading-api-client";
+import type { RiskConfigRecord } from "../services/trading-repository";
+import type { CircuitBreakerStatus } from "../services/circuit-breaker";
+import { parseLocaleNumber } from "../engine/number-normalizer";
+import { GreeksImpactVisual } from "./GreeksImpactVisual";
+import { VerticalSpreadComparison } from "./VerticalSpreadComparison";
+import { ExtractedChainTable } from "./ExtractedChainTable";
+import { DisciplineGatePanel } from "./DisciplineGatePanel";
+
+interface VerdictTrafficLightProps {
+  analysis: AnalyzeApiResponse;
+  config: RiskConfigRecord | null;
+  circuitBreaker: CircuitBreakerStatus | null;
+  panicBlocked: boolean;
+  submitting: boolean;
+  onOpenTrade: Parameters<typeof DisciplineGatePanel>[0]["onOpenTrade"];
+  onDiscardTrade: Parameters<typeof DisciplineGatePanel>[0]["onDiscardTrade"];
+}
+
+const VERDICT_META = {
+  GREEN: {
+    label: "VERDE · APROBADO",
+    border: "border-emerald-600/50",
+    bg: "bg-emerald-600/[0.08]",
+    badge: "bg-emerald-600 text-white",
+    Icon: CheckCircle2,
+  },
+  AMBER: {
+    label: "ÁMBAR · VERTICAL SPREAD O MÁS DTE",
+    border: "border-amber-500/60",
+    bg: "bg-amber-500/[0.09]",
+    badge: "bg-amber-600 text-white",
+    Icon: AlertTriangle,
+  },
+  RED: {
+    label: "ROJO · BLOQUEADO (NO ABRIR COMPRA SIMPLE)",
+    border: "border-rose-600/60",
+    bg: "bg-rose-600/[0.09]",
+    badge: "bg-rose-600 text-white",
+    Icon: OctagonAlert,
+  },
+} as const;
+
+export function VerdictTrafficLight({
+  analysis,
+  config,
+  circuitBreaker,
+  panicBlocked,
+  submitting,
+  onOpenTrade,
+  onDiscardTrade,
+}: VerdictTrafficLightProps) {
+  const { chain, evaluation, visionMeta } = analysis;
+  const defaultMode: "SINGLE" | "SPREAD" =
+    evaluation.verdict === "AMBER" && evaluation.verticalSpread ? "SPREAD" : "SINGLE";
+
+  // Keyed state resets cleanly when parent passes key={analysis.analysisId}
+  const [selectedMode, setSelectedMode] = useState<"SINGLE" | "SPREAD">(defaultMode);
+  const [invalidationInput, setInvalidationInput] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const meta = VERDICT_META[evaluation.verdict];
+  const VerdictIcon = meta.Icon;
+
+  const activeMidPrice =
+    selectedMode === "SPREAD" && evaluation.verticalSpread
+      ? evaluation.verticalSpread.netDebitPerShare
+      : (evaluation.optimalContract?.limitOrderPrice ?? null);
+
+  const activeLabel =
+    selectedMode === "SPREAD" && evaluation.verticalSpread
+      ? `${evaluation.verticalSpread.longLeg.strike}/${evaluation.verticalSpread.shortLeg.strike} ${evaluation.direction === "BULLISH" ? "CALL SPREAD" : "PUT SPREAD"}`
+      : evaluation.optimalContract
+        ? `${evaluation.optimalContract.strike} ${evaluation.optimalContract.optionType}`
+        : "Sin contrato";
+
+  const copyLimitPrice = async () => {
+    if (activeMidPrice === null) return;
+    try {
+      await navigator.clipboard.writeText(activeMidPrice.toFixed(2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
+  const invalidationNum = parseLocaleNumber(invalidationInput);
+
+  return (
+    <div className="space-y-4">
+      {/* 1) Extracted Market Header Strip */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <HeaderMetric
+          label={chain.symbol}
+          value={`$${chain.underlyingPrice.toFixed(2)}`}
+          sub="Precio actual"
+          emphasis
+        />
+        <HeaderMetric
+          label="VWAP"
+          value={chain.vwap !== null ? `$${chain.vwap.toFixed(2)}` : "—"}
+          sub={
+            evaluation.vwapDistancePct !== null
+              ? `${evaluation.vwapDistancePct >= 0 ? "+" : ""}${evaluation.vwapDistancePct.toFixed(2)}% vs Spot`
+              : "No visible"
+          }
+        />
+        <HeaderMetric
+          label="Vencimiento"
+          value={`${chain.dteDays} DTE`}
+          sub={chain.expirationLabel || chain.expirationDate || "—"}
+        />
+        <HeaderMetric
+          label="VI General"
+          value={chain.ivGeneralPct !== null ? `${chain.ivGeneralPct.toFixed(1)}%` : "—"}
+          sub="Último VI"
+        />
+        <HeaderMetric
+          label="VI Serie"
+          value={chain.ivSeriesPct !== null ? `${chain.ivSeriesPct.toFixed(1)}%` : "—"}
+          sub="Venc. activo"
+        />
+        <HeaderMetric
+          label="Percentil VI 52S"
+          value={chain.ivPercentile52w !== null ? `${chain.ivPercentile52w.toFixed(0)}%` : "—"}
+          sub={chain.ivRank52w !== null ? `IV Rank ${chain.ivRank52w.toFixed(0)}` : "52 semanas"}
+        />
+      </div>
+
+      {/* 2) Semaphore Hero Card + Big Copyable Mid Price Limit Badge */}
+      <div className={`rounded-2xl border p-4 sm:p-5 ${meta.border} ${meta.bg}`}>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2.5 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold tracking-wide ${meta.badge}`}
+              >
+                <VerdictIcon size={14} />
+                {meta.label}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised/80 px-2.5 py-0.5 text-[10px] font-mono text-subtle">
+                <Sparkles size={11} />
+                {visionMeta.modelUsed}
+                {visionMeta.usedFallbackModel ? " (fallback)" : ""}
+              </span>
+            </div>
+
+            <ul className="space-y-1.5">
+              {evaluation.reasons.map((r) => (
+                <li key={r.code} className="text-xs sm:text-sm text-ink leading-snug">
+                  <strong className="font-semibold">{r.title}:</strong>{" "}
+                  <span className="text-muted">{r.detail}</span>
+                </li>
+              ))}
+            </ul>
+
+            {evaluation.executionWarnings.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {evaluation.executionWarnings.map((w) => (
+                  <span
+                    key={w.code}
+                    title={w.detail}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                  >
+                    <AlertTriangle size={12} />
+                    {w.title}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* High-contrast Limit Mid Price Badge with 1-click Copy */}
+          {activeMidPrice !== null && (
+            <div className="shrink-0 rounded-2xl border border-line bg-surface-raised px-5 py-3.5 text-center shadow-sm min-w-[210px]">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                Orden Límite (Mid exacto)
+              </p>
+              <p className="mt-0.5 font-mono text-3xl font-bold tracking-tight text-ink tabular-nums">
+                ${activeMidPrice.toFixed(2)}
+              </p>
+              <p className="text-[11px] font-mono font-medium text-muted">{activeLabel}</p>
+              <button
+                type="button"
+                onClick={() => void copyLimitPrice()}
+                className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary transition"
+              >
+                {copied ? (
+                  <>
+                    <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
+                    ¡Copiado ${activeMidPrice.toFixed(2)}!
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} />
+                    Copiar Mid (no usar Ask)
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 3) Graphic Greeks Impact & Spot -> Break-even Distance Bar */}
+      {evaluation.optimalContract && (
+        <GreeksImpactVisual
+          contract={evaluation.optimalContract}
+          direction={evaluation.direction}
+          underlyingPrice={chain.underlyingPrice}
+          invalidationPrice={invalidationNum}
+          expected1dMovePct={evaluation.expected1dMovePct}
+        />
+      )}
+
+      {/* 4) Side-by-side Simple vs Vertical Spread Comparison */}
+      {evaluation.optimalContract && (
+        <VerticalSpreadComparison
+          verdict={evaluation.verdict}
+          single={evaluation.optimalContract}
+          spread={evaluation.verticalSpread}
+          unavailableReason={evaluation.verticalSpreadUnavailableReason}
+          selectedMode={selectedMode}
+          onSelectMode={setSelectedMode}
+        />
+      )}
+
+      {/* 5) Mandatory Discipline Gate */}
+      <DisciplineGatePanel
+        analysisId={analysis.analysisId}
+        symbol={chain.symbol}
+        direction={evaluation.direction}
+        verdict={evaluation.verdict}
+        underlyingPrice={chain.underlyingPrice}
+        optimal={evaluation.optimalContract}
+        spread={evaluation.verticalSpread}
+        selectedMode={selectedMode}
+        config={config}
+        circuitBreaker={circuitBreaker}
+        panicBlocked={panicBlocked}
+        invalidationInput={invalidationInput}
+        onInvalidationInputChange={setInvalidationInput}
+        submitting={submitting}
+        onOpenTrade={onOpenTrade}
+        onDiscardTrade={onDiscardTrade}
+      />
+
+      {/* 6) Collapsible Auditable Mirror Chain Table */}
+      <ExtractedChainTable
+        calls={evaluation.allCalls}
+        puts={evaluation.allPuts}
+        optimal={evaluation.optimalContract}
+        spread={evaluation.verticalSpread}
+      />
+    </div>
+  );
+}
+
+function HeaderMetric({
+  label,
+  value,
+  sub,
+  emphasis = false,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  emphasis?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-line bg-surface-raised/90 px-3 py-2.5">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">{label}</p>
+      <p
+        className={`mt-0.5 font-mono tabular-nums font-bold ${
+          emphasis ? "text-base text-ink" : "text-sm text-ink"
+        }`}
+      >
+        {value}
+      </p>
+      <p className="text-[10px] text-subtle truncate">{sub}</p>
+    </div>
+  );
+}

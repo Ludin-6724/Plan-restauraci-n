@@ -10,12 +10,24 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "app/api/schedules/options-alerts/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
     "routine-reminders": {
       "schedule": "*/30 * * * *",
       "function": "api/schedules/routine-reminders"
+    },
+    "options-alerts": {
+      "schedule": "*/15 9-16 * * 1-5",
+      "timezone": "America/New_York",
+      "function": "api/schedules/options-alerts"
     }
   }
 }
