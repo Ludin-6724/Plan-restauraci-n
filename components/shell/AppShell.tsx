@@ -59,20 +59,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <AppNav />
-      <ForestAudio />
       <AiAgentShellLauncher />
-      <main className="main-pad relative z-20">
+      <main className="main-pad relative">
         <div className={`content-center${wide ? " content-center--wide" : ""}`}>
-          <div className="flex items-center justify-end gap-2.5 mb-2">
-            <span className="text-[10px] text-subtle uppercase tracking-wide">
-              {cloudStatus === "syncing" && "Sincronizando…"}
-              {cloudStatus === "saved" && "En la nube"}
-              {cloudStatus === "error" && "Error de nube"}
-              {cloudStatus === "offline" && "Local"}
+          <header className="app-topbar relative z-[45] flex items-center justify-between gap-2 mb-3">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-subtle min-w-0 truncate">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                  cloudStatus === "saved"
+                    ? "bg-emerald-500"
+                    : cloudStatus === "syncing"
+                      ? "bg-amber-400 animate-pulse"
+                      : cloudStatus === "error"
+                        ? "bg-rose-500"
+                        : "bg-subtle/60"
+                }`}
+              />
+              <span className="truncate">
+                {cloudStatus === "syncing" && "Sincronizando…"}
+                {cloudStatus === "saved" && "En la nube"}
+                {cloudStatus === "error" && "Error de nube"}
+                {cloudStatus === "offline" && "Local"}
+              </span>
             </span>
-            <NotificationBell scope="app" />
-          </div>
-          <div>{children}</div>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <ForestAudio />
+              <NotificationBell scope="app" />
+            </div>
+          </header>
+          <div className="relative z-10">{children}</div>
         </div>
       </main>
     </>

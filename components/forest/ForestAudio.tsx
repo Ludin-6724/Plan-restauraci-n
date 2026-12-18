@@ -341,11 +341,18 @@ export function ForestAudio() {
 
   useEffect(() => {
     if (!pickerOpen) return;
-    const onClick = (e: MouseEvent) => {
+    const onPointerDown = (e: Event) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setPickerOpen(false);
     };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [pickerOpen]);
 
   const toggle = async () => {
@@ -369,7 +376,7 @@ export function ForestAudio() {
   const ActiveIcon = SOUND_SCENES.find((s) => s.id === scene)?.icon ?? Trees;
 
   return (
-    <div ref={rootRef} className="fixed top-3 right-3 z-50 flex items-center gap-2 pointer-events-auto">
+    <div ref={rootRef} className="relative inline-flex items-center gap-1.5 pointer-events-auto">
       {!muted && (
         <input
           type="range"
@@ -384,7 +391,7 @@ export function ForestAudio() {
           }}
           onPointerUp={() => updateSettings({ audio_volume: localVol })}
           onBlur={() => updateSettings({ audio_volume: localVol })}
-          className="w-16 sm:w-20 accent-primary"
+          className="hidden md:block w-16 lg:w-20 accent-primary"
           aria-label="Volumen del bosque"
         />
       )}
@@ -393,28 +400,61 @@ export function ForestAudio() {
         <button
           type="button"
           onClick={() => setPickerOpen((v) => !v)}
-          className="glass-btn flex items-center gap-1.5 text-sm px-2.5"
-          title="Elegir sonido ambiente"
+          className="inline-flex h-9 items-center gap-1 rounded-xl border border-line bg-surface-raised/90 px-2.5 text-xs text-muted hover:text-ink hover:border-primary/50 transition active:scale-95"
+          title="Elegir sonido ambiente y volumen"
+          aria-label="Elegir sonido ambiente y volumen"
           aria-expanded={pickerOpen}
         >
-          <ActiveIcon size={16} />
-          <ChevronDown size={12} className={pickerOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+          <ActiveIcon size={15} />
+          <ChevronDown
+            size={12}
+            className={pickerOpen ? "rotate-180 transition-transform" : "transition-transform"}
+          />
         </button>
         {pickerOpen && (
-          <div className="absolute right-0 top-full mt-2 flex flex-col gap-1 rounded-2xl border border-line bg-surface-raised p-1.5 shadow-xl backdrop-blur-xl min-w-[9.5rem]">
-            {SOUND_SCENES.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => void chooseScene(id)}
-                className={`choice-chip choice-chip--row w-full justify-start ${
-                  id === scene ? "choice-chip--active" : ""
-                }`}
-              >
-                <Icon size={15} />
-                {label}
-              </button>
-            ))}
+          <div className="absolute right-0 top-full mt-2 z-[80] flex flex-col gap-1.5 rounded-2xl border border-line bg-canvas/98 p-2 shadow-2xl backdrop-blur-xl w-48 max-w-[calc(100vw-1.5rem)]">
+            <p className="px-1.5 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-subtle">
+              Sonido ambiente
+            </p>
+            <div className="flex flex-col gap-1">
+              {SOUND_SCENES.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => void chooseScene(id)}
+                  className={`choice-chip choice-chip--row w-full justify-start ${
+                    id === scene ? "choice-chip--active" : ""
+                  }`}
+                >
+                  <Icon size={15} />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="border-t border-line pt-2 px-1.5 space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>Volumen</span>
+                <span className="tabular-nums text-[10px] text-subtle">
+                  {Math.round((localVol / 0.6) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.05}
+                max={0.6}
+                step={0.01}
+                value={localVol}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setLocalVol(v);
+                  if (gainRef.current) gainRef.current.gain.value = v;
+                }}
+                onPointerUp={() => updateSettings({ audio_volume: localVol })}
+                onBlur={() => updateSettings({ audio_volume: localVol })}
+                className="w-full accent-primary"
+                aria-label="Volumen del bosque"
+              />
+            </div>
           </div>
         )}
       </div>
@@ -422,11 +462,16 @@ export function ForestAudio() {
       <button
         type="button"
         onClick={() => void toggle()}
-        className="glass-btn flex items-center gap-2 text-sm"
+        className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition active:scale-95 ${
+          muted
+            ? "border-line bg-surface-raised/90 text-muted hover:text-ink hover:border-primary/50"
+            : "border-primary/45 bg-primary/12 text-primary-bright hover:bg-primary/18"
+        }`}
         title={muted ? "Activar sonidos del bosque" : "Silenciar"}
+        aria-label={muted ? "Activar sonidos del bosque" : "Silenciar sonido ambiente"}
       >
-        {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-        <span className="hidden sm:inline">{muted ? "En silencio" : sceneLabel(scene)}</span>
+        {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        <span className="hidden sm:inline">{muted ? "Silencio" : sceneLabel(scene)}</span>
       </button>
     </div>
   );

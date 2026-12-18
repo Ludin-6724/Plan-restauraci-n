@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -77,6 +78,22 @@ function formatShortTime(iso: string, nowMs: number): string {
   return `${Math.floor(hrs / 24)} d`;
 }
 
+function subscribeMobileViewport(cb: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mq = window.matchMedia("(max-width: 639px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function getMobileViewportClient(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(max-width: 639px)").matches;
+}
+
+function getMobileViewportServer(): boolean {
+  return false;
+}
+
 export function NotificationBell({
   scope = "app",
 }: {
@@ -92,6 +109,12 @@ export function NotificationBell({
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const isMobileViewport = useSyncExternalStore(
+    subscribeMobileViewport,
+    getMobileViewportClient,
+    getMobileViewportServer
+  );
 
   const fetchNotifications = useCallback(async () => {
     if (!user) return;
@@ -280,21 +303,26 @@ export function NotificationBell({
     };
   }, [user, fetchNotifications]);
 
-  // Close on outside click or Escape
+  // Close on outside click/touch or Escape
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const onPointerDown = (e: Event) => {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!panelRef.current || !panelRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -359,6 +387,119 @@ export function NotificationBell({
 
   if (!user) return null;
 
+  const panelContent = (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label="Centro de notificaciones"
+      className={
+        isMobileViewport
+          ? "fixed inset-x-3 top-14 z-[85] rounded-2xl border border-line bg-canvas/98 backdrop-blur-xl shadow-2xl overflow-hidden"
+          : "absolute right-0 mt-2 w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-canvas/98 backdrop-blur-xl shadow-2xl z-[80] overflow-hidden"
+      }
+    >
+      <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-ink">Notificaciones</p>
+          <p className="text-[11px] text-subtle">
+            {unreadCount > 0
+              ? `${unreadCount} sin leer · toca para ir directo`
+              : "Al día · toca cualquiera para abrir"}
+          </p>
+        </div>
+        <div className="flex items-center gap-1">
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={markAllRead}
+              title="Marcar todas como leídas"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-primary-bright hover:bg-primary/12 transition"
+            >
+              <CheckCheck size={13} />
+              Leídas
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Cerrar notificaciones"
+            className="p-1.5 rounded-lg text-muted hover:text-ink"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="max-h-[min(70dvh,calc(100dvh-9.5rem))] overflow-y-auto divide-y divide-line">
+        {localReminder && (
+          <button
+            type="button"
+            onClick={() => handleOpenItem(localReminder)}
+            className="w-full text-left px-3.5 py-3 bg-primary/10 hover:bg-primary/16 transition flex items-start gap-2.5"
+          >
+            <span className="mt-0.5 text-primary-bright shrink-0">
+              <Sunrise size={16} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-ink">{localReminder.title}</p>
+              <p className="text-xs text-muted truncate mt-0.5">{localReminder.body}</p>
+            </div>
+            <span className="text-[10px] text-primary-bright font-medium shrink-0 mt-0.5">
+              Ir →
+            </span>
+          </button>
+        )}
+
+        {items.length === 0 ? (
+          <div className="px-4 py-8 text-center space-y-1">
+            <Bell size={20} className="mx-auto text-subtle opacity-70" />
+            <p className="text-xs font-medium text-ink">Sin avisos todavía</p>
+            <p className="text-[11px] text-subtle">
+              Aquí verás los OK ✓, ánimos, recordatorios y notas en tiempo real.
+            </p>
+          </div>
+        ) : (
+          items.map((item) => {
+            const unread = !readIds.has(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleOpenItem(item)}
+                className={`w-full text-left px-3.5 py-3 transition flex items-start gap-2.5 hover:bg-surface-soft/70 ${
+                  unread ? "bg-primary/8" : ""
+                }`}
+              >
+                <span className="mt-0.5 shrink-0">
+                  <CategoryIcon category={item.category} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink truncate">
+                      {item.title}
+                    </p>
+                    <span className="text-[10px] text-subtle shrink-0">
+                      {formatShortTime(item.createdAt, nowMs)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
+                    {item.body}
+                  </p>
+                </div>
+                {unread && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-primary-bright shrink-0 mt-1.5"
+                    aria-label="No leída"
+                  />
+                )}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -377,119 +518,29 @@ export function NotificationBell({
       >
         <Bell size={17} className={unreadCount > 0 ? "text-primary-bright" : ""} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-[10px] font-bold flex items-center justify-center shadow-sm" style={{ color: "var(--on-primary)" }}>
+          <span
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-[10px] font-bold flex items-center justify-center shadow-sm"
+            style={{ color: "var(--on-primary)" }}
+          >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Centro de notificaciones"
-          className="absolute right-0 mt-2 w-[320px] sm:w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-canvas/98 backdrop-blur-xl shadow-2xl z-[90] overflow-hidden"
-        >
-          <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-semibold text-ink">Notificaciones</p>
-              <p className="text-[11px] text-subtle">
-                {unreadCount > 0
-                  ? `${unreadCount} sin leer · toca para ir directo`
-                  : "Al día · toca cualquiera para abrir"}
-              </p>
-            </div>
-            <div className="flex items-center gap-1">
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllRead}
-                  title="Marcar todas como leídas"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-primary-bright hover:bg-primary/12 transition"
-                >
-                  <CheckCheck size={13} />
-                  Leídas
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Cerrar notificaciones"
-                className="p-1 rounded-lg text-muted hover:text-ink"
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-[70vh] overflow-y-auto divide-y divide-line">
-            {localReminder && (
-              <button
-                type="button"
-                onClick={() => handleOpenItem(localReminder)}
-                className="w-full text-left px-3.5 py-3 bg-primary/10 hover:bg-primary/16 transition flex items-start gap-2.5"
-              >
-                <span className="mt-0.5 text-primary-bright shrink-0">
-                  <Sunrise size={16} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-ink">{localReminder.title}</p>
-                  <p className="text-xs text-muted truncate mt-0.5">{localReminder.body}</p>
-                </div>
-                <span className="text-[10px] text-primary-bright font-medium shrink-0 mt-0.5">
-                  Ir →
-                </span>
-              </button>
-            )}
-
-            {items.length === 0 ? (
-              <div className="px-4 py-8 text-center space-y-1">
-                <Bell size={20} className="mx-auto text-subtle opacity-70" />
-                <p className="text-xs font-medium text-ink">Sin avisos todavía</p>
-                <p className="text-[11px] text-subtle">
-                  Aquí verás los OK ✓, ánimos y notas de tu acompañante en tiempo real.
-                </p>
-              </div>
-            ) : (
-              items.map((item) => {
-                const unread = !readIds.has(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleOpenItem(item)}
-                    className={`w-full text-left px-3.5 py-3 transition flex items-start gap-2.5 hover:bg-surface-soft/70 ${
-                      unread ? "bg-primary/8" : ""
-                    }`}
-                  >
-                    <span className="mt-0.5 shrink-0">
-                      <CategoryIcon category={item.category} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-ink truncate">
-                          {item.title}
-                        </p>
-                        <span className="text-[10px] text-subtle shrink-0">
-                          {formatShortTime(item.createdAt, nowMs)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
-                        {item.body}
-                      </p>
-                    </div>
-                    {unread && (
-                      <span
-                        className="w-2 h-2 rounded-full bg-primary-bright shrink-0 mt-1.5"
-                        aria-label="No leída"
-                      />
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+      {open &&
+        (isMobileViewport && typeof document !== "undefined"
+          ? createPortal(
+              <>
+                <div
+                  aria-hidden="true"
+                  onClick={() => setOpen(false)}
+                  className="fixed inset-0 z-[84] bg-black/40 backdrop-blur-[1px]"
+                />
+                {panelContent}
+              </>,
+              document.body
+            )
+          : panelContent)}
     </div>
   );
 }

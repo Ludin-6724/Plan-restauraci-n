@@ -69,7 +69,9 @@ export function ColibriStandaloneView() {
   });
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(
+    () => searchParams.get("install") === "1"
+  );
   const [dismissedFloatingInstall, setDismissedFloatingInstall] = useState(false);
 
   const isStandalone = useSyncExternalStore(
@@ -78,7 +80,11 @@ export function ColibriStandaloneView() {
     getStandaloneServer
   );
 
-  // Capture Android Chrome's native install prompt when eligible
+  // Clean `?install=1` from URL once initial install prompt state is hydrated
+  useEffect(() => {
+    if (searchParams.get("install") !== "1") return;
+    router.replace("/colibri", { scroll: false });
+  }, [router, searchParams]);
   useEffect(() => {
     const onBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();

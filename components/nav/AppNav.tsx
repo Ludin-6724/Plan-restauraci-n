@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ComponentType, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from "react";
 import {
   BookOpen,
   Brain,
@@ -36,6 +36,7 @@ import {
 } from "@/lib/focus-areas";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { ThemePicker } from "@/components/theme/ThemePicker";
+import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
 
 type NavIcon = ComponentType<{ size?: number; className?: string }>;
 
@@ -144,6 +145,35 @@ const HOME: NavItem = NAV_BY_HREF["/"];
 const RUTINA: NavItem = { ...NAV_BY_HREF["/rutina"], icon: Sunrise };
 
 const SIDEBAR_KEY = "bosque-sidebar-open";
+const sidebarListeners = new Set<() => void>();
+
+function subscribeSidebarOpen(cb: () => void) {
+  sidebarListeners.add(cb);
+  return () => {
+    sidebarListeners.delete(cb);
+  };
+}
+
+function getSidebarOpenClient(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function getSidebarOpenServer(): boolean {
+  return true;
+}
+
+function writeSidebarOpen(next: boolean) {
+  try {
+    localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+  sidebarListeners.forEach((cb) => cb());
+}
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -153,16 +183,38 @@ export function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { data } = useData();
-  const [open, setOpen] = useState(true);
-  const [sheet, setSheet] = useState<"registrar" | "menu" | null>(null);
+  const open = useSyncExternalStore(
+    subscribeSidebarOpen,
+    getSidebarOpenClient,
+    getSidebarOpenServer
+  );
+  const [sheetState, setSheetState] = useState<{
+    sheet: "registrar" | "menu" | null;
+    openedPath: string;
+  }>({ sheet: null, openedPath: pathname });
+
+  const sheet = sheetState.openedPath === pathname ? sheetState.sheet : null;
+  const setSheet = (
+    updater:
+      | "registrar"
+      | "menu"
+      | null
+      | ((prev: "registrar" | "menu" | null) => "registrar" | "menu" | null)
+  ) => {
+    setSheetState((prev) => {
+      const current = prev.openedPath === pathname ? prev.sheet : null;
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { sheet: next, openedPath: pathname };
+    });
+  };
 
   const primaryFocus = data.profile.settings.primary_focus || "";
-  const focusAreas = data.profile.settings.focus_areas || [];
+  const rawFocusAreas = data.profile.settings.focus_areas;
   const tradingEnabled = tradingEnabledFor(data.profile.settings);
   const purposeLabel = purposeLabelFor(data.profile.settings);
   const navGroups = useMemo(
-    () => buildNavGroups(primaryFocus, focusAreas, tradingEnabled, purposeLabel),
-    [primaryFocus, focusAreas, tradingEnabled, purposeLabel]
+    () => buildNavGroups(primaryFocus, rawFocusAreas || [], tradingEnabled, purposeLabel),
+    [primaryFocus, rawFocusAreas, tradingEnabled, purposeLabel]
   );
   /** Solo práctica/registro (para Registrar y sidebar de práctica) */
   const registerGroups = useMemo(
@@ -173,16 +225,6 @@ export function AppNav() {
     () => new Set(registerGroups.flatMap((g) => g.items.map((i) => i.href))),
     [registerGroups]
   );
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(SIDEBAR_KEY);
-      if (saved === "0") setOpen(false);
-      if (saved === "1") setOpen(true);
-    } catch {
-      /* ignore */
-    }
-  }, []);
 
   // Prefetch solo de las rutas de uso diario (antes eran 14: bajaba
   // hasta el texto bíblico completo en cada visita, pegando en la carga inicial)
@@ -249,17 +291,7 @@ export function AppNav() {
   useEffect(() => {
     document.documentElement.classList.toggle("sidebar-open", open);
     document.documentElement.classList.toggle("sidebar-closed", !open);
-    try {
-      localStorage.setItem(SIDEBAR_KEY, open ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
   }, [open]);
-
-  // Cerrar hoja al cambiar de ruta (después de navegar, no en el onClick del Link)
-  useEffect(() => {
-    setSheet(null);
-  }, [pathname]);
 
   // Bloquear scroll del body con hoja abierta (no tocar position:fixed — rompe taps)
   useEffect(() => {
@@ -297,7 +329,7 @@ export function AppNav() {
       {/* Botón plegar — escritorio */}
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => writeSidebarOpen(!open)}
         className="sidebar-toggle hidden lg:inline-flex"
         title={open ? "Ocultar menú" : "Mostrar menú"}
         aria-label={open ? "Ocultar menú" : "Mostrar menú"}
@@ -323,7 +355,7 @@ export function AppNav() {
           </div>
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => writeSidebarOpen(false)}
             className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-surface-soft/80 transition"
             title="Ocultar menú"
             aria-label="Ocultar menú"
@@ -335,11 +367,17 @@ export function AppNav() {
           <div className="space-y-0.5">
             <DesktopLink item={HOME} pathname={pathname} />
             <DesktopLink item={RUTINA} pathname={pathname} />
+            <DesktopLink
+              item={{ ...NAV_BY_HREF["/software"], label: purposeLabel }}
+              pathname={pathname}
+            />
           </div>
           {registerGroups
             .map((group) => ({
               ...group,
-              items: group.items.filter((i) => i.href !== "/rutina"),
+              items: group.items.filter(
+                (i) => i.href !== "/rutina" && i.href !== "/software"
+              ),
             }))
             .filter((g) => g.items.length > 0)
             .map((group) => (
@@ -365,6 +403,9 @@ export function AppNav() {
               <DesktopLink item={NAV_BY_HREF["/progreso"]} pathname={pathname} />
               <DesktopLink item={NAV_BY_HREF["/archivo"]} pathname={pathname} />
               <DesktopLink item={NAV_BY_HREF["/ajustes"]} pathname={pathname} />
+            </div>
+            <div className="pt-2">
+              <InstallColibriAction variant="sidebar-link" />
             </div>
           </div>
         </nav>
@@ -484,7 +525,13 @@ export function AppNav() {
             </div>
             <div className="overflow-y-auto overscroll-contain px-3 py-3 pb-4 space-y-4 touch-pan-y">
               {sheet === "registrar" ? (
-                <RegisterSections groups={registerGroups} pathname={pathname} onGo={goFromSheet} />
+                <RegisterSections
+                  groups={registerGroups}
+                  pathname={pathname}
+                  purposeLabel={purposeLabel}
+                  tradingEnabled={tradingEnabled}
+                  onGo={goFromSheet}
+                />
               ) : (
                 <ConfigMenu onGo={goFromSheet} />
               )}
@@ -560,14 +607,60 @@ function BottomTab({
 function RegisterSections({
   groups,
   pathname,
+  purposeLabel,
+  tradingEnabled,
   onGo,
 }: {
   groups: NavGroup[];
   pathname: string;
+  purposeLabel: string;
+  tradingEnabled: boolean;
   onGo: (href: string) => (e: MouseEvent) => void;
 }) {
+  const quickItems: NavItem[] = [
+    { ...NAV_BY_HREF["/software"], label: purposeLabel },
+    tradingEnabled ? NAV_BY_HREF["/trading"] : RUTINA,
+  ];
+
   return (
     <div className="space-y-4">
+      <div>
+        <div className="px-0.5 mb-2">
+          <p className="text-xs font-semibold text-primary-bright">Acceso rápido</p>
+          <p className="text-[11px] text-subtle">Consulta o registra en un toque</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {quickItems.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(pathname, item.href);
+            return (
+              <a
+                key={`quick-${item.href}`}
+                href={item.href}
+                onClick={onGo(item.href)}
+                className={`nav-tile flex items-center gap-2.5 rounded-2xl border p-3 transition active:scale-[0.98] select-none ${
+                  active ? "nav-tile--active" : ""
+                }`}
+              >
+                <span className="nav-icon-box flex items-center justify-center w-9 h-9 rounded-xl shrink-0">
+                  <Icon size={18} />
+                </span>
+                <span className="min-w-0">
+                  <span className="nav-tile__title block text-sm font-semibold leading-tight truncate">
+                    {item.label}
+                  </span>
+                  {item.hint && (
+                    <span className="nav-tile__hint block text-[10px] leading-snug truncate">
+                      {item.hint}
+                    </span>
+                  )}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      </div>
+
       {groups.map((group) => (
         <div key={group.id}>
           <div className="px-0.5 mb-2">
@@ -609,8 +702,8 @@ function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void 
   const { data, updateProfile, user, cloudStatus, forceSync } = useData();
   const [syncMsg, setSyncMsg] = useState("");
   // Nombre: edición local, commit al salir (evita un commit global por tecla)
-  const [nameDraft, setNameDraft] = useState(data.profile.name);
-  useEffect(() => setNameDraft(data.profile.name), [data.profile.name]);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const nameValue = nameDraft ?? data.profile.name;
 
   return (
     <div className="space-y-4">
@@ -622,10 +715,13 @@ function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void 
             <span className="text-[11px] text-muted">Nombre</span>
             <input
               className="input-field !py-2"
-              value={nameDraft}
+              value={nameValue}
               onChange={(e) => setNameDraft(e.target.value)}
               onBlur={() => {
-                if (nameDraft !== data.profile.name) updateProfile({ name: nameDraft });
+                if (nameDraft !== null && nameDraft !== data.profile.name) {
+                  updateProfile({ name: nameDraft });
+                }
+                setNameDraft(null);
               }}
               placeholder="Tu nombre"
             />
@@ -656,9 +752,17 @@ function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void 
         </div>
       </section>
 
-      {/* 3. Ver avance (no es registrar) */}
+      {/* 3. Asistente Colibrí (Instalar app en móvil) */}
       <section className="space-y-2">
-        <p className="text-xs font-semibold text-ink px-0.5">3 · Ver avance</p>
+        <p className="text-xs font-semibold text-ink px-0.5">3 · Asistente Colibrí</p>
+        <div className="nav-menu-group rounded-2xl border border-emerald-500/35 overflow-hidden">
+          <InstallColibriAction variant="menu-tile" onNavigate={onGo("/colibri?install=1")} />
+        </div>
+      </section>
+
+      {/* 4. Ver avance (no es registrar) */}
+      <section className="space-y-2">
+        <p className="text-xs font-semibold text-ink px-0.5">4 · Ver avance</p>
         <div className="nav-menu-group rounded-2xl border border-line overflow-hidden">
           <a
             href="/progreso"
@@ -689,9 +793,9 @@ function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void 
         </div>
       </section>
 
-      {/* 4. Más ajustes */}
+      {/* 5. Más ajustes */}
       <section className="space-y-2">
-        <p className="text-xs font-semibold text-ink px-0.5">4 · Más ajustes</p>
+        <p className="text-xs font-semibold text-ink px-0.5">5 · Más ajustes</p>
         <div className="nav-menu-group rounded-2xl border border-line overflow-hidden">
           <a
             href="/ajustes"

@@ -1494,21 +1494,24 @@ html[data-theme="blanco"] .text-primary-bright {
 
 .main-pad {
   position: relative;
-  z-index: 10;
-  padding: 1rem 1rem 6.5rem;
+  padding: 0.75rem 1rem 6.5rem;
   pointer-events: auto;
   transition: margin-left 0.2s ease;
 }
 
 @media (min-width: 1024px) {
   .main-pad {
-    padding: 1.5rem 2rem 2rem;
+    padding: 1.25rem 2rem 2rem;
     margin-left: 14rem;
   }
 
   /* Menú oculto: contenido a pantalla completa */
   html.sidebar-closed .main-pad {
     margin-left: 0;
+  }
+
+  html.sidebar-closed .content-center--wide .app-topbar {
+    padding-left: 6.5rem;
   }
 
   /* Botón fijo para abrir/cerrar menú */

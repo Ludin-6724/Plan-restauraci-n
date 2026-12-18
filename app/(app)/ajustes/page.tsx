@@ -10,6 +10,7 @@ import { ThemePicker } from "@/components/theme/ThemePicker";
 import { getPack } from "@/lib/packs";
 import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
+import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
 
 export default function AjustesPage() {
   const { data, user, cloudStatus, updateProfile, updateSettings, exportJson, importJson, resetAll, forceSync } =
@@ -58,6 +59,10 @@ export default function AjustesPage() {
         </p>
         <ThemePicker />
       </GlassCard>
+      </div>
+
+      <div id="colibri">
+        <InstallColibriAction variant="settings-card" />
       </div>
 
       <GlassCard className="space-y-3">
@@ -172,7 +177,7 @@ export default function AjustesPage() {
 
       <GlassCard className="space-y-3">
         <h2 className="text-sm font-semibold text-ink">Bosque (audio)</h2>
-        <label className="flex items-center gap-2 text-sm text-white">
+        <label className="flex items-center gap-2 text-sm text-ink cursor-pointer">
           <input
             type="checkbox"
             checked={data.profile.settings.audio_muted}
@@ -210,7 +215,7 @@ export default function AjustesPage() {
       </GlassCard>
 
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Respaldo local (extra)</h2>
+        <h2 className="text-sm font-semibold text-ink">Respaldo local (extra)</h2>
         <div className="flex flex-wrap gap-2">
           <PrimaryButton
             onClick={() => {

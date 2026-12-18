@@ -39,9 +39,9 @@ const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const STARTER_PROMPTS = [
   "¿Qué tickets tengo guardados o abiertos?",
+  "¿Cómo voy con mi meta y sesiones de software esta semana?",
   "¿Cómo voy con mis pilares y actividades hoy?",
-  "Marca hecho agua y luz y oración",
-  "Recuérdame mañana a las 9:40 ET revisar mi ticket",
+  "Registra 60 min de software avanzando mi proyecto",
 ] as const;
 
 type ChatMessage =
