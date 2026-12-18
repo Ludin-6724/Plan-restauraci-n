@@ -1,4 +1,5 @@
 import { generateText, Output } from "ai";
+import { google } from "@ai-sdk/google";
 import type { NormalizedOptionsChain } from "../types";
 import {
   normalizeAndAuditWireChain,
@@ -12,11 +13,12 @@ import {
 
 export type SupportedImageMediaType = "image/png" | "image/jpeg" | "image/webp";
 
-export const DEFAULT_PRIMARY_VISION_MODEL = "google/gemini-helium";
-export const DEFAULT_FALLBACK_VISION_MODEL = "google/gemini-4-neon";
+export const DEFAULT_PRIMARY_VISION_MODEL = "gemini-helium";
+export const DEFAULT_FALLBACK_VISION_MODEL = "gemini-4-neon";
 
 export interface VisionModelCallParams {
   model: string;
+  transport: "google-direct" | "vercel-gateway";
   imageBuffer: Buffer;
   mediaType: SupportedImageMediaType;
   reasoningEffort: "minimal" | "low";
@@ -39,10 +41,83 @@ export interface VisionExtractionResult {
   fallbackReason: string | null;
 }
 
+function stripGooglePrefix(modelId: string): string {
+  return modelId.replace(/^google\//i, "").trim();
+}
+
+function ensureGooglePrefix(modelId: string): string {
+  const clean = modelId.trim();
+  return clean.includes("/") ? clean : `google/${clean}`;
+}
+
+export function resolveVisionConfig(): {
+  transport: "google-direct" | "vercel-gateway";
+  primary: string;
+  fallback: string;
+} {
+  const hasDirectGoogleKey = Boolean((process.env.GOOGLE_GENERATIVE_AI_API_KEY || "").trim());
+
+  if (hasDirectGoogleKey) {
+    const primary = stripGooglePrefix(
+      (process.env.GOOGLE_VISION_MODEL || process.env.AI_GATEWAY_VISION_MODEL || "").trim() ||
+        DEFAULT_PRIMARY_VISION_MODEL
+    );
+    const fallback = stripGooglePrefix(
+      (
+        process.env.GOOGLE_VISION_FALLBACK_MODEL ||
+        process.env.AI_GATEWAY_VISION_FALLBACK_MODEL ||
+        ""
+      ).trim() || DEFAULT_FALLBACK_VISION_MODEL
+    );
+    return { transport: "google-direct", primary, fallback };
+  }
+
+  const primary = ensureGooglePrefix(
+    (process.env.AI_GATEWAY_VISION_MODEL || "").trim() || DEFAULT_PRIMARY_VISION_MODEL
+  );
+  const fallback = ensureGooglePrefix(
+    (process.env.AI_GATEWAY_VISION_FALLBACK_MODEL || "").trim() || DEFAULT_FALLBACK_VISION_MODEL
+  );
+  return { transport: "vercel-gateway", primary, fallback };
+}
+
 async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<{
   output: OptionsChainWire;
   resolvedModelId?: string;
 }> {
+  if (params.transport === "google-direct") {
+    const modelId = stripGooglePrefix(params.model);
+    const result = await generateText({
+      model: google(modelId),
+      temperature: 0,
+      reasoning: params.reasoningEffort,
+      system: params.systemPrompt,
+      output: Output.object({ schema: OptionsChainWireSchema }),
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: params.userPrompt },
+            {
+              type: "file",
+              mediaType: params.mediaType,
+              data: params.imageBuffer,
+            },
+          ],
+        },
+      ],
+      providerOptions: {
+        google: {
+          mediaResolution: "MEDIA_RESOLUTION_HIGH",
+          structuredOutputs: true,
+        },
+      },
+    });
+
+    const resolvedModelId = result.response?.modelId || modelId;
+    return { output: result.output, resolvedModelId };
+  }
+
   const result = await generateText({
     model: params.model,
     temperature: 0,
@@ -77,19 +152,14 @@ async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<
   return { output: result.output, resolvedModelId };
 }
 
-export function resolveVisionModels(): { primary: string; fallback: string } {
-  const primary =
-    (process.env.AI_GATEWAY_VISION_MODEL || "").trim() || DEFAULT_PRIMARY_VISION_MODEL;
-  const fallback =
-    (process.env.AI_GATEWAY_VISION_FALLBACK_MODEL || "").trim() || DEFAULT_FALLBACK_VISION_MODEL;
-  return { primary, fallback };
-}
-
 /**
- * Extracts raw option chain data from an IBKR screenshot using `google/gemini-helium`
+ * Extracts raw option chain data from an IBKR screenshot using `gemini-helium`
  * (primary, minimal reasoning for speed & cost) with automatic quality/schema fallback
- * to `google/gemini-4-neon` if schema parsing fails, OCR confidence is low, or
+ * to `gemini-4-neon` if schema parsing fails, OCR confidence is low, or
  * deterministic coherence checks flag misalignment.
+ *
+ * Uses Google Cloud directly via `@ai-sdk/google` when `GOOGLE_GENERATIVE_AI_API_KEY`
+ * is set; otherwise falls back to Vercel AI Gateway.
  */
 export async function extractOptionsChainFromImage(params: {
   imageBuffer: Buffer;
@@ -97,7 +167,7 @@ export async function extractOptionsChainFromImage(params: {
   userId: string;
   runner?: VisionModelRunner;
 }): Promise<VisionExtractionResult> {
-  const { primary, fallback } = resolveVisionModels();
+  const { transport, primary, fallback } = resolveVisionConfig();
   const runner = params.runner ?? defaultVisionModelRunner;
 
   let primaryError: string | null = null;
@@ -108,10 +178,11 @@ export async function extractOptionsChainFromImage(params: {
     resolvedModel: string;
   } | null = null;
 
-  // Pass 1: Primary fast/low-cost model (google/gemini-helium)
+  // Pass 1: Primary fast/low-cost model (gemini-helium)
   try {
     const res = await runner({
       model: primary,
+      transport,
       imageBuffer: params.imageBuffer,
       mediaType: params.mediaType,
       reasoningEffort: "minimal",
@@ -119,12 +190,13 @@ export async function extractOptionsChainFromImage(params: {
       systemPrompt: IBKR_VISION_SYSTEM_PROMPT,
       userPrompt:
         "Extract the complete Interactive Brokers option chain table from this screenshot into the structured JSON schema.",
-      gatewayFallbackModels: primary !== fallback ? [fallback] : undefined,
+      gatewayFallbackModels:
+        transport === "vercel-gateway" && primary !== fallback ? [fallback] : undefined,
     });
 
     const audit = normalizeAndAuditWireChain(res.output);
     const resolvedModel = res.resolvedModelId || primary;
-    const gatewaySwitched = resolvedModel !== primary;
+    const gatewaySwitched = transport === "vercel-gateway" && resolvedModel !== primary;
 
     if (audit.ok && !audit.shouldFallback && audit.chain) {
       return {
@@ -151,7 +223,7 @@ export async function extractOptionsChainFromImage(params: {
     primaryError = err instanceof Error ? err.message : "Primary vision model failed.";
   }
 
-  // Pass 2: Quality/Schema Fallback to google/gemini-4-neon (if distinct from primary)
+  // Pass 2: Quality/Schema Fallback to gemini-4-neon
   const fallbackReason = primaryError
     ? `primary_error: ${primaryError}`
     : `coherence_or_clarity: ${primaryCandidate?.issues.join("; ") ?? "unknown"}`;
@@ -160,6 +232,7 @@ export async function extractOptionsChainFromImage(params: {
     try {
       const fbRes = await runner({
         model: fallback,
+        transport,
         imageBuffer: params.imageBuffer,
         mediaType: params.mediaType,
         reasoningEffort: "low",
@@ -179,8 +252,10 @@ export async function extractOptionsChainFromImage(params: {
         };
       }
 
-      // If fallback returned a structurally usable chain even with medium/low confidence, prefer it when primary failed
-      if (fbAudit.chain && (!primaryCandidate?.chain || fbAudit.issues.length < primaryCandidate.issues.length)) {
+      if (
+        fbAudit.chain &&
+        (!primaryCandidate?.chain || fbAudit.issues.length < primaryCandidate.issues.length)
+      ) {
         return {
           chain: {
             ...fbAudit.chain,
@@ -205,7 +280,6 @@ export async function extractOptionsChainFromImage(params: {
     }
   }
 
-  // Graceful fallback to primary candidate if it at least yielded usable rows (with warnings attached)
   if (primaryCandidate?.chain) {
     return {
       chain: {
