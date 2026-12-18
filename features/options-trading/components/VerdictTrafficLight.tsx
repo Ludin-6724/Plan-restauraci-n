@@ -34,6 +34,7 @@ interface VerdictTrafficLightProps {
   circuitBreaker: CircuitBreakerStatus | null;
   panicBlocked: boolean;
   submitting: boolean;
+  onSaveTicket: Parameters<typeof DisciplineGatePanel>[0]["onSaveTicket"];
   onOpenTrade: Parameters<typeof DisciplineGatePanel>[0]["onOpenTrade"];
   onDiscardTrade: Parameters<typeof DisciplineGatePanel>[0]["onDiscardTrade"];
   onRequestSecondCapture?: (prompt: SecondCapturePrompt) => void;
@@ -72,6 +73,7 @@ export function VerdictTrafficLight({
   circuitBreaker,
   panicBlocked,
   submitting,
+  onSaveTicket,
   onOpenTrade,
   onDiscardTrade,
   onRequestSecondCapture,
@@ -277,7 +279,22 @@ export function VerdictTrafficLight({
       />
 
       {/* 2.7) Copy-Ready Interactive Brokers Order Ticket Guide */}
-      {ibkrTicket && <IbkrTicketGuideCard ticket={ibkrTicket} />}
+      {ibkrTicket && (
+        <IbkrTicketGuideCard
+          ticket={ibkrTicket}
+          savingTicket={submitting}
+          onSaveTicket={() => {
+            void onSaveTicket({
+              analysisId: analysis.analysisId,
+              action: "PLAN",
+              useVerticalSpread: selectedMode === "SPREAD" && evaluation.verticalSpread !== null,
+              invalidationUnderlyingPrice:
+                invalidationNum !== null && invalidationNum > 0 ? invalidationNum : undefined,
+              createFillReminder: true,
+            });
+          }}
+        />
+      )}
 
       {/* 3) Graphic Greeks Impact & Spot -> Break-even Distance Bar */}
       {evaluation.optimalContract && (
@@ -318,6 +335,7 @@ export function VerdictTrafficLight({
         invalidationInput={invalidationInput}
         onInvalidationInputChange={setInvalidationInput}
         submitting={submitting}
+        onSaveTicket={onSaveTicket}
         onOpenTrade={onOpenTrade}
         onDiscardTrade={onDiscardTrade}
       />

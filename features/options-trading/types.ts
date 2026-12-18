@@ -12,12 +12,14 @@ export type RecommendedStrategy =
 export type BrokerLayout = "IBKR_DESKTOP" | "IBKR_TWS_CLASSIC" | "UNKNOWN";
 export type ExtractionConfidence = "high" | "medium" | "low";
 export type SizingMode = "stop_estimated" | "full_premium";
-export type TradeStatus = "OPEN" | "CLOSED" | "DISCARDED";
+export type TradeStatus = "PLANNED" | "OPEN" | "CLOSED" | "DISCARDED";
 export type AlertType =
+  | "TICKET_FILL_CHECK"
   | "ANTI_THETA_30PCT"
   | "PARTIAL_TAKE_PROFIT"
   | "GAMMA_THETA_RED_ZONE"
-  | "DISCARDED_EOD_AUDIT";
+  | "DISCARDED_EOD_AUDIT"
+  | "CUSTOM_REMINDER";
 export type AlertStatus =
   | "PENDING"
   | "PROCESSING"
@@ -196,4 +198,149 @@ export interface ScheduledAlertDraft {
   body: string;
   actionUrl: string;
   metadata: Record<string, unknown>;
+}
+
+export interface EntryGreeksSnapshot {
+  delta: number;
+  theta: number;
+  gamma: number | null;
+  vega: number | null;
+  ivSeriesPct: number | null;
+  ivPercentile52w: number | null;
+  breakevenPrice: number;
+  midPrice: number;
+  spreadAbs: number;
+}
+
+export type ExecutionOrderType = "LMT" | "MKT" | "STP" | "UNKNOWN";
+export type ExecutionScreenshotType =
+  | "ORDER_CONFIRMATION"
+  | "TRADE_LOG"
+  | "PORTFOLIO_POSITION"
+  | "OPTION_QUOTE"
+  | "UNKNOWN";
+
+export interface ExtractedExecutionFill {
+  screenshotType: ExecutionScreenshotType;
+  symbol: string | null;
+  optionType: OptionSide | null;
+  strike: number | null;
+  shortStrike: number | null;
+  expirationLabel: string | null;
+  expirationDate: string | null; // YYYY-MM-DD
+  action: "BUY" | "SELL" | null;
+  quantity: number | null;
+  avgFillPrice: number | null;
+  currentMarkPrice: number | null;
+  bid: number | null;
+  ask: number | null;
+  underlyingPrice: number | null;
+  commissionUsd: number | null;
+  orderType: ExecutionOrderType;
+  delta: number | null;
+  theta: number | null;
+  ivPct: number | null;
+  unrealizedPnlUsd: number | null;
+  fillTimestampLabel: string | null;
+  extractionConfidence: ExtractionConfidence;
+  ocrNotes: string[];
+  normalizationWarnings: string[];
+}
+
+export interface ReconciliationWarning {
+  code:
+    | "SYMBOL_MISMATCH"
+    | "SIDE_MISMATCH"
+    | "STRIKE_MISMATCH"
+    | "EXPIRATION_MISMATCH"
+    | "MARKET_ORDER_USED"
+    | "CHASED_ASK_SLIPPAGE"
+    | "OVERSIZED_FILL"
+    | "MISSING_FILL_PRICE"
+    | "MISSING_QUANTITY"
+    | "LOW_OCR_CONFIDENCE";
+  severity: "RED" | "AMBER";
+  title: string;
+  detail: string;
+}
+
+export interface FillReconciliationResult {
+  hasBlockingMismatch: boolean;
+  isSymbolMatch: boolean;
+  isSideMatch: boolean;
+  isStrikeMatch: boolean;
+  isExpirationMatch: boolean;
+  resolvedFillPrice: number;
+  resolvedContracts: number;
+  resolvedCommissionUsd: number;
+  slippagePerShare: number;
+  slippagePct: number;
+  slippageTotalUsd: number;
+  updatedPartialTarget40: number;
+  updatedPartialTarget45: number;
+  updatedPartialTarget50: number;
+  updatedRiskPerContractUsd: number;
+  updatedTotalPlannedRiskUsd: number;
+  exceedsMaxRisk: boolean;
+  warnings: ReconciliationWarning[];
+}
+
+export type TradeHealthAction =
+  | "EXIT_STOP_HIT"
+  | "EXIT_OR_ROLL_RED_ZONE"
+  | "EXIT_ANTI_THETA"
+  | "TAKE_PARTIAL_NOW"
+  | "TRAIL_OR_PROTECT"
+  | "HOLD_WITH_CAUTION"
+  | "HOLD_ON_PLAN";
+
+export interface TradeHealthMetrics {
+  entryPrice: number;
+  currentOptionPrice: number;
+  contractsOpened: number;
+  remainingContracts: number;
+  unrealizedPnlPerShare: number;
+  unrealizedPnlPct: number;
+  unrealizedPnlUsd: number;
+  realizedPartialPnlUsd: number;
+  totalCombinedPnlUsd: number;
+  partialTargetPrice40: number;
+  partialTargetPrice45: number;
+  partialTargetPrice50: number;
+  progressToPartial45Pct: number;
+  upsideToTarget45Usd: number;
+  invalidationUnderlyingPrice: number | null;
+  currentUnderlyingPrice: number | null;
+  isStopBreached: boolean;
+  distanceToStopPct: number | null;
+  estimatedDownsideToStopUsd: number;
+  forwardRewardToRisk: number | null;
+  remainingDte: number;
+  elapsedMarketMinutes: number;
+  antiThetaLimitMinutes: number;
+  antiThetaElapsedPct: number;
+  effectiveTheta: number | null;
+  currentDailyThetaBurnPct: number | null;
+  breakevenPrice: number | null;
+  distanceToBreakevenPct: number | null;
+}
+
+export interface TradeHealthEvaluation {
+  action: TradeHealthAction;
+  severity: TrafficVerdict;
+  isStillProfitableForward: boolean;
+  headline: string;
+  deterministicSummary: string;
+  reasons: string[];
+  twsRuleChecklist: string[];
+  metrics: TradeHealthMetrics;
+}
+
+export interface TradeHealthAiAdvice {
+  headline: string;
+  isStillProfitable: boolean;
+  verdictSummary: string;
+  keyReasons: string[];
+  twsNextSteps: string[];
+  disciplineWarning: string | null;
 }

@@ -15,6 +15,8 @@ import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 import {
   acknowledgeTradingAlert,
   analyzeOptionsScreenshot,
+  createCustomReminder,
+  deleteTradingAlert,
   fetchRiskConfig,
   fetchTradesAndBreaker,
   fetchTradingAlerts,
@@ -25,6 +27,7 @@ import {
 } from "../services/trading-api-client";
 
 const EMPTY_STATS: DisciplineSummaryStats = {
+  plannedCount: 0,
   openCount: 0,
   closedCount: 0,
   winCount: 0,
@@ -171,33 +174,37 @@ export function useOptionsWorkspace() {
         const res = await submitTradeDecision(payload);
         setCircuitBreaker(res.circuitBreaker);
 
-        // Lightweight bridge to Bosque DataContext so DailyScore / Tablero / Archivo credit discipline
+        // Lightweight bridge to Bosque DataContext for OPEN / DISCARDED trades
         const t = res.trade;
         const strikeLabel = t.short_strike
           ? `${t.long_strike}/${t.short_strike}`
           : `${t.long_strike}`;
-        addTradingEntry({
-          date: todayISO(),
-          thesis:
-            t.status === "OPEN"
-              ? `${t.symbol} ${t.strategy_type} ${strikeLabel} · Límite $${t.entry_limit_mid.toFixed(2)} (${t.contracts_opened} cts) · Stop subyacente $${t.invalidation_underlying_price?.toFixed(2) ?? "—"}`
-              : `${t.symbol} ${strikeLabel} (${t.verdict_at_entry})`,
-          emotion: t.emotion_score ?? 5,
-          result: t.status === "OPEN" ? "ABIERTA" : "DESCARTADA",
-          lesson: t.thesis_notes || "",
-          skipped_reason:
-            t.status === "DISCARDED"
-              ? `Filtro cuantitativo (${t.verdict_at_entry}): ${t.discard_reason}`
-              : "",
-        });
+        if (t.status === "OPEN" || t.status === "DISCARDED") {
+          addTradingEntry({
+            date: todayISO(),
+            thesis:
+              t.status === "OPEN"
+                ? `${t.symbol} ${t.strategy_type} ${strikeLabel} · Límite $${t.entry_limit_mid.toFixed(2)} (${t.contracts_opened} cts) · Stop subyacente $${t.invalidation_underlying_price?.toFixed(2) ?? "—"}`
+                : `${t.symbol} ${strikeLabel} (${t.verdict_at_entry})`,
+            emotion: t.emotion_score ?? 5,
+            result: t.status === "OPEN" ? "ABIERTA" : "DESCARTADA",
+            lesson: t.thesis_notes || "",
+            skipped_reason:
+              t.status === "DISCARDED"
+                ? `Filtro cuantitativo (${t.verdict_at_entry}): ${t.discard_reason}`
+                : "",
+          });
+        }
 
         await refreshAll();
         setActionBanner({
           tone: "ok",
           text:
-            payload.action === "OPEN"
-              ? `Trade ${t.symbol} abierto (${t.contracts_opened} cts) · ${res.alertsCreated} alertas programadas.`
-              : `Setup ${t.symbol} guardado como DESCARTADO · Auditoría programada a las 16:05 ET.`,
+            payload.action === "PLAN"
+              ? `Ticket ${t.symbol} ${strikeLabel} guardado${res.alertsCreated > 0 ? " · Recordatorio de revisión programado." : "."} Cuando compres en IBKR, sube tu captura aquí.`
+              : payload.action === "OPEN"
+                ? `Trade ${t.symbol} abierto (${t.contracts_opened} cts) · ${res.alertsCreated} alertas programadas.`
+                : `Setup ${t.symbol} guardado como DESCARTADO · Auditoría programada a las 16:05 ET.`,
         });
         return res;
       } catch (err) {
@@ -227,6 +234,29 @@ export function useOptionsWorkspace() {
             text:
               res.circuitBreaker.coolOffReason ||
               "Circuit Breaker activado (24h COOL-OFF). Modo estudio y descarte siguen activos.",
+          });
+        } else if (body.action === "CONFIRM_FILL") {
+          const t = res.trade;
+          if (t.cool_off_override_warning) {
+            setActionBanner({
+              tone: "warn",
+              text: `Compra real de ${t.symbol} registrada en OPEN (${t.contracts_opened} cts @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)}) con aviso de COOL-OFF activo. Tus alertas de stop y Anti-Theta están activas para proteger el capital.`,
+            });
+          } else {
+            setActionBanner({
+              tone: "ok",
+              text: `Compra de ${t.symbol} confirmada (${t.contracts_opened} cts @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)})${res.alertsCreated ? ` · ${res.alertsCreated} alertas activadas.` : " · Fill actualizado."}`,
+            });
+          }
+        } else if (body.action === "DISCARD_PLANNED") {
+          setActionBanner({
+            tone: "ok",
+            text: "Ticket guardado descartado y recordatorios cancelados.",
+          });
+        } else if (body.action === "UPDATE_PLANNED") {
+          setActionBanner({
+            tone: "ok",
+            text: "Ticket guardado actualizado.",
           });
         } else if (body.action === "TAKE_PARTIAL") {
           setActionBanner({
@@ -303,6 +333,42 @@ export function useOptionsWorkspace() {
     []
   );
 
+  const addCustomReminder = useCallback(
+    async (body: { tradeId: string; scheduledFor: string; title: string; body?: string }) => {
+      setSubmitting(true);
+      try {
+        const res = await createCustomReminder(body);
+        await refreshAll();
+        setActionBanner({
+          tone: "ok",
+          text: `Recordatorio programado: ${res.alert.title}`,
+        });
+        return res.alert;
+      } catch (err) {
+        setActionBanner({
+          tone: "error",
+          text: err instanceof Error ? err.message : "No se pudo crear el recordatorio.",
+        });
+        return null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [refreshAll]
+  );
+
+  const removeAlert = useCallback(async (alertId: string) => {
+    try {
+      await deleteTradingAlert(alertId);
+      setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    } catch (err) {
+      setActionBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "No se pudo eliminar el recordatorio.",
+      });
+    }
+  }, []);
+
   return {
     loading,
     loadError,
@@ -330,5 +396,7 @@ export function useOptionsWorkspace() {
     updateTrade,
     updateConfig,
     markAlert,
+    addCustomReminder,
+    removeAlert,
   };
 }

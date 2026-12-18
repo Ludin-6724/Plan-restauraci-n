@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  BookmarkPlus,
   Check,
   Clock,
   Copy,
@@ -15,9 +16,15 @@ import type { IbkrOrderTicketSpec } from "../engine/ibkr-ticket";
 
 interface IbkrTicketGuideCardProps {
   ticket: IbkrOrderTicketSpec;
+  onSaveTicket?: () => void;
+  savingTicket?: boolean;
 }
 
-export function IbkrTicketGuideCard({ ticket }: IbkrTicketGuideCardProps) {
+export function IbkrTicketGuideCard({
+  ticket,
+  onSaveTicket,
+  savingTicket = false,
+}: IbkrTicketGuideCardProps) {
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const copyValue = async (key: string, text: string) => {
@@ -58,23 +65,36 @@ export function IbkrTicketGuideCard({ ticket }: IbkrTicketGuideCardProps) {
         </div>
 
         {!ticket.isBlocked && (
-          <button
-            type="button"
-            onClick={() => void copyValue("all", ticket.copyableSummary)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary transition"
-          >
-            {copiedField === "all" ? (
-              <>
-                <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
-                ¡Ticket copiado!
-              </>
-            ) : (
-              <>
-                <Copy size={13} />
-                Copiar ticket completo
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSaveTicket && (
+              <button
+                type="button"
+                disabled={savingTicket}
+                onClick={onSaveTicket}
+                className="btn-primary !py-1.5 !px-3 text-xs font-semibold"
+              >
+                <BookmarkPlus size={13} />
+                {savingTicket ? "Guardando…" : "Guardar ticket"}
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => void copyValue("all", ticket.copyableSummary)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary transition"
+            >
+              {copiedField === "all" ? (
+                <>
+                  <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
+                  ¡Ticket copiado!
+                </>
+              ) : (
+                <>
+                  <Copy size={13} />
+                  Copiar ticket completo
+                </>
+              )}
+            </button>
+          </div>
         )}
       </div>
 

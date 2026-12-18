@@ -1,13 +1,19 @@
 import type {
+  ExtractedExecutionFill,
+  FillReconciliationResult,
   NormalizedOptionsChain,
   QuantEvaluationResult,
   SizingMode,
   TradeDirection,
+  TradeHealthAiAdvice,
+  TradeHealthEvaluation,
   TradeHorizon,
 } from "../types";
 import type {
   DisciplineSummaryStats,
   OptionsAlertRecord,
+  OptionsTradeCheckinRecord,
+  OptionsTradeExecutionRecord,
   OptionsTradeRecord,
   RiskConfigRecord,
 } from "./trading-repository";
@@ -42,6 +48,26 @@ export interface RiskConfigApiResponse {
 
 export interface AlertsApiResponse {
   alerts: OptionsAlertRecord[];
+}
+
+export interface FillOcrApiResponse {
+  execution: OptionsTradeExecutionRecord;
+  extracted: ExtractedExecutionFill;
+  reconciliation: FillReconciliationResult;
+  imageSignedUrl: string | null;
+  visionMeta: {
+    modelUsed: string;
+    usedFallbackModel: boolean;
+    fallbackReason: string | null;
+    extractionConfidence: "high" | "medium" | "low";
+  };
+}
+
+export interface TradeRecheckApiResponse {
+  checkin: OptionsTradeCheckinRecord;
+  health: TradeHealthEvaluation;
+  aiAdvice: TradeHealthAiAdvice | null;
+  extractedQuote: ExtractedExecutionFill | null;
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
@@ -101,7 +127,7 @@ export async function saveRiskConfig(patch: {
 
 export async function submitTradeDecision(body: {
   analysisId: string;
-  action: "OPEN" | "DISCARDED";
+  action: "PLAN" | "OPEN" | "DISCARDED";
   useVerticalSpread?: boolean;
   invalidationUnderlyingPrice?: number;
   contractsOpened?: number;
@@ -109,6 +135,9 @@ export async function submitTradeDecision(body: {
   thesisNotes?: string;
   discardReason?: string;
   emotionScore?: number | null;
+  createFillReminder?: boolean;
+  plannedExpiresAt?: string;
+  customReminderAt?: string;
 }): Promise<{
   trade: OptionsTradeRecord;
   alertsCreated: number;
@@ -125,7 +154,13 @@ export async function submitTradeDecision(body: {
 export async function patchOptionsTrade(
   tradeId: string,
   body: {
-    action: "TAKE_PARTIAL" | "CLOSE" | "AUDIT_DISCARDED";
+    action:
+      | "TAKE_PARTIAL"
+      | "CLOSE"
+      | "AUDIT_DISCARDED"
+      | "CONFIRM_FILL"
+      | "DISCARD_PLANNED"
+      | "UPDATE_PLANNED";
     partialContractsClosed?: number;
     partialExitPrice?: number;
     stopMovedToBreakeven?: boolean;
@@ -135,9 +170,18 @@ export async function patchOptionsTrade(
     lessonNotes?: string;
     discardEodOptionPrice?: number;
     discardMoneySavedUsd?: number;
+    executionId?: string;
+    entryFillPrice?: number;
+    contractsOpened?: number;
+    commissionUsd?: number;
+    invalidationUnderlyingPrice?: number;
+    thesisNotes?: string;
+    discardReason?: string;
+    plannedExpiresAt?: string | null;
   }
 ): Promise<{
   trade: OptionsTradeRecord;
+  alertsCreated?: number;
   circuitBreakerTripped: boolean;
   circuitBreaker: CircuitBreakerStatus;
 }> {
@@ -149,9 +193,83 @@ export async function patchOptionsTrade(
   return parseJsonOrThrow(res);
 }
 
+export async function extractFillFromScreenshot(
+  tradeId: string,
+  file: File
+): Promise<FillOcrApiResponse> {
+  const form = new FormData();
+  form.append("image", file);
+  const res = await fetch(`/api/trading/trades/${tradeId}/fill-ocr`, {
+    method: "POST",
+    body: form,
+  });
+  return parseJsonOrThrow<FillOcrApiResponse>(res);
+}
+
+export async function fetchTradeCheckins(
+  tradeId: string
+): Promise<{ checkins: OptionsTradeCheckinRecord[] }> {
+  const res = await fetch(`/api/trading/trades/${tradeId}/recheck`, { cache: "no-store" });
+  return parseJsonOrThrow(res);
+}
+
+export async function submitTradeRecheck(
+  tradeId: string,
+  payload: {
+    currentOptionPrice?: number;
+    currentUnderlyingPrice?: number | null;
+    userNote?: string;
+    file?: File | null;
+  }
+): Promise<TradeRecheckApiResponse> {
+  if (payload.file) {
+    const form = new FormData();
+    form.append("image", payload.file);
+    if (payload.currentOptionPrice !== undefined) {
+      form.append("currentOptionPrice", String(payload.currentOptionPrice));
+    }
+    if (payload.currentUnderlyingPrice !== undefined && payload.currentUnderlyingPrice !== null) {
+      form.append("currentUnderlyingPrice", String(payload.currentUnderlyingPrice));
+    }
+    if (payload.userNote) {
+      form.append("userNote", payload.userNote);
+    }
+    const res = await fetch(`/api/trading/trades/${tradeId}/recheck`, {
+      method: "POST",
+      body: form,
+    });
+    return parseJsonOrThrow<TradeRecheckApiResponse>(res);
+  }
+
+  const res = await fetch(`/api/trading/trades/${tradeId}/recheck`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      currentOptionPrice: payload.currentOptionPrice,
+      currentUnderlyingPrice: payload.currentUnderlyingPrice ?? null,
+      userNote: payload.userNote ?? "",
+    }),
+  });
+  return parseJsonOrThrow<TradeRecheckApiResponse>(res);
+}
+
 export async function fetchTradingAlerts(): Promise<AlertsApiResponse> {
   const res = await fetch("/api/trading/alerts", { cache: "no-store" });
   return parseJsonOrThrow<AlertsApiResponse>(res);
+}
+
+export async function createCustomReminder(body: {
+  tradeId: string;
+  scheduledFor: string;
+  title: string;
+  body?: string;
+}): Promise<{ alert: OptionsAlertRecord }> {
+  const res = await fetch("/api/trading/alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function acknowledgeTradingAlert(
@@ -162,6 +280,13 @@ export async function acknowledgeTradingAlert(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ alertId, status }),
+  });
+  await parseJsonOrThrow(res);
+}
+
+export async function deleteTradingAlert(alertId: string): Promise<void> {
+  const res = await fetch(`/api/trading/alerts?alertId=${encodeURIComponent(alertId)}`, {
+    method: "DELETE",
   });
   await parseJsonOrThrow(res);
 }

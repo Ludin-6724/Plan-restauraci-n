@@ -1,10 +1,12 @@
-import type { ScheduledAlertDraft, TradeHorizon } from "../types";
+import type { AlertType, ScheduledAlertDraft, TradeHorizon } from "../types";
 import { roundToTick } from "./number-normalizer";
 
 export const NY_TIMEZONE = "America/New_York";
 const MARKET_OPEN_MIN = 9 * 60 + 30; // 09:30 ET
 const MARKET_CLOSE_MIN = 16 * 60; // 16:00 ET
 const SWEEP_END_MIN = 16 * 60 + 25; // 16:15 ET + 10 min jitter buffer for Hobby plan
+const EXTENDED_REMINDER_START_MIN = 9 * 60; // 09:00 ET (pre-market ticket/custom check)
+const EXTENDED_REMINDER_END_MIN = 16 * 60 + 45; // 16:45 ET (post-close buffer)
 
 export interface NyClockParts {
   year: number;
@@ -67,6 +69,63 @@ export function isWithinNyMarketSweepWindow(now: Date): boolean {
   const c = getNyClock(now);
   if (c.weekday === 0 || c.weekday === 6) return false;
   return c.minutesOfDay >= MARKET_OPEN_MIN && c.minutesOfDay <= SWEEP_END_MIN;
+}
+
+/**
+ * Allows pre-market / post-close delivery (09:00-16:45 ET Mon-Fri) for saved-ticket
+ * fill checks and user custom reminders, while keeping RTH trade alerts in 09:30-16:25 ET.
+ */
+export function isWithinReminderSweepWindow(now: Date, alertType?: AlertType): boolean {
+  const c = getNyClock(now);
+  if (c.weekday === 0 || c.weekday === 6) return false;
+  if (!alertType || alertType === "TICKET_FILL_CHECK" || alertType === "CUSTOM_REMINDER") {
+    return c.minutesOfDay >= EXTENDED_REMINDER_START_MIN && c.minutesOfDay <= EXTENDED_REMINDER_END_MIN;
+  }
+  return c.minutesOfDay >= MARKET_OPEN_MIN && c.minutesOfDay <= SWEEP_END_MIN;
+}
+
+/**
+ * Counts exact regular-session NY market minutes (Mon-Fri 09:30-16:00 ET) elapsed
+ * between `startUtc` and `endUtc`. Returns 0 if `endUtc <= startUtc`.
+ */
+export function computeElapsedNyMarketMinutes(startUtc: Date, endUtc: Date): number {
+  if (endUtc.getTime() <= startUtc.getTime()) return 0;
+
+  const startClock = getNyClock(startUtc);
+  const endClock = getNyClock(endUtc);
+
+  let curDay = { year: startClock.year, month: startClock.month, day: startClock.day };
+  let curMin = startClock.minutesOfDay;
+
+  if (startClock.weekday === 0 || startClock.weekday === 6 || curMin >= MARKET_CLOSE_MIN) {
+    curDay = nextBusinessDayNy(curDay.year, curDay.month, curDay.day);
+    curMin = MARKET_OPEN_MIN;
+  } else if (curMin < MARKET_OPEN_MIN) {
+    curMin = MARKET_OPEN_MIN;
+  }
+
+  const endDateKey = `${String(endClock.year).padStart(4, "0")}-${String(endClock.month).padStart(2, "0")}-${String(endClock.day).padStart(2, "0")}`;
+  const endEffectiveMin =
+    endClock.weekday === 0 || endClock.weekday === 6
+      ? MARKET_OPEN_MIN
+      : Math.max(MARKET_OPEN_MIN, Math.min(MARKET_CLOSE_MIN, endClock.minutesOfDay));
+
+  let total = 0;
+  let guard = 0;
+  while (guard < 400) {
+    guard += 1;
+    const curKey = `${String(curDay.year).padStart(4, "0")}-${String(curDay.month).padStart(2, "0")}-${String(curDay.day).padStart(2, "0")}`;
+    if (curKey > endDateKey) break;
+    if (curKey === endDateKey) {
+      total += Math.max(0, endEffectiveMin - curMin);
+      break;
+    }
+    total += Math.max(0, MARKET_CLOSE_MIN - curMin);
+    curDay = nextBusinessDayNy(curDay.year, curDay.month, curDay.day);
+    curMin = MARKET_OPEN_MIN;
+  }
+
+  return total;
 }
 
 /**
@@ -312,5 +371,50 @@ export function buildDiscardedAuditAlert(params: {
     body: "Revisa cómo cerró el contrato descartado por filtro y registra cuánto dinero salvó tu disciplina.",
     actionUrl: `/trading?audit=${params.tradeId}`,
     metadata: { auditTimeEt: "16:05" },
+  };
+}
+
+/**
+ * Schedules a fill-verification reminder for a saved PLANNED IBKR ticket.
+ * Defaults to +60 NY market minutes during regular hours, or next trading day 09:40 ET
+ * if saved outside regular hours, unless `customScheduledFor` is provided.
+ */
+export function buildTicketFillCheckAlert(params: {
+  tradeId: string;
+  symbol: string;
+  strikeLabel: string;
+  limitPrice: number;
+  savedAt: Date;
+  customScheduledFor?: Date | null;
+}): ScheduledAlertDraft {
+  let scheduled: Date;
+  if (params.customScheduledFor && params.customScheduledFor.getTime() > params.savedAt.getTime()) {
+    scheduled = params.customScheduledFor;
+  } else {
+    const c = getNyClock(params.savedAt);
+    const inRth =
+      c.weekday >= 1 &&
+      c.weekday <= 5 &&
+      c.minutesOfDay >= MARKET_OPEN_MIN &&
+      c.minutesOfDay < MARKET_CLOSE_MIN - 20;
+    if (inRth) {
+      scheduled = addNyMarketMinutes(params.savedAt, 60);
+    } else if (c.weekday >= 1 && c.weekday <= 5 && c.minutesOfDay < MARKET_OPEN_MIN) {
+      scheduled = nyWallTimeToUtc(c.year, c.month, c.day, 9, 40);
+    } else {
+      const nextDay = nextBusinessDayNy(c.year, c.month, c.day);
+      scheduled = nyWallTimeToUtc(nextDay.year, nextDay.month, nextDay.day, 9, 40);
+    }
+  }
+
+  return {
+    alertType: "TICKET_FILL_CHECK",
+    scheduledFor: scheduled.toISOString(),
+    title: `🧾 Revisar Ticket · ${params.symbol} ${params.strikeLabel}`,
+    body: `¿Se llenó tu orden Límite en $${params.limitPrice.toFixed(2)}? Si compraste, sube la captura de compra en Bosque para activar stop y alertas.`,
+    actionUrl: `/trading?trade=${params.tradeId}`,
+    metadata: {
+      plannedLimitPrice: params.limitPrice,
+    },
   };
 }

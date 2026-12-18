@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Ban, CheckCircle2, Lock, ShieldAlert } from "lucide-react";
+import { Ban, BookmarkPlus, CheckCircle2, Lock, ShieldAlert } from "lucide-react";
 import { computePositionSizing } from "../engine/position-sizing";
 import { parseLocaleNumber } from "../engine/number-normalizer";
 import type {
@@ -28,6 +28,15 @@ interface DisciplineGatePanelProps {
   invalidationInput: string;
   onInvalidationInputChange: (v: string) => void;
   submitting: boolean;
+  onSaveTicket: (payload: {
+    analysisId: string;
+    action: "PLAN";
+    useVerticalSpread: boolean;
+    invalidationUnderlyingPrice?: number;
+    thesisNotes?: string;
+    emotionScore?: number | null;
+    createFillReminder: boolean;
+  }) => Promise<unknown>;
   onOpenTrade: (payload: {
     analysisId: string;
     action: "OPEN";
@@ -64,6 +73,7 @@ export function DisciplineGatePanel({
   invalidationInput,
   onInvalidationInputChange,
   submitting,
+  onSaveTicket,
   onOpenTrade,
   onDiscardTrade,
 }: DisciplineGatePanelProps) {
@@ -131,6 +141,7 @@ export function DisciplineGatePanel({
             ? sizing?.validationError || "Invalidación o riesgo fuera de parámetros."
             : null;
 
+  const canPlan = (!isRed || useSpread) && Boolean(optimal || useSpread) && !submitting;
   const canOpen = openDisabledReason === null && effectiveContracts >= 1 && !submitting;
 
   return (
@@ -305,6 +316,26 @@ export function DisciplineGatePanel({
           >
             <Ban size={14} />
             DESCARTADO POR FILTRO
+          </button>
+
+          <button
+            type="button"
+            disabled={!canPlan}
+            onClick={() =>
+              void onSaveTicket({
+                analysisId,
+                action: "PLAN",
+                useVerticalSpread: useSpread,
+                invalidationUnderlyingPrice: parsedInvalidation ?? undefined,
+                thesisNotes: thesisNotes.trim() || undefined,
+                emotionScore: Number(emotion) || null,
+                createFillReminder: true,
+              })
+            }
+            className="btn-secondary !py-2.5 !px-3.5 text-xs font-semibold border-amber-500/45"
+          >
+            <BookmarkPlus size={14} />
+            GUARDAR TICKET
           </button>
 
           <button

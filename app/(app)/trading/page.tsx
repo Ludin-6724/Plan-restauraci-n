@@ -6,13 +6,19 @@ import { OptionsTradingWorkspace } from "@/features/options-trading/components/O
 
 function TradingRouteContent() {
   const params = useSearchParams();
+  const tradeId = params.get("trade");
   const initialTab = params.get("audit")
     ? "journal"
-    : params.get("trade")
+    : tradeId
       ? "active"
       : "analyzer";
 
-  return <OptionsTradingWorkspace initialTab={initialTab} />;
+  return (
+    <OptionsTradingWorkspace
+      initialTab={initialTab}
+      initialHighlightedTradeId={tradeId}
+    />
+  );
 }
 
 export default function TradingPage() {

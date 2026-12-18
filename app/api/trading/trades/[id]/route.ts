@@ -11,7 +11,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PatchTradeSchema = z.object({
-  action: z.enum(["TAKE_PARTIAL", "CLOSE", "AUDIT_DISCARDED"]),
+  action: z.enum([
+    "TAKE_PARTIAL",
+    "CLOSE",
+    "AUDIT_DISCARDED",
+    "CONFIRM_FILL",
+    "DISCARD_PLANNED",
+    "UPDATE_PLANNED",
+  ]),
   partialContractsClosed: z.number().int().positive().optional(),
   partialExitPrice: z.number().nonnegative().optional(),
   stopMovedToBreakeven: z.boolean().optional(),
@@ -21,6 +28,14 @@ const PatchTradeSchema = z.object({
   lessonNotes: z.string().max(1500).optional(),
   discardEodOptionPrice: z.number().nonnegative().optional(),
   discardMoneySavedUsd: z.number().finite().optional(),
+  executionId: z.string().uuid().optional(),
+  entryFillPrice: z.number().positive().optional(),
+  contractsOpened: z.number().int().positive().optional(),
+  commissionUsd: z.number().nonnegative().optional(),
+  invalidationUnderlyingPrice: z.number().positive().optional(),
+  thesisNotes: z.string().max(1000).optional(),
+  discardReason: z.string().max(500).optional(),
+  plannedExpiresAt: z.string().datetime().nullable().optional(),
 });
 
 export async function PATCH(

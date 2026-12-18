@@ -31,7 +31,13 @@ function formatCountdown(targetIso: string | null, nowMs: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTab?: WorkspaceTab }) {
+export function OptionsTradingWorkspace({
+  initialTab = "analyzer",
+  initialHighlightedTradeId = null,
+}: {
+  initialTab?: WorkspaceTab;
+  initialHighlightedTradeId?: string | null;
+}) {
   const { data } = useData();
   const ws = useOptionsWorkspace();
 
@@ -39,7 +45,9 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
   const [direction, setDirection] = useState<TradeDirection>("BULLISH");
   const [horizon, setHorizon] = useState<TradeHorizon>("SWING");
   const [configOpen, setConfigOpen] = useState(false);
-  const [highlightedTradeId, setHighlightedTradeId] = useState<string | null>(null);
+  const [highlightedTradeId, setHighlightedTradeId] = useState<string | null>(
+    initialHighlightedTradeId
+  );
   const [dropzoneResetKey, setDropzoneResetKey] = useState(0);
   const dropzoneAnchorRef = useRef<HTMLDivElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -60,11 +68,14 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
   const highPanicToday = Boolean(todayPanic && todayPanic.intensity_before >= panicThreshold);
   const panicBlocked = Boolean(highPanicToday && ws.config?.panic_lock_enabled);
 
+  const plannedTradesCount = ws.trades.filter((t) => t.status === "PLANNED").length;
   const openTradesCount = ws.trades.filter((t) => t.status === "OPEN").length;
   const activeAlertsCount = ws.alerts.filter(
     (a) => a.status === "PENDING" || a.status === "SENT"
   ).length;
-  const historyCount = ws.trades.filter((t) => t.status !== "OPEN").length;
+  const historyCount = ws.trades.filter(
+    (t) => t.status === "CLOSED" || t.status === "DISCARDED"
+  ).length;
 
   return (
     <div className="space-y-5">
@@ -176,8 +187,8 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
           active={tab === "active"}
           onClick={() => setTab("active")}
           icon={Activity}
-          label="Trades Activos y Alertas"
-          badge={openTradesCount + activeAlertsCount}
+          label="Tickets, Trades y Alertas"
+          badge={plannedTradesCount + openTradesCount + activeAlertsCount}
         />
         <TabButton
           active={tab === "journal"}
@@ -220,6 +231,13 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
               }}
               onSwapToPrevious={ws.swapWithPreviousAnalysis}
               onClearComparison={ws.clearComparison}
+              onSaveTicket={async (payload) => {
+                const res = await ws.recordTrade(payload);
+                if (res) {
+                  setHighlightedTradeId(res.trade.id);
+                  setTab("active");
+                }
+              }}
               onOpenTrade={async (payload) => {
                 const res = await ws.recordTrade(payload);
                 if (res) {
@@ -236,16 +254,25 @@ export function OptionsTradingWorkspace({ initialTab = "analyzer" }: { initialTa
         </div>
       )}
 
-      {/* Section 2: Active Trades & Alerts */}
+      {/* Section 2: Saved Tickets, Active Trades & Alerts */}
       {tab === "active" && (
         <ActiveTradesAndAlertsTab
           trades={ws.trades}
           alerts={ws.alerts}
           highlightedTradeId={highlightedTradeId}
           submitting={ws.submitting}
+          onRefreshAll={ws.refreshAll}
+          onConfirmFill={async (id, body) => {
+            const res = await ws.updateTrade(id, body);
+            if (res) setHighlightedTradeId(res.trade.id);
+            return res;
+          }}
+          onDiscardPlanned={(id, body) => ws.updateTrade(id, body)}
           onTakePartial={(id, body) => ws.updateTrade(id, body)}
           onCloseTrade={(id, body) => ws.updateTrade(id, body)}
+          onCreateReminder={(body) => ws.addCustomReminder(body)}
           onMarkAlert={(id, status) => ws.markAlert(id, status)}
+          onDeleteAlert={(id) => ws.removeAlert(id)}
         />
       )}
 

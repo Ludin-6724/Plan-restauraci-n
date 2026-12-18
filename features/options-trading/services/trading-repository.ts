@@ -4,19 +4,31 @@ import type {
   AlertStatus,
   AlertType,
   ComputedContractMetrics,
+  EntryGreeksSnapshot,
+  ExtractedExecutionFill,
   NormalizedOptionsChain,
   QuantEvaluationResult,
+  ReconciliationWarning,
   SizingMode,
   TradeDirection,
+  TradeHealthAction,
+  TradeHealthAiAdvice,
+  TradeHealthEvaluation,
   TradeHorizon,
   TradeStatus,
   TrafficVerdict,
   VerticalSpreadSuggestion,
 } from "../types";
 import type { OptionsChainWire } from "../schemas/vision-schema";
+import type { ExecutionFillWire } from "../schemas/execution-vision-schema";
+import { buildIbkrOrderTicket, type IbkrOrderTicketSpec } from "../engine/ibkr-ticket";
 import { computePositionSizing } from "../engine/position-sizing";
-import { buildDiscardedAuditAlert, buildOpenTradeAlerts } from "../engine/market-schedule";
-import { roundTo } from "../engine/number-normalizer";
+import {
+  buildDiscardedAuditAlert,
+  buildOpenTradeAlerts,
+  buildTicketFillCheckAlert,
+} from "../engine/market-schedule";
+import { roundTo, roundToTick } from "../engine/number-normalizer";
 import type { SupportedImageMediaType } from "./vision-extractor";
 import {
   evaluateAndTripCircuitBreaker,
@@ -110,6 +122,63 @@ export interface OptionsTradeRecord {
   verdict_at_entry: TrafficVerdict;
   created_at: string;
   image_signed_url: string | null;
+  ticket_snapshot_json: IbkrOrderTicketSpec | null;
+  entry_greeks_json: EntryGreeksSnapshot | null;
+  planned_expires_at: string | null;
+  commission_usd: number;
+  execution_capture_path: string;
+  execution_capture_signed_url: string | null;
+  cool_off_override_warning: boolean;
+  last_checkin_at: string | null;
+  last_checked_option_price: number | null;
+}
+
+export interface OptionsTradeExecutionRecord {
+  id: string;
+  trade_id: string;
+  execution_kind: "ENTRY_FILL" | "PARTIAL_EXIT" | "FULL_EXIT" | "PORTFOLIO_SYNC";
+  image_storage_path: string;
+  image_signed_url: string | null;
+  vision_model_used: string;
+  used_fallback_model: boolean;
+  extraction_confidence: "high" | "medium" | "low";
+  extracted_symbol: string;
+  extracted_option_type: "CALL" | "PUT" | null;
+  extracted_strike: number | null;
+  extracted_short_strike: number | null;
+  extracted_expiration_date: string | null;
+  extracted_quantity: number | null;
+  extracted_fill_price: number | null;
+  extracted_commission_usd: number | null;
+  slippage_vs_planned_usd: number | null;
+  reconciliation_warnings: ReconciliationWarning[];
+  confirmed_at: string | null;
+  created_at: string;
+}
+
+export interface OptionsTradeCheckinRecord {
+  id: string;
+  trade_id: string;
+  source: "MANUAL" | "SCREENSHOT_OCR" | "AGENT";
+  current_option_price: number;
+  current_underlying_price: number | null;
+  current_bid: number | null;
+  current_ask: number | null;
+  current_delta: number | null;
+  current_theta: number | null;
+  current_iv_pct: number | null;
+  remaining_dte: number;
+  unrealized_pnl_usd: number;
+  unrealized_pnl_pct: number;
+  deterministic_action: TradeHealthAction;
+  deterministic_severity: TrafficVerdict;
+  metrics_json: TradeHealthEvaluation["metrics"];
+  ai_recommendation_json: TradeHealthAiAdvice | null;
+  ai_model_used: string;
+  user_note: string;
+  capture_storage_path: string;
+  capture_signed_url: string | null;
+  created_at: string;
 }
 
 export interface OptionsAlertRecord {
@@ -128,6 +197,7 @@ export interface OptionsAlertRecord {
 }
 
 export interface DisciplineSummaryStats {
+  plannedCount: number;
   openCount: number;
   closedCount: number;
   winCount: number;
@@ -158,6 +228,34 @@ export async function uploadOptionChainCapture(params: {
 
   if (error) {
     console.warn("[options-trading] screenshot upload failed:", error.message);
+    return { storagePath: "", sha256 };
+  }
+
+  return { storagePath, sha256 };
+}
+
+export async function uploadTradeArtifactCapture(params: {
+  userId: string;
+  tradeId: string;
+  folder: "fills" | "checkins";
+  imageBuffer: Buffer;
+  mediaType: SupportedImageMediaType;
+}): Promise<{ storagePath: string; sha256: string }> {
+  const admin = createAdminClient();
+  const ext = EXT_BY_MIME[params.mediaType];
+  const captureId = randomUUID();
+  const storagePath = `${params.userId}/${params.folder}/${params.tradeId}_${captureId}.${ext}`;
+  const sha256 = createHash("sha256").update(params.imageBuffer).digest("hex");
+
+  const { error } = await admin.storage
+    .from(OPTIONS_CAPTURES_BUCKET)
+    .upload(storagePath, params.imageBuffer, {
+      contentType: params.mediaType,
+      upsert: true,
+    });
+
+  if (error) {
+    console.warn(`[options-trading] ${params.folder} screenshot upload failed:`, error.message);
     return { storagePath: "", sha256 };
   }
 
@@ -406,7 +504,11 @@ export async function updateRiskConfig(
   return mapRiskConfig(data as Record<string, unknown>);
 }
 
-function mapTradeRow(row: Record<string, unknown>, signedUrl: string | null): OptionsTradeRecord {
+function mapTradeRow(
+  row: Record<string, unknown>,
+  signedUrl: string | null,
+  executionSignedUrl: string | null = null
+): OptionsTradeRecord {
   return {
     id: String(row.id),
     analysis_id: String(row.analysis_id),
@@ -456,6 +558,18 @@ function mapTradeRow(row: Record<string, unknown>, signedUrl: string | null): Op
     verdict_at_entry: row.verdict_at_entry as TrafficVerdict,
     created_at: String(row.created_at),
     image_signed_url: signedUrl,
+    ticket_snapshot_json: (row.ticket_snapshot_json as IbkrOrderTicketSpec | null) ?? null,
+    entry_greeks_json: (row.entry_greeks_json as EntryGreeksSnapshot | null) ?? null,
+    planned_expires_at: row.planned_expires_at ? String(row.planned_expires_at) : null,
+    commission_usd: Number(row.commission_usd ?? 0),
+    execution_capture_path: String(row.execution_capture_path ?? ""),
+    execution_capture_signed_url: executionSignedUrl,
+    cool_off_override_warning: Boolean(row.cool_off_override_warning),
+    last_checkin_at: row.last_checkin_at ? String(row.last_checkin_at) : null,
+    last_checked_option_price:
+      row.last_checked_option_price !== null && row.last_checked_option_price !== undefined
+        ? Number(row.last_checked_option_price)
+        : null,
   };
 }
 
@@ -485,13 +599,15 @@ export async function listUserTradesWithStats(userId: string): Promise<{
   >;
 
   // Generate signed URLs in parallel only for rows that actually have stored captures
-  const signedUrls = await Promise.all(
-    rows.map((r) => createCaptureSignedUrl(r.analysis?.image_storage_path ?? ""))
-  );
+  const [signedUrls, executionSignedUrls] = await Promise.all([
+    Promise.all(rows.map((r) => createCaptureSignedUrl(r.analysis?.image_storage_path ?? ""))),
+    Promise.all(rows.map((r) => createCaptureSignedUrl(String(r.execution_capture_path ?? "")))),
+  ]);
 
-  const trades = rows.map((r, i) => mapTradeRow(r, signedUrls[i]));
+  const trades = rows.map((r, i) => mapTradeRow(r, signedUrls[i], executionSignedUrls[i]));
 
   const stats: DisciplineSummaryStats = {
+    plannedCount: 0,
     openCount: 0,
     closedCount: 0,
     winCount: 0,
@@ -503,7 +619,9 @@ export async function listUserTradesWithStats(userId: string): Promise<{
   };
 
   for (const t of trades) {
-    if (t.status === "OPEN") {
+    if (t.status === "PLANNED") {
+      stats.plannedCount += 1;
+    } else if (t.status === "OPEN") {
       stats.openCount += 1;
     } else if (t.status === "CLOSED") {
       stats.closedCount += 1;
@@ -526,10 +644,69 @@ export async function listUserTradesWithStats(userId: string): Promise<{
   return { trades, stats };
 }
 
+export async function getTradeByIdForUser(
+  userId: string,
+  tradeId: string
+): Promise<OptionsTradeRecord | null> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("options_trades")
+    .select("*, analysis:options_chain_analyses(image_storage_path)")
+    .eq("id", tradeId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!data) return null;
+  const row = data as Record<string, unknown> & {
+    analysis?: { image_storage_path?: string } | null;
+  };
+  const [signedUrl, executionSignedUrl] = await Promise.all([
+    createCaptureSignedUrl(row.analysis?.image_storage_path ?? ""),
+    createCaptureSignedUrl(String(row.execution_capture_path ?? "")),
+  ]);
+  return mapTradeRow(row, signedUrl, executionSignedUrl);
+}
+
+function buildEntryGreeksSnapshot(params: {
+  chooseSpread: boolean;
+  optimal: ComputedContractMetrics | null;
+  spread: VerticalSpreadSuggestion | null;
+  ivSeriesPct: number | null;
+  ivPercentile52w: number | null;
+}): EntryGreeksSnapshot | null {
+  if (params.chooseSpread && params.spread) {
+    return {
+      delta: params.spread.netDelta,
+      theta: params.spread.netTheta,
+      gamma: params.spread.netGamma,
+      vega: params.spread.netVega,
+      ivSeriesPct: params.ivSeriesPct,
+      ivPercentile52w: params.ivPercentile52w,
+      breakevenPrice: params.spread.breakevenPrice,
+      midPrice: params.spread.netDebitPerShare,
+      spreadAbs: params.spread.combinedSpreadAbs,
+    };
+  }
+  if (params.optimal) {
+    return {
+      delta: params.optimal.delta,
+      theta: params.optimal.theta,
+      gamma: params.optimal.gamma,
+      vega: params.optimal.vega,
+      ivSeriesPct: params.ivSeriesPct,
+      ivPercentile52w: params.ivPercentile52w,
+      breakevenPrice: params.optimal.breakevenPrice,
+      midPrice: params.optimal.limitOrderPrice,
+      spreadAbs: params.optimal.spreadAbs,
+    };
+  }
+  return null;
+}
+
 export async function createOptionsTrade(params: {
   userId: string;
   analysisId: string;
-  action: "OPEN" | "DISCARDED";
+  action: "PLAN" | "OPEN" | "DISCARDED";
   useVerticalSpread?: boolean;
   invalidationUnderlyingPrice?: number;
   contractsOpened?: number;
@@ -537,6 +714,9 @@ export async function createOptionsTrade(params: {
   thesisNotes?: string;
   discardReason?: string;
   emotionScore?: number | null;
+  createFillReminder?: boolean;
+  plannedExpiresAt?: string;
+  customReminderAt?: string;
 }): Promise<{
   trade: OptionsTradeRecord;
   alertsCreated: number;
@@ -560,7 +740,7 @@ export async function createOptionsTrade(params: {
 
   const circuitBreaker = await getCircuitBreakerStatus(params.userId, { config });
 
-  // Server-enforced Circuit Breaker check for OPEN trades (DISCARDED always allowed)
+  // Server-enforced Circuit Breaker check strictly for immediate OPEN trades (PLAN & DISCARDED always allowed)
   if (params.action === "OPEN" && circuitBreaker.isCoolOffActive) {
     throw new CircuitBreakerLockedError(circuitBreaker);
   }
@@ -593,11 +773,184 @@ export async function createOptionsTrade(params: {
     ? `${longStrike}/${shortStrike}${direction === "BULLISH" ? "C" : "P"}`
     : `${longStrike}${direction === "BULLISH" ? "C" : "P"}`;
 
+  const entryGreeks = buildEntryGreeksSnapshot({
+    chooseSpread,
+    optimal,
+    spread,
+    ivSeriesPct:
+      analysis.iv_series_pct !== null ? Number(analysis.iv_series_pct) : null,
+    ivPercentile52w:
+      analysis.iv_percentile_52w !== null ? Number(analysis.iv_percentile_52w) : null,
+  });
+
+  const ticketSnapshot = buildIbkrOrderTicket({
+    chain: {
+      brokerLayout: "UNKNOWN",
+      symbol: String(analysis.symbol),
+      underlyingPrice,
+      vwap: analysis.vwap !== null ? Number(analysis.vwap) : null,
+      expirationLabel: String(analysis.expiration_label ?? ""),
+      expirationDate: analysis.expiration_date ? String(analysis.expiration_date) : null,
+      dteDays: Number(analysis.dte_days),
+      ivGeneralPct: analysis.iv_general_pct !== null ? Number(analysis.iv_general_pct) : null,
+      ivSeriesPct: analysis.iv_series_pct !== null ? Number(analysis.iv_series_pct) : null,
+      ivRank52w: analysis.iv_rank_52w !== null ? Number(analysis.iv_rank_52w) : null,
+      ivPercentile52w:
+        analysis.iv_percentile_52w !== null ? Number(analysis.iv_percentile_52w) : null,
+      isDelayedData: null,
+      extractionConfidence: "high",
+      ocrNotes: [],
+      normalizationWarnings: [],
+      rows: [],
+    },
+    evaluation: {
+      engineVersion: String(analysis.engine_version ?? "1.1.0"),
+      direction,
+      horizon,
+      verdict,
+      recommendedStrategy: analysis.recommended_strategy,
+      reasons: [],
+      executionWarnings: [],
+      vwapDistancePct: null,
+      expected1dMovePct: null,
+      optimalContract: optimal,
+      verticalSpread: spread,
+      verticalSpreadUnavailableReason: null,
+      allCalls: [],
+      allPuts: [],
+    },
+    selectedMode: chooseSpread ? "SPREAD" : "SINGLE",
+    invalidationPrice:
+      params.invalidationUnderlyingPrice && params.invalidationUnderlyingPrice > 0
+        ? params.invalidationUnderlyingPrice
+        : null,
+    maxRiskUsd: config.max_risk_per_trade_usd,
+    sizingMode: config.sizing_mode,
+    maxContractsHardLimit: config.max_contracts_hard_limit,
+  });
+
   const now = new Date();
   const tradeId = randomUUID();
 
+  if (params.action === "PLAN") {
+    if (verdict === "RED" && !chooseSpread) {
+      throw new DisciplineGateError(
+        "El semáforo está en ROJO (BLOQUEADO). No puedes guardar un ticket ejecutable de compra simple; usa Vertical Spread o analiza un vencimiento más largo."
+      );
+    }
+
+    const inv =
+      params.invalidationUnderlyingPrice && params.invalidationUnderlyingPrice > 0
+        ? params.invalidationUnderlyingPrice
+        : null;
+
+    const sizing =
+      inv !== null
+        ? computePositionSizing({
+            direction,
+            underlyingPrice,
+            invalidationUnderlyingPrice: inv,
+            entryMidPrice: entryLimitMid,
+            netDelta,
+            netGamma,
+            spreadSlippageBuffer: slippageBuf,
+            maxRiskUsd: config.max_risk_per_trade_usd,
+            sizingMode: config.sizing_mode,
+            maxContractsHardLimit: config.max_contracts_hard_limit,
+          })
+        : null;
+
+    const plannedContracts = sizing?.valid ? sizing.recommendedContracts : 0;
+    const estRiskPerContract =
+      sizing && sizing.estimatedRiskPerContractUsd > 0
+        ? sizing.estimatedRiskPerContractUsd
+        : roundTo(Math.max(0.01, entryLimitMid) * 100 * 0.35, 2);
+    const totalPlannedRisk =
+      sizing?.valid ? sizing.totalEstimatedRiskUsd : 0;
+
+    const { data: inserted, error: insertErr } = await admin
+      .from("options_trades")
+      .insert({
+        id: tradeId,
+        user_id: params.userId,
+        analysis_id: params.analysisId,
+        status: "PLANNED",
+        strategy_type: strategyType,
+        direction,
+        horizon,
+        symbol: analysis.symbol,
+        expiration_date: analysis.expiration_date,
+        dte_at_decision: Number(analysis.dte_days),
+        long_strike: longStrike,
+        short_strike: shortStrike,
+        entry_limit_mid: Math.max(0.01, entryLimitMid),
+        contracts_recommended: plannedContracts,
+        contracts_opened: 0,
+        underlying_price_at_entry: underlyingPrice,
+        invalidation_underlying_price: inv,
+        max_risk_usd: config.max_risk_per_trade_usd,
+        estimated_risk_per_contract_usd: estRiskPerContract,
+        total_planned_risk_usd: totalPlannedRisk,
+        partial_target_price_40: roundToTick(entryLimitMid * 1.4, 0.01),
+        partial_target_price_50: roundToTick(entryLimitMid * 1.5, 0.01),
+        thesis_notes: (params.thesisNotes ?? "").trim(),
+        emotion_score: params.emotionScore ?? null,
+        verdict_at_entry: verdict,
+        ticket_snapshot_json: ticketSnapshot,
+        entry_greeks_json: entryGreeks,
+        planned_expires_at: params.plannedExpiresAt ?? null,
+      })
+      .select("*")
+      .single();
+
+    if (insertErr || !inserted) {
+      throw new Error(`Error guardando ticket planeado: ${insertErr?.message ?? "error"}`);
+    }
+
+    let alertsCreated = 0;
+    if (params.createFillReminder !== false) {
+      const customAt = params.customReminderAt ? new Date(params.customReminderAt) : null;
+      const validCustomAt =
+        customAt && !Number.isNaN(customAt.getTime()) ? customAt : null;
+
+      const fillCheckAlert = buildTicketFillCheckAlert({
+        tradeId,
+        symbol: String(analysis.symbol),
+        strikeLabel,
+        limitPrice: entryLimitMid,
+        savedAt: now,
+        customScheduledFor: validCustomAt,
+      });
+
+      const { error: alertErr } = await admin.from("options_alerts").insert({
+        user_id: params.userId,
+        trade_id: tradeId,
+        alert_type: fillCheckAlert.alertType,
+        status: "PENDING",
+        scheduled_for: fillCheckAlert.scheduledFor,
+        title: fillCheckAlert.title,
+        body: fillCheckAlert.body,
+        action_url: fillCheckAlert.actionUrl,
+        metadata: fillCheckAlert.metadata,
+      });
+
+      if (!alertErr) {
+        alertsCreated = 1;
+      } else {
+        console.warn("[options-trading] failed scheduling ticket fill check alert:", alertErr.message);
+      }
+    }
+
+    const signedUrl = await createCaptureSignedUrl(String(analysis.image_storage_path ?? ""));
+    return {
+      trade: mapTradeRow(inserted as Record<string, unknown>, signedUrl, null),
+      alertsCreated,
+      circuitBreaker,
+    };
+  }
+
   if (params.action === "OPEN") {
-    if (verdict === "RED") {
+    if (verdict === "RED" && !chooseSpread) {
       throw new DisciplineGateError(
         "El semáforo está en ROJO (BLOQUEADO). No puedes abrir compra simple sobre esta estructura; guárdalo como DESCARTADO POR FILTRO."
       );
@@ -662,12 +1015,14 @@ export async function createOptionsTrade(params: {
         max_risk_usd: config.max_risk_per_trade_usd,
         estimated_risk_per_contract_usd: sizing.estimatedRiskPerContractUsd,
         total_planned_risk_usd: totalPlannedRisk,
-        partial_target_price_40: sizing.partialTargetPrice40,
-        partial_target_price_50: sizing.partialTargetPrice50,
+        partial_target_price_40: roundToTick(entryFill * 1.4, 0.01),
+        partial_target_price_50: roundToTick(entryFill * 1.5, 0.01),
         opened_at: now.toISOString(),
         thesis_notes: (params.thesisNotes ?? "").trim(),
         emotion_score: params.emotionScore ?? null,
         verdict_at_entry: verdict,
+        ticket_snapshot_json: ticketSnapshot,
+        entry_greeks_json: entryGreeks,
       })
       .select("*")
       .single();
@@ -685,8 +1040,8 @@ export async function createOptionsTrade(params: {
       expirationDate: analysis.expiration_date ? String(analysis.expiration_date) : null,
       entryPrice: entryFill,
       invalidationUnderlyingPrice: inv,
-      partialTargetPrice40: sizing.partialTargetPrice40,
-      partialTargetPrice50: sizing.partialTargetPrice50,
+      partialTargetPrice40: roundToTick(entryFill * 1.4, 0.01),
+      partialTargetPrice50: roundToTick(entryFill * 1.5, 0.01),
       openedAt: now,
     });
 
@@ -710,7 +1065,7 @@ export async function createOptionsTrade(params: {
 
     const signedUrl = await createCaptureSignedUrl(String(analysis.image_storage_path ?? ""));
     return {
-      trade: mapTradeRow(inserted as Record<string, unknown>, signedUrl),
+      trade: mapTradeRow(inserted as Record<string, unknown>, signedUrl, null),
       alertsCreated: alertErr ? 0 : alertDrafts.length,
       circuitBreaker,
     };
@@ -752,6 +1107,7 @@ export async function createOptionsTrade(params: {
       thesis_notes: (params.thesisNotes ?? "").trim(),
       emotion_score: params.emotionScore ?? null,
       verdict_at_entry: verdict,
+      entry_greeks_json: entryGreeks,
     })
     .select("*")
     .single();
@@ -785,7 +1141,7 @@ export async function createOptionsTrade(params: {
 
   const signedUrl = await createCaptureSignedUrl(String(analysis.image_storage_path ?? ""));
   return {
-    trade: mapTradeRow(inserted as Record<string, unknown>, signedUrl),
+    trade: mapTradeRow(inserted as Record<string, unknown>, signedUrl, null),
     alertsCreated: alertErr ? 0 : 1,
     circuitBreaker,
   };
@@ -794,7 +1150,13 @@ export async function createOptionsTrade(params: {
 export async function updateOptionsTrade(params: {
   userId: string;
   tradeId: string;
-  action: "TAKE_PARTIAL" | "CLOSE" | "AUDIT_DISCARDED";
+  action:
+    | "TAKE_PARTIAL"
+    | "CLOSE"
+    | "AUDIT_DISCARDED"
+    | "CONFIRM_FILL"
+    | "DISCARD_PLANNED"
+    | "UPDATE_PLANNED";
   partialContractsClosed?: number;
   partialExitPrice?: number;
   stopMovedToBreakeven?: boolean;
@@ -804,8 +1166,17 @@ export async function updateOptionsTrade(params: {
   lessonNotes?: string;
   discardEodOptionPrice?: number;
   discardMoneySavedUsd?: number;
+  executionId?: string;
+  entryFillPrice?: number;
+  contractsOpened?: number;
+  commissionUsd?: number;
+  invalidationUnderlyingPrice?: number;
+  thesisNotes?: string;
+  discardReason?: string;
+  plannedExpiresAt?: string | null;
 }): Promise<{
   trade: OptionsTradeRecord;
+  alertsCreated?: number;
   circuitBreakerTripped: boolean;
   circuitBreaker: CircuitBreakerStatus;
 }> {
@@ -821,10 +1192,296 @@ export async function updateOptionsTrade(params: {
     throw new DisciplineGateError("Operación no encontrada.");
   }
 
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   const signedUrl = await createCaptureSignedUrl(
     (existing.analysis as { image_storage_path?: string } | null)?.image_storage_path ?? ""
   );
+  const existingExecUrl = await createCaptureSignedUrl(
+    String(existing.execution_capture_path ?? "")
+  );
+
+  if (params.action === "CONFIRM_FILL") {
+    if (existing.status !== "PLANNED" && existing.status !== "OPEN") {
+      throw new DisciplineGateError(
+        "Solo puedes confirmar una compra sobre un ticket PLANNED o un trade OPEN."
+      );
+    }
+
+    const [config, circuitBreaker] = await Promise.all([
+      getOrInitRiskConfig(params.userId),
+      getCircuitBreakerStatus(params.userId),
+    ]);
+
+    const inv =
+      params.invalidationUnderlyingPrice !== undefined && params.invalidationUnderlyingPrice > 0
+        ? params.invalidationUnderlyingPrice
+        : existing.invalidation_underlying_price !== null
+          ? Number(existing.invalidation_underlying_price)
+          : 0;
+
+    const underlyingEntry = Number(existing.underlying_price_at_entry);
+    const direction = existing.direction as TradeDirection;
+    if (!Number.isFinite(inv) || inv <= 0) {
+      throw new DisciplineGateError(
+        `Ingresa tu precio técnico de invalidación en ${existing.symbol} para activar el trade con disciplina.`
+      );
+    }
+    if (direction === "BULLISH" && inv >= underlyingEntry) {
+      throw new DisciplineGateError(
+        `En tesis ALCISTA, la invalidación debe estar POR DEBAJO del precio de entrada ($${underlyingEntry.toFixed(2)}).`
+      );
+    }
+    if (direction === "BEARISH" && inv <= underlyingEntry) {
+      throw new DisciplineGateError(
+        `En tesis BAJISTA, la invalidación debe estar POR ENCIMA del precio de entrada ($${underlyingEntry.toFixed(2)}).`
+      );
+    }
+
+    const fillPrice =
+      params.entryFillPrice !== undefined && params.entryFillPrice > 0
+        ? roundToTick(params.entryFillPrice, 0.01)
+        : Number(existing.entry_fill_price ?? existing.entry_limit_mid);
+    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
+      throw new DisciplineGateError("Ingresa un precio de compra (fill) mayor a $0.");
+    }
+
+    const contracts = Math.floor(
+      params.contractsOpened ??
+        (Number(existing.contracts_opened) > 0
+          ? Number(existing.contracts_opened)
+          : Math.max(1, Number(existing.contracts_recommended) || 1))
+    );
+    if (contracts < 1) {
+      throw new DisciplineGateError("La cantidad de contratos debe ser al menos 1.");
+    }
+
+    const commission = roundTo(Math.max(0, params.commissionUsd ?? Number(existing.commission_usd ?? 0)), 2);
+
+    // Optional execution screenshot linkage
+    let executionStoragePath = String(existing.execution_capture_path ?? "");
+    if (params.executionId) {
+      const { data: execRow } = await admin
+        .from("options_trade_executions")
+        .select("id, image_storage_path")
+        .eq("id", params.executionId)
+        .eq("trade_id", params.tradeId)
+        .eq("user_id", params.userId)
+        .maybeSingle();
+
+      if (execRow) {
+        if (execRow.image_storage_path) {
+          executionStoragePath = String(execRow.image_storage_path);
+        }
+        await admin
+          .from("options_trade_executions")
+          .update({
+            confirmed_at: nowIso,
+            extracted_fill_price: fillPrice,
+            extracted_quantity: contracts,
+            extracted_commission_usd: commission,
+            slippage_vs_planned_usd: roundTo((fillPrice - Number(existing.entry_limit_mid)) * 100 * contracts, 4),
+          })
+          .eq("id", execRow.id);
+      }
+    }
+
+    // Recompute real risk & profit-taker targets anchored to actual fill price
+    const entryGreeks = (existing.entry_greeks_json as EntryGreeksSnapshot | null) ?? null;
+    let estRiskPerContract = Number(existing.estimated_risk_per_contract_usd);
+    let recommendedContracts = Number(existing.contracts_recommended);
+    if (entryGreeks) {
+      const sizing = computePositionSizing({
+        direction,
+        underlyingPrice: underlyingEntry,
+        invalidationUnderlyingPrice: inv,
+        entryMidPrice: fillPrice,
+        netDelta: entryGreeks.delta,
+        netGamma: entryGreeks.gamma ?? 0,
+        spreadSlippageBuffer: entryGreeks.spreadAbs,
+        maxRiskUsd: config.max_risk_per_trade_usd,
+        sizingMode: config.sizing_mode,
+        maxContractsHardLimit: config.max_contracts_hard_limit,
+      });
+      if (sizing.estimatedRiskPerContractUsd > 0) {
+        estRiskPerContract = sizing.estimatedRiskPerContractUsd;
+      }
+      if (sizing.valid) {
+        recommendedContracts = sizing.recommendedContracts;
+      }
+    }
+    const totalPlannedRisk = roundTo(estRiskPerContract * contracts + commission, 2);
+    const partialTarget40 = roundToTick(fillPrice * 1.4, 0.01);
+    const partialTarget50 = roundToTick(fillPrice * 1.5, 0.01);
+
+    const wasPlanned = existing.status === "PLANNED";
+    const coolOffOverride =
+      Boolean(existing.cool_off_override_warning) ||
+      (wasPlanned && circuitBreaker.isCoolOffActive);
+
+    const { data: updated, error } = await admin
+      .from("options_trades")
+      .update({
+        status: "OPEN",
+        entry_fill_price: fillPrice,
+        contracts_opened: contracts,
+        contracts_recommended: recommendedContracts,
+        commission_usd: commission,
+        invalidation_underlying_price: inv,
+        estimated_risk_per_contract_usd: estRiskPerContract,
+        total_planned_risk_usd: totalPlannedRisk,
+        partial_target_price_40: partialTarget40,
+        partial_target_price_50: partialTarget50,
+        opened_at: existing.opened_at ? String(existing.opened_at) : nowIso,
+        execution_capture_path: executionStoragePath,
+        cool_off_override_warning: coolOffOverride,
+        thesis_notes:
+          params.thesisNotes !== undefined
+            ? params.thesisNotes.trim()
+            : String(existing.thesis_notes ?? ""),
+      })
+      .eq("id", params.tradeId)
+      .eq("user_id", params.userId)
+      .select("*")
+      .single();
+
+    if (error || !updated) {
+      throw new Error(`No se pudo confirmar la compra del trade: ${error?.message ?? "error"}`);
+    }
+
+    // Cancel pending TICKET_FILL_CHECK alerts now that the trade is OPEN
+    await admin
+      .from("options_alerts")
+      .update({ status: "CANCELLED" })
+      .eq("trade_id", params.tradeId)
+      .eq("alert_type", "TICKET_FILL_CHECK")
+      .eq("status", "PENDING");
+
+    // Schedule the 3 mandatory OPEN trade alerts when promoting from PLANNED
+    let alertsCreated = 0;
+    if (wasPlanned) {
+      const strikeLabel = existing.short_strike
+        ? `${existing.long_strike}/${existing.short_strike}${direction === "BULLISH" ? "C" : "P"}`
+        : `${existing.long_strike}${direction === "BULLISH" ? "C" : "P"}`;
+
+      const alertDrafts = buildOpenTradeAlerts({
+        tradeId: params.tradeId,
+        symbol: String(existing.symbol),
+        strikeLabel,
+        horizon: existing.horizon as TradeHorizon,
+        dteAtOpen: Number(existing.dte_at_decision),
+        expirationDate: existing.expiration_date ? String(existing.expiration_date) : null,
+        entryPrice: fillPrice,
+        invalidationUnderlyingPrice: inv,
+        partialTargetPrice40: partialTarget40,
+        partialTargetPrice50: partialTarget50,
+        openedAt: now,
+      });
+
+      const { error: alertErr } = await admin.from("options_alerts").insert(
+        alertDrafts.map((a) => ({
+          user_id: params.userId,
+          trade_id: params.tradeId,
+          alert_type: a.alertType,
+          status: "PENDING",
+          scheduled_for: a.scheduledFor,
+          title: a.title,
+          body: a.body,
+          action_url: a.actionUrl,
+          metadata: a.metadata,
+        }))
+      );
+
+      if (!alertErr) {
+        alertsCreated = alertDrafts.length;
+      } else {
+        console.warn("[options-trading] failed scheduling alerts on confirm fill:", alertErr.message);
+      }
+    }
+
+    const newExecSignedUrl = await createCaptureSignedUrl(executionStoragePath);
+    return {
+      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, newExecSignedUrl),
+      alertsCreated,
+      circuitBreakerTripped: false,
+      circuitBreaker,
+    };
+  }
+
+  if (params.action === "DISCARD_PLANNED") {
+    if (existing.status !== "PLANNED") {
+      throw new DisciplineGateError("Solo puedes descartar tickets en estado PLANNED.");
+    }
+
+    const { data: updated, error } = await admin
+      .from("options_trades")
+      .update({
+        status: "DISCARDED",
+        discard_reason:
+          (params.discardReason ?? "").trim() || "Ticket guardado descartado (no ejecutado)",
+      })
+      .eq("id", params.tradeId)
+      .eq("user_id", params.userId)
+      .select("*")
+      .single();
+
+    if (error || !updated) {
+      throw new Error(`No se pudo descartar el ticket: ${error?.message ?? "error"}`);
+    }
+
+    await admin
+      .from("options_alerts")
+      .update({ status: "CANCELLED" })
+      .eq("trade_id", params.tradeId)
+      .eq("status", "PENDING");
+
+    return {
+      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, existingExecUrl),
+      circuitBreakerTripped: false,
+      circuitBreaker: await getCircuitBreakerStatus(params.userId),
+    };
+  }
+
+  if (params.action === "UPDATE_PLANNED") {
+    if (existing.status !== "PLANNED") {
+      throw new DisciplineGateError("Solo puedes editar tickets en estado PLANNED.");
+    }
+
+    const inv =
+      params.invalidationUnderlyingPrice !== undefined
+        ? params.invalidationUnderlyingPrice
+        : existing.invalidation_underlying_price !== null
+          ? Number(existing.invalidation_underlying_price)
+          : null;
+
+    const { data: updated, error } = await admin
+      .from("options_trades")
+      .update({
+        invalidation_underlying_price: inv,
+        thesis_notes:
+          params.thesisNotes !== undefined
+            ? params.thesisNotes.trim()
+            : String(existing.thesis_notes ?? ""),
+        planned_expires_at:
+          params.plannedExpiresAt !== undefined
+            ? params.plannedExpiresAt
+            : existing.planned_expires_at,
+      })
+      .eq("id", params.tradeId)
+      .eq("user_id", params.userId)
+      .select("*")
+      .single();
+
+    if (error || !updated) {
+      throw new Error(`No se pudo actualizar el ticket: ${error?.message ?? "error"}`);
+    }
+
+    return {
+      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, existingExecUrl),
+      circuitBreakerTripped: false,
+      circuitBreaker: await getCircuitBreakerStatus(params.userId),
+    };
+  }
 
   if (params.action === "TAKE_PARTIAL") {
     if (existing.status !== "OPEN") {
@@ -861,7 +1518,7 @@ export async function updateOptionsTrade(params: {
       .in("status", ["PENDING", "SENT"]);
 
     return {
-      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl),
+      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, existingExecUrl),
       circuitBreakerTripped: false,
       circuitBreaker: await getCircuitBreakerStatus(params.userId),
     };
@@ -907,7 +1564,7 @@ export async function updateOptionsTrade(params: {
     const breakerRes = await evaluateAndTripCircuitBreaker(params.userId);
 
     return {
-      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl),
+      trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, existingExecUrl),
       circuitBreakerTripped: breakerRes.trippedNow,
       circuitBreaker: breakerRes.status,
     };
@@ -957,10 +1614,369 @@ export async function updateOptionsTrade(params: {
     .in("status", ["PENDING", "SENT"]);
 
   return {
-    trade: mapTradeRow(updated as Record<string, unknown>, signedUrl),
+    trade: mapTradeRow(updated as Record<string, unknown>, signedUrl, existingExecUrl),
     circuitBreakerTripped: false,
     circuitBreaker: await getCircuitBreakerStatus(params.userId),
   };
+}
+
+export async function createDraftExecutionRecord(params: {
+  userId: string;
+  tradeId: string;
+  executionKind?: "ENTRY_FILL" | "PARTIAL_EXIT" | "FULL_EXIT" | "PORTFOLIO_SYNC";
+  imageStoragePath: string;
+  imageSha256: string;
+  visionModelUsed: string;
+  usedFallbackModel: boolean;
+  extracted: ExtractedExecutionFill;
+  rawWire: ExecutionFillWire;
+  slippageTotalUsd: number;
+  warnings: ReconciliationWarning[];
+}): Promise<OptionsTradeExecutionRecord> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("options_trade_executions")
+    .insert({
+      trade_id: params.tradeId,
+      user_id: params.userId,
+      execution_kind: params.executionKind ?? "ENTRY_FILL",
+      image_storage_path: params.imageStoragePath,
+      image_sha256: params.imageSha256,
+      vision_model_used: params.visionModelUsed,
+      used_fallback_model: params.usedFallbackModel,
+      extraction_confidence: params.extracted.extractionConfidence,
+      raw_extracted_json: params.rawWire,
+      extracted_symbol: params.extracted.symbol ?? "",
+      extracted_option_type: params.extracted.optionType,
+      extracted_strike: params.extracted.strike,
+      extracted_short_strike: params.extracted.shortStrike,
+      extracted_expiration_date: params.extracted.expirationDate,
+      extracted_quantity: params.extracted.quantity,
+      extracted_fill_price: params.extracted.avgFillPrice ?? params.extracted.currentMarkPrice,
+      extracted_commission_usd: params.extracted.commissionUsd,
+      slippage_vs_planned_usd: params.slippageTotalUsd,
+      reconciliation_warnings: params.warnings,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo registrar la captura de compra: ${error?.message ?? "error"}`);
+  }
+
+  const imageSignedUrl = await createCaptureSignedUrl(String(data.image_storage_path ?? ""));
+  return {
+    id: String(data.id),
+    trade_id: String(data.trade_id),
+    execution_kind: data.execution_kind as OptionsTradeExecutionRecord["execution_kind"],
+    image_storage_path: String(data.image_storage_path ?? ""),
+    image_signed_url: imageSignedUrl,
+    vision_model_used: String(data.vision_model_used ?? ""),
+    used_fallback_model: Boolean(data.used_fallback_model),
+    extraction_confidence: data.extraction_confidence as "high" | "medium" | "low",
+    extracted_symbol: String(data.extracted_symbol ?? ""),
+    extracted_option_type: (data.extracted_option_type as "CALL" | "PUT" | null) ?? null,
+    extracted_strike: data.extracted_strike !== null ? Number(data.extracted_strike) : null,
+    extracted_short_strike:
+      data.extracted_short_strike !== null ? Number(data.extracted_short_strike) : null,
+    extracted_expiration_date: data.extracted_expiration_date
+      ? String(data.extracted_expiration_date)
+      : null,
+    extracted_quantity: data.extracted_quantity !== null ? Number(data.extracted_quantity) : null,
+    extracted_fill_price:
+      data.extracted_fill_price !== null ? Number(data.extracted_fill_price) : null,
+    extracted_commission_usd:
+      data.extracted_commission_usd !== null ? Number(data.extracted_commission_usd) : null,
+    slippage_vs_planned_usd:
+      data.slippage_vs_planned_usd !== null ? Number(data.slippage_vs_planned_usd) : null,
+    reconciliation_warnings: (data.reconciliation_warnings as ReconciliationWarning[]) ?? [],
+    confirmed_at: data.confirmed_at ? String(data.confirmed_at) : null,
+    created_at: String(data.created_at),
+  };
+}
+
+export async function listTradeExecutions(
+  userId: string,
+  tradeId: string
+): Promise<OptionsTradeExecutionRecord[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("options_trade_executions")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("trade_id", tradeId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (error) {
+    throw new Error(`Error cargando ejecuciones del trade: ${error.message}`);
+  }
+
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const urls = await Promise.all(
+    rows.map((r) => createCaptureSignedUrl(String(r.image_storage_path ?? "")))
+  );
+
+  return rows.map((row, idx) => ({
+    id: String(row.id),
+    trade_id: String(row.trade_id),
+    execution_kind: row.execution_kind as OptionsTradeExecutionRecord["execution_kind"],
+    image_storage_path: String(row.image_storage_path ?? ""),
+    image_signed_url: urls[idx],
+    vision_model_used: String(row.vision_model_used ?? ""),
+    used_fallback_model: Boolean(row.used_fallback_model),
+    extraction_confidence: row.extraction_confidence as "high" | "medium" | "low",
+    extracted_symbol: String(row.extracted_symbol ?? ""),
+    extracted_option_type: (row.extracted_option_type as "CALL" | "PUT" | null) ?? null,
+    extracted_strike: row.extracted_strike !== null ? Number(row.extracted_strike) : null,
+    extracted_short_strike:
+      row.extracted_short_strike !== null ? Number(row.extracted_short_strike) : null,
+    extracted_expiration_date: row.extracted_expiration_date
+      ? String(row.extracted_expiration_date)
+      : null,
+    extracted_quantity: row.extracted_quantity !== null ? Number(row.extracted_quantity) : null,
+    extracted_fill_price:
+      row.extracted_fill_price !== null ? Number(row.extracted_fill_price) : null,
+    extracted_commission_usd:
+      row.extracted_commission_usd !== null ? Number(row.extracted_commission_usd) : null,
+    slippage_vs_planned_usd:
+      row.slippage_vs_planned_usd !== null ? Number(row.slippage_vs_planned_usd) : null,
+    reconciliation_warnings: (row.reconciliation_warnings as ReconciliationWarning[]) ?? [],
+    confirmed_at: row.confirmed_at ? String(row.confirmed_at) : null,
+    created_at: String(row.created_at),
+  }));
+}
+
+export async function persistTradeCheckin(params: {
+  userId: string;
+  tradeId: string;
+  source: "MANUAL" | "SCREENSHOT_OCR" | "AGENT";
+  currentOptionPrice: number;
+  currentUnderlyingPrice?: number | null;
+  currentBid?: number | null;
+  currentAsk?: number | null;
+  currentDelta?: number | null;
+  currentTheta?: number | null;
+  currentIvPct?: number | null;
+  evaluation: TradeHealthEvaluation;
+  aiAdvice: TradeHealthAiAdvice | null;
+  aiModelUsed: string;
+  userNote?: string;
+  captureStoragePath?: string;
+}): Promise<OptionsTradeCheckinRecord> {
+  const admin = createAdminClient();
+  const nowIso = new Date().toISOString();
+
+  const { data, error } = await admin
+    .from("options_trade_checkins")
+    .insert({
+      trade_id: params.tradeId,
+      user_id: params.userId,
+      source: params.source,
+      current_option_price: params.currentOptionPrice,
+      current_underlying_price: params.currentUnderlyingPrice ?? null,
+      current_bid: params.currentBid ?? null,
+      current_ask: params.currentAsk ?? null,
+      current_delta: params.currentDelta ?? null,
+      current_theta: params.currentTheta ?? null,
+      current_iv_pct: params.currentIvPct ?? null,
+      remaining_dte: params.evaluation.metrics.remainingDte,
+      unrealized_pnl_usd: params.evaluation.metrics.unrealizedPnlUsd,
+      unrealized_pnl_pct: params.evaluation.metrics.unrealizedPnlPct,
+      deterministic_action: params.evaluation.action,
+      deterministic_severity: params.evaluation.severity,
+      metrics_json: params.evaluation.metrics,
+      ai_recommendation_json: params.aiAdvice,
+      ai_model_used: params.aiModelUsed,
+      user_note: (params.userNote ?? "").trim(),
+      capture_storage_path: params.captureStoragePath ?? "",
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Error guardando revisión de rentabilidad: ${error?.message ?? "error"}`);
+  }
+
+  await admin
+    .from("options_trades")
+    .update({
+      last_checkin_at: nowIso,
+      last_checked_option_price: params.currentOptionPrice,
+    })
+    .eq("id", params.tradeId)
+    .eq("user_id", params.userId);
+
+  const captureSignedUrl = await createCaptureSignedUrl(String(data.capture_storage_path ?? ""));
+
+  return {
+    id: String(data.id),
+    trade_id: String(data.trade_id),
+    source: data.source as OptionsTradeCheckinRecord["source"],
+    current_option_price: Number(data.current_option_price),
+    current_underlying_price:
+      data.current_underlying_price !== null ? Number(data.current_underlying_price) : null,
+    current_bid: data.current_bid !== null ? Number(data.current_bid) : null,
+    current_ask: data.current_ask !== null ? Number(data.current_ask) : null,
+    current_delta: data.current_delta !== null ? Number(data.current_delta) : null,
+    current_theta: data.current_theta !== null ? Number(data.current_theta) : null,
+    current_iv_pct: data.current_iv_pct !== null ? Number(data.current_iv_pct) : null,
+    remaining_dte: Number(data.remaining_dte),
+    unrealized_pnl_usd: Number(data.unrealized_pnl_usd),
+    unrealized_pnl_pct: Number(data.unrealized_pnl_pct),
+    deterministic_action: data.deterministic_action as TradeHealthAction,
+    deterministic_severity: data.deterministic_severity as TrafficVerdict,
+    metrics_json: data.metrics_json as TradeHealthEvaluation["metrics"],
+    ai_recommendation_json: (data.ai_recommendation_json as TradeHealthAiAdvice | null) ?? null,
+    ai_model_used: String(data.ai_model_used ?? ""),
+    user_note: String(data.user_note ?? ""),
+    capture_storage_path: String(data.capture_storage_path ?? ""),
+    capture_signed_url: captureSignedUrl,
+    created_at: String(data.created_at),
+  };
+}
+
+export async function listTradeCheckins(
+  userId: string,
+  tradeId: string
+): Promise<OptionsTradeCheckinRecord[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("options_trade_checkins")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("trade_id", tradeId)
+    .order("created_at", { ascending: false })
+    .limit(25);
+
+  if (error) {
+    throw new Error(`Error cargando historial de revisiones: ${error.message}`);
+  }
+
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const urls = await Promise.all(
+    rows.map((r) => createCaptureSignedUrl(String(r.capture_storage_path ?? "")))
+  );
+
+  return rows.map((row, idx) => ({
+    id: String(row.id),
+    trade_id: String(row.trade_id),
+    source: row.source as OptionsTradeCheckinRecord["source"],
+    current_option_price: Number(row.current_option_price),
+    current_underlying_price:
+      row.current_underlying_price !== null ? Number(row.current_underlying_price) : null,
+    current_bid: row.current_bid !== null ? Number(row.current_bid) : null,
+    current_ask: row.current_ask !== null ? Number(row.current_ask) : null,
+    current_delta: row.current_delta !== null ? Number(row.current_delta) : null,
+    current_theta: row.current_theta !== null ? Number(row.current_theta) : null,
+    current_iv_pct: row.current_iv_pct !== null ? Number(row.current_iv_pct) : null,
+    remaining_dte: Number(row.remaining_dte),
+    unrealized_pnl_usd: Number(row.unrealized_pnl_usd),
+    unrealized_pnl_pct: Number(row.unrealized_pnl_pct),
+    deterministic_action: row.deterministic_action as TradeHealthAction,
+    deterministic_severity: row.deterministic_severity as TrafficVerdict,
+    metrics_json: row.metrics_json as TradeHealthEvaluation["metrics"],
+    ai_recommendation_json: (row.ai_recommendation_json as TradeHealthAiAdvice | null) ?? null,
+    ai_model_used: String(row.ai_model_used ?? ""),
+    user_note: String(row.user_note ?? ""),
+    capture_storage_path: String(row.capture_storage_path ?? ""),
+    capture_signed_url: urls[idx],
+    created_at: String(row.created_at),
+  }));
+}
+
+export async function createCustomTradeReminder(params: {
+  userId: string;
+  tradeId: string;
+  scheduledForIso: string;
+  title: string;
+  body?: string;
+}): Promise<OptionsAlertRecord> {
+  const admin = createAdminClient();
+  const { data: trade } = await admin
+    .from("options_trades")
+    .select("id, symbol, status, long_strike, short_strike, direction")
+    .eq("id", params.tradeId)
+    .eq("user_id", params.userId)
+    .maybeSingle();
+
+  if (!trade) {
+    throw new DisciplineGateError("Trade o ticket no encontrado para crear recordatorio.");
+  }
+  if (trade.status !== "PLANNED" && trade.status !== "OPEN") {
+    throw new DisciplineGateError(
+      "Solo puedes agregar recordatorios a tickets guardados o trades abiertos."
+    );
+  }
+
+  const schedDate = new Date(params.scheduledForIso);
+  if (Number.isNaN(schedDate.getTime())) {
+    throw new DisciplineGateError("Fecha y hora de recordatorio inválidas.");
+  }
+
+  const strikeLabel = trade.short_strike
+    ? `${trade.long_strike}/${trade.short_strike}${trade.direction === "BULLISH" ? "C" : "P"}`
+    : `${trade.long_strike}${trade.direction === "BULLISH" ? "C" : "P"}`;
+
+  const cleanTitle = params.title.trim() || `🔔 Recordatorio · ${trade.symbol} ${strikeLabel}`;
+  const cleanBody =
+    (params.body ?? "").trim() ||
+    `Revisar ${trade.symbol} ${strikeLabel} en Interactive Brokers y actualizar tu seguimiento en Bosque.`;
+
+  const { data, error } = await admin
+    .from("options_alerts")
+    .insert({
+      user_id: params.userId,
+      trade_id: params.tradeId,
+      alert_type: "CUSTOM_REMINDER",
+      status: "PENDING",
+      scheduled_for: schedDate.toISOString(),
+      title: cleanTitle,
+      body: cleanBody,
+      action_url: `/trading?trade=${params.tradeId}`,
+      metadata: {
+        custom: true,
+        symbol: trade.symbol,
+        strikeLabel,
+      },
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear el recordatorio: ${error?.message ?? "error"}`);
+  }
+
+  return {
+    id: String(data.id),
+    trade_id: String(data.trade_id),
+    alert_type: data.alert_type as AlertType,
+    status: data.status as AlertStatus,
+    scheduled_for: String(data.scheduled_for),
+    title: String(data.title),
+    body: String(data.body),
+    action_url: String(data.action_url || "/trading"),
+    metadata: (data.metadata as Record<string, unknown>) ?? {},
+    sent_at: data.sent_at ? String(data.sent_at) : null,
+    acknowledged_at: data.acknowledged_at ? String(data.acknowledged_at) : null,
+    created_at: String(data.created_at),
+  };
+}
+
+export async function deleteUserAlert(params: {
+  userId: string;
+  alertId: string;
+}): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("options_alerts")
+    .delete()
+    .eq("id", params.alertId)
+    .eq("user_id", params.userId);
+
+  if (error) {
+    throw new Error(`No se pudo eliminar el recordatorio: ${error.message}`);
+  }
 }
 
 export async function listUserAlerts(userId: string): Promise<OptionsAlertRecord[]> {

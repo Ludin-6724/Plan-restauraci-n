@@ -10,6 +10,7 @@ import {
   MessageSquareHeart,
   Sparkles,
   Sunrise,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
@@ -17,7 +18,14 @@ import { tryCreateClient } from "@/lib/supabase/client";
 import { MORNING_PILLAR_KEYS, ROUTINE_ITEMS } from "@/lib/seeds/content";
 import { todayISO } from "@/lib/plan-calendar";
 
-type NotificationCategory = "verify" | "nudge" | "cheer" | "comment" | "accepted" | "reminder";
+type NotificationCategory =
+  | "verify"
+  | "nudge"
+  | "cheer"
+  | "comment"
+  | "accepted"
+  | "reminder"
+  | "trading";
 
 interface AppNotificationItem {
   id: string;
@@ -90,7 +98,7 @@ export function NotificationBell({
     const sb = tryCreateClient();
     if (!sb) return;
 
-    const [invRes, intRes] = await Promise.all([
+    const [invRes, intRes, tradingRes] = await Promise.all([
       sb
         .from("routine_invitations")
         .select(
@@ -105,6 +113,15 @@ export function NotificationBell({
         .neq("author_id", user.id)
         .order("created_at", { ascending: false })
         .limit(30),
+      scope === "app"
+        ? sb
+            .from("options_alerts")
+            .select("id, title, body, action_url, sent_at, created_at")
+            .eq("user_id", user.id)
+            .eq("status", "SENT")
+            .order("sent_at", { ascending: false })
+            .limit(15)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     ]);
 
     const partnerships = invRes.data ?? [];
@@ -186,6 +203,20 @@ export function NotificationBell({
       }
     }
 
+    // Sent options-trading alerts & reminders (for owner inside app)
+    if (scope === "app") {
+      for (const row of tradingRes.data ?? []) {
+        list.push({
+          id: `opt:${String(row.id)}`,
+          category: "trading",
+          title: String(row.title ?? "Alerta de trading"),
+          body: String(row.body ?? ""),
+          href: String(row.action_url || "/trading"),
+          createdAt: String(row.sent_at || row.created_at || new Date().toISOString()),
+        });
+      }
+    }
+
     list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     setItems(list.slice(0, 25));
     setNowMs(Date.now());
@@ -224,6 +255,18 @@ export function NotificationBell({
           schema: "public",
           table: "routine_invitations",
           filter: `owner_id=eq.${user.id}`,
+        },
+        () => {
+          if (active) void fetchNotifications();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "options_alerts",
+          filter: `user_id=eq.${user.id}`,
         },
         () => {
           if (active) void fetchNotifications();
@@ -463,6 +506,8 @@ function CategoryIcon({ category }: { category: NotificationCategory }) {
       return <MessageSquareHeart size={16} className="text-primary-bright" />;
     case "accepted":
       return <Handshake size={16} className="text-primary-bright" />;
+    case "trading":
+      return <TrendingUp size={16} className="text-amber-500" />;
     default:
       return <Sunrise size={16} className="text-primary-bright" />;
   }

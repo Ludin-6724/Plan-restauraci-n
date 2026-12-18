@@ -2,7 +2,8 @@ import { handleSchedule } from "@vercel/schedules";
 import { metric } from "@vercel/functions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
-import { isWithinNyMarketSweepWindow } from "@/features/options-trading/engine/market-schedule";
+import { isWithinReminderSweepWindow } from "@/features/options-trading/engine/market-schedule";
+import type { AlertType } from "@/features/options-trading/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,11 +12,7 @@ interface DueAlertRow {
   id: string;
   user_id: string;
   trade_id: string;
-  alert_type:
-    | "ANTI_THETA_30PCT"
-    | "PARTIAL_TAKE_PROFIT"
-    | "GAMMA_THETA_RED_ZONE"
-    | "DISCARDED_EOD_AUDIT";
+  alert_type: AlertType;
   title: string;
   body: string;
   action_url: string;
@@ -43,8 +40,8 @@ export const POST = handleSchedule(async (metadata) => {
     return;
   }
 
-  // Strictly enforce Mon-Fri 09:30-16:15 America/New_York market sweep window
-  if (!isWithinNyMarketSweepWindow(now)) {
+  // Enforce Mon-Fri 09:00-16:45 ET sweep window (individual alert types enforce stricter RTH 09:30-16:25 ET below)
+  if (!isWithinReminderSweepWindow(now)) {
     return;
   }
 
@@ -90,6 +87,11 @@ export const POST = handleSchedule(async (metadata) => {
   let cancelledCount = 0;
 
   for (const alert of rows) {
+    // Keep RTH alerts strictly inside 09:30-16:25 ET while allowing 09:00-16:45 ET for ticket/custom reminders
+    if (!isWithinReminderSweepWindow(now, alert.alert_type)) {
+      continue;
+    }
+
     // Idempotent atomic claim: only one worker can transition PENDING (sent_at IS NULL) -> PROCESSING
     const { data: claimed } = await admin
       .from("options_alerts")
@@ -108,16 +110,28 @@ export const POST = handleSchedule(async (metadata) => {
 
     // Validate linked trade still warrants this alert
     const trade = alert.trade;
-    const isStaleOpenAlert =
-      alert.alert_type !== "DISCARDED_EOD_AUDIT" &&
-      (!trade ||
-        trade.status !== "OPEN" ||
-        (alert.alert_type === "PARTIAL_TAKE_PROFIT" && Boolean(trade.partial_taken_at)));
+    const isStaleTicketAlert =
+      alert.alert_type === "TICKET_FILL_CHECK" && (!trade || trade.status !== "PLANNED");
+    const isStaleCustomAlert =
+      alert.alert_type === "CUSTOM_REMINDER" &&
+      (!trade || (trade.status !== "PLANNED" && trade.status !== "OPEN"));
     const isStaleDiscardedAlert =
       alert.alert_type === "DISCARDED_EOD_AUDIT" &&
       (!trade || trade.status !== "DISCARDED" || Boolean(trade.discard_audited_at));
+    const isStaleOpenAlert =
+      (alert.alert_type === "ANTI_THETA_30PCT" ||
+        alert.alert_type === "PARTIAL_TAKE_PROFIT" ||
+        alert.alert_type === "GAMMA_THETA_RED_ZONE") &&
+      (!trade ||
+        trade.status !== "OPEN" ||
+        (alert.alert_type === "PARTIAL_TAKE_PROFIT" && Boolean(trade.partial_taken_at)));
 
-    if (isStaleOpenAlert || isStaleDiscardedAlert) {
+    if (
+      isStaleTicketAlert ||
+      isStaleCustomAlert ||
+      isStaleOpenAlert ||
+      isStaleDiscardedAlert
+    ) {
       await admin
         .from("options_alerts")
         .update({ status: "CANCELLED" })

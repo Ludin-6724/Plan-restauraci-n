@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 const CreateTradeSchema = z.object({
   analysisId: z.string().uuid(),
-  action: z.enum(["OPEN", "DISCARDED"]),
+  action: z.enum(["PLAN", "OPEN", "DISCARDED"]),
   useVerticalSpread: z.boolean().optional(),
   invalidationUnderlyingPrice: z.number().positive().optional(),
   contractsOpened: z.number().int().positive().optional(),
@@ -23,6 +23,9 @@ const CreateTradeSchema = z.object({
   thesisNotes: z.string().max(1000).optional(),
   discardReason: z.string().max(500).optional(),
   emotionScore: z.number().int().min(1).max(10).nullable().optional(),
+  createFillReminder: z.boolean().optional(),
+  plannedExpiresAt: z.string().datetime().optional(),
+  customReminderAt: z.string().datetime().optional(),
 });
 
 export async function GET() {

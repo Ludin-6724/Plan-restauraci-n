@@ -40,7 +40,7 @@ export function JournalAndDiscardedTab({
   const [showLegacy, setShowLegacy] = useState(false);
 
   const historyTrades = trades.filter((t) => {
-    if (t.status === "OPEN") return false;
+    if (t.status === "OPEN" || t.status === "PLANNED") return false;
     if (filter === "DISCARDED") return t.status === "DISCARDED";
     if (filter === "CLOSED") return t.status === "CLOSED";
     return true;
