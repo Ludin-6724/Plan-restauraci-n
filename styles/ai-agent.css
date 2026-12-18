@@ -96,11 +96,176 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .ai-orb,
-  .ai-orb-listening {
+  .ai-orb-listening,
+  .hummingbird-body-group,
+  .hummingbird-wing-front,
+  .hummingbird-wing-back,
+  .hummingbird-mascot-aura {
     animation: none !important;
   }
+  .hummingbird-flip,
+  .hummingbird-mascot-shell,
   dialog[open],
   dialog::backdrop {
     transition: none !important;
+  }
+}
+
+/* ============================================================================
+ * Hummingbird (Colibrí) Draggable Mascot Animations (GPU-composited only)
+ * ============================================================================ */
+
+.hummingbird-svg {
+  overflow: visible;
+}
+
+.hummingbird-flip {
+  transform-origin: 32px 32px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hummingbird-face-left .hummingbird-flip,
+[data-facing="left"] .hummingbird-flip {
+  transform: scaleX(-1);
+}
+
+.hummingbird-face-right .hummingbird-flip,
+[data-facing="right"] .hummingbird-flip {
+  transform: scaleX(1);
+}
+
+.hummingbird-wing-front {
+  transform-origin: 30px 32px;
+}
+
+.hummingbird-wing-back {
+  transform-origin: 31px 29px;
+}
+
+.hummingbird-animated .hummingbird-body-group {
+  transform-origin: 32px 32px;
+  animation: hummingbird-hover 3.1s ease-in-out infinite;
+}
+
+.hummingbird-animated .hummingbird-wing-front {
+  animation: hummingbird-wing-front-beat 0.34s ease-in-out infinite;
+}
+
+.hummingbird-animated .hummingbird-wing-back {
+  animation: hummingbird-wing-back-beat 0.34s ease-in-out infinite;
+}
+
+/* Rapid energetic flight mode while dragging or thinking */
+.hummingbird-flying .hummingbird-body-group,
+[data-dragging="true"] .hummingbird-body-group {
+  animation: hummingbird-fly-bob 0.55s ease-in-out infinite;
+}
+
+.hummingbird-flying .hummingbird-wing-front,
+[data-dragging="true"] .hummingbird-wing-front {
+  animation: hummingbird-wing-front-beat 0.13s ease-in-out infinite;
+}
+
+.hummingbird-flying .hummingbird-wing-back,
+[data-dragging="true"] .hummingbird-wing-back {
+  animation: hummingbird-wing-back-beat 0.13s ease-in-out infinite;
+}
+
+.hummingbird-mascot-shell {
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    scale 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.hummingbird-mascot-dock {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.hummingbird-mascot-dock[data-ready="true"] {
+  opacity: 1;
+}
+
+.hummingbird-mascot-dock[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hummingbird-mascot-dock[data-dragging="true"] {
+  transition: none;
+}
+
+.hummingbird-mascot-dock[data-dragging="true"] [data-mascot-tooltip] {
+  opacity: 0 !important;
+}
+
+[data-dragging="true"] .hummingbird-mascot-shell {
+  scale: 1.09;
+  box-shadow:
+    0 18px 36px -8px rgba(6, 78, 59, 0.42),
+    0 0 0 2px var(--acc-30, rgba(16, 185, 129, 0.45));
+}
+
+.hummingbird-mascot-aura {
+  background: radial-gradient(
+    circle,
+    rgba(52, 211, 153, 0.32) 0%,
+    rgba(251, 191, 36, 0.14) 48%,
+    transparent 72%
+  );
+  animation: hummingbird-aura-pulse 3.4s ease-in-out infinite;
+}
+
+@keyframes hummingbird-hover {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -3.2px, 0) rotate(-2deg);
+  }
+}
+
+@keyframes hummingbird-fly-bob {
+  0%,
+  100% {
+    transform: translate3d(0, -1px, 0) rotate(6deg);
+  }
+  50% {
+    transform: translate3d(0, 1.5px, 0) rotate(10deg);
+  }
+}
+
+@keyframes hummingbird-wing-front-beat {
+  0%,
+  100% {
+    transform: rotate(-10deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(34deg) scaleY(0.42);
+  }
+}
+
+@keyframes hummingbird-wing-back-beat {
+  0%,
+  100% {
+    transform: rotate(12deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(-28deg) scaleY(0.45);
+  }
+}
+
+@keyframes hummingbird-aura-pulse {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
   }
 }

@@ -31,6 +31,7 @@ import {
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
 import { useSpeechDictation } from "../hooks/use-speech-dictation";
 import { DraftCard } from "./draft-card";
+import { HummingbirdMascot } from "./hummingbird-mascot";
 
 const CLIENT_TIMEOUT_MS = 18_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -764,8 +765,10 @@ export function BosqueAiAssistant({
       if (msg.kind === "assistant") {
         return (
           <div key={msg.id} className="flex items-start gap-2">
-            {/* Static orb on historical messages -> zero composited animation lag */}
-            <span className="ai-orb-static mt-1 h-5 w-5" aria-hidden="true" />
+            {/* Static hummingbird on historical messages -> zero composited animation lag */}
+            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-surface-raised">
+              <HummingbirdMascot size={22} animated={false} facing="right" />
+            </span>
             <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink whitespace-pre-wrap leading-relaxed">
               {msg.text}
             </div>
@@ -903,8 +906,8 @@ export function BosqueAiAssistant({
       >
         {messages.length === 0 ? (
           <div className="py-4 space-y-4 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface-raised">
-              <span className="ai-orb-static h-7 w-7" aria-hidden="true" />
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised shadow-md">
+              <HummingbirdMascot size={46} animated facing="right" />
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-ink">
@@ -932,10 +935,12 @@ export function BosqueAiAssistant({
           renderedMessages
         )}
 
-        {/* Active thinking indicator — animated `.ai-orb` ONLY here */}
+        {/* Active thinking indicator — animated flying hummingbird ONLY here */}
         {isAnalyzing && (
           <div className="flex items-center gap-2">
-            <span className="ai-orb h-5 w-5" aria-hidden="true" />
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised">
+              <HummingbirdMascot size={24} animated flying facing="right" />
+            </span>
             <div className="rounded-2xl border border-line bg-surface-raised px-3 py-2 text-xs text-muted">
               Analizando…
             </div>

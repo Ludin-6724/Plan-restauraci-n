@@ -60,6 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       <AppNav />
       <ForestAudio />
+      <AiAgentShellLauncher />
       <main className="main-pad relative z-20">
         <div className={`content-center${wide ? " content-center--wide" : ""}`}>
           <div className="flex items-center justify-end gap-2.5 mb-2">
@@ -69,7 +70,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {cloudStatus === "error" && "Error de nube"}
               {cloudStatus === "offline" && "Local"}
             </span>
-            <AiAgentShellLauncher />
             <NotificationBell scope="app" />
           </div>
           <div>{children}</div>

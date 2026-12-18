@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { HummingbirdMascot } from "./hummingbird-mascot";
 
 export interface AgentModalHostProps {
   isOpen: boolean;
@@ -304,7 +305,9 @@ export function AgentModalHost({
 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="ai-orb-static h-6 w-6" aria-hidden="true" />
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-500/35 bg-surface-soft">
+              <HummingbirdMascot size={28} animated={false} facing="right" />
+            </span>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold tracking-tight text-ink truncate">
                 {title}
