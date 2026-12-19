@@ -1,4 +1,4 @@
-import type { Part, Schema } from "@google/genai";
+import { ThinkingLevel, type Part, type Schema, type ThinkingConfig } from "@google/genai";
 import { z } from "zod";
 import {
   createAgentResponseSchema,
@@ -56,9 +56,58 @@ function isTransientError(err: unknown): boolean {
   );
 }
 
+function isThinkingConfigError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("thinking") &&
+    (msg.includes("400") || msg.includes("invalid") || msg.includes("unsupported"))
+  );
+}
+
+/**
+ * Recursively strips `null`, `undefined`, and empty arrays so `OPEN DRAFT QUEUE`
+ * does not burn ~180 tokens per draft serializing unused sibling payload slots.
+ */
+export function stripNullDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => stripNullDeep(item))
+      .filter((item) => item !== null && item !== undefined);
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === null || v === undefined) continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      const cleaned = stripNullDeep(v);
+      if (cleaned !== null && cleaned !== undefined) {
+        out[k] = cleaned;
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Model-family-safe ThinkingConfig selector:
+ * - Gemini 2.5 models accept `thinkingBudget: 0` (disables thoughts cleanly).
+ * - Gemini 3.x / 4.x models use `thinkingLevel: MINIMAL` (never mix with thinkingBudget).
+ */
+export function buildThinkingConfigForModel(model: string): ThinkingConfig | undefined {
+  const norm = model.trim().toLowerCase();
+  if (norm.includes("gemini-2.5")) {
+    return { thinkingBudget: 0 };
+  }
+  if (norm.includes("gemini-3") || norm.includes("gemini-4")) {
+    return { thinkingLevel: ThinkingLevel.MINIMAL };
+  }
+  return undefined;
+}
+
 /**
  * Keeps the static rules byte-identical at the start of `systemInstruction`
- * so Gemini Implicit Context Caching reuses the prefix (~90% input discount).
+ * so Gemini Implicit Context Caching reuses the prefix whenever eligible.
  * Dynamic per-request user context sits strictly at the tail.
  */
 export function buildCacheFriendlySystemPrompt(
@@ -87,11 +136,13 @@ function buildConversationText<TOperation>(input: {
         : 0;
     const queueLines = input.draftQueue.map((draft, idx) => {
       const marker = idx === resolvedIdx ? " [ACTIVE]" : "";
-      const payload = input.serializeDraft ? input.serializeDraft(draft) : draft;
+      const payload = input.serializeDraft
+        ? input.serializeDraft(draft)
+        : stripNullDeep(draft);
       return `[${idx}]${marker} ${JSON.stringify(payload)}`;
     });
     parts.push(
-      `OPEN DRAFT QUEUE (use UPDATE_DRAFT only if the message refers to an open draft; use CREATE_OPERATIONS for new/multiple topics without merging into old drafts; use REPLACE_DRAFT when correcting an operation's type; use CONVERSATION for questions or chat):\n${queueLines.join("\n")}`
+      `OPEN DRAFT QUEUE (UPDATE_DRAFT only for edits to an open draft; CREATE_OPERATIONS for new/separate topics; REPLACE_DRAFT to change type; CONVERSATION for questions):\n${queueLines.join("\n")}`
     );
   }
 
@@ -112,39 +163,57 @@ async function generateWithTimeout(params: {
   contents: string | Part[];
   systemInstruction: string;
   responseSchema: Schema;
+  maxOutputTokens: number;
   usedFallback: boolean;
   startedAtMs: number;
   timeoutMs: number;
 }) {
   const ai = getGeminiClient();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const runCall = async (includeThinkingConfig: boolean) => {
+    const thinkingConfig = includeThinkingConfig
+      ? buildThinkingConfigForModel(params.model)
+      : undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const requestPromise = ai.models.generateContent({
+        model: params.model,
+        contents: params.contents,
+        config: {
+          systemInstruction: params.systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: params.responseSchema,
+          temperature: 0.1,
+          maxOutputTokens: params.maxOutputTokens,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
+        },
+      });
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new AiTimeoutError(undefined, {
+                model: params.model,
+                usedFallback: params.usedFallback,
+                latencyMs: Math.round(performance.now() - params.startedAtMs),
+              })
+            ),
+          params.timeoutMs
+        );
+      });
+      return await Promise.race([requestPromise, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   try {
-    const requestPromise = ai.models.generateContent({
-      model: params.model,
-      contents: params.contents,
-      config: {
-        systemInstruction: params.systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: params.responseSchema,
-        temperature: 0.1,
-      },
-    });
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new AiTimeoutError(undefined, {
-              model: params.model,
-              usedFallback: params.usedFallback,
-              latencyMs: Math.round(performance.now() - params.startedAtMs),
-            })
-          ),
-        params.timeoutMs
-      );
-    });
-    return await Promise.race([requestPromise, timeoutPromise]);
-  } finally {
-    if (timer) clearTimeout(timer);
+    return await runCall(true);
+  } catch (err) {
+    // Graceful recovery if a specific preview endpoint rejects thinkingConfig
+    if (isThinkingConfigError(err)) {
+      return await runCall(false);
+    }
+    throw err;
   }
 }
 
@@ -164,6 +233,7 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   ) => z.infer<TOperationSchema>;
   defaultConversationFallback?: string;
   timeoutMs?: number;
+  maxOutputTokens?: number;
 }
 
 export interface RunAgentRouterResult<TOperation> {
@@ -173,8 +243,9 @@ export interface RunAgentRouterResult<TOperation> {
 
 /**
  * Multi-topic & multimodal Intent Router runner using @google/genai:
- * - Prompt-cache-friendly static prefix + dynamic tail
- * - Native inlineData image attachment when screenshot is provided
+ * - Prompt-cache-friendly static prefix + intent-scoped dynamic tail
+ * - Null-stripped draft queue serialization & bounded maxOutputTokens
+ * - Model-safe ThinkingConfig guardrail (prevents runaway thoughtsTokens)
  * - 10s per-call timeout + automatic fallback on 429/503/timeout
  * - Double validation (Gemini responseSchema + Zod superRefine)
  * - Defensive server normalization & degenerate-state coercion
@@ -215,6 +286,7 @@ export async function runAgentIntentRouter<
 
   const primaryModel = getGeminiModel();
   const timeoutMs = input.timeoutMs ?? PER_CALL_TIMEOUT_MS;
+  const maxOutputTokens = input.maxOutputTokens ?? (input.image ? 1200 : 850);
   const startedAtMs = performance.now();
 
   let modelUsed = primaryModel;
@@ -227,6 +299,7 @@ export async function runAgentIntentRouter<
       contents,
       systemInstruction,
       responseSchema: input.responseSchema,
+      maxOutputTokens,
       usedFallback: false,
       startedAtMs,
       timeoutMs,
@@ -240,6 +313,7 @@ export async function runAgentIntentRouter<
         contents,
         systemInstruction,
         responseSchema: input.responseSchema,
+        maxOutputTokens,
         usedFallback: true,
         startedAtMs,
         timeoutMs,

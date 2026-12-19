@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
+import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { reconcileExecutionWithTrade } from "@/features/options-trading/engine/execution-reconciler";
 import { extractExecutionFillFromImage } from "@/features/options-trading/services/execution-vision-extractor";
 import type { SupportedImageMediaType } from "@/features/options-trading/services/vision-extractor";
@@ -139,6 +140,22 @@ export async function POST(
         contractHint,
       }),
     ]);
+
+    if (visionRes.usage) {
+      const uid = user.id;
+      const usageMeta = visionRes.usage;
+      after(async () => {
+        await logAiUsageSafely({
+          userId: uid,
+          status: "ok",
+          featureSource: "options_fill_ocr",
+          conversationAction: "OPTIONS_FILL_OCR",
+          operationsCount: 1,
+          usage: usageMeta,
+          hasImage: true,
+        });
+      });
+    }
 
     const reconciliation = reconcileExecutionWithTrade({
       trade: {

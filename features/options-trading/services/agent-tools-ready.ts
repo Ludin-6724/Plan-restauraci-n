@@ -1,3 +1,4 @@
+import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
 import type { TradeHealthAiAdvice, TradeHealthEvaluation } from "../types";
 import { evaluateTradeHealth } from "../engine/trade-health";
 import { generateTradeHealthAdvice } from "./trade-health-advisor";
@@ -86,6 +87,7 @@ export async function runTradeProfitabilityCheckin(params: {
   checkin: OptionsTradeCheckinRecord;
   health: TradeHealthEvaluation;
   aiAdvice: TradeHealthAiAdvice | null;
+  advisorUsage?: AiRequestUsageMeta;
 }> {
   const trade = await getTradeByIdForUser(params.userId, params.tradeId);
   if (!trade) {
@@ -130,7 +132,7 @@ export async function runTradeProfitabilityCheckin(params: {
     : `${trade.long_strike}${trade.direction === "BULLISH" ? "C" : "P"}`;
 
   const advisorRes = params.skipAiAdvice
-    ? { advice: null, modelUsed: "" }
+    ? { advice: null, modelUsed: "", usage: undefined }
     : await generateTradeHealthAdvice({
         userId: params.userId,
         tradeSummary: {
@@ -171,6 +173,7 @@ export async function runTradeProfitabilityCheckin(params: {
     checkin,
     health,
     aiAdvice: advisorRes.advice,
+    advisorUsage: advisorRes.usage,
   };
 }
 

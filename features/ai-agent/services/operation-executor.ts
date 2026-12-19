@@ -9,7 +9,7 @@ import {
   updateOptionsTrade,
 } from "@/features/options-trading/services/trading-repository";
 import { runTradeProfitabilityCheckin } from "@/features/options-trading/services/agent-tools-ready";
-import type { ReceiptUndoTarget } from "../types/envelope";
+import type { AiRequestUsageMeta, ReceiptUndoTarget } from "../types/envelope";
 import type {
   AgentContextCatalogs,
   BosqueOperation,
@@ -23,6 +23,8 @@ export interface ExecutionReceiptResult {
   detailLines: string[];
   undoTarget: ReceiptUndoTarget;
   domainRefresh: "trading" | "activities";
+  domainHref: string;
+  advisorUsage?: AiRequestUsageMeta;
 }
 
 function weekStartForIso(dateIso: string): string {
@@ -106,6 +108,7 @@ export async function executeBosqueOperation(params: {
           analysisId: created.analysisId,
         },
         domainRefresh: "trading",
+        domainHref: "/trading",
       };
     }
 
@@ -145,11 +148,95 @@ export async function executeBosqueOperation(params: {
           prevLastCheckedPrice,
         },
         domainRefresh: "trading",
+        domainHref: "/trading",
+        advisorUsage: res.advisorUsage,
       };
     }
 
     case "TRADE_REMINDER": {
       const d = operation.trade_reminder_data!;
+      const sub = d.sub_action ?? "CREATE";
+
+      if (sub === "CANCEL" || sub === "RESCHEDULE") {
+        const targetAlert = mapped.resolvedAlert!;
+        const { data: priorAlert, error: fetchErr } = await admin
+          .from("options_alerts")
+          .select("id, status, scheduled_for, title")
+          .eq("id", targetAlert.id)
+          .eq("user_id", userId)
+          .single();
+
+        if (fetchErr || !priorAlert) {
+          throw new Error("No se encontró el recordatorio seleccionado.");
+        }
+
+        if (sub === "CANCEL") {
+          const { error: cancelErr } = await admin
+            .from("options_alerts")
+            .update({ status: "CANCELLED" })
+            .eq("id", targetAlert.id)
+            .eq("user_id", userId);
+          if (cancelErr) {
+            throw new Error(`No se pudo cancelar el recordatorio: ${cancelErr.message}`);
+          }
+
+          return {
+            ok: true,
+            receiptTitle: `Recordatorio cancelado`,
+            receiptDetail: String(priorAlert.title),
+            detailLines: ["La alerta quedó cancelada y ya no enviará notificación."],
+            undoTarget: {
+              kind: "TRADE_REMINDER_RESTORE",
+              alertId: targetAlert.id,
+              previousStatus: String(priorAlert.status),
+              previousScheduledFor: String(priorAlert.scheduled_for),
+              previousTitle: String(priorAlert.title),
+            },
+            domainRefresh: "trading",
+            domainHref: "/trading",
+          };
+        }
+
+        // RESCHEDULE
+        const nextIso = new Date(d.scheduled_for_iso!).toISOString();
+        const nextTitle = d.title || String(priorAlert.title);
+        const { error: updateErr } = await admin
+          .from("options_alerts")
+          .update({
+            scheduled_for: nextIso,
+            title: nextTitle,
+            status: "PENDING",
+          })
+          .eq("id", targetAlert.id)
+          .eq("user_id", userId);
+        if (updateErr) {
+          throw new Error(`No se pudo reprogramar el recordatorio: ${updateErr.message}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Recordatorio reprogramado`,
+          receiptDetail: nextTitle,
+          detailLines: [
+            `Nueva hora: ${new Intl.DateTimeFormat("es-MX", {
+              month: "short",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(new Date(nextIso))}`,
+          ],
+          undoTarget: {
+            kind: "TRADE_REMINDER_RESTORE",
+            alertId: targetAlert.id,
+            previousStatus: String(priorAlert.status),
+            previousScheduledFor: String(priorAlert.scheduled_for),
+            previousTitle: String(priorAlert.title),
+          },
+          domainRefresh: "trading",
+          domainHref: "/trading",
+        };
+      }
+
       const trade = mapped.resolvedTrade!;
       const alert = await createCustomTradeReminder({
         userId,
@@ -177,6 +264,7 @@ export async function executeBosqueOperation(params: {
           alertId: alert.id,
         },
         domainRefresh: "trading",
+        domainHref: "/trading",
       };
     }
 
@@ -310,6 +398,7 @@ export async function executeBosqueOperation(params: {
           previousCoolOffReason: priorRisk.cool_off_reason,
         },
         domainRefresh: "trading",
+        domainHref: "/trading",
       };
     }
 
@@ -356,6 +445,7 @@ export async function executeBosqueOperation(params: {
             itemKey: String(inserted.item_key),
           },
           domainRefresh: "activities",
+          domainHref: "/rutina",
         };
       }
 
@@ -406,6 +496,7 @@ export async function executeBosqueOperation(params: {
             : null,
         },
         domainRefresh: "activities",
+        domainHref: "/rutina",
       };
     }
 
@@ -454,6 +545,7 @@ export async function executeBosqueOperation(params: {
           recordId: String(inserted.id),
         },
         domainRefresh: "activities",
+        domainHref: "/ejercicio",
       };
     }
 
@@ -500,6 +592,7 @@ export async function executeBosqueOperation(params: {
               : null,
           },
           domainRefresh: "activities",
+          domainHref: "/software",
         };
       }
 
@@ -529,6 +622,7 @@ export async function executeBosqueOperation(params: {
           recordId: String(inserted.id),
         },
         domainRefresh: "activities",
+        domainHref: "/software",
       };
     }
 
@@ -583,6 +677,114 @@ export async function executeBosqueOperation(params: {
             : null,
         },
         domainRefresh: "activities",
+        domainHref: "/diario",
+      };
+    }
+
+    case "PANIC_LOG": {
+      const d = operation.panic_log_data!;
+      const { data: inserted, error } = await admin
+        .from("panic_episodes")
+        .insert({
+          user_id: userId,
+          intensity_before: d.intensity_before!,
+          intensity_after: d.intensity_after ?? null,
+          trigger: d.trigger ?? "",
+          helped: d.helped ?? "",
+          notes: d.notes ?? "",
+          protocol_completed: Boolean(d.protocol_completed),
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo registrar el episodio de ansiedad: ${error?.message ?? "error"}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `Episodio registrado · ${d.intensity_before}${d.intensity_after ? ` → ${d.intensity_after}` : ""}/10`,
+        receiptDetail: d.trigger || "Registro en /panico",
+        detailLines: [
+          ...(d.helped ? [`Qué ayudó: ${d.helped}`] : []),
+          ...(d.notes ? [d.notes] : []),
+          "Si aún sientes tensión, puedes abrir el protocolo de respiración en /panico.",
+        ],
+        undoTarget: {
+          kind: "PANIC_EPISODE",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+        domainHref: "/panico",
+      };
+    }
+
+    case "BOOK_NOTE": {
+      const d = operation.book_note_data!;
+      const book = mapped.resolvedBook!;
+      const sub = d.sub_action ?? "ADD_NOTE";
+      const targetDate = operation.date || catalogs.today;
+
+      if (sub === "LOG_PROGRESS") {
+        const { data: inserted, error } = await admin
+          .from("reading_logs")
+          .insert({
+            user_id: userId,
+            book_id: book.id,
+            date: targetDate,
+            progress_label: d.progress_label ?? "",
+            notes: d.content ?? "",
+            filter_keep: d.filter_keep ?? null,
+          })
+          .select("id")
+          .single();
+
+        if (error || !inserted) {
+          throw new Error(`No se pudo registrar el avance de lectura: ${error?.message ?? "error"}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Lectura registrada · ${book.title}`,
+          receiptDetail: d.progress_label || targetDate,
+          detailLines: [
+            ...(d.progress_label ? [`Avance: ${d.progress_label}`] : []),
+            ...(d.content ? [`Nota: ${d.content}`] : []),
+          ],
+          undoTarget: {
+            kind: "READING_LOG",
+            recordId: String(inserted.id),
+          },
+          domainRefresh: "activities",
+          domainHref: "/lecturas",
+        };
+      }
+
+      const { data: inserted, error } = await admin
+        .from("book_notes")
+        .insert({
+          user_id: userId,
+          book_id: book.id,
+          content: d.content!,
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo guardar la nota del libro: ${error?.message ?? "error"}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `Nota guardada · ${book.title}`,
+        receiptDetail: d.content!.slice(0, 90),
+        detailLines: [d.content!],
+        undoTarget: {
+          kind: "BOOK_NOTE",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+        domainHref: "/lecturas",
       };
     }
   }
@@ -618,6 +820,19 @@ export async function undoBosqueOperation(params: {
 
     case "TRADE_REMINDER": {
       await deleteUserAlert({ userId, alertId: undoTarget.alertId });
+      return { ok: true, domainRefresh: "trading" };
+    }
+
+    case "TRADE_REMINDER_RESTORE": {
+      await admin
+        .from("options_alerts")
+        .update({
+          status: undoTarget.previousStatus,
+          scheduled_for: undoTarget.previousScheduledFor,
+          ...(undoTarget.previousTitle ? { title: undoTarget.previousTitle } : {}),
+        })
+        .eq("id", undoTarget.alertId)
+        .eq("user_id", userId);
       return { ok: true, domainRefresh: "trading" };
     }
 
@@ -753,6 +968,33 @@ export async function undoBosqueOperation(params: {
           .eq("user_id", userId)
           .eq("date", undoTarget.date);
       }
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "PANIC_EPISODE": {
+      await admin
+        .from("panic_episodes")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "BOOK_NOTE": {
+      await admin
+        .from("book_notes")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "READING_LOG": {
+      await admin
+        .from("reading_logs")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
       return { ok: true, domainRefresh: "activities" };
     }
   }

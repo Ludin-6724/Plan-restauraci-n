@@ -1,6 +1,11 @@
 import { generateText, Output } from "ai";
 import { google } from "@ai-sdk/google";
 import { z } from "zod";
+import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
+import {
+  estimateGeminiCostUsd,
+  normalizeAiSdkTokenUsage,
+} from "@/features/ai-agent/utils/usage-pricing";
 import type { TradeHealthAiAdvice, TradeHealthEvaluation } from "../types";
 import { resolveVisionConfig } from "./vision-extractor";
 
@@ -73,7 +78,12 @@ export async function generateTradeHealthAdvice(params: {
   };
   evaluation: TradeHealthEvaluation;
   userNote?: string;
-}): Promise<{ advice: TradeHealthAiAdvice | null; modelUsed: string }> {
+}): Promise<{
+  advice: TradeHealthAiAdvice | null;
+  modelUsed: string;
+  usage?: AiRequestUsageMeta;
+}> {
+  const startedAt = performance.now();
   try {
     const { transport, primary } = resolveVisionConfig();
 
@@ -126,6 +136,18 @@ export async function generateTradeHealthAdvice(params: {
 
       const out = result.output;
       const modelUsed = result.response?.modelId || primary;
+      const tokens = normalizeAiSdkTokenUsage(result.usage);
+      const usage: AiRequestUsageMeta = {
+        model: modelUsed,
+        usedFallback: false,
+        promptTokens: tokens.promptTokens,
+        cachedTokens: tokens.cachedTokens,
+        candidatesTokens: tokens.candidatesTokens,
+        thoughtsTokens: tokens.thoughtsTokens,
+        totalTokens: tokens.totalTokens,
+        estimatedCostUsd: estimateGeminiCostUsd(tokens, modelUsed),
+        latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      };
 
       // Enforce hard invariant: AI cannot override deterministic profitability/exit rules
       const isForcedExit =
@@ -135,6 +157,7 @@ export async function generateTradeHealthAdvice(params: {
 
       return {
         modelUsed,
+        usage,
         advice: {
           headline: out.headline,
           isStillProfitable: isForcedExit ? false : params.evaluation.isStillProfitableForward,

@@ -1,10 +1,21 @@
 /**
- * Restricts visibility and management of internal AI token/credit telemetry
- * strictly to designated platform operator accounts configured via
- * `AI_USAGE_ADMIN_EMAILS` (comma-separated).
+ * Controls visibility and management of personal AI token/credit telemetry.
+ *
+ * - When `AI_USAGE_ADMIN_EMAILS` is explicitly configured (comma-separated),
+ *   strictly restricts access to listed operator emails.
+ * - When `AI_USAGE_ADMIN_EMAILS` is unset/empty (personal single-owner
+ *   deployments), any authenticated user may inspect and manage ONLY their own
+ *   RLS-scoped usage (`user_id = auth.uid()`).
  *
  * Enforced on BOTH the server-side GET loader AND the PUT budget-mutation handler.
  */
+export function isAiUsageAdminAllowlistConfigured(): boolean {
+  return (process.env.AI_USAGE_ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean).length > 0;
+}
+
 export function canViewAiUsagePanel(email?: string | null): boolean {
   if (!email) return false;
   const normalized = email.trim().toLowerCase();
@@ -16,7 +27,7 @@ export function canViewAiUsagePanel(email?: string | null): boolean {
     .filter(Boolean);
 
   if (allowlist.length === 0) {
-    return false;
+    return true;
   }
 
   return allowlist.includes(normalized);

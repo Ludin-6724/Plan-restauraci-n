@@ -1,14 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowUp,
+  ArrowDown,
   CheckCircle2,
-  ImagePlus,
+  ExternalLink,
+  Image as ImageIcon,
   Layers,
-  Mic,
-  MicOff,
   RotateCcw,
   Undo2,
   X,
@@ -19,19 +26,31 @@ import type {
   ChatTurn,
   ReceiptUndoTarget,
 } from "../types/envelope";
-import type {
-  AgentContextCatalogs,
-  BosqueAgentEnvelope,
-  BosqueOperation,
+import {
+  BOSQUE_OPERATION_LABELS,
+  type AgentContextCatalogs,
+  type BosqueAgentEnvelope,
+  type BosqueOperation,
 } from "../types/bosque-operations";
 import {
   interpretLocalFollowUp,
   type BosqueLocalPatch,
 } from "../utils/local-fast-path";
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
+import { compressImageForVision } from "../utils/image-compressor";
+import {
+  clearPersistedColibriThread,
+  loadPersistedColibriThread,
+  savePersistedColibriThread,
+  type PersistedChatMessage,
+} from "../utils/thread-storage";
+import { formatUsd } from "../utils/usage-pricing";
 import { useSpeechDictation } from "../hooks/use-speech-dictation";
+import { ChatComposer } from "./chat-composer";
 import { DraftCard } from "./draft-card";
 import { HummingbirdMascot } from "./hummingbird-mascot";
+import { MarkdownMessage } from "./markdown-message";
+import { VoiceListeningBar } from "./voice-listening-bar";
 
 const CLIENT_TIMEOUT_MS = 18_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -39,50 +58,21 @@ const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const STARTER_PROMPTS = [
   "¿Qué tickets tengo guardados o abiertos?",
-  "¿Cómo voy con mi meta y sesiones de software esta semana?",
+  "¿Cuánto llevo gastado en IA este mes?",
   "¿Cómo voy con mis pilares y actividades hoy?",
   "Registra 60 min de software avanzando mi proyecto",
 ] as const;
 
-type ChatMessage =
-  | {
-      id: string;
-      kind: "user";
-      text: string;
-      imagePreviewUrl?: string | null;
-    }
-  | {
-      id: string;
-      kind: "assistant";
-      text: string;
-    }
-  | {
-      id: string;
-      kind: "draft";
-      operation: BosqueOperation;
-      dismissed?: boolean;
-      confirmed?: boolean;
-    }
-  | {
-      id: string;
-      kind: "receipt";
-      title: string;
-      detail: string;
-      detailLines: string[];
-      undoTarget: ReceiptUndoTarget;
-      undone?: boolean;
-    }
-  | {
-      id: string;
-      kind: "error";
-      text: string;
-      retryText?: string;
-      retryImageDataUrl?: string | null;
-    };
+const IMAGE_CONTEXT_CHIPS = [
+  "Registrar compra + alertas",
+  "Revisar rentabilidad",
+  "Solo analizar esta captura",
+] as const;
 
 export interface BosqueAiAssistantHandle {
   attachSharedPayload: (payload: { imageDataUrl?: string | null; text?: string | null }) => void;
   startVoice: () => void;
+  resetThread: () => void;
 }
 
 export interface BosqueAiAssistantProps {
@@ -90,25 +80,20 @@ export interface BosqueAiAssistantProps {
   autoListenToken: number;
   onCloseModal: () => void;
   onActivitiesMutated: () => Promise<void>;
-  /** Optional imperative handle for standalone `/colibri` shared media & voice handoff. */
+  /** Optional imperative handle for header reset, shared media, and voice handoff. */
   apiRef?: RefObject<BosqueAiAssistantHandle | null>;
   /** Optional callback invoked when speech recognition fails; return true to handle UI externally. */
   onVoiceErrorCode?: (code: string) => boolean | void;
+  /** Fires on every Gemini usage event so the header Spend Pill increments optimistically. */
+  onUsageReported?: (usage: AiRequestUsageMeta) => void;
+  /** Notifies host header when thread transitions between empty and populated. */
+  onHasMessagesChange?: (hasMessages: boolean) => void;
 }
 
 function makeId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
-    reader.readAsDataURL(file);
-  });
 }
 
 function applyLocalPatchToOperation(
@@ -155,6 +140,15 @@ function applyLocalPatchToOperation(
       };
     }
   }
+  if (patch.intensityBefore !== undefined && op.operation_type === "PANIC_LOG" && op.panic_log_data) {
+    return {
+      ...op,
+      panic_log_data: {
+        ...op.panic_log_data,
+        intensity_before: patch.intensityBefore,
+      },
+    };
+  }
   if (patch.routineStatus && op.operation_type === "ROUTINE_LOG" && op.routine_data) {
     return {
       ...op,
@@ -169,6 +163,7 @@ const EMPTY_CATALOGS: AgentContextCatalogs = {
   trades: [],
   alerts: [],
   routineItems: [],
+  books: [],
   coolOffActive: false,
   coolOffReason: "",
   maxRiskPerTradeUsd: 200,
@@ -181,13 +176,16 @@ export function BosqueAiAssistant({
   onActivitiesMutated,
   apiRef,
   onVoiceErrorCode,
+  onUsageReported,
+  onHasMessagesChange,
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<PersistedChatMessage[]>(() =>
+    loadPersistedColibriThread()
+  );
   const [catalogs, setCatalogs] = useState<AgentContextCatalogs>(() => ({
     ...EMPTY_CATALOGS,
     today: todayISO(),
@@ -195,19 +193,40 @@ export function BosqueAiAssistant({
   const [activeDraftMsgId, setActiveDraftMsgId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
   const [pendingImageDataUrl, setPendingImageDataUrl] = useState<string | null>(null);
+  const [pendingImageInfo, setPendingImageInfo] = useState<string | null>(null);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzingHasImage, setAnalyzingHasImage] = useState(false);
+  const [analyzingStage, setAnalyzingStage] = useState(0);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [batchConfirming, setBatchConfirming] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
+  // Persist thread cleanly on message mutations & notify host header
+  useEffect(() => {
+    savePersistedColibriThread(messages);
+    onHasMessagesChange?.(messages.length > 0);
+  }, [messages, onHasMessagesChange]);
+
+  // Staged progress label while waiting for Gemini (1.3s stage transition)
+  useEffect(() => {
+    if (!isAnalyzing) {
+      setAnalyzingStage(0);
+      return;
+    }
+    const timer = window.setTimeout(() => setAnalyzingStage(1), 1300);
+    return () => window.clearTimeout(timer);
+  }, [isAnalyzing]);
+
   // Derive open draft queue (max 5 active drafts)
   const openDraftMessages = useMemo(
     () =>
       messages
         .filter(
-          (m): m is Extract<ChatMessage, { kind: "draft" }> =>
+          (m): m is Extract<PersistedChatMessage, { kind: "draft" }> =>
             m.kind === "draft" && !m.dismissed && !m.confirmed
         )
         .slice(-5),
@@ -225,17 +244,29 @@ export function BosqueAiAssistant({
     return openDraftMessages[openDraftMessages.length - 1]!.id;
   }, [activeDraftMsgId, openDraftMessages]);
 
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = useCallback((smooth = false) => {
     requestAnimationFrame(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      const el = scrollRef.current;
+      if (!el) return;
+      if (smooth) {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      } else {
+        el.scrollTop = el.scrollHeight;
       }
+      setShowScrollDown(false);
     });
   }, []);
 
   useEffect(() => {
-    scrollToBottom();
+    scrollToBottom(false);
   }, [messages.length, isAnalyzing, scrollToBottom]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollDown(distanceFromBottom > 120);
+  }, []);
 
   const notifyDomainUpdated = useCallback(
     async (domain: "trading" | "activities") => {
@@ -251,7 +282,7 @@ export function BosqueAiAssistant({
   const handleConfirmDraft = useCallback(
     async (draftMsgId: string, overrideOp?: BosqueOperation): Promise<boolean> => {
       const targetMsg = messages.find(
-        (m): m is Extract<ChatMessage, { kind: "draft" }> =>
+        (m): m is Extract<PersistedChatMessage, { kind: "draft" }> =>
           m.id === draftMsgId && m.kind === "draft"
       );
       const op = overrideOp ?? targetMsg?.operation;
@@ -275,7 +306,9 @@ export function BosqueAiAssistant({
           detailLines?: string[];
           undoTarget?: ReceiptUndoTarget;
           domainRefresh?: "trading" | "activities";
+          domainHref?: string;
           catalogs?: AgentContextCatalogs;
+          advisorUsage?: AiRequestUsageMeta;
         };
 
         if (!res.ok || !payload.undoTarget) {
@@ -293,6 +326,9 @@ export function BosqueAiAssistant({
         if (payload.catalogs) {
           setCatalogs(payload.catalogs);
         }
+        if (payload.advisorUsage) {
+          onUsageReported?.(payload.advisorUsage);
+        }
 
         setMessages((prev) => [
           ...prev.map((m) =>
@@ -307,6 +343,7 @@ export function BosqueAiAssistant({
             detail: payload.receiptDetail || "",
             detailLines: payload.detailLines || [],
             undoTarget: payload.undoTarget!,
+            domainHref: payload.domainHref,
           },
         ]);
 
@@ -331,7 +368,7 @@ export function BosqueAiAssistant({
         setExecutingId(null);
       }
     },
-    [messages, notifyDomainUpdated]
+    [messages, notifyDomainUpdated, onUsageReported]
   );
 
   const handleConfirmAllReady = useCallback(async () => {
@@ -424,10 +461,6 @@ export function BosqueAiAssistant({
     [onCloseModal, router]
   );
 
-  /**
-   * Builds bounded chat history; trims history after the last confirmed receipt
-   * once the draft queue is empty so completed turns never contaminate new commands.
-   */
   const buildTrimmedHistory = useCallback((): ChatTurn[] => {
     let startIdx = 0;
     if (openDraftMessages.length === 0) {
@@ -466,6 +499,7 @@ export function BosqueAiAssistant({
       setVoiceError(null);
       setInputText("");
       setPendingImageDataUrl(null);
+      setPendingImageInfo(null);
 
       // 1) Local <5ms fast-path ONLY when an active draft exists and NO image is attached
       if (resolvedActiveDraftId && !imageToSend) {
@@ -537,6 +571,7 @@ export function BosqueAiAssistant({
           id: makeId(),
           kind: "user",
           text: effectiveMessage,
+          hadImage: Boolean(imageToSend),
           imagePreviewUrl: imageToSend,
         },
       ]);
@@ -549,6 +584,7 @@ export function BosqueAiAssistant({
         CLIENT_TIMEOUT_MS
       );
 
+      setAnalyzingHasImage(Boolean(imageToSend));
       setIsAnalyzing(true);
       try {
         const draftQueueOps = openDraftMessages.map((m) => m.operation);
@@ -585,7 +621,10 @@ export function BosqueAiAssistant({
         }
 
         if (payload.catalogs) setCatalogs(payload.catalogs);
-        if (payload.usage) setLastUsage(payload.usage);
+        if (payload.usage) {
+          setLastUsage(payload.usage);
+          onUsageReported?.(payload.usage);
+        }
 
         const env = payload.envelope;
 
@@ -646,7 +685,7 @@ export function BosqueAiAssistant({
           env.conversation_action === "CREATE_OPERATIONS" &&
           env.operations.length > 0
         ) {
-          const createdDraftMsgs: ChatMessage[] = env.operations.map((op) => ({
+          const createdDraftMsgs: PersistedChatMessage[] = env.operations.map((op) => ({
             id: makeId(),
             kind: "draft",
             operation: op,
@@ -708,6 +747,7 @@ export function BosqueAiAssistant({
       handleDiscardDraft,
       handleOpenManual,
       handlePatchDraft,
+      onUsageReported,
       openDraftMessages,
       pendingImageDataUrl,
       resolvedActiveDraftId,
@@ -733,12 +773,36 @@ export function BosqueAiAssistant({
     },
   });
 
+  const handleToggleVoice = useCallback(() => {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try {
+        navigator.vibrate(12);
+      } catch {
+        /* ignore unsupported haptic API */
+      }
+    }
+    speech.toggleVoice();
+  }, [speech]);
+
+  const handleResetThread = useCallback(() => {
+    abortRef.current?.abort();
+    speech.stopListening(true);
+    clearPersistedColibriThread();
+    setMessages([]);
+    setActiveDraftMsgId(null);
+    setPendingImageDataUrl(null);
+    setPendingImageInfo(null);
+    setVoiceError(null);
+    setLastUsage(null);
+  }, [speech]);
+
   useImperativeHandle(
     apiRef,
     () => ({
       attachSharedPayload: ({ imageDataUrl, text }) => {
         if (imageDataUrl) {
           setPendingImageDataUrl(imageDataUrl);
+          setPendingImageInfo("Compartida desde Android");
           setVoiceError(null);
         }
         if (text) {
@@ -749,8 +813,9 @@ export function BosqueAiAssistant({
         setVoiceError(null);
         speech.startListening();
       },
+      resetThread: handleResetThread,
     }),
-    [speech]
+    [handleResetThread, speech]
   );
 
   const handleSelectImageFile = useCallback(async (file: File) => {
@@ -763,8 +828,18 @@ export function BosqueAiAssistant({
       return;
     }
     try {
-      const dataUrl = await fileToDataUrl(file);
-      setPendingImageDataUrl(dataUrl);
+      const compressed = await compressImageForVision(file, {
+        maxDimension: 1280,
+        quality: 0.84,
+      });
+      setPendingImageDataUrl(compressed.dataUrl);
+      const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
+      const kbOrig = Math.max(1, Math.round(compressed.originalBytes / 1024));
+      setPendingImageInfo(
+        compressed.wasCompressed && kbNow < kbOrig
+          ? `Optimizada ${kbOrig} KB → ${kbNow} KB (${compressed.width}×${compressed.height})`
+          : `${kbNow} KB`
+      );
       setVoiceError(null);
     } catch {
       setVoiceError("No se pudo leer la imagen seleccionada.");
@@ -794,16 +869,30 @@ export function BosqueAiAssistant({
     return messages.map((msg) => {
       if (msg.kind === "user") {
         return (
-          <div key={msg.id} className="flex justify-end">
-            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm space-y-2 shadow-xs" style={{ color: "var(--on-primary)" }}>
-              {msg.imagePreviewUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={msg.imagePreviewUrl}
-                  alt="Captura adjunta"
-                  className="max-h-36 rounded-lg border border-white/25 object-contain bg-black/20"
-                />
-              )}
+          <div key={msg.id} className="colibri-msg-in flex justify-end">
+            <div
+              className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm space-y-2 shadow-xs"
+              style={{ color: "var(--on-primary)" }}
+            >
+              {msg.imagePreviewUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
+                  aria-label="Ver captura en pantalla completa"
+                  className="block rounded-lg overflow-hidden border border-white/25 bg-black/20 hover:opacity-95 transition"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={msg.imagePreviewUrl}
+                    alt="Captura adjunta"
+                    className="max-h-36 object-contain"
+                  />
+                </button>
+              ) : msg.hadImage ? (
+                <span className="inline-flex items-center gap-1 rounded-md bg-black/15 px-2 py-0.5 text-[10px]">
+                  <ImageIcon size={11} /> Captura IBKR adjunta
+                </span>
+              ) : null}
               <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
             </div>
           </div>
@@ -812,13 +901,13 @@ export function BosqueAiAssistant({
 
       if (msg.kind === "assistant") {
         return (
-          <div key={msg.id} className="flex items-start gap-2">
+          <div key={msg.id} className="colibri-msg-in flex items-start gap-2">
             {/* Static hummingbird on historical messages -> zero composited animation lag */}
             <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-surface-raised">
               <HummingbirdMascot size={22} animated={false} facing="right" />
             </span>
-            <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink whitespace-pre-wrap leading-relaxed">
-              {msg.text}
+            <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink">
+              <MarkdownMessage text={msg.text} />
             </div>
           </div>
         );
@@ -828,7 +917,7 @@ export function BosqueAiAssistant({
         if (msg.dismissed || msg.confirmed) return null;
         const mapped = buildBosqueActionDraft(msg.operation, catalogs, catalogs.today);
         return (
-          <div key={msg.id} className="pl-7">
+          <div key={msg.id} className="colibri-msg-in pl-7">
             <DraftCard
               draft={mapped}
               isActive={msg.id === resolvedActiveDraftId}
@@ -844,7 +933,7 @@ export function BosqueAiAssistant({
 
       if (msg.kind === "receipt") {
         return (
-          <div key={msg.id} className="pl-7">
+          <div key={msg.id} className="colibri-msg-in pl-7">
             <div
               className={`rounded-2xl border p-3 space-y-1.5 text-xs ${
                 msg.undone
@@ -857,7 +946,9 @@ export function BosqueAiAssistant({
                   <CheckCircle2
                     size={14}
                     className={`mt-0.5 shrink-0 ${
-                      msg.undone ? "text-subtle" : "text-emerald-600 dark:text-emerald-400"
+                      msg.undone
+                        ? "text-subtle"
+                        : "text-emerald-600 dark:text-emerald-400"
                     }`}
                   />
                   <div className="min-w-0">
@@ -866,25 +957,40 @@ export function BosqueAiAssistant({
                     >
                       {msg.title}
                     </p>
-                    {msg.detail && <p className="text-[11px] text-muted">{msg.detail}</p>}
+                    {msg.detail && (
+                      <p className="text-[11px] text-muted">{msg.detail}</p>
+                    )}
                   </div>
                 </div>
 
-                {msg.undone ? (
-                  <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[10px] font-medium text-subtle">
-                    Revertido
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={undoingId === msg.id}
-                    onClick={() => void handleUndoReceipt(msg.id, msg.undoTarget)}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-semibold text-ink hover:border-primary transition"
-                  >
-                    <Undo2 size={11} />
-                    {undoingId === msg.id ? "Deshaciendo…" : "Deshacer"}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {msg.domainHref && !msg.undone && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenManual(msg.domainHref!)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-medium text-muted hover:border-primary hover:text-ink transition"
+                    >
+                      <span>Ver</span>
+                      <ExternalLink size={10} />
+                    </button>
+                  )}
+
+                  {msg.undone ? (
+                    <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-medium text-subtle">
+                      Revertido
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={undoingId === msg.id}
+                      onClick={() => void handleUndoReceipt(msg.id, msg.undoTarget)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-semibold text-ink hover:border-primary transition"
+                    >
+                      <Undo2 size={11} />
+                      {undoingId === msg.id ? "Deshaciendo…" : "Deshacer"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {msg.detailLines.length > 0 && !msg.undone && (
@@ -903,7 +1009,7 @@ export function BosqueAiAssistant({
 
       // Error bubble with 1-tap retry
       return (
-        <div key={msg.id} className="pl-7">
+        <div key={msg.id} className="colibri-msg-in pl-7">
           <div className="rounded-2xl border border-rose-500/45 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
             <p>{msg.text}</p>
             {msg.retryText && (
@@ -939,21 +1045,53 @@ export function BosqueAiAssistant({
   const readyDraftsCount = useMemo(
     () =>
       openDraftMessages.filter(
-        (m) => buildBosqueActionDraft(m.operation, catalogs, catalogs.today).isReadyToConfirm
+        (m) =>
+          buildBosqueActionDraft(m.operation, catalogs, catalogs.today).isReadyToConfirm
       ).length,
     [catalogs, openDraftMessages]
   );
 
+  // Contextual follow-up chips positioned within thumb reach above composer
+  const contextualChips = useMemo<string[]>(() => {
+    if (isAnalyzing || speech.isListening) return [];
+    if (pendingImageDataUrl) return [...IMAGE_CONTEXT_CHIPS];
+    if (messages.length === 0 || openDraftMessages.length > 0) return [];
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.kind === "receipt" && !lastMsg.undone) {
+      if (lastMsg.domainHref === "/trading") {
+        return [
+          "Programar recordatorio",
+          "¿Qué alertas tengo activas?",
+          "¿Cuánto llevo gastado en IA?",
+        ];
+      }
+      if (lastMsg.domainHref === "/panico") {
+        return ["Anotar en mi diario", "¿Cómo voy con mis pilares hoy?"];
+      }
+      return ["¿Qué me falta hoy?", "¿Cuánto llevo gastado en IA?"];
+    }
+    return [];
+  }, [isAnalyzing, messages, openDraftMessages.length, pendingImageDataUrl, speech.isListening]);
+
+  const analyzingText = analyzingHasImage
+    ? analyzingStage === 0
+      ? "Leyendo captura de IBKR…"
+      : "Preparando borrador y alertas…"
+    : analyzingStage === 0
+      ? "Consultando tus tickets y actividades…"
+      : "Preparando respuesta…";
+
   return (
-    <div onPaste={handlePaste} className="flex min-h-0 flex-1 flex-col">
+    <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
       {/* Scrollable Chat Thread (`data-sheet-scroll` enables pull-down-to-close at scrollTop=0) */}
       <div
         ref={scrollRef}
         data-sheet-scroll
+        onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3"
       >
         {messages.length === 0 ? (
-          <div className="py-4 space-y-4 text-center">
+          <div className="py-5 space-y-4 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised shadow-md">
               <HummingbirdMascot size={46} animated facing="right" />
             </div>
@@ -962,8 +1100,8 @@ export function BosqueAiAssistant({
                 ¿Qué revisamos o registramos hoy?
               </p>
               <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-                Pregúntame por tus tickets de IBKR, recordatorios o pilares del día, pega una
-                captura de compra/precio o díctame acciones por voz.
+                Consulta tickets de IBKR, recordatorios, tu gasto real de IA o actividades del
+                día; pega una captura o dicta por voz.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
@@ -972,7 +1110,7 @@ export function BosqueAiAssistant({
                   key={prompt}
                   type="button"
                   onClick={() => void sendMessage(prompt)}
-                  className="rounded-full border border-line bg-surface-raised px-3 py-1.5 text-[11px] font-medium text-ink hover:border-primary transition text-left"
+                  className="rounded-full border border-line bg-surface-raised px-3 py-1.5 text-[11px] font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left"
                 >
                   {prompt}
                 </button>
@@ -983,20 +1121,42 @@ export function BosqueAiAssistant({
           renderedMessages
         )}
 
-        {/* Active thinking indicator — animated flying hummingbird ONLY here */}
+        {/* Active staged thinking indicator — animated flying hummingbird ONLY here */}
         {isAnalyzing && (
-          <div className="flex items-center gap-2">
+          <div
+            role="status"
+            aria-live="polite"
+            className="colibri-msg-in flex items-center gap-2"
+          >
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised">
               <HummingbirdMascot size={24} animated flying facing="right" />
             </span>
-            <div className="rounded-2xl border border-line bg-surface-raised px-3 py-2 text-xs text-muted">
-              Analizando…
+            <div className="inline-flex items-center gap-2 rounded-2xl border border-line bg-surface-raised px-3.5 py-2 text-xs text-muted">
+              <span>{analyzingText}</span>
+              <span className="colibri-thinking-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Multi-Draft Queue Bar (up to 5 selectable chips + Confirmar todos) */}
+      {/* Floating Scroll-to-Bottom Pill when reading older messages */}
+      {showScrollDown && (
+        <button
+          type="button"
+          onClick={() => scrollToBottom(true)}
+          aria-label="Bajar al último mensaje"
+          className="absolute bottom-24 right-4 z-20 inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface-raised/95 px-2.5 text-[11px] font-medium text-ink shadow-lg backdrop-blur-md transition hover:border-primary"
+        >
+          <ArrowDown size={12} />
+          <span>Último</span>
+        </button>
+      )}
+
+      {/* Multi-Draft Queue Bar (up to 5 selectable chips with Spanish labels + Confirmar todos) */}
       {openDraftMessages.length > 0 && (
         <div className="border-t border-line bg-surface-raised/85 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1006,18 +1166,21 @@ export function BosqueAiAssistant({
             </span>
             {openDraftMessages.map((m, idx) => {
               const active = m.id === resolvedActiveDraftId;
+              const label =
+                BOSQUE_OPERATION_LABELS[m.operation.operation_type] ??
+                m.operation.operation_type;
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setActiveDraftMsgId(m.id)}
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
                     active
                       ? "border-primary bg-primary text-white"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
                   }`}
                 >
-                  #{idx + 1} {m.operation.operation_type.replace(/_/g, " ")}
+                  #{idx + 1} {label}
                 </button>
               );
             })}
@@ -1040,114 +1203,101 @@ export function BosqueAiAssistant({
 
       {/* Composer Footer */}
       <div className="border-t border-line bg-surface-raised/95 px-3 py-2.5 space-y-2 safe-bottom">
-        {voiceError && (
-          <p className="text-[11px] text-rose-500 px-1">{voiceError}</p>
-        )}
-
-        {pendingImageDataUrl && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-surface-soft/70 px-2.5 py-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={pendingImageDataUrl}
-                alt="Vista previa IBKR"
-                className="h-9 w-9 rounded-md object-cover border border-line"
-              />
-              <span className="text-[11px] text-ink truncate">
-                Captura lista para enviar a Gemini
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPendingImageDataUrl(null)}
-              aria-label="Quitar imagen"
-              className="rounded-md p-1 text-subtle hover:text-ink"
-            >
-              <X size={13} />
-            </button>
+        {/* Contextual Thumb-Zone Follow-Up Chips */}
+        {contextualChips.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+            {contextualChips.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => void sendMessage(chip)}
+                className="shrink-0 rounded-full border border-line bg-surface-soft/80 px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary transition"
+              >
+                {chip}
+              </button>
+            ))}
           </div>
         )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
+        {/* Live Voice Equalizer Ribbon */}
+        {speech.isListening && (
+          <VoiceListeningBar
+            transcript={inputText}
+            onCancel={() => {
+              speech.stopListening(true);
+              setInputText("");
+            }}
+            onSendNow={() => {
+              const textToSend = inputText.trim();
+              speech.stopListening(true);
+              if (textToSend) void sendMessage(textToSend);
+            }}
+          />
+        )}
+
+        <ChatComposer
+          value={inputText}
+          onChange={setInputText}
+          onSubmit={() => {
             speech.stopListening(true);
             void sendMessage(inputText);
           }}
-          className="flex items-center gap-1.5"
-        >
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Adjuntar captura de IBKR"
-            title="Adjuntar captura de compra o cotización (o Ctrl+V)"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:text-ink hover:border-primary transition"
-          >
-            <ImagePlus size={15} />
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleSelectImageFile(f);
-              e.target.value = "";
-            }}
-          />
-
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder={
-              speech.isListening
-                ? "Escuchando… habla ahora"
-                : "Escribe, dicta o pega captura (Ctrl+V)…"
-            }
-            className="input-field !py-2 text-xs sm:text-sm flex-1"
-          />
-
-          {speech.speechSupported && (
-            <button
-              type="button"
-              onClick={speech.toggleVoice}
-              aria-label={speech.isListening ? "Detener dictado" : "Dictar por voz"}
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
-                speech.isListening
-                  ? "ai-orb-listening border-rose-500 bg-rose-600 text-white"
-                  : "border-line bg-surface-soft text-muted hover:text-ink hover:border-primary"
-              }`}
-            >
-              {speech.isListening ? <MicOff size={15} /> : <Mic size={15} />}
-            </button>
-          )}
-
-          <button
-            type="submit"
-            disabled={isAnalyzing || (!inputText.trim() && !pendingImageDataUrl)}
-            aria-label="Enviar mensaje"
-            className="btn-primary !h-9 !w-9 !p-0 shrink-0 !rounded-xl"
-          >
-            <ArrowUp size={16} />
-          </button>
-        </form>
+          disabled={isAnalyzing}
+          isListening={speech.isListening}
+          speechSupported={speech.speechSupported}
+          onToggleVoice={handleToggleVoice}
+          onPickImageFile={(f) => void handleSelectImageFile(f)}
+          pendingImageDataUrl={pendingImageDataUrl}
+          pendingImageInfo={pendingImageInfo}
+          onClearPendingImage={() => {
+            setPendingImageDataUrl(null);
+            setPendingImageInfo(null);
+          }}
+          voiceError={voiceError}
+        />
 
         {lastUsage && (
-          <p className="text-[10px] font-mono text-subtle flex items-center justify-between px-1">
-            <span>
+          <p className="text-[10px] font-mono text-subtle flex items-center justify-between gap-2 px-1 tabular-nums">
+            <span className="truncate">
               {lastUsage.model}
               {lastUsage.usedFallback ? " (fallback)" : ""} · {lastUsage.latencyMs} ms
             </span>
-            <span>
+            <span className="shrink-0">
+              {formatUsd(lastUsage.estimatedCostUsd)}
               {lastUsage.cachedTokens > 0
-                ? `caché ${Math.round((lastUsage.cachedTokens / Math.max(1, lastUsage.promptTokens)) * 100)}%`
-                : "listo"}
+                ? ` · caché ${Math.round((lastUsage.cachedTokens / Math.max(1, lastUsage.promptTokens)) * 100)}%`
+                : ""}
             </span>
           </p>
         )}
       </div>
+
+      {/* Fullscreen Image Preview Lightbox */}
+      {lightboxImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vista previa de captura"
+          onClick={() => setLightboxImageUrl(null)}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImageUrl(null)}
+            aria-label="Cerrar vista previa"
+            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white hover:bg-black/80"
+          >
+            <X size={16} />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImageUrl}
+            alt="Captura IBKR ampliada"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88dvh] max-w-full rounded-xl border border-white/20 object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

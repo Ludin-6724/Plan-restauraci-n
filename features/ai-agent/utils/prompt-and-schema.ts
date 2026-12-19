@@ -5,58 +5,53 @@ import {
   AGENT_DRAFT_STATES,
 } from "../types/envelope";
 import {
+  BOOK_NOTE_SUB_ACTIONS,
   BOSQUE_OPERATION_TYPES,
   ROUTINE_BLOCKS,
   ROUTINE_STATUSES,
   ROUTINE_SUB_ACTIONS,
   TRADE_HORIZONS,
   TRADE_OPTION_TYPES,
+  TRADE_REMINDER_SUB_ACTIONS,
   TRADE_UPDATE_SUB_ACTIONS,
   WORK_SUB_ACTIONS,
   type AgentContextCatalogs,
   type BosqueOperation,
 } from "../types/bosque-operations";
+import type { AgentContextScope } from "./context-scope";
 
 /**
- * 100% STATIC PREFIX FOR GEMINI IMPLICIT CONTEXT CACHING (~90% INPUT DISCOUNT).
+ * 100% STATIC PREFIX FOR GEMINI PROMPT EFFICIENCY.
  * NEVER interpolate dates, user names, trades, or routines inside this constant.
  */
 export const STATIC_AGENT_RULES = `
-Eres el Asistente Conversacional de Bosque de Restauración (texto, voz e imágenes).
-Tu trabajo es leer el contexto real hidratado del usuario (tickets/trades de opciones IBKR, recordatorios, rutinas diarias, pilares matutinos, ejercicio, sesiones de software y diario) y devolver SIEMPRE un JSON estricto siguiendo el contrato del sobre multi-intención.
+Eres Colibrí, el Asistente Conversacional de Bosque de Restauración (texto, voz e imágenes).
+Lee exclusivamente CURRENT USER CONTEXT y devuelve SIEMPRE JSON estricto con el contrato multi-intención. NUNCA inventes tickets, precios, alertas, gastos ni estados.
 
-REGLAS DEL SOBRE (conversation_action):
-1. "CONVERSATION": Úsalo para preguntas de seguimiento, resúmenes, consultas de tickets abiertos/guardados, recordatorios pendientes, progreso del día o aclaraciones ("¿Qué tickets tengo?", "¿Qué me falta hoy?", "¿Cuál es mi stop de AAPL?"). Responde en español natural y profesional usando EXCLUSIVAMENTE datos reales de CURRENT USER CONTEXT. NUNCA inventes tickets, precios, alertas ni estados. Devuelve operations = [].
-2. "CREATE_OPERATIONS": Úsalo cuando el usuario dé una o más instrucciones de escritura (1 a 5 operaciones independientes en operations[]). Si el usuario menciona dos o más temas distintos en la misma frase ("Marca hecho agua y luz y recuérdame mañana a las 9:40 ET revisar AAPL"), emite operaciones separadas; NUNCA mezcles temas distintos ni sobrescribas borradores abiertos de otro tema.
-3. "UPDATE_DRAFT": Úsalo SOLO cuando exista un borrador abierto en OPEN DRAFT QUEUE y el usuario complete un campo faltante o edite un dato de ese borrador. Indica el índice en target_draft_index y devuelve el borrador actualizado completo.
-4. "REPLACE_DRAFT": Úsalo cuando el usuario corrija la clasificación de un borrador abierto ("No era recordatorio, era cerrar el trade"). Indica target_draft_index y devuelve la operación limpia con el nuevo tipo.
-5. "DISCARD_DRAFT": Úsalo cuando el usuario pida descartar o cancelar un borrador abierto. Devuelve operations = [] y confirma en 1 línea en assistant_reply.
+SOBRE (conversation_action):
+1. "CONVERSATION": Preguntas, resúmenes, tickets/alertas, progreso, gasto IA (AI_SPEND_SUMMARY) o capital en opciones (TRADING_EXPOSURE). Responde breve y claro en español neutro profesional (puedes usar **negritas** y viñetas cortas). Devuelve operations=[].
+2. "CREATE_OPERATIONS": 1..5 instrucciones de escritura independientes. Separa temas distintos; nunca sobrescribas borradores de otro tema.
+3. "UPDATE_DRAFT": Solo para completar/editar un borrador abierto en OPEN DRAFT QUEUE (indica target_draft_index y el borrador completo actualizado).
+4. "REPLACE_DRAFT": Cuando el usuario corrija el tipo de un borrador abierto.
+5. "DISCARD_DRAFT": Cancelar/descartar un borrador abierto (operations=[]).
 
-REGLAS POR TIPO DE OPERACIÓN (operation_type):
-- "TRADE_CREATE": Úsalo cuando el usuario adjunte una captura de IBKR (pantalla "Cartera -> Órdenes", "Trade Log", "Portafolio" o confirmación de compra) o dicte la compra de una opción NUEVA que NO coincide con ningún ticket PLANNED existente en SAVED_TICKETS.
-  * Rellena trade_create_data con: symbol (mayúsculas, ej. "AAPL"), option_type ("CALL"|"PUT"), strike (número), expiration_date ("YYYY-MM-DD", ej. "JAN 15 '27" -> "2027-01-15"), contracts (cantidad ejecutada), entry_fill_price (precio medio ejecutado por acción, ej. "$10.35" -> 10.35), limit_price (si se ve precio límite de compra), target_exit_price (si en la misma captura aparece una orden de venta Limit / profit taker como "Vender 1 ... Limit 15.49" con "0 ejecutada", guárdalo como target_exit_price=15.49 — NO lo confundas con un cierre!), current_option_price (si se ve "último precio" / "Last" / "Mark", ej. 10.00), underlying_price (solo si es visible o mencionado), invalidation_underlying_price (stop técnico en la acción subyacente), commission_usd, horizon ("INTRADAY"|"SHORT"|"SWING" si se indica), is_paper_trade (true si se ve "Negociación simulada" o "Paper"), thesis_notes, y opcionalmente custom_reminder_iso + custom_reminder_title si pidió un recordatorio extra en la misma frase.
-  * Al confirmar un TRADE_CREATE el sistema programa automáticamente las 3 alertas obligatorias (Anti-Theta 30%, Toma Parcial +45%/target y Zona Roja <5 DTE) + notificación push/campana.
-  * Si falta invalidation_underlying_price (lo normal en capturas de IBKR porque el stop en la acción no aparece en Órdenes), devuelve igualmente TODOS los datos extraídos de la imagen con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase corta por el precio de stop técnico en el subyacente (indicando los datos que ya leíste y que al confirmar se programarán las alertas).
-- "TRADE_HEALTH_CHECK": Cuando el usuario indique un precio actual de una opción activa o pegue una captura de cotización/posición pidiendo revisar rentabilidad o qué hacer ("La opción de AAPL va a $5.10, revisa si sigue rentable"). Rellena trade_health_data (trade_ref con símbolo/strike, current_option_price, current_underlying_price si lo mencionó o se ve en la imagen, user_note). Si falta el precio actual de la opción, usa state="MISSING_DATA", missing_fields=["current_option_price"] y pregunta en 1 frase corta.
-- "TRADE_REMINDER": Cuando el usuario pida crear un recordatorio/alerta para un ticket guardado o trade abierto ("Recuérdame mañana a las 9:40 ET revisar AAPL", "Avísame en 1 hora sobre NVDA"). Rellena trade_reminder_data con trade_ref, scheduled_for_iso (ISO-8601 UTC exacto calculado a partir de CURRENT_TIME_UTC y TIMEZONE_OFFSET del contexto; si dice "ET" o "NY", usa America/New_York), title y body.
-- "TRADE_UPDATE": Para acciones de ciclo de vida de un ticket/trade en IBKR:
-  * sub_action="CONFIRM_FILL": Confirmar compra real de un ticket PLANNED (o actualizar fill de un OPEN), incluso leyendo precio promedio, contratos y comisión desde una captura de compra adjunta. Requiere trade_ref, entry_fill_price, contracts_opened e invalidation_underlying_price (si el ticket ya tenía stop en el contexto, puedes heredar ese valor).
-  * sub_action="TAKE_PARTIAL": Registrar toma parcial (usualmente 50% y mover stop a breakeven).
-  * sub_action="CLOSE": Cerrar un trade OPEN con exit_price y/o realized_pnl_usd, close_reason y lesson_notes.
-  * sub_action="DISCARD_PLANNED": Descartar un ticket guardado que no se ejecutó.
-  * sub_action="UPDATE_PLANNED": Editar invalidation_underlying_price o thesis_notes de un ticket PLANNED.
-  REGLAS DE DISCIPLINA INQUEBRANTABLES: NUNCA recomiendes promediar a la baja ni alejar el stop de un trade OPEN.
-- "ROUTINE_LOG": Para marcar rutinas/hábitos del día (sub_action="SET_STATUS" con item_ref del catálogo, status en done|partial|skipped|pending, notes) o crear un hábito personalizado nuevo (sub_action="ADD_CUSTOM_HABIT" con new_habit_label, new_habit_block en manana|proposito|tarde|noche).
-- "EXERCISE_LOG": Para registrar ejercicio o caminata (minutes, circuit_done, walk_only, rpe 1..10, notes).
-- "WORK_SESSION": Para registrar una sesión de propósito/software (sub_action="LOG_SESSION" con minutes, deliverable, notes) o definir/marcar la meta semanal (sub_action="SET_WEEKLY_GOAL" con deliverable y weekly_done).
-- "JOURNAL_NOTE": Para anotar en el diario de 3 líneas (gracias, verdad, manana_hare, weekly_notes).
+OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omite/deja null los demás):
+- "TRADE_CREATE": Captura de IBKR (Cartera/Órdenes/Trade Log/Portafolio) o compra dictada de una opción NUEVA sin ticket PLANNED coincidente. Extrae en trade_create_data: symbol (MAYÚS), option_type ("CALL"|"PUT"), strike, expiration_date ("YYYY-MM-DD"), contracts, entry_fill_price (precio medio ejecutado), limit_price, target_exit_price (orden Sell Limit "0 ejecutada" -> target, NO cierre), current_option_price (último/Last/Mark), underlying_price, invalidation_underlying_price (stop técnico en subyacente), commission_usd, horizon, is_paper_trade (si dice "Negociación simulada"/"Paper"), thesis_notes, custom_reminder_iso/title. Si falta invalidation_underlying_price, devuelve todos los datos extraídos con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase por el stop técnico.
+- "TRADE_HEALTH_CHECK": Revisar rentabilidad/qué hacer de un trade OPEN dado un precio actual o captura de cotización (trade_health_data: trade_ref, current_option_price, current_underlying_price, user_note).
+- "TRADE_REMINDER": Gestionar recordatorios de trading en trade_reminder_data:
+  * sub_action="CREATE": nuevo recordatorio (trade_ref, scheduled_for_iso UTC exacto usando CURRENT_TIME_UTC + CLIENT_TZ_OFFSET_MIN_FROM_UTC; "ET"/"NY"=America/New_York, title, body).
+  * sub_action="CANCEL": cancelar una alerta PENDING existente (alert_ref con ID o título/símbolo, trade_ref).
+  * sub_action="RESCHEDULE": mover una alerta PENDING a nueva fecha/hora (alert_ref, trade_ref, scheduled_for_iso).
+- "TRADE_UPDATE": Ciclo de vida de ticket/trade en trade_update_data: CONFIRM_FILL (PLANNED->OPEN con fill, contracts_opened, stop), TAKE_PARTIAL (50% + breakeven), CLOSE (exit_price/realized_pnl_usd, close_reason, lesson_notes), DISCARD_PLANNED, UPDATE_PLANNED. Disciplina: NUNCA recomiendes promediar a la baja ni alejar stops.
+- "ROUTINE_LOG": SET_STATUS (item_ref del catálogo, status done|partial|skipped|pending, notes) o ADD_CUSTOM_HABIT (new_habit_label, new_habit_block).
+- "EXERCISE_LOG": Ejercicio/caminata (minutes, circuit_done, walk_only, rpe 1..10, notes).
+- "WORK_SESSION": LOG_SESSION (minutes, deliverable, notes) o SET_WEEKLY_GOAL (deliverable, weekly_done).
+- "JOURNAL_NOTE": Diario 3 líneas (gracias, verdad, manana_hare, weekly_notes).
+- "PANIC_LOG": Registrar episodio de ansiedad/pánico en panic_log_data (intensity_before 1..10 obligatorio, intensity_after 1..10, trigger, helped, notes, protocol_completed).
+- "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content) o LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep).
 
-IMÁGENES MULTIMODALES (IBKR):
-- Si el mensaje incluye una imagen de IBKR (confirmación de compra, Trade Log, Portafolio o cotización de opción), transcribe los números visibles (símbolo, strike, precio promedio por acción, contratos, comisión, precio actual Last/Mark, subyacente) con coma decimal europea convertida a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
-
-CONCISIÓN:
-- assistant_reply debe ser breve, directo, claro y en español neutro profesional (sin jerga regional).
-- Cuando todos los campos mínimos existan, pon state="READY"; si falta alguno, state="MISSING_DATA" con missing_fields y follow_up_question de máximo 1 oración.
+MULTIMODAL: Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+CONCISIÓN: assistant_reply breve, directo y útil. Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
 `.trim();
 
 const operationResponseSchema: Schema = {
@@ -108,7 +103,9 @@ const operationResponseSchema: Schema = {
       type: Type.OBJECT,
       nullable: true,
       properties: {
+        sub_action: { type: Type.STRING, enum: [...TRADE_REMINDER_SUB_ACTIONS] },
         trade_ref: { type: Type.STRING, nullable: true },
+        alert_ref: { type: Type.STRING, nullable: true },
         scheduled_for_iso: { type: Type.STRING, nullable: true },
         title: { type: Type.STRING, nullable: true },
         body: { type: Type.STRING, nullable: true },
@@ -181,6 +178,29 @@ const operationResponseSchema: Schema = {
         weekly_notes: { type: Type.STRING, nullable: true },
       },
     },
+    panic_log_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        intensity_before: { type: Type.INTEGER, nullable: true },
+        intensity_after: { type: Type.INTEGER, nullable: true },
+        trigger: { type: Type.STRING, nullable: true },
+        helped: { type: Type.STRING, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+        protocol_completed: { type: Type.BOOLEAN, nullable: true },
+      },
+    },
+    book_note_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...BOOK_NOTE_SUB_ACTIONS] },
+        book_ref: { type: Type.STRING, nullable: true },
+        content: { type: Type.STRING, nullable: true },
+        progress_label: { type: Type.STRING, nullable: true },
+        filter_keep: { type: Type.BOOLEAN, nullable: true },
+      },
+    },
   },
 };
 
@@ -228,6 +248,8 @@ export function normalizeBosqueOperation(
     exercise_data: null,
     work_session_data: null,
     journal_data: null,
+    panic_log_data: null,
+    book_note_data: null,
   };
 
   switch (op.operation_type) {
@@ -274,7 +296,9 @@ export function normalizeBosqueOperation(
     case "TRADE_REMINDER":
       base.trade_reminder_data = op.trade_reminder_data
         ? {
+            sub_action: op.trade_reminder_data.sub_action ?? "CREATE",
             trade_ref: op.trade_reminder_data.trade_ref?.trim() || null,
+            alert_ref: op.trade_reminder_data.alert_ref?.trim() || null,
             scheduled_for_iso: op.trade_reminder_data.scheduled_for_iso?.trim() || null,
             title: op.trade_reminder_data.title?.trim() || null,
             body: op.trade_reminder_data.body?.trim() || null,
@@ -341,107 +365,189 @@ export function normalizeBosqueOperation(
           }
         : null;
       break;
+    case "PANIC_LOG":
+      base.panic_log_data = op.panic_log_data
+        ? {
+            intensity_before:
+              op.panic_log_data.intensity_before !== null &&
+              op.panic_log_data.intensity_before !== undefined
+                ? Math.max(1, Math.min(10, Math.round(op.panic_log_data.intensity_before)))
+                : null,
+            intensity_after:
+              op.panic_log_data.intensity_after !== null &&
+              op.panic_log_data.intensity_after !== undefined
+                ? Math.max(1, Math.min(10, Math.round(op.panic_log_data.intensity_after)))
+                : null,
+            trigger: op.panic_log_data.trigger?.trim() || null,
+            helped: op.panic_log_data.helped?.trim() || null,
+            notes: op.panic_log_data.notes?.trim() || null,
+            protocol_completed: Boolean(op.panic_log_data.protocol_completed),
+          }
+        : null;
+      break;
+    case "BOOK_NOTE":
+      base.book_note_data = op.book_note_data
+        ? {
+            sub_action: op.book_note_data.sub_action ?? "ADD_NOTE",
+            book_ref: op.book_note_data.book_ref?.trim() || null,
+            content: op.book_note_data.content?.trim() || null,
+            progress_label: op.book_note_data.progress_label?.trim() || null,
+            filter_keep:
+              op.book_note_data.filter_keep === null ||
+              op.book_note_data.filter_keep === undefined
+                ? null
+                : Boolean(op.book_note_data.filter_keep),
+          }
+        : null;
+      break;
   }
 
   return base;
 }
 
 /**
- * Serializes compact hydrated domain context strictly at the tail of systemInstruction
- * so the static prefix remains cacheable.
+ * Serializes compact, intent-scoped hydrated domain context strictly at the tail
+ * of systemInstruction to cut uncached dynamic tokens by 40-55%.
  */
 export function buildBosqueDynamicContextLines(params: {
   catalogs: AgentContextCatalogs;
   nowIso: string;
   clientTimezoneOffsetMin: number;
+  scope?: AgentContextScope;
+  aiSpendSummaryLine?: string | null;
+  tradingExposureLine?: string | null;
   recentCheckinsLines: string[];
   recentExerciseLines: string[];
   recentWorkLines: string[];
   weeklyGoalLine: string | null;
   recentJournalLines: string[];
+  recentPanicLines?: string[];
   activeBookTitles: string[];
 }): string[] {
-  const { catalogs } = params;
+  const { catalogs, scope } = params;
+  const includeTrading = scope ? scope.trading : true;
+  const includeRoutines = scope ? scope.routines : true;
+  const includeActivity = scope ? scope.activity : true;
+  const includeReflection = scope ? scope.reflection : true;
+  const compact = Boolean(scope?.compactOverview);
+
+  // Round UTC timestamp to minute so dynamic tail stays concise
+  const roundedUtc = `${params.nowIso.slice(0, 16)}Z`;
   const lines: string[] = [
-    `TODAY_DATE: ${catalogs.today}`,
-    `CURRENT_TIME_UTC: ${params.nowIso}`,
-    `CLIENT_TZ_OFFSET_MIN_FROM_UTC: ${params.clientTimezoneOffsetMin} (positive means west of UTC, e.g. 360 = UTC-6)`,
-    `RISK_RULES: max_risk_per_trade=$${catalogs.maxRiskPerTradeUsd.toFixed(0)} | cool_off_active=${catalogs.coolOffActive}${catalogs.coolOffReason ? ` (${catalogs.coolOffReason})` : ""}`,
+    `TODAY=${catalogs.today} | NOW_UTC=${roundedUtc} | TZ_OFFSET_MIN=${params.clientTimezoneOffsetMin} (positive=west of UTC)`,
   ];
 
-  const planned = catalogs.trades.filter((t) => t.status === "PLANNED");
-  const open = catalogs.trades.filter((t) => t.status === "OPEN");
-  const recentHistory = catalogs.trades.filter(
-    (t) => t.status === "CLOSED" || t.status === "DISCARDED"
-  );
+  if (params.aiSpendSummaryLine) {
+    lines.push(params.aiSpendSummaryLine);
+  }
 
-  lines.push(
-    planned.length > 0
-      ? `SAVED_TICKETS (PLANNED):\n${planned
-          .map(
-            (t) =>
-              `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.strategyType}, ${t.horizon}) · LimitMid $${t.entryLimitMid.toFixed(2)} · Stop ${t.invalidationUnderlyingPrice ? `$${t.invalidationUnderlyingPrice.toFixed(2)}` : "pending"} · ${t.dteAtDecision} DTE${t.expirationDate ? ` (${t.expirationDate})` : ""}${t.thesisNotes ? ` · "${t.thesisNotes}"` : ""}`
-          )
-          .join("\n")}`
-      : "SAVED_TICKETS (PLANNED): none"
-  );
-
-  lines.push(
-    open.length > 0
-      ? `OPEN_TRADES:\n${open
-          .map(
-            (t) =>
-              `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.strategyType}, ${t.horizon}) · ${t.contractsOpened} cts @ $${(t.entryFillPrice ?? t.entryLimitMid).toFixed(2)} · Stop ${t.invalidationUnderlyingPrice ? `$${t.invalidationUnderlyingPrice.toFixed(2)}` : "—"} · PT40/50 $${t.partialTargetPrice40?.toFixed(2) ?? "—"}/$${t.partialTargetPrice50?.toFixed(2) ?? "—"} · PartialTaken=${t.partialTaken} · LastCheck=${t.lastCheckedOptionPrice !== null ? `$${t.lastCheckedOptionPrice.toFixed(2)}` : "none"} · ${t.dteAtDecision} DTE`
-          )
-          .join("\n")}`
-      : "OPEN_TRADES: none"
-  );
-
-  if (recentHistory.length > 0) {
+  if (includeTrading) {
     lines.push(
-      `RECENT_CLOSED_OR_DISCARDED:\n${recentHistory
-        .slice(0, 6)
-        .map(
-          (t) =>
-            `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.status})${t.realizedPnlUsd !== null ? ` PnL $${t.realizedPnlUsd.toFixed(2)}` : ""}`
-        )
+      `RISK_RULES: max_risk=$${catalogs.maxRiskPerTradeUsd.toFixed(0)} | cool_off=${catalogs.coolOffActive}${catalogs.coolOffReason ? ` (${catalogs.coolOffReason})` : ""}`
+    );
+    if (params.tradingExposureLine) {
+      lines.push(params.tradingExposureLine);
+    }
+
+    const planned = catalogs.trades.filter((t) => t.status === "PLANNED");
+    const open = catalogs.trades.filter((t) => t.status === "OPEN");
+    const recentHistory = catalogs.trades.filter(
+      (t) => t.status === "CLOSED" || t.status === "DISCARDED"
+    );
+
+    lines.push(
+      planned.length > 0
+        ? `SAVED_TICKETS (PLANNED):\n${planned
+            .slice(0, compact ? 6 : 15)
+            .map(
+              (t) =>
+                `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.horizon}) mid=$${t.entryLimitMid.toFixed(2)} stop=${t.invalidationUnderlyingPrice ? `$${t.invalidationUnderlyingPrice.toFixed(2)}` : "pending"} ${t.dteAtDecision}DTE${t.expirationDate ? ` exp=${t.expirationDate}` : ""}`
+            )
+            .join("\n")}`
+        : "SAVED_TICKETS (PLANNED): none"
+    );
+
+    lines.push(
+      open.length > 0
+        ? `OPEN_TRADES:\n${open
+            .slice(0, compact ? 8 : 20)
+            .map(
+              (t) =>
+                `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.horizon}) ${t.contractsOpened}ct @$${(t.entryFillPrice ?? t.entryLimitMid).toFixed(2)} stop=${t.invalidationUnderlyingPrice ? `$${t.invalidationUnderlyingPrice.toFixed(2)}` : "—"} PT=${t.partialTargetPrice40?.toFixed(2) ?? "—"}/${t.partialTargetPrice50?.toFixed(2) ?? "—"} partial=${t.partialTaken} last=${t.lastCheckedOptionPrice !== null ? `$${t.lastCheckedOptionPrice.toFixed(2)}` : "—"} ${t.dteAtDecision}DTE`
+            )
+            .join("\n")}`
+        : "OPEN_TRADES: none"
+    );
+
+    if (recentHistory.length > 0 && !compact) {
+      lines.push(
+        `RECENT_CLOSED_OR_DISCARDED:\n${recentHistory
+          .slice(0, 5)
+          .map(
+            (t) =>
+              `- [${t.id.slice(0, 8)}] ${t.symbol} ${t.strikeLabel} (${t.status})${t.realizedPnlUsd !== null ? ` PnL=$${t.realizedPnlUsd.toFixed(2)}` : ""}`
+          )
+          .join("\n")}`
+      );
+    }
+
+    lines.push(
+      catalogs.alerts.length > 0
+        ? `ACTIVE_REMINDERS_AND_ALERTS:\n${catalogs.alerts
+            .slice(0, compact ? 8 : 18)
+            .map(
+              (a) =>
+                `- [${a.id.slice(0, 8)}|${a.alertType}|${a.status}] @${a.scheduledFor.slice(0, 16)} ${a.title}`
+            )
+            .join("\n")}`
+        : "ACTIVE_REMINDERS_AND_ALERTS: none"
+    );
+
+    if (params.recentCheckinsLines.length > 0 && !compact) {
+      lines.push(
+        `RECENT_PROFITABILITY_CHECKINS:\n${params.recentCheckinsLines.slice(0, 5).join("\n")}`
+      );
+    }
+  }
+
+  if (includeRoutines && catalogs.routineItems.length > 0) {
+    lines.push(
+      `TODAY_ROUTINES:\n${catalogs.routineItems
+        .map((r) => `- ${r.key} ("${r.label}", ${r.block}): ${r.todayStatus}`)
         .join("\n")}`
     );
   }
 
-  lines.push(
-    catalogs.alerts.length > 0
-      ? `ACTIVE_REMINDERS_AND_ALERTS:\n${catalogs.alerts
-          .slice(0, 20)
-          .map((a) => `- [${a.alertType}|${a.status}] @ ${a.scheduledFor} · ${a.title}`)
+  if (includeActivity) {
+    if (params.weeklyGoalLine) {
+      lines.push(`WEEKLY_WORK_GOAL: ${params.weeklyGoalLine}`);
+    }
+    if (params.recentWorkLines.length > 0) {
+      lines.push(
+        `RECENT_WORK_SESSIONS_7D:\n${params.recentWorkLines
+          .slice(0, compact ? 4 : 8)
           .join("\n")}`
-      : "ACTIVE_REMINDERS_AND_ALERTS: none"
-  );
-
-  if (params.recentCheckinsLines.length > 0) {
-    lines.push(`RECENT_PROFITABILITY_CHECKINS:\n${params.recentCheckinsLines.join("\n")}`);
+      );
+    }
+    if (params.recentExerciseLines.length > 0) {
+      lines.push(
+        `RECENT_EXERCISE_7D:\n${params.recentExerciseLines
+          .slice(0, compact ? 4 : 8)
+          .join("\n")}`
+      );
+    }
   }
 
-  lines.push(
-    `TODAY_ROUTINES_AND_PILLARS:\n${catalogs.routineItems
-      .map((r) => `- ${r.key} ("${r.label}", block=${r.block}): ${r.todayStatus}`)
-      .join("\n")}`
-  );
-
-  if (params.recentExerciseLines.length > 0) {
-    lines.push(`RECENT_EXERCISE_7D:\n${params.recentExerciseLines.join("\n")}`);
-  }
-  if (params.weeklyGoalLine) {
-    lines.push(`WEEKLY_WORK_GOAL: ${params.weeklyGoalLine}`);
-  }
-  if (params.recentWorkLines.length > 0) {
-    lines.push(`RECENT_WORK_SESSIONS_7D:\n${params.recentWorkLines.join("\n")}`);
-  }
-  if (params.recentJournalLines.length > 0) {
-    lines.push(`RECENT_JOURNAL:\n${params.recentJournalLines.join("\n")}`);
-  }
-  if (params.activeBookTitles.length > 0) {
-    lines.push(`ACTIVE_BOOKS: ${params.activeBookTitles.join(" | ")}`);
+  if (includeReflection) {
+    if (params.recentJournalLines.length > 0) {
+      lines.push(`RECENT_JOURNAL:\n${params.recentJournalLines.join("\n")}`);
+    }
+    if (params.recentPanicLines && params.recentPanicLines.length > 0) {
+      lines.push(`RECENT_PANIC_EPISODES:\n${params.recentPanicLines.join("\n")}`);
+    }
+    if (params.activeBookTitles.length > 0) {
+      lines.push(`ACTIVE_BOOKS: ${params.activeBookTitles.join(" | ")}`);
+    }
   }
 
   return lines;

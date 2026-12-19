@@ -11,6 +11,7 @@ export interface AgentModalHostProps {
   onClose: () => void;
   title?: string;
   subtitle?: string;
+  headerActions?: ReactNode;
   children: (state: { isOpen: boolean }) => ReactNode;
 }
 
@@ -27,6 +28,7 @@ export function AgentModalHost({
   onClose,
   title = "Asistente Bosque",
   subtitle = "Tickets IBKR, recordatorios y actividades",
+  headerActions,
   children,
 }: AgentModalHostProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -315,14 +317,17 @@ export function AgentModalHost({
               <p className="text-[11px] text-subtle truncate">{subtitle}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closeImmediately}
-            aria-label="Cerrar asistente"
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:text-ink"
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {headerActions}
+            <button
+              type="button"
+              onClick={closeImmediately}
+              aria-label="Cerrar asistente"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:text-ink"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 

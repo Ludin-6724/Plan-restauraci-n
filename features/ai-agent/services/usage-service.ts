@@ -2,9 +2,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getGeminiModel, isGeminiConfigured } from "@/lib/gemini/client";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import {
+  AI_FEATURE_SOURCE_LABELS,
   computeCreditBudgetSummary,
   estimateCacheSavingsUsd,
+  formatUsd,
   roundUsd6,
+  type AiFeatureSource,
   type CreditBudgetSummary,
 } from "../utils/usage-pricing";
 
@@ -50,6 +53,26 @@ export interface AiUsageDashboardData {
     totalTokens: number;
     costUsd: number;
   }>;
+  byFeature: Array<{
+    source: string;
+    label: string;
+    requests: number;
+    totalTokens: number;
+    costUsd: number;
+  }>;
+}
+
+export interface CompactAiSpendSummary {
+  todayRequests: number;
+  todayCostUsd: number;
+  last30dRequests: number;
+  last30dCostUsd: number;
+  cacheHitPct: number;
+  budgetUsd: number | null;
+  remainingUsd: number | null;
+  localCurrencyCode: string;
+  usdToLocalRate: number;
+  promptLine: string;
 }
 
 /**
@@ -58,6 +81,7 @@ export interface AiUsageDashboardData {
 export async function logAiUsageSafely(params: {
   userId: string;
   status: "ok" | "error" | "timeout" | "parse_error";
+  featureSource?: AiFeatureSource;
   conversationAction?: string | null;
   operationsCount?: number;
   usage?: Partial<AiRequestUsageMeta>;
@@ -67,6 +91,7 @@ export async function logAiUsageSafely(params: {
     const admin = createAdminClient();
     await admin.from("ai_usage_logs").insert({
       user_id: params.userId,
+      feature_source: params.featureSource ?? "colibri_chat",
       model: params.usage?.model || getGeminiModel(),
       used_fallback: Boolean(params.usage?.usedFallback),
       status: params.status,
@@ -104,7 +129,7 @@ export async function getAiUsageDashboardData(
     admin
       .from("ai_usage_logs")
       .select(
-        "model, prompt_tokens, cached_tokens, candidates_tokens, thoughts_tokens, total_tokens, estimated_cost_usd, latency_ms, created_at"
+        "feature_source, model, prompt_tokens, cached_tokens, candidates_tokens, thoughts_tokens, total_tokens, estimated_cost_usd, latency_ms, created_at"
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
@@ -158,6 +183,10 @@ export async function getAiUsageDashboardData(
     string,
     { label: string; requests: number; totalTokens: number; costUsd: number }
   >();
+  const featureMap = new Map<
+    string,
+    { source: string; label: string; requests: number; totalTokens: number; costUsd: number }
+  >();
 
   for (const row of logsRes.data ?? []) {
     const createdIso = String(row.created_at);
@@ -169,6 +198,9 @@ export async function getAiUsageDashboardData(
     const cached = Number(row.cached_tokens ?? 0);
     const latency = Number(row.latency_ms ?? 0);
     const model = String(row.model || "unknown");
+    const rawSource = String(row.feature_source || "colibri_chat");
+    const featureLabel =
+      AI_FEATURE_SOURCE_LABELS[rawSource as AiFeatureSource] ?? rawSource;
 
     allTimeRequests += 1;
     allTimeCostUsd += cost;
@@ -209,6 +241,18 @@ export async function getAiUsageDashboardData(
       mEntry.totalTokens += total;
       mEntry.costUsd = roundUsd6(mEntry.costUsd + cost);
       modelMap.set(model, mEntry);
+
+      const fEntry = featureMap.get(rawSource) ?? {
+        source: rawSource,
+        label: featureLabel,
+        requests: 0,
+        totalTokens: 0,
+        costUsd: 0,
+      };
+      fEntry.requests += 1;
+      fEntry.totalTokens += total;
+      fEntry.costUsd = roundUsd6(fEntry.costUsd + cost);
+      featureMap.set(rawSource, fEntry);
     }
 
     const dEntry = dailyMap.get(dayKey);
@@ -259,7 +303,46 @@ export async function getAiUsageDashboardData(
       costUsd: roundUsd6(allTimeCostUsd),
     },
     dailySeries: [...dailyMap.values()],
-    byModel: [...modelMap.values()].sort((a, b) => b.requests - a.requests),
+    byModel: [...modelMap.values()].sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests),
+    byFeature: [...featureMap.values()].sort(
+      (a, b) => b.costUsd - a.costUsd || b.requests - a.requests
+    ),
+  };
+}
+
+/**
+ * Compact 1-line summary for conversational hydration when the user asks
+ * Colibrí how much they have spent on AI credits/tokens.
+ */
+export async function getCompactAiSpendSummary(
+  userId: string
+): Promise<CompactAiSpendSummary> {
+  const data = await getAiUsageDashboardData(userId);
+  const featureParts = data.byFeature
+    .map((f) => `${f.label}=${formatUsd(f.costUsd)} (${f.requests} req)`)
+    .join("; ");
+  const budgetPart =
+    data.budget.budgetUsd !== null && data.budget.remainingUsd !== null
+      ? `budget=${formatUsd(data.budget.budgetUsd, 2)}, remaining=${formatUsd(data.budget.remainingUsd, 2)} (since ${data.budgetStartDate})`
+      : "budget=unconfigured";
+  const localPart =
+    data.localCurrencyCode !== "USD" && data.usdToLocalRate !== 1
+      ? ` | local_30d=${data.localCurrencyCode} ${data.last30d.costLocal.toFixed(2)}`
+      : "";
+
+  const promptLine = `AI_SPEND_SUMMARY: today=${formatUsd(data.today.costUsd)} (${data.today.requests} req, ${data.today.totalTokens} tok) | 30d=${formatUsd(data.last30d.costUsd)} (${data.last30d.requests} req, ${data.last30d.totalTokens} tok, cache=${data.last30d.cacheHitPct}%)${localPart} | all_time=${formatUsd(data.allTime.costUsd)} (${data.allTime.requests} req) | ${budgetPart}${featureParts ? ` | by_feature: ${featureParts}` : ""}`;
+
+  return {
+    todayRequests: data.today.requests,
+    todayCostUsd: data.today.costUsd,
+    last30dRequests: data.last30d.requests,
+    last30dCostUsd: data.last30d.costUsd,
+    cacheHitPct: data.last30d.cacheHitPct,
+    budgetUsd: data.budget.budgetUsd,
+    remainingUsd: data.budget.remainingUsd,
+    localCurrencyCode: data.localCurrencyCode,
+    usdToLocalRate: data.usdToLocalRate,
+    promptLine,
   };
 }
 

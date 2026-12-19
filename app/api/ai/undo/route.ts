@@ -21,6 +21,13 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     alertId: z.string().uuid(),
   }),
   z.object({
+    kind: z.literal("TRADE_REMINDER_RESTORE"),
+    alertId: z.string().uuid(),
+    previousStatus: z.string().min(1),
+    previousScheduledFor: z.string().min(1),
+    previousTitle: z.string().optional(),
+  }),
+  z.object({
     kind: z.literal("TRADE_CREATED"),
     tradeId: z.string().uuid(),
     analysisId: z.string().uuid(),
@@ -83,6 +90,18 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
         weekly_notes: z.string(),
       })
       .nullable(),
+  }),
+  z.object({
+    kind: z.literal("PANIC_EPISODE"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("BOOK_NOTE"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("READING_LOG"),
+    recordId: z.string().uuid(),
   }),
 ]);
 

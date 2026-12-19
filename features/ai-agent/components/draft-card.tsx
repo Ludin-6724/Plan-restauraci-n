@@ -35,6 +35,14 @@ function computeIsoHoursAhead(hoursAhead: number): string {
   return new Date(Date.now() + hoursAhead * 60 * 60 * 1000).toISOString();
 }
 
+function isoToLocalDatetimeInput(iso?: string | null): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 export function DraftCard({
   draft,
   isActive,
@@ -167,6 +175,63 @@ export function DraftCard({
         </div>
       )}
 
+      {op.operation_type === "TRADE_HEALTH_CHECK" && op.trade_health_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
+              Precio actual opción ($) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={op.trade_health_data.current_option_price ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  trade_health_data: {
+                    ...op.trade_health_data!,
+                    current_option_price:
+                      parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 5.10"
+              className="input-field !py-1.5 text-xs tabular-nums"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+              Precio acción (opcional)
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={op.trade_health_data.current_underlying_price ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  trade_health_data: {
+                    ...op.trade_health_data!,
+                    current_underlying_price:
+                      parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 262.40"
+              className="input-field !py-1.5 text-xs tabular-nums"
+            />
+          </label>
+        </div>
+      )}
+
       {/* Zero-Token Inline Quick-Edit Chips */}
       {op.operation_type === "ROUTINE_LOG" &&
         op.routine_data?.sub_action !== "ADD_CUSTOM_HABIT" && (
@@ -199,28 +264,69 @@ export function DraftCard({
           </div>
         )}
 
-      {op.operation_type === "TRADE_REMINDER" && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { label: "En 1h", hours: 1 },
-            { label: "En 3h", hours: 3 },
-            { label: "En 24h", hours: 24 },
-          ].map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => handleApplyReminderPreset(preset.hours)}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-[10px] font-medium text-ink hover:border-primary"
-            >
-              <Clock size={10} />
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {op.operation_type === "TRADE_REMINDER" &&
+        op.trade_reminder_data &&
+        op.trade_reminder_data.sub_action !== "CANCEL" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { label: "En 1h", hours: 1 },
+                { label: "En 3h", hours: 3 },
+                { label: "En 24h", hours: 24 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handleApplyReminderPreset(preset.hours)}
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-[10px] font-medium text-ink hover:border-primary"
+                >
+                  <Clock size={10} />
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="datetime-local"
+              aria-label="Fecha y hora del recordatorio"
+              value={isoToLocalDatetimeInput(op.trade_reminder_data.scheduled_for_iso)}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const dt = new Date(e.target.value);
+                if (Number.isNaN(dt.getTime())) return;
+                onPatchDraft({
+                  ...op,
+                  trade_reminder_data: {
+                    ...op.trade_reminder_data!,
+                    scheduled_for_iso: dt.toISOString(),
+                  },
+                });
+              }}
+              className="input-field !py-1.5 text-xs font-mono tabular-nums"
+            />
+          </div>
+        )}
 
       {op.operation_type === "EXERCISE_LOG" && op.exercise_data && (
         <div className="flex flex-wrap items-center gap-1.5">
+          {[15, 30, 45, 60].map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              onClick={() =>
+                onPatchDraft({
+                  ...op,
+                  exercise_data: { ...op.exercise_data!, minutes: mins },
+                })
+              }
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
+                op.exercise_data?.minutes === mins
+                  ? "border-primary bg-primary text-white"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              {mins}m
+            </button>
+          ))}
           <button
             type="button"
             onClick={() =>
@@ -261,6 +367,69 @@ export function DraftCard({
           >
             Solo caminata
           </button>
+        </div>
+      )}
+
+      {op.operation_type === "WORK_SESSION" &&
+        op.work_session_data &&
+        op.work_session_data.sub_action !== "SET_WEEKLY_GOAL" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[25, 45, 60, 90, 120].map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() =>
+                  onPatchDraft({
+                    ...op,
+                    work_session_data: { ...op.work_session_data!, minutes: mins },
+                  })
+                }
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
+                  op.work_session_data?.minutes === mins
+                    ? "border-primary bg-primary text-white"
+                    : "border-line bg-surface-soft text-muted hover:text-ink"
+                }`}
+              >
+                {mins}m
+              </button>
+            ))}
+          </div>
+        )}
+
+      {op.operation_type === "PANIC_LOG" && op.panic_log_data && (
+        <div className="space-y-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+            Intensidad inicial (1–10)
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
+              const active = op.panic_log_data?.intensity_before === lvl;
+              return (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() =>
+                    onPatchDraft({
+                      ...op,
+                      panic_log_data: {
+                        ...op.panic_log_data!,
+                        intensity_before: lvl,
+                      },
+                    })
+                  }
+                  className={`h-7 w-7 rounded-lg border text-[11px] font-mono font-semibold tabular-nums transition ${
+                    active
+                      ? lvl >= 7
+                        ? "border-rose-500 bg-rose-600 text-white"
+                        : "border-primary bg-primary text-white"
+                      : "border-line bg-surface-soft text-muted hover:text-ink"
+                  }`}
+                >
+                  {lvl}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

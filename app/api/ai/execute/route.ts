@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -6,6 +6,8 @@ import { DisciplineGateError } from "@/features/options-trading/services/trading
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
 import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrator";
 import { executeBosqueOperation } from "@/features/ai-agent/services/operation-executor";
+import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { scopeForSingleOperation } from "@/features/ai-agent/utils/context-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,6 +54,7 @@ export async function POST(request: Request) {
       today,
       nowIso: now.toISOString(),
       clientTimezoneOffsetMin: parsed.data.clientTimezoneOffsetMin,
+      scope: scopeForSingleOperation(parsed.data.operation.operation_type),
     });
 
     const receipt = await executeBosqueOperation({
@@ -59,6 +62,22 @@ export async function POST(request: Request) {
       operation: parsed.data.operation,
       catalogs: hydrated.catalogs,
     });
+
+    if (receipt.advisorUsage) {
+      const uid = user.id;
+      const advMeta = receipt.advisorUsage;
+      after(async () => {
+        await logAiUsageSafely({
+          userId: uid,
+          status: "ok",
+          featureSource: "options_health_advisor",
+          conversationAction: "AGENT_TRADE_HEALTH_ADVISOR",
+          operationsCount: 1,
+          usage: advMeta,
+          hasImage: false,
+        });
+      });
+    }
 
     outcome = "success";
     metric("ai_agent.execute.completed", 1, {

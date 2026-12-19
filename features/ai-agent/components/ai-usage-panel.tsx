@@ -146,7 +146,7 @@ export function AiUsagePanel() {
             )}
           </div>
           <p className="text-xs text-subtle">
-            Tokens exactos reportados por Gemini, ahorro por Prompt Caching y control de créditos (visible solo para operadores).
+            Tokens exactos reportados por Gemini, desglose por función (Colibrí y Trading OCR), caché y control de créditos.
           </p>
         </div>
 
@@ -289,6 +289,28 @@ export function AiUsagePanel() {
           })}
         </div>
       </div>
+
+      {/* Breakdown by Feature */}
+      {data.byFeature && data.byFeature.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface-soft/35 p-3 space-y-1.5">
+          <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink">
+            <Sparkles size={12} className="text-primary-bright" />
+            Por función (30 días)
+          </p>
+          {data.byFeature.map((row) => (
+            <div
+              key={row.source}
+              className="flex items-center justify-between gap-2 text-[11px] font-mono"
+            >
+              <span className="text-ink truncate">{row.label}</span>
+              <span className="text-muted shrink-0 tabular-nums">
+                {row.requests} req · {formatCompactTokens(row.totalTokens)} tok ·{" "}
+                <strong className="text-ink">{formatUsd(row.costUsd)}</strong>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Breakdown by Model */}
       {data.byModel.length > 0 && (

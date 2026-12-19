@@ -1,3 +1,19 @@
+export const AI_FEATURE_SOURCES = [
+  "colibri_chat",
+  "options_chain_ocr",
+  "options_fill_ocr",
+  "options_health_advisor",
+] as const;
+
+export type AiFeatureSource = (typeof AI_FEATURE_SOURCES)[number];
+
+export const AI_FEATURE_SOURCE_LABELS: Record<AiFeatureSource, string> = {
+  colibri_chat: "Colibrí (chat / voz / capturas)",
+  options_chain_ocr: "OCR Cadena de opciones",
+  options_fill_ocr: "OCR Compras / cotizaciones",
+  options_health_advisor: "Asesor rentabilidad trade",
+};
+
 export interface GeminiTokenUsage {
   promptTokens: number;
   cachedTokens: number;
@@ -25,6 +41,14 @@ const MODEL_TARIFFS: Array<{ match: string; tariff: GeminiModelTariff }> = [
     tariff: { inputPer1MUsd: 0.25, cachedInputPer1MUsd: 0.025, outputPer1MUsd: 1.5 },
   },
   {
+    match: "gemini-3-flash",
+    tariff: { inputPer1MUsd: 0.5, cachedInputPer1MUsd: 0.05, outputPer1MUsd: 3.0 },
+  },
+  {
+    match: "gemini-3.1-pro",
+    tariff: { inputPer1MUsd: 2.0, cachedInputPer1MUsd: 0.2, outputPer1MUsd: 12.0 },
+  },
+  {
     match: "gemini-2.5-flash-lite",
     tariff: { inputPer1MUsd: 0.1, cachedInputPer1MUsd: 0.03, outputPer1MUsd: 0.4 },
   },
@@ -36,6 +60,14 @@ const MODEL_TARIFFS: Array<{ match: string; tariff: GeminiModelTariff }> = [
     match: "gemini-2.0-flash-lite",
     tariff: { inputPer1MUsd: 0.075, cachedInputPer1MUsd: 0.01875, outputPer1MUsd: 0.3 },
   },
+  {
+    match: "gemini-helium",
+    tariff: { inputPer1MUsd: 0.5, cachedInputPer1MUsd: 0.05, outputPer1MUsd: 3.0 },
+  },
+  {
+    match: "gemini-4-neon",
+    tariff: { inputPer1MUsd: 1.25, cachedInputPer1MUsd: 0.125, outputPer1MUsd: 10.0 },
+  },
 ];
 
 const DEFAULT_TARIFF: GeminiModelTariff = {
@@ -45,7 +77,7 @@ const DEFAULT_TARIFF: GeminiModelTariff = {
 };
 
 export function getGeminiModelTariff(model: string): GeminiModelTariff {
-  const normalized = model.trim().toLowerCase();
+  const normalized = model.trim().toLowerCase().replace(/^google\//, "");
   for (const entry of MODEL_TARIFFS) {
     if (normalized.includes(entry.match)) {
       return entry.tariff;
@@ -78,6 +110,55 @@ export function normalizeGeminiTokenUsage(raw?: {
   const computedTotal = promptTokens + candidatesTokens + thoughtsTokens;
   const totalTokens = Math.max(
     clampNonNegativeInt(raw?.totalTokenCount),
+    computedTotal
+  );
+
+  return {
+    promptTokens,
+    cachedTokens,
+    candidatesTokens,
+    thoughtsTokens,
+    totalTokens,
+  };
+}
+
+/**
+ * Normalizes Vercel AI SDK (`generateText`) `result.usage` payloads into our
+ * unified `GeminiTokenUsage` shape across v5/v6 SDK field naming.
+ */
+export function normalizeAiSdkTokenUsage(raw?: {
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  totalTokens?: number | null;
+  cachedInputTokens?: number | null;
+  reasoningTokens?: number | null;
+  inputTokenDetails?: { cacheReadTokens?: number | null } | null;
+  outputTokenDetails?: {
+    textTokens?: number | null;
+    reasoningTokens?: number | null;
+  } | null;
+}): GeminiTokenUsage {
+  const promptTokens = clampNonNegativeInt(raw?.inputTokens);
+  const cachedTokens = Math.min(
+    promptTokens,
+    clampNonNegativeInt(
+      raw?.inputTokenDetails?.cacheReadTokens ?? raw?.cachedInputTokens
+    )
+  );
+  const thoughtsTokens = clampNonNegativeInt(
+    raw?.outputTokenDetails?.reasoningTokens ?? raw?.reasoningTokens
+  );
+  const rawOutput = clampNonNegativeInt(raw?.outputTokens);
+  const explicitTextOutput = clampNonNegativeInt(
+    raw?.outputTokenDetails?.textTokens
+  );
+  const candidatesTokens =
+    explicitTextOutput > 0
+      ? explicitTextOutput
+      : Math.max(0, rawOutput - thoughtsTokens);
+  const computedTotal = promptTokens + candidatesTokens + thoughtsTokens;
+  const totalTokens = Math.max(
+    clampNonNegativeInt(raw?.totalTokens),
     computedTotal
   );
 
@@ -197,4 +278,21 @@ export function formatUsd(amountUsd: number, maxDecimals = 4): string {
   const abs = Math.abs(amountUsd);
   const decimals = abs >= 1 ? 2 : abs >= 0.01 ? 3 : maxDecimals;
   return `$${amountUsd.toFixed(decimals)}`;
+}
+
+export function formatLocalCurrency(
+  amountUsd: number,
+  rate: number,
+  currencyCode: string
+): string {
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+  const code = currencyCode.trim().toUpperCase() || "USD";
+  if (code === "USD" || safeRate === 1) {
+    return formatUsd(amountUsd);
+  }
+  const local = amountUsd * safeRate;
+  const decimals = Math.abs(local) >= 1 ? 2 : 3;
+  if (code === "GTQ" || code === "Q") return `Q${local.toFixed(decimals)}`;
+  if (code === "MXN") return `MX$${local.toFixed(decimals)}`;
+  return `${code} ${local.toFixed(decimals)}`;
 }

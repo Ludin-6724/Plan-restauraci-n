@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Loader2, Upload, X } from "lucide-react";
+import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import type { TradeDirection, TradeHorizon } from "../types";
 import type { SecondCapturePrompt } from "../engine/ibkr-ticket";
 import { ConceptTooltip } from "./ConceptTooltip";
@@ -54,11 +55,15 @@ export function CaptureDropzone({
       return;
     }
     setLocalError(null);
-    setFile(candidate);
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(candidate);
-    });
+    void compressImageForVision(candidate, { maxDimension: 1600, quality: 0.86 }).then(
+      (compressed) => {
+        setFile(compressed.file);
+        setPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return URL.createObjectURL(compressed.file);
+        });
+      }
+    );
   }, []);
 
   // Revoke object URL on unmount

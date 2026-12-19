@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { ThinkingLevel } from "@google/genai";
+import { resolveContextScope, scopeForSingleOperation } from "../context-scope";
+import {
+  buildThinkingConfigForModel,
+  stripNullDeep,
+} from "../../services/agent-router";
+
+describe("resolveContextScope", () => {
+  it("hydrates only routines on a focused routine command", () => {
+    const scope = resolveContextScope({ message: "Marca hecho agua y luz" });
+    expect(scope.routines).toBe(true);
+    expect(scope.trading).toBe(false);
+    expect(scope.activity).toBe(false);
+    expect(scope.reflection).toBe(false);
+    expect(scope.spend).toBe(false);
+  });
+
+  it("hydrates only activity on a focused software session command", () => {
+    const scope = resolveContextScope({
+      message: "Registra 60 min de software avanzando mi proyecto",
+    });
+    expect(scope.activity).toBe(true);
+    expect(scope.trading).toBe(false);
+    expect(scope.routines).toBe(false);
+    expect(scope.reflection).toBe(false);
+  });
+
+  it("hydrates spend (and trading exposure) when asking how much was spent", () => {
+    const scope = resolveContextScope({
+      message: "¿Cuánto llevo gastado en IA este mes?",
+    });
+    expect(scope.spend).toBe(true);
+    expect(scope.routines).toBe(false);
+    expect(scope.activity).toBe(false);
+    expect(scope.reflection).toBe(false);
+  });
+
+  it("uses compact multi-domain overview on broad daily summary questions", () => {
+    const scope = resolveContextScope({ message: "¿Cómo voy hoy?" });
+    expect(scope.compactOverview).toBe(true);
+    expect(scope.trading).toBe(true);
+    expect(scope.routines).toBe(true);
+    expect(scope.activity).toBe(true);
+    expect(scope.reflection).toBe(true);
+  });
+
+  it("forces trading slice when an image screenshot is attached", () => {
+    const scope = resolveContextScope({
+      message: "Lee esta captura",
+      hasImage: true,
+    });
+    expect(scope.trading).toBe(true);
+    expect(scope.routines).toBe(false);
+  });
+
+  it("forces domain slice matching any open draft in the queue", () => {
+    const scope = resolveContextScope({
+      message: "nivel 7",
+      draftQueueTypes: ["PANIC_LOG"],
+    });
+    expect(scope.reflection).toBe(true);
+    expect(scope.trading).toBe(false);
+  });
+
+  it("scopes single-operation execution hydration minimally", () => {
+    const tradingScope = scopeForSingleOperation("TRADE_CREATE");
+    expect(tradingScope.trading).toBe(true);
+    expect(tradingScope.routines).toBe(false);
+    expect(tradingScope.reflection).toBe(false);
+
+    const bookScope = scopeForSingleOperation("BOOK_NOTE");
+    expect(bookScope.reflection).toBe(true);
+    expect(bookScope.trading).toBe(false);
+  });
+});
+
+describe("agent-router token & thinking helpers", () => {
+  it("strips null sibling slots and empty arrays deeply from open drafts", () => {
+    const cleaned = stripNullDeep({
+      operation_type: "WORK_SESSION",
+      missing_fields: [],
+      warnings: [],
+      trade_create_data: null,
+      trade_health_data: null,
+      work_session_data: {
+        sub_action: "LOG_SESSION",
+        minutes: 60,
+        deliverable: "Auth",
+        notes: null,
+      },
+    });
+
+    expect(cleaned).toEqual({
+      operation_type: "WORK_SESSION",
+      work_session_data: {
+        sub_action: "LOG_SESSION",
+        minutes: 60,
+        deliverable: "Auth",
+      },
+    });
+  });
+
+  it("selects model-safe ThinkingConfig without mixing thinkingBudget and thinkingLevel", () => {
+    expect(buildThinkingConfigForModel("gemini-3.5-flash-lite")).toEqual({
+      thinkingLevel: ThinkingLevel.MINIMAL,
+    });
+    expect(buildThinkingConfigForModel("gemini-4-neon")).toEqual({
+      thinkingLevel: ThinkingLevel.MINIMAL,
+    });
+    expect(buildThinkingConfigForModel("gemini-2.5-flash-lite")).toEqual({
+      thinkingBudget: 0,
+    });
+    expect(buildThinkingConfigForModel("gemini-2.0-flash-lite")).toBeUndefined();
+  });
+});

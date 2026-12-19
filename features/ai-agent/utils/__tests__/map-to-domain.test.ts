@@ -12,7 +12,23 @@ const CATALOGS: AgentContextCatalogs = {
   coolOffActive: false,
   coolOffReason: "",
   maxRiskPerTradeUsd: 300,
-  alerts: [],
+  alerts: [
+    {
+      id: "44444444-4444-4444-8444-444444444444",
+      tradeId: "11111111-1111-4111-8111-111111111111",
+      alertType: "CUSTOM_REMINDER",
+      status: "PENDING",
+      scheduledFor: "2026-12-19T14:40:00.000Z",
+      title: "Revisar AAPL apertura NY",
+    },
+  ],
+  books: [
+    {
+      id: "55555555-5555-4555-8555-555555555555",
+      title: "Hábitos Atómicos",
+      author: "James Clear",
+    },
+  ],
   trades: [
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -246,5 +262,71 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(draftReady.isReadyToConfirm).toBe(true);
     expect(draftReady.missingFields).toHaveLength(0);
     expect(draftReady.title).toBe("Abrir AAPL $335C");
+  });
+
+  it("maps TRADE_REMINDER CANCEL and RESCHEDULE against hydrated pending alerts", () => {
+    const cancelOp = bosqueOperationSchema.parse({
+      operation_type: "TRADE_REMINDER",
+      confidence: "HIGH",
+      human_summary: "Cancelar recordatorio de AAPL",
+      date: "2026-12-18",
+      trade_reminder_data: {
+        sub_action: "CANCEL",
+        trade_ref: "AAPL",
+      },
+    });
+    const cancelDraft = buildBosqueActionDraft(cancelOp, CATALOGS);
+    expect(cancelDraft.isReadyToConfirm).toBe(true);
+    expect(cancelDraft.resolvedAlert?.id).toBe("44444444-4444-4444-8444-444444444444");
+
+    const rescheduleMissingDate = bosqueOperationSchema.parse({
+      operation_type: "TRADE_REMINDER",
+      confidence: "HIGH",
+      human_summary: "Mover recordatorio de AAPL",
+      date: "2026-12-18",
+      trade_reminder_data: {
+        sub_action: "RESCHEDULE",
+        trade_ref: "AAPL",
+        scheduled_for_iso: null,
+      },
+    });
+    const resDraft = buildBosqueActionDraft(rescheduleMissingDate, CATALOGS);
+    expect(resDraft.isReadyToConfirm).toBe(false);
+    expect(resDraft.missingFields).toContain("scheduled_for_iso");
+  });
+
+  it("maps PANIC_LOG with high-intensity warning and BOOK_NOTE book resolution", () => {
+    const panicOp = bosqueOperationSchema.parse({
+      operation_type: "PANIC_LOG",
+      confidence: "HIGH",
+      human_summary: "Registrar episodio ansiedad nivel 8",
+      date: "2026-12-18",
+      panic_log_data: {
+        intensity_before: 8,
+        intensity_after: 4,
+        trigger: "estrés laboral",
+        helped: "respiración 4-7-8",
+      },
+    });
+    const panicDraft = buildBosqueActionDraft(panicOp, CATALOGS);
+    expect(panicDraft.isReadyToConfirm).toBe(true);
+    expect(panicDraft.manualHref).toBe("/panico");
+    expect(panicDraft.warnings.some((w) => w.includes("/panico"))).toBe(true);
+
+    const bookOp = bosqueOperationSchema.parse({
+      operation_type: "BOOK_NOTE",
+      confidence: "HIGH",
+      human_summary: "Anotar idea en Hábitos Atómicos",
+      date: "2026-12-18",
+      book_note_data: {
+        sub_action: "ADD_NOTE",
+        book_ref: "habitos atomicos",
+        content: "Los sistemas vencen a las metas aisladas.",
+      },
+    });
+    const bookDraft = buildBosqueActionDraft(bookOp, CATALOGS);
+    expect(bookDraft.isReadyToConfirm).toBe(true);
+    expect(bookDraft.resolvedBook?.id).toBe("55555555-5555-4555-8555-555555555555");
+    expect(bookDraft.manualHref).toBe("/lecturas");
   });
 });

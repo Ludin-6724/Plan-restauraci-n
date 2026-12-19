@@ -6,6 +6,7 @@ export interface BosqueLocalPatch {
   currentOptionPrice?: number;
   invalidationUnderlyingPrice?: number;
   minutes?: number;
+  intensityBefore?: number;
   routineStatus?: "done" | "partial" | "skipped" | "pending";
 }
 
@@ -48,7 +49,7 @@ const CONFIRM_RE =
  * Domain action verbs/nouns that signal a new write instruction or question -> always defer to LLM.
  */
 export const BOSQUE_DOMAIN_SIGNAL_RE =
-  /\b(compre|comprar|compro|cerre|cerrar|cierra|vendi|vender|ticket|tickets|opcion|opciones|trade|trades|recuerdame|recordatorio|alerta|revisa|revisar|rentable|stop|parcial|entrene|entrenar|camine|caminar|ejercicio|diario|habito|pilar|pilares|rutina|software|sesion|meta|anota|anotar|agrega|agregar|crea|crear|marca|marcar|sube|subir|captura|fue|era)\b/;
+  /\b(compre|comprar|compro|cerre|cerrar|cierra|vendi|vender|ticket|tickets|opcion|opciones|trade|trades|recuerdame|recordatorio|recordatorios|alerta|alertas|reprogramar|reprograma|mover|mueve|revisa|revisar|rentable|stop|parcial|entrene|entrenar|camine|caminar|ejercicio|diario|habito|pilar|pilares|rutina|software|sesion|meta|anota|anotar|agrega|agregar|crea|crear|marca|marcar|sube|subir|captura|panico|ansiedad|crisis|libro|libros|lectura|paginas|capitulo|lei|gastado|gasto|tokens|creditos|fue|era)\b/;
 
 export interface InterpretFastPathOptions<TPatch> {
   activeOperationType?: BosqueOperationType | null;
@@ -108,6 +109,20 @@ function extractBosqueDefaultPatch(
         return {
           patch: { minutes: mins },
           notes: [`${mins} minutos`],
+        };
+      }
+    }
+  }
+
+  // Direct intensity 1..10 reply on active PANIC_LOG
+  if (activeOperationType === "PANIC_LOG") {
+    const m = /^(?:nivel\s+|intensidad\s+)?(\d{1,2})(?:\s*\/\s*10)?$/i.exec(normalizedText);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isInteger(val) && val >= 1 && val <= 10) {
+        return {
+          patch: { intensityBefore: val },
+          notes: [`intensidad ${val}/10`],
         };
       }
     }

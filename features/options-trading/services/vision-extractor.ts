@@ -1,5 +1,11 @@
 import { generateText, Output } from "ai";
 import { google } from "@ai-sdk/google";
+import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
+import {
+  estimateGeminiCostUsd,
+  normalizeAiSdkTokenUsage,
+  roundUsd6,
+} from "@/features/ai-agent/utils/usage-pricing";
 import type { NormalizedOptionsChain } from "../types";
 import {
   normalizeAndAuditWireChain,
@@ -31,6 +37,7 @@ export interface VisionModelCallParams {
 export type VisionModelRunner = (params: VisionModelCallParams) => Promise<{
   output: OptionsChainWire;
   resolvedModelId?: string;
+  usage?: AiRequestUsageMeta;
 }>;
 
 export interface VisionExtractionResult {
@@ -39,6 +46,7 @@ export interface VisionExtractionResult {
   modelUsed: string;
   usedFallbackModel: boolean;
   fallbackReason: string | null;
+  usage?: AiRequestUsageMeta;
 }
 
 function stripGooglePrefix(modelId: string): string {
@@ -81,10 +89,51 @@ export function resolveVisionConfig(): {
   return { transport: "vercel-gateway", primary, fallback };
 }
 
+function buildAiSdkUsageMeta(params: {
+  rawUsage: Parameters<typeof normalizeAiSdkTokenUsage>[0];
+  model: string;
+  usedFallback: boolean;
+  latencyMs: number;
+}): AiRequestUsageMeta {
+  const tokens = normalizeAiSdkTokenUsage(params.rawUsage);
+  return {
+    model: params.model,
+    usedFallback: params.usedFallback,
+    promptTokens: tokens.promptTokens,
+    cachedTokens: tokens.cachedTokens,
+    candidatesTokens: tokens.candidatesTokens,
+    thoughtsTokens: tokens.thoughtsTokens,
+    totalTokens: tokens.totalTokens,
+    estimatedCostUsd: estimateGeminiCostUsd(tokens, params.model),
+    latencyMs: Math.max(1, Math.round(params.latencyMs)),
+  };
+}
+
+function mergeUsageMetas(
+  first?: AiRequestUsageMeta,
+  second?: AiRequestUsageMeta
+): AiRequestUsageMeta | undefined {
+  if (!first) return second;
+  if (!second) return first;
+  return {
+    model: second.model,
+    usedFallback: first.usedFallback || second.usedFallback,
+    promptTokens: first.promptTokens + second.promptTokens,
+    cachedTokens: first.cachedTokens + second.cachedTokens,
+    candidatesTokens: first.candidatesTokens + second.candidatesTokens,
+    thoughtsTokens: first.thoughtsTokens + second.thoughtsTokens,
+    totalTokens: first.totalTokens + second.totalTokens,
+    estimatedCostUsd: roundUsd6(first.estimatedCostUsd + second.estimatedCostUsd),
+    latencyMs: first.latencyMs + second.latencyMs,
+  };
+}
+
 async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<{
   output: OptionsChainWire;
   resolvedModelId?: string;
+  usage?: AiRequestUsageMeta;
 }> {
+  const startedAt = performance.now();
   if (params.transport === "google-direct") {
     const modelId = stripGooglePrefix(params.model);
     const result = await generateText({
@@ -115,7 +164,16 @@ async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<
     });
 
     const resolvedModelId = result.response?.modelId || modelId;
-    return { output: result.output, resolvedModelId };
+    return {
+      output: result.output,
+      resolvedModelId,
+      usage: buildAiSdkUsageMeta({
+        rawUsage: result.usage,
+        model: resolvedModelId,
+        usedFallback: false,
+        latencyMs: performance.now() - startedAt,
+      }),
+    };
   }
 
   const result = await generateText({
@@ -149,7 +207,16 @@ async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<
   });
 
   const resolvedModelId = result.response?.modelId || params.model;
-  return { output: result.output, resolvedModelId };
+  return {
+    output: result.output,
+    resolvedModelId,
+    usage: buildAiSdkUsageMeta({
+      rawUsage: result.usage,
+      model: resolvedModelId,
+      usedFallback: false,
+      latencyMs: performance.now() - startedAt,
+    }),
+  };
 }
 
 /**
@@ -171,6 +238,7 @@ export async function extractOptionsChainFromImage(params: {
   const runner = params.runner ?? defaultVisionModelRunner;
 
   let primaryError: string | null = null;
+  let primaryUsage: AiRequestUsageMeta | undefined;
   let primaryCandidate: {
     raw: OptionsChainWire;
     chain: NormalizedOptionsChain | null;
@@ -194,6 +262,7 @@ export async function extractOptionsChainFromImage(params: {
         transport === "vercel-gateway" && primary !== fallback ? [fallback] : undefined,
     });
 
+    primaryUsage = res.usage;
     const audit = normalizeAndAuditWireChain(res.output);
     const resolvedModel = res.resolvedModelId || primary;
     const gatewaySwitched = transport === "vercel-gateway" && resolvedModel !== primary;
@@ -205,6 +274,9 @@ export async function extractOptionsChainFromImage(params: {
         modelUsed: resolvedModel,
         usedFallbackModel: gatewaySwitched,
         fallbackReason: gatewaySwitched ? "gateway_provider_failover" : null,
+        usage: primaryUsage
+          ? { ...primaryUsage, usedFallback: gatewaySwitched }
+          : undefined,
       };
     }
 
@@ -241,6 +313,10 @@ export async function extractOptionsChainFromImage(params: {
         userPrompt: `Re-extract this Interactive Brokers option chain carefully. Previous pass flagged: ${fallbackReason}`,
       });
 
+      const combinedUsage = mergeUsageMetas(
+        primaryUsage,
+        fbRes.usage ? { ...fbRes.usage, usedFallback: true } : undefined
+      );
       const fbAudit = normalizeAndAuditWireChain(fbRes.output);
       if (fbAudit.ok && fbAudit.chain) {
         return {
@@ -249,6 +325,7 @@ export async function extractOptionsChainFromImage(params: {
           modelUsed: fbRes.resolvedModelId || fallback,
           usedFallbackModel: true,
           fallbackReason,
+          usage: combinedUsage,
         };
       }
 
@@ -268,6 +345,7 @@ export async function extractOptionsChainFromImage(params: {
           modelUsed: fbRes.resolvedModelId || fallback,
           usedFallbackModel: true,
           fallbackReason,
+          usage: combinedUsage,
         };
       }
     } catch (fbErr) {
@@ -293,6 +371,7 @@ export async function extractOptionsChainFromImage(params: {
       modelUsed: primaryCandidate.resolvedModel,
       usedFallbackModel: false,
       fallbackReason,
+      usage: primaryUsage,
     };
   }
 

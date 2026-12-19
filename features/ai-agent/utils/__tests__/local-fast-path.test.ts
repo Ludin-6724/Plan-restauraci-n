@@ -22,6 +22,12 @@ describe("interpretLocalFollowUp (safe <5ms local fast-path)", () => {
     });
     expect(exPatch.action).toBe("patch");
     expect(exPatch.patch?.minutes).toBe(35);
+
+    const panicPatch = interpretLocalFollowUp("nivel 7", {
+      activeOperationType: "PANIC_LOG",
+    });
+    expect(panicPatch.action).toBe("patch");
+    expect(panicPatch.patch?.intensityBefore).toBe(7);
   });
 
   it("NEVER intercepts negations, corrections, questions, domain verbs, pivots, or long phrases", () => {
@@ -40,6 +46,10 @@ describe("interpretLocalFollowUp (safe <5ms local fast-path)", () => {
       "Revisa la opción de Apple",
       "Entrené 30 minutos hoy",
       "Anota en mi diario gracias por hoy",
+      "Tuve ansiedad nivel 7",
+      "Anota en mi libro una idea",
+      "Cancela el recordatorio de AAPL",
+      "Cuánto llevo gastado",
       "Sí todo está perfecto pero agrega una nota muy larga para mañana por la mañana",
     ];
 

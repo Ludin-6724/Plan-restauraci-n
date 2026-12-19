@@ -17,6 +17,7 @@ import {
   extractFillFromScreenshot,
   type FillOcrApiResponse,
 } from "../services/trading-api-client";
+import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import { parseLocaleNumber, roundToTick } from "../engine/number-normalizer";
 
 interface FillCaptureModalProps {
@@ -80,7 +81,11 @@ export function FillCaptureModal({
     setPreviewUrl(localUrl);
 
     try {
-      const res = await extractFillFromScreenshot(trade.id, file);
+      const compressed = await compressImageForVision(file, {
+        maxDimension: 1280,
+        quality: 0.84,
+      });
+      const res = await extractFillFromScreenshot(trade.id, compressed.file);
       setOcrResult(res);
       setFillPriceInput(res.reconciliation.resolvedFillPrice.toFixed(2));
       setContractsInput(String(res.reconciliation.resolvedContracts));

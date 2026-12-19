@@ -1,6 +1,8 @@
 import type {
   AgentContextCatalogs,
   BosqueOperation,
+  HydratedAlertItem,
+  HydratedBookItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
@@ -12,7 +14,9 @@ export interface MappedBosqueDraft {
   subtitle: string;
   badgeLabel: string;
   resolvedTrade: HydratedTradeItem | null;
+  resolvedAlert: HydratedAlertItem | null;
   resolvedRoutineItem: HydratedRoutineItem | null;
+  resolvedBook: HydratedBookItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
   isReadyToConfirm: boolean;
@@ -108,6 +112,91 @@ function resolveRoutineReference(
   return { item: null, ambiguous: [] };
 }
 
+function resolveAlertReference(
+  rawAlertRef: string | null | undefined,
+  rawTradeRef: string | null | undefined,
+  alerts: HydratedAlertItem[],
+  trades: HydratedTradeItem[]
+): {
+  alert: HydratedAlertItem | null;
+  ambiguous: HydratedAlertItem[];
+} {
+  const pending = alerts.filter((a) => a.status === "PENDING");
+  if (pending.length === 0) return { alert: null, ambiguous: [] };
+
+  const ref = (rawAlertRef ?? "").trim();
+  const refLower = ref.toLowerCase();
+
+  // 1) Exact UUID or 8-char prefix match
+  if (ref) {
+    const byId = pending.find(
+      (a) => a.id.toLowerCase() === refLower || a.id.toLowerCase().startsWith(refLower)
+    );
+    if (byId) return { alert: byId, ambiguous: [] };
+  }
+
+  // 2) Filter by matching trade if trade_ref or alert_ref names a trade
+  const tradeMatch = resolveTradeReference(rawTradeRef || rawAlertRef, trades, [
+    "PLANNED",
+    "OPEN",
+  ]);
+  let pool = pending;
+  if (tradeMatch.trade) {
+    const tradeAlerts = pending.filter((a) => a.tradeId === tradeMatch.trade!.id);
+    if (tradeAlerts.length > 0) pool = tradeAlerts;
+  }
+
+  // 3) Prefer CUSTOM_REMINDER when user says "recordatorio" generically
+  if (pool.length === 1) return { alert: pool[0]!, ambiguous: [] };
+  if (ref) {
+    const normRef = normalizeVoiceText(ref);
+    const byTitle = pool.filter((a) =>
+      normalizeVoiceText(`${a.title} ${a.alertType}`).includes(normRef)
+    );
+    if (byTitle.length === 1) return { alert: byTitle[0]!, ambiguous: [] };
+    if (byTitle.length > 1) pool = byTitle;
+  }
+
+  const customOnly = pool.filter((a) => a.alertType === "CUSTOM_REMINDER");
+  if (customOnly.length === 1) return { alert: customOnly[0]!, ambiguous: [] };
+
+  return { alert: null, ambiguous: pool.slice(0, 4) };
+}
+
+function resolveBookReference(
+  rawRef: string | null | undefined,
+  books: HydratedBookItem[]
+): {
+  book: HydratedBookItem | null;
+  ambiguous: HydratedBookItem[];
+} {
+  if (books.length === 0) return { book: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    if (books.length === 1) return { book: books[0]!, ambiguous: [] };
+    return { book: null, ambiguous: books.slice(0, 4) };
+  }
+
+  const refLower = ref.toLowerCase();
+  const byId = books.find(
+    (b) => b.id.toLowerCase() === refLower || b.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { book: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const exact = books.find((b) => normalizeVoiceText(b.title) === normRef);
+  if (exact) return { book: exact, ambiguous: [] };
+
+  const matches = books.filter((b) => {
+    const hay = normalizeVoiceText(`${b.title} ${b.author}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(b.title));
+  });
+
+  if (matches.length === 1) return { book: matches[0]!, ambiguous: [] };
+  if (matches.length > 1) return { book: null, ambiguous: matches.slice(0, 4) };
+  return { book: null, ambiguous: [] };
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -122,7 +211,9 @@ export function buildBosqueActionDraft(
   const warnings = [...(op.warnings ?? [])];
   const detailRows: Array<{ label: string; value: string }> = [];
   let resolvedTrade: HydratedTradeItem | null = null;
+  let resolvedAlert: HydratedAlertItem | null = null;
   let resolvedRoutineItem: HydratedRoutineItem | null = null;
+  let resolvedBook: HydratedBookItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
   let subtitle = op.date || today;
@@ -311,8 +402,76 @@ export function buildBosqueActionDraft(
     }
 
     case "TRADE_REMINDER": {
-      badgeLabel = "Recordatorio Trading";
       const d = op.trade_reminder_data;
+      const sub = d?.sub_action ?? "CREATE";
+
+      if (sub === "CANCEL" || sub === "RESCHEDULE") {
+        badgeLabel =
+          sub === "CANCEL" ? "Cancelar Recordatorio" : "Reprogramar Recordatorio";
+        const resolved = resolveAlertReference(
+          d?.alert_ref,
+          d?.trade_ref,
+          catalogs.alerts,
+          catalogs.trades
+        );
+        resolvedAlert = resolved.alert;
+
+        if (!resolvedAlert) {
+          missingFields.add("alert_ref");
+          if (resolved.ambiguous.length > 0) {
+            ambiguousCandidates = resolved.ambiguous.map((a) => a.title);
+            fallbackQuestion = `Tienes varias alertas activas (${ambiguousCandidates.join(", ")}). ¿Cuál deseas ${sub === "CANCEL" ? "cancelar" : "reprogramar"}?`;
+          } else {
+            fallbackQuestion =
+              fallbackQuestion ||
+              "No encontré un recordatorio pendiente que coincida. ¿Cuál deseas modificar?";
+          }
+        } else {
+          missingFields.delete("alert_ref");
+          missingFields.delete("trade_ref");
+          title =
+            sub === "CANCEL"
+              ? `Cancelar: ${resolvedAlert.title}`
+              : `Reprogramar: ${resolvedAlert.title}`;
+          subtitle = `Alerta ${resolvedAlert.alertType}`;
+          detailRows.push({ label: "Alerta", value: resolvedAlert.title });
+          detailRows.push({
+            label: "Hora anterior",
+            value: new Intl.DateTimeFormat("es-MX", {
+              month: "short",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(new Date(resolvedAlert.scheduledFor)),
+          });
+        }
+
+        if (sub === "RESCHEDULE") {
+          const validIso =
+            d?.scheduled_for_iso && !Number.isNaN(new Date(d.scheduled_for_iso).getTime());
+          if (!validIso) {
+            missingFields.add("scheduled_for_iso");
+            fallbackQuestion =
+              fallbackQuestion || "¿Para qué nueva fecha y hora deseas mover este recordatorio?";
+          } else {
+            missingFields.delete("scheduled_for_iso");
+            detailRows.push({
+              label: "Nueva hora",
+              value: new Intl.DateTimeFormat("es-MX", {
+                month: "short",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              }).format(new Date(d.scheduled_for_iso!)),
+            });
+          }
+        } else {
+          missingFields.delete("scheduled_for_iso");
+        }
+        break;
+      }
+
+      badgeLabel = "Recordatorio Trading";
       const resolved = resolveTradeReference(d?.trade_ref, catalogs.trades, ["PLANNED", "OPEN"]);
       resolvedTrade = resolved.trade;
       if (!resolvedTrade) {
@@ -326,6 +485,8 @@ export function buildBosqueActionDraft(
           fallbackQuestion =
             fallbackQuestion || "No encontré un ticket guardado o trade abierto que coincida. ¿Cuál eliges?";
         }
+      } else {
+        missingFields.delete("trade_ref");
       }
 
       const validIso =
@@ -334,6 +495,8 @@ export function buildBosqueActionDraft(
         missingFields.add("scheduled_for_iso");
         fallbackQuestion =
           fallbackQuestion || "¿Para qué día y hora deseas programar este recordatorio?";
+      } else {
+        missingFields.delete("scheduled_for_iso");
       }
 
       if (resolvedTrade) {
@@ -629,6 +792,104 @@ export function buildBosqueActionDraft(
       subtitle = "Fusión segura (no borra campos previos)";
       break;
     }
+
+    case "PANIC_LOG": {
+      manualHref = "/panico";
+      badgeLabel = "Episodio Ansiedad";
+      const d = op.panic_log_data;
+      if (!d?.intensity_before || d.intensity_before < 1 || d.intensity_before > 10) {
+        missingFields.add("intensity_before");
+        fallbackQuestion =
+          fallbackQuestion || "¿Qué nivel de intensidad tuviste inicialmente (del 1 al 10)?";
+      } else {
+        missingFields.delete("intensity_before");
+        detailRows.push({
+          label: "Intensidad inicial",
+          value: `${d.intensity_before}/10`,
+        });
+      }
+      if (d?.intensity_after) {
+        detailRows.push({
+          label: "Después",
+          value: `${d.intensity_after}/10`,
+        });
+      }
+      if (d?.trigger) detailRows.push({ label: "Detonante", value: d.trigger });
+      if (d?.helped) detailRows.push({ label: "Qué ayudó", value: d.helped });
+      if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
+      title = d?.intensity_before
+        ? `Episodio de ansiedad · ${d.intensity_before}${d.intensity_after ? ` → ${d.intensity_after}` : ""}/10`
+        : "Registrar episodio de ansiedad";
+      subtitle = d?.protocol_completed
+        ? `${op.date} · Protocolo completado`
+        : `${op.date} · Registro rápido`;
+      if (d?.intensity_before && d.intensity_before >= 7) {
+        warnings.push(
+          "Intensidad alta (>=7/10): considera activar el protocolo guiado en /panico y pausar decisiones de trading hoy."
+        );
+      }
+      break;
+    }
+
+    case "BOOK_NOTE": {
+      manualHref = "/lecturas";
+      const d = op.book_note_data;
+      const sub = d?.sub_action ?? "ADD_NOTE";
+      badgeLabel = sub === "LOG_PROGRESS" ? "Avance Lectura" : "Nota de Libro";
+      const resolved = resolveBookReference(d?.book_ref, catalogs.books ?? []);
+      resolvedBook = resolved.book;
+
+      if (!resolvedBook) {
+        missingFields.add("book_ref");
+        if (resolved.ambiguous.length > 0) {
+          ambiguousCandidates = resolved.ambiguous.map((b) => b.title);
+          fallbackQuestion = `¿A cuál libro te refieres: ${ambiguousCandidates.join(", ")}?`;
+        } else {
+          fallbackQuestion =
+            fallbackQuestion ||
+            "No encontré ese libro en tu lista activa de Lecturas. ¿A cuál libro lo agrego?";
+        }
+      } else {
+        missingFields.delete("book_ref");
+        detailRows.push({
+          label: "Libro",
+          value: resolvedBook.author
+            ? `${resolvedBook.title} (${resolvedBook.author})`
+            : resolvedBook.title,
+        });
+      }
+
+      if (sub === "LOG_PROGRESS") {
+        if (!d?.progress_label && !d?.content) {
+          missingFields.add("progress_label");
+          fallbackQuestion =
+            fallbackQuestion || "¿Qué avance leíste (ej. páginas o capítulo)?";
+        } else {
+          missingFields.delete("progress_label");
+        }
+        if (d?.progress_label) {
+          detailRows.push({ label: "Avance", value: d.progress_label });
+        }
+        if (d?.content) {
+          detailRows.push({ label: "Notas", value: d.content });
+        }
+        title = resolvedBook
+          ? `Lectura · ${resolvedBook.title}`
+          : "Registrar avance de lectura";
+        subtitle = d?.progress_label || op.date;
+      } else {
+        if (!d?.content) {
+          missingFields.add("content");
+          fallbackQuestion = fallbackQuestion || "¿Qué idea o nota deseas guardar de este libro?";
+        } else {
+          missingFields.delete("content");
+          detailRows.push({ label: "Nota", value: d.content });
+        }
+        title = resolvedBook ? `Nota en ${resolvedBook.title}` : "Guardar nota de libro";
+        subtitle = op.date;
+      }
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -645,7 +906,9 @@ export function buildBosqueActionDraft(
     subtitle,
     badgeLabel,
     resolvedTrade,
+    resolvedAlert,
     resolvedRoutineItem,
+    resolvedBook,
     ambiguousCandidates,
     detailRows,
     isReadyToConfirm,

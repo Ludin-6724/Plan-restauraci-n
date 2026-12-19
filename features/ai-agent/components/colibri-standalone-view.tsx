@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Mic, Smartphone, X } from "lucide-react";
+import { Download, Mic, RotateCcw, Smartphone, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { LoginScreen } from "@/components/auth/LoginScreen";
+import type { AiRequestUsageMeta } from "../types/envelope";
 import {
   BosqueAiAssistant,
   type BosqueAiAssistantHandle,
 } from "./bosque-ai-assistant";
+import { ColibriSpendPill } from "./colibri-spend-pill";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { consumeSharedColibriPayload } from "../utils/share-payload";
 import { usePwaInstallState } from "../utils/pwa-install-store";
@@ -43,6 +45,9 @@ export function ColibriStandaloneView() {
   );
   const [dismissedInstallBanner, setDismissedInstallBanner] = useState(false);
   const [showTapToSpeakCta, setShowTapToSpeakCta] = useState(false);
+  const [hasMessages, setHasMessages] = useState(false);
+  const [sessionSpend, setSessionSpend] = useState({ usd: 0, reqs: 0, tokens: 0 });
+  const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
   const [authErrorHint] = useState<string | null>(() => {
     const err = searchParams.get("auth_error");
@@ -138,6 +143,15 @@ export function ColibriStandaloneView() {
 
   const handleNoopClose = useCallback(() => {}, []);
 
+  const handleUsageReported = useCallback((usage: AiRequestUsageMeta) => {
+    setLastUsage(usage);
+    setSessionSpend((prev) => ({
+      usd: prev.usd + usage.estimatedCostUsd,
+      reqs: prev.reqs + 1,
+      tokens: prev.tokens + usage.totalTokens,
+    }));
+  }, []);
+
   if (!ready) {
     return (
       <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10">
@@ -175,6 +189,26 @@ export function ColibriStandaloneView() {
                 : "Tickets IBKR · Recordatorios · Actividades"}
             </p>
           </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ColibriSpendPill
+            sessionDeltaUsd={sessionSpend.usd}
+            sessionDeltaRequests={sessionSpend.reqs}
+            sessionDeltaTokens={sessionSpend.tokens}
+            lastUsage={lastUsage}
+          />
+          {hasMessages && (
+            <button
+              type="button"
+              onClick={() => assistantApiRef.current?.resetThread()}
+              aria-label="Nueva conversación"
+              title="Nueva charla"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -281,6 +315,8 @@ export function ColibriStandaloneView() {
           onActivitiesMutated={refreshFromCloud}
           apiRef={assistantApiRef}
           onVoiceErrorCode={handleVoiceErrorCode}
+          onUsageReported={handleUsageReported}
+          onHasMessagesChange={setHasMessages}
         />
       </div>
     </div>

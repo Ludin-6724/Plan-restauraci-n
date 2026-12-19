@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { evaluateOptionsChain } from "@/features/options-trading/engine/quant-engine";
 import {
   extractOptionsChainFromImage,
@@ -157,6 +158,22 @@ export async function POST(request: Request) {
 
     if (visionRes.usedFallbackModel) {
       metric("options.vision.fallback_used", 1, { model: visionRes.modelUsed });
+    }
+
+    if (visionRes.usage) {
+      const uid = user.id;
+      const usageMeta = visionRes.usage;
+      after(async () => {
+        await logAiUsageSafely({
+          userId: uid,
+          status: "ok",
+          featureSource: "options_chain_ocr",
+          conversationAction: "OPTIONS_CHAIN_OCR",
+          operationsCount: 1,
+          usage: usageMeta,
+          hasImage: true,
+        });
+      });
     }
 
     // Strict separation: deterministic TypeScript quantitative engine runs ONLY on validated JSON

@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
 import { parseLocaleNumber } from "@/features/options-trading/engine/number-normalizer";
 import { extractExecutionFillFromImage } from "@/features/options-trading/services/execution-vision-extractor";
 import type { SupportedImageMediaType } from "@/features/options-trading/services/vision-extractor";
@@ -93,6 +95,7 @@ export async function POST(
     let source: "MANUAL" | "SCREENSHOT_OCR" = "MANUAL";
     let skipAiAdvice = false;
     let extractedQuote: ExtractedExecutionFill | null = null;
+    let quoteOcrUsage: AiRequestUsageMeta | undefined;
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -151,6 +154,7 @@ export async function POST(
 
         captureStoragePath = uploadRes.storagePath;
         extractedQuote = visionRes.extracted;
+        quoteOcrUsage = visionRes.usage;
         source = "SCREENSHOT_OCR";
 
         currentOptionPrice =
@@ -214,6 +218,36 @@ export async function POST(
       source,
       skipAiAdvice,
     });
+
+    const uid = user.id;
+    if (quoteOcrUsage || result.advisorUsage) {
+      const ocrMeta = quoteOcrUsage;
+      const advMeta = result.advisorUsage;
+      after(async () => {
+        if (ocrMeta) {
+          await logAiUsageSafely({
+            userId: uid,
+            status: "ok",
+            featureSource: "options_fill_ocr",
+            conversationAction: "OPTIONS_QUOTE_OCR",
+            operationsCount: 1,
+            usage: ocrMeta,
+            hasImage: true,
+          });
+        }
+        if (advMeta) {
+          await logAiUsageSafely({
+            userId: uid,
+            status: "ok",
+            featureSource: "options_health_advisor",
+            conversationAction: "OPTIONS_HEALTH_ADVISOR",
+            operationsCount: 1,
+            usage: advMeta,
+            hasImage: false,
+          });
+        }
+      });
+    }
 
     outcome = "success";
     metric("options.recheck.completed", 1, {

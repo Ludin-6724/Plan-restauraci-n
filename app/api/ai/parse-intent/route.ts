@@ -17,6 +17,7 @@ import {
 } from "@/features/ai-agent/services/agent-router";
 import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrator";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -100,12 +101,19 @@ export async function POST(request: Request) {
 
     const now = new Date();
     const today = parsedBody.data.clientDate ?? now.toISOString().slice(0, 10);
+    const scope = resolveContextScope({
+      message,
+      hasImage,
+      draftQueueTypes: draftQueue.map((d) => d.operation_type),
+      recentHistoryText: history.slice(-2).map((h) => h.text).join(" "),
+    });
 
     const hydrated = await hydrateAgentContext({
       userId: user.id,
       today,
       nowIso: now.toISOString(),
       clientTimezoneOffsetMin,
+      scope,
     });
 
     const result = await runAgentIntentRouter({
@@ -128,6 +136,7 @@ export async function POST(request: Request) {
       await logAiUsageSafely({
         userId: uid,
         status: "ok",
+        featureSource: "colibri_chat",
         conversationAction: result.data.conversation_action,
         operationsCount: result.data.operations.length,
         usage: result.usage,

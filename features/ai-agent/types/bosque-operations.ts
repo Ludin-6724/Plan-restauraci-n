@@ -15,8 +15,30 @@ export const BOSQUE_OPERATION_TYPES = [
   "EXERCISE_LOG",
   "WORK_SESSION",
   "JOURNAL_NOTE",
+  "PANIC_LOG",
+  "BOOK_NOTE",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
+
+export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
+  TRADE_CREATE: "Nuevo trade",
+  TRADE_HEALTH_CHECK: "Revisión trade",
+  TRADE_REMINDER: "Recordatorio",
+  TRADE_UPDATE: "Actualizar trade",
+  ROUTINE_LOG: "Rutina",
+  EXERCISE_LOG: "Ejercicio",
+  WORK_SESSION: "Software",
+  JOURNAL_NOTE: "Diario",
+  PANIC_LOG: "Ansiedad",
+  BOOK_NOTE: "Lectura",
+};
+
+export const TRADE_REMINDER_SUB_ACTIONS = [
+  "CREATE",
+  "CANCEL",
+  "RESCHEDULE",
+] as const;
+export type TradeReminderSubAction = (typeof TRADE_REMINDER_SUB_ACTIONS)[number];
 
 export const TRADE_UPDATE_SUB_ACTIONS = [
   "CONFIRM_FILL",
@@ -38,6 +60,9 @@ export type AgentRoutineBlock = (typeof ROUTINE_BLOCKS)[number];
 
 export const WORK_SUB_ACTIONS = ["LOG_SESSION", "SET_WEEKLY_GOAL"] as const;
 export type WorkSubAction = (typeof WORK_SUB_ACTIONS)[number];
+
+export const BOOK_NOTE_SUB_ACTIONS = ["ADD_NOTE", "LOG_PROGRESS"] as const;
+export type BookNoteSubAction = (typeof BOOK_NOTE_SUB_ACTIONS)[number];
 
 export const TRADE_OPTION_TYPES = ["CALL", "PUT"] as const;
 export type TradeOptionType = (typeof TRADE_OPTION_TYPES)[number];
@@ -73,7 +98,9 @@ export const tradeHealthDataSchema = z.object({
 });
 
 export const tradeReminderDataSchema = z.object({
+  sub_action: z.enum(TRADE_REMINDER_SUB_ACTIONS).optional().default("CREATE"),
   trade_ref: z.string().nullable().optional().default(null),
+  alert_ref: z.string().nullable().optional().default(null),
   scheduled_for_iso: z.string().nullable().optional().default(null),
   title: z.string().nullable().optional().default(null),
   body: z.string().nullable().optional().default(null),
@@ -130,6 +157,23 @@ export const journalDataSchema = z.object({
   weekly_notes: z.string().nullable().optional().default(null),
 });
 
+export const panicLogDataSchema = z.object({
+  intensity_before: z.number().int().min(1).max(10).nullable().optional().default(null),
+  intensity_after: z.number().int().min(1).max(10).nullable().optional().default(null),
+  trigger: z.string().nullable().optional().default(null),
+  helped: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+  protocol_completed: z.boolean().nullable().optional().default(false),
+});
+
+export const bookNoteDataSchema = z.object({
+  sub_action: z.enum(BOOK_NOTE_SUB_ACTIONS).optional().default("ADD_NOTE"),
+  book_ref: z.string().nullable().optional().default(null),
+  content: z.string().nullable().optional().default(null),
+  progress_label: z.string().nullable().optional().default(null),
+  filter_keep: z.boolean().nullable().optional().default(null),
+});
+
 export const bosqueOperationSchema = z
   .object({
     state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
@@ -148,6 +192,8 @@ export const bosqueOperationSchema = z
     exercise_data: exerciseDataSchema.nullable().optional().default(null),
     work_session_data: workSessionDataSchema.nullable().optional().default(null),
     journal_data: journalDataSchema.nullable().optional().default(null),
+    panic_log_data: panicLogDataSchema.nullable().optional().default(null),
+    book_note_data: bookNoteDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -159,6 +205,8 @@ export const bosqueOperationSchema = z
       EXERCISE_LOG: "exercise_data",
       WORK_SESSION: "work_session_data",
       JOURNAL_NOTE: "journal_data",
+      PANIC_LOG: "panic_log_data",
+      BOOK_NOTE: "book_note_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -220,11 +268,18 @@ export interface HydratedRoutineItem {
   isCustom: boolean;
 }
 
+export interface HydratedBookItem {
+  id: string;
+  title: string;
+  author: string;
+}
+
 export interface AgentContextCatalogs {
   today: string;
   trades: HydratedTradeItem[];
   alerts: HydratedAlertItem[];
   routineItems: HydratedRoutineItem[];
+  books?: HydratedBookItem[];
   coolOffActive: boolean;
   coolOffReason: string;
   maxRiskPerTradeUsd: number;

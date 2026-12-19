@@ -1,5 +1,11 @@
 import { generateText, Output } from "ai";
 import { google } from "@ai-sdk/google";
+import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
+import {
+  estimateGeminiCostUsd,
+  normalizeAiSdkTokenUsage,
+  roundUsd6,
+} from "@/features/ai-agent/utils/usage-pricing";
 import type { ExtractedExecutionFill } from "../types";
 import {
   ExecutionFillWireSchema,
@@ -27,6 +33,7 @@ export interface ExecutionVisionCallParams {
 export type ExecutionVisionModelRunner = (params: ExecutionVisionCallParams) => Promise<{
   output: ExecutionFillWire;
   resolvedModelId?: string;
+  usage?: AiRequestUsageMeta;
 }>;
 
 export interface ExecutionVisionResult {
@@ -35,16 +42,58 @@ export interface ExecutionVisionResult {
   modelUsed: string;
   usedFallbackModel: boolean;
   fallbackReason: string | null;
+  usage?: AiRequestUsageMeta;
 }
 
 function stripGooglePrefix(modelId: string): string {
   return modelId.replace(/^google\//i, "").trim();
 }
 
+function buildExecUsageMeta(params: {
+  rawUsage: Parameters<typeof normalizeAiSdkTokenUsage>[0];
+  model: string;
+  usedFallback: boolean;
+  latencyMs: number;
+}): AiRequestUsageMeta {
+  const tokens = normalizeAiSdkTokenUsage(params.rawUsage);
+  return {
+    model: params.model,
+    usedFallback: params.usedFallback,
+    promptTokens: tokens.promptTokens,
+    cachedTokens: tokens.cachedTokens,
+    candidatesTokens: tokens.candidatesTokens,
+    thoughtsTokens: tokens.thoughtsTokens,
+    totalTokens: tokens.totalTokens,
+    estimatedCostUsd: estimateGeminiCostUsd(tokens, params.model),
+    latencyMs: Math.max(1, Math.round(params.latencyMs)),
+  };
+}
+
+function mergeExecUsage(
+  first?: AiRequestUsageMeta,
+  second?: AiRequestUsageMeta
+): AiRequestUsageMeta | undefined {
+  if (!first) return second;
+  if (!second) return first;
+  return {
+    model: second.model,
+    usedFallback: first.usedFallback || second.usedFallback,
+    promptTokens: first.promptTokens + second.promptTokens,
+    cachedTokens: first.cachedTokens + second.cachedTokens,
+    candidatesTokens: first.candidatesTokens + second.candidatesTokens,
+    thoughtsTokens: first.thoughtsTokens + second.thoughtsTokens,
+    totalTokens: first.totalTokens + second.totalTokens,
+    estimatedCostUsd: roundUsd6(first.estimatedCostUsd + second.estimatedCostUsd),
+    latencyMs: first.latencyMs + second.latencyMs,
+  };
+}
+
 async function defaultExecutionVisionRunner(params: ExecutionVisionCallParams): Promise<{
   output: ExecutionFillWire;
   resolvedModelId?: string;
+  usage?: AiRequestUsageMeta;
 }> {
+  const startedAt = performance.now();
   if (params.transport === "google-direct") {
     const modelId = stripGooglePrefix(params.model);
     const result = await generateText({
@@ -74,9 +123,16 @@ async function defaultExecutionVisionRunner(params: ExecutionVisionCallParams): 
       },
     });
 
+    const resolvedModelId = result.response?.modelId || modelId;
     return {
       output: result.output,
-      resolvedModelId: result.response?.modelId || modelId,
+      resolvedModelId,
+      usage: buildExecUsageMeta({
+        rawUsage: result.usage,
+        model: resolvedModelId,
+        usedFallback: false,
+        latencyMs: performance.now() - startedAt,
+      }),
     };
   }
 
@@ -110,9 +166,16 @@ async function defaultExecutionVisionRunner(params: ExecutionVisionCallParams): 
     },
   });
 
+  const resolvedModelId = result.response?.modelId || params.model;
   return {
     output: result.output,
-    resolvedModelId: result.response?.modelId || params.model,
+    resolvedModelId,
+    usage: buildExecUsageMeta({
+      rawUsage: result.usage,
+      model: resolvedModelId,
+      usedFallback: false,
+      latencyMs: performance.now() - startedAt,
+    }),
   };
 }
 
@@ -141,6 +204,7 @@ export async function extractExecutionFillFromImage(params: {
       : `Extract the Interactive Brokers option purchase/execution confirmation or portfolio position fields (symbol, strike, expiration, quantity, average fill price per share, commission, order type) from this screenshot.${hintLine}`;
 
   let primaryError: string | null = null;
+  let primaryUsage: AiRequestUsageMeta | undefined;
   let primaryCandidate: {
     raw: ExecutionFillWire;
     extracted: ExtractedExecutionFill | null;
@@ -162,6 +226,7 @@ export async function extractExecutionFillFromImage(params: {
         transport === "vercel-gateway" && primary !== fallback ? [fallback] : undefined,
     });
 
+    primaryUsage = res.usage;
     const audit = normalizeAndAuditExecutionFill(res.output, mode);
     const resolvedModel = res.resolvedModelId || primary;
     const gatewaySwitched = transport === "vercel-gateway" && resolvedModel !== primary;
@@ -173,6 +238,9 @@ export async function extractExecutionFillFromImage(params: {
         modelUsed: resolvedModel,
         usedFallbackModel: gatewaySwitched,
         fallbackReason: gatewaySwitched ? "gateway_provider_failover" : null,
+        usage: primaryUsage
+          ? { ...primaryUsage, usedFallback: gatewaySwitched }
+          : undefined,
       };
     }
 
@@ -206,6 +274,10 @@ export async function extractExecutionFillFromImage(params: {
         userPrompt: `${baseUserPrompt} Previous pass flagged: ${fallbackReason}`,
       });
 
+      const combinedUsage = mergeExecUsage(
+        primaryUsage,
+        fbRes.usage ? { ...fbRes.usage, usedFallback: true } : undefined
+      );
       const fbAudit = normalizeAndAuditExecutionFill(fbRes.output, mode);
       if (fbAudit.extracted && (fbAudit.ok || !primaryCandidate?.extracted)) {
         return {
@@ -220,6 +292,7 @@ export async function extractExecutionFillFromImage(params: {
           modelUsed: fbRes.resolvedModelId || fallback,
           usedFallbackModel: true,
           fallbackReason,
+          usage: combinedUsage,
         };
       }
     } catch (fbErr) {
@@ -245,6 +318,7 @@ export async function extractExecutionFillFromImage(params: {
       modelUsed: primaryCandidate.resolvedModel,
       usedFallbackModel: false,
       fallbackReason,
+      usage: primaryUsage,
     };
   }
 

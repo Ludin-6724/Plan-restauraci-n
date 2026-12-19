@@ -76,6 +76,13 @@ export type ReceiptUndoTarget =
       alertId: string;
     }
   | {
+      kind: "TRADE_REMINDER_RESTORE";
+      alertId: string;
+      previousStatus: string;
+      previousScheduledFor: string;
+      previousTitle?: string;
+    }
+  | {
       kind: "TRADE_CREATED";
       tradeId: string;
       analysisId: string;
@@ -132,4 +139,16 @@ export type ReceiptUndoTarget =
         manana_hare: string;
         weekly_notes: string;
       } | null;
+    }
+  | {
+      kind: "PANIC_EPISODE";
+      recordId: string;
+    }
+  | {
+      kind: "BOOK_NOTE";
+      recordId: string;
+    }
+  | {
+      kind: "READING_LOG";
+      recordId: string;
     };

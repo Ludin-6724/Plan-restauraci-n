@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic } from "lucide-react";
+import { Mic, RotateCcw } from "lucide-react";
 import { useData } from "@/lib/data-context";
+import type { AiRequestUsageMeta } from "../types/envelope";
 import { AgentModalHost } from "./agent-modal-host";
-import { BosqueAiAssistant } from "./bosque-ai-assistant";
+import {
+  BosqueAiAssistant,
+  type BosqueAiAssistantHandle,
+} from "./bosque-ai-assistant";
+import { ColibriSpendPill } from "./colibri-spend-pill";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 
 const POSITION_STORAGE_KEY = "bosque:ai-mascot-pos:v1";
@@ -91,7 +96,11 @@ export function AiAgentShellLauncher() {
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
+  const [hasMessages, setHasMessages] = useState(false);
+  const [sessionSpend, setSessionSpend] = useState({ usd: 0, reqs: 0, tokens: 0 });
+  const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
+  const assistantApiRef = useRef<BosqueAiAssistantHandle | null>(null);
   const mascotRef = useRef<HTMLDivElement>(null);
   const posRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const normPosRef = useRef<NormalizedPos>({ rx: 1, ry: 1 });
@@ -139,6 +148,15 @@ export function AiAgentShellLauncher() {
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
+  }, []);
+
+  const handleUsageReported = useCallback((usage: AiRequestUsageMeta) => {
+    setLastUsage(usage);
+    setSessionSpend((prev) => ({
+      usd: prev.usd + usage.estimatedCostUsd,
+      reqs: prev.reqs + 1,
+      tokens: prev.tokens + usage.totalTokens,
+    }));
   }, []);
 
   // Hydrate initial perch position directly on DOM (zero SSR mismatch, zero setState-in-effect)
@@ -343,8 +361,29 @@ export function AiAgentShellLauncher() {
         isOpen={isOpen}
         hasOpened={hasOpened}
         onClose={handleClose}
-        title="Colibrí · Asistente Bosque"
+        title="Colibrí"
         subtitle="Tickets IBKR · Recordatorios · Actividades"
+        headerActions={
+          <>
+            <ColibriSpendPill
+              sessionDeltaUsd={sessionSpend.usd}
+              sessionDeltaRequests={sessionSpend.reqs}
+              sessionDeltaTokens={sessionSpend.tokens}
+              lastUsage={lastUsage}
+            />
+            {hasMessages && (
+              <button
+                type="button"
+                onClick={() => assistantApiRef.current?.resetThread()}
+                aria-label="Nueva conversación"
+                title="Nueva charla"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+              </button>
+            )}
+          </>
+        }
       >
         {({ isOpen: modalOpen }) => (
           <BosqueAiAssistant
@@ -352,6 +391,9 @@ export function AiAgentShellLauncher() {
             autoListenToken={autoListenToken}
             onCloseModal={handleClose}
             onActivitiesMutated={refreshFromCloud}
+            apiRef={assistantApiRef}
+            onUsageReported={handleUsageReported}
+            onHasMessagesChange={setHasMessages}
           />
         )}
       </AgentModalHost>
