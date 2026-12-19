@@ -2,15 +2,15 @@
 
 import { useEffect } from "react";
 import {
+  markAppInstalled,
   setDeferredInstallPrompt,
   type BeforeInstallPromptEvent,
 } from "@/features/ai-agent/utils/pwa-install-store";
 
 /**
- * Registers the single root Service Worker (`/sw.js`, scope `/`) across the entire origin
- * (avoiding nested SW scope conflicts on Android Chrome) and captures `beforeinstallprompt`
- * globally on initial page load so Menú, Ajustes, and `/colibri` can invoke native WebAPK
- * installation without losing the browser event.
+ * Registers the root Service Worker (`/sw.js`, scope `/`) and captures `beforeinstallprompt`
+ * plus `appinstalled` as early as possible on client boot so install banners can invoke
+ * `deferredPrompt.prompt()` cleanly on user click without ever auto-triggering on load.
  */
 export function PwaRegistrar() {
   useEffect(() => {
@@ -30,7 +30,7 @@ export function PwaRegistrar() {
     };
 
     const onAppInstalled = () => {
-      setDeferredInstallPrompt(null);
+      markAppInstalled();
     };
 
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);

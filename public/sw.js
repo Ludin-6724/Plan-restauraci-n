@@ -51,9 +51,15 @@ async function handleColibriSharePost(request) {
       );
     }
 
-    return Response.redirect("/colibri?shared=1", 303);
+    const targetBase = self.location.hostname.toLowerCase().startsWith("colibri")
+      ? "/"
+      : "/colibri";
+    return Response.redirect(`${targetBase}?shared=1`, 303);
   } catch {
-    return Response.redirect("/colibri?share_error=parse_failed", 303);
+    const targetBase = self.location.hostname.toLowerCase().startsWith("colibri")
+      ? "/"
+      : "/colibri";
+    return Response.redirect(`${targetBase}?share_error=parse_failed`, 303);
   }
 }
 

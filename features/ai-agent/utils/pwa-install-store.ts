@@ -8,6 +8,7 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 let deferredPromptEvent: BeforeInstallPromptEvent | null = null;
+let appInstalledFlag = false;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -19,12 +20,23 @@ export function setDeferredInstallPrompt(event: BeforeInstallPromptEvent | null)
   notify();
 }
 
-export async function triggerNativeInstallPrompt(): Promise<"accepted" | "dismissed" | "unavailable"> {
+export function markAppInstalled() {
+  appInstalledFlag = true;
+  deferredPromptEvent = null;
+  notify();
+}
+
+export async function triggerNativeInstallPrompt(): Promise<
+  "accepted" | "dismissed" | "unavailable"
+> {
   const current = deferredPromptEvent;
   if (!current) return "unavailable";
   try {
     await current.prompt();
     const choice = await current.userChoice;
+    if (choice.outcome === "accepted") {
+      appInstalledFlag = true;
+    }
     return choice.outcome;
   } catch {
     return "unavailable";
@@ -33,7 +45,7 @@ export async function triggerNativeInstallPrompt(): Promise<"accepted" | "dismis
   }
 }
 
-function subscribePrompt(cb: () => void) {
+function subscribeStore(cb: () => void) {
   listeners.add(cb);
   return () => {
     listeners.delete(cb);
@@ -44,7 +56,11 @@ function getCanPromptClient(): boolean {
   return deferredPromptEvent !== null;
 }
 
-function getCanPromptServer(): boolean {
+function getAppInstalledClient(): boolean {
+  return appInstalledFlag;
+}
+
+function getFalseServer(): boolean {
   return false;
 }
 
@@ -64,24 +80,26 @@ function getStandaloneClient(): boolean {
   );
 }
 
-function getStandaloneServer(): boolean {
-  return false;
-}
-
 export function usePwaInstallState() {
   const canPromptNative = useSyncExternalStore(
-    subscribePrompt,
+    subscribeStore,
     getCanPromptClient,
-    getCanPromptServer
+    getFalseServer
+  );
+  const isInstalled = useSyncExternalStore(
+    subscribeStore,
+    getAppInstalledClient,
+    getFalseServer
   );
   const isStandalone = useSyncExternalStore(
     subscribeStandalone,
     getStandaloneClient,
-    getStandaloneServer
+    getFalseServer
   );
 
   return {
     canPromptNative,
+    isInstalled,
     isStandalone,
     triggerNativeInstallPrompt,
   };

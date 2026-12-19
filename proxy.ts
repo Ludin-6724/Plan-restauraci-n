@@ -1,37 +1,28 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isColibriHost } from "@/lib/pwa/host-manifest";
 
 /**
- * Optional subdomain routing (`colibri.<custom-domain>` or `colibri-*.vercel.app`):
- * - Rewrites `/` -> `/colibri` and `/manifest.webmanifest` -> `/colibri/root-manifest.webmanifest`.
- * - On the primary Bosque domain, passes through untouched so the entire origin uses
- *   ONE unified `/manifest.webmanifest` + `/sw.js` with pinnable Android `shortcuts`.
+ * Host-based root rewrite for the dedicated Colibrí PWA domain (`colibri-bosque.vercel.app`):
+ * - ONLY matches `/` so `/auth/confirm`, `/auth/callback`, `/api/*`, `/_next/*`,
+ *   `/icons/*`, `/sw.js`, `/colibri/share-target`, and dynamic `/manifest.webmanifest`
+ *   are NEVER intercepted or rewritten to HTML.
+ * - On `colibri*` hosts, `/` rewrites internally to `/colibri` (preserving query params like `?install=1`).
+ * - On Bosque's primary domain (`plan-restauraci-n.vercel.app`), passes through untouched.
  */
 export function proxy(request: NextRequest) {
-  const host = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  ).toLowerCase();
-  if (!host.startsWith("colibri")) {
+  const host =
+    request.headers.get("x-forwarded-host") || request.headers.get("host");
+
+  if (!isColibriHost(host)) {
     return NextResponse.next();
   }
 
   const url = request.nextUrl.clone();
-
-  if (url.pathname === "/") {
-    url.pathname = "/colibri";
-    return NextResponse.rewrite(url);
-  }
-
-  if (url.pathname === "/manifest.webmanifest") {
-    url.pathname = "/colibri/root-manifest.webmanifest";
-    return NextResponse.rewrite(url);
-  }
-
-  return NextResponse.next();
+  url.pathname = "/colibri";
+  return NextResponse.rewrite(url);
 }
 
 export const config = {
-  matcher: ["/", "/manifest.webmanifest"],
+  matcher: ["/"],
 };

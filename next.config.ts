@@ -13,14 +13,8 @@ const nextConfig: NextConfig = {
       {
         source: "/manifest.webmanifest",
         headers: [
-          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
-        ],
-      },
-      {
-        source: "/colibri/root-manifest.webmanifest",
-        headers: [
-          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Cache-Control", value: "no-store, max-age=0" },
+          { key: "Vary", value: "Host, X-Forwarded-Host" },
           { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
         ],
       },

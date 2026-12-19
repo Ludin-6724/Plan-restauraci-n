@@ -1,0 +1,239 @@
+export interface WebAppManifestIcon {
+  src: string;
+  sizes: string;
+  type: string;
+  purpose?: "any" | "maskable" | "monochrome";
+}
+
+export interface WebAppManifestShortcut {
+  name: string;
+  short_name: string;
+  description: string;
+  url: string;
+  icons: WebAppManifestIcon[];
+}
+
+export interface WebAppManifest {
+  id: string;
+  name: string;
+  short_name: string;
+  description: string;
+  start_url: string;
+  scope: string;
+  display: "standalone";
+  orientation?: "portrait-primary";
+  background_color: string;
+  theme_color: string;
+  lang: string;
+  icons: WebAppManifestIcon[];
+  shortcuts: WebAppManifestShortcut[];
+  share_target: {
+    action: string;
+    method: "POST";
+    enctype: "multipart/form-data";
+    params: {
+      title: string;
+      text: string;
+      url: string;
+      files: Array<{ name: string; accept: string[] }>;
+    };
+  };
+}
+
+const SHARED_IMAGE_SHARE_TARGET: WebAppManifest["share_target"] = {
+  action: "/colibri/share-target",
+  method: "POST",
+  enctype: "multipart/form-data",
+  params: {
+    title: "title",
+    text: "text",
+    url: "url",
+    files: [
+      {
+        name: "image",
+        accept: [
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".webp",
+        ],
+      },
+    ],
+  },
+};
+
+export function normalizeHostHeader(hostHeader: string | null | undefined): string {
+  if (!hostHeader) return "";
+  // In case x-forwarded-host contains a comma-separated proxy chain, take the first entry
+  return hostHeader.split(",")[0]!.trim().toLowerCase();
+}
+
+export function isColibriHost(hostHeader: string | null | undefined): boolean {
+  const host = normalizeHostHeader(hostHeader);
+  return host.startsWith("colibri");
+}
+
+/**
+ * Dynamically builds the Web App Manifest based on the incoming request host so
+ * `colibri-bosque.vercel.app` and `plan-restauraci-n.vercel.app` mint completely
+ * independent Android WebAPKs from the exact same Vercel deployment.
+ */
+export function buildWebManifestForHost(
+  hostHeader: string | null | undefined
+): WebAppManifest {
+  if (isColibriHost(hostHeader)) {
+    return {
+      id: "/?app=colibri",
+      name: "Colibrí",
+      short_name: "Colibrí",
+      description: "Tu asistente Colibrí de voz, texto y capturas",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      orientation: "portrait-primary",
+      background_color: "#071a12",
+      theme_color: "#071a12",
+      lang: "es",
+      icons: [
+        {
+          src: "/icons/colibri-96.png?v=3",
+          sizes: "96x96",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-192.png?v=3",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-512.png?v=3",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-maskable-512.png?v=3",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable",
+        },
+      ],
+      shortcuts: [
+        {
+          name: "Hablar con Colibrí",
+          short_name: "Hablar",
+          description: "Inicia dictado rápido por voz con Colibrí",
+          url: "/?voice=1&source=shortcut",
+          icons: [
+            {
+              src: "/icons/colibri-voice-96.png?v=3",
+              sizes: "96x96",
+              type: "image/png",
+            },
+            {
+              src: "/icons/colibri-voice-192.png?v=3",
+              sizes: "192x192",
+              type: "image/png",
+            },
+          ],
+        },
+      ],
+      share_target: SHARED_IMAGE_SHARE_TARGET,
+    };
+  }
+
+  return {
+    id: "/",
+    name: "Bosque de Restauración",
+    short_name: "Bosque",
+    description: "Plan de restauración: fe, mente, cuerpo, pánico, software y trading",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    background_color: "#071a12",
+    theme_color: "#071a12",
+    lang: "es",
+    icons: [
+      {
+        src: "/icons/bosque-192.png?v=3",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/bosque-512.png?v=3",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/bosque-maskable-512.png?v=3",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
+    ],
+    shortcuts: [
+      {
+        name: "Colibrí",
+        short_name: "Colibrí",
+        description: "Abre directamente tu asistente Colibrí",
+        url: "/colibri?source=shortcut",
+        icons: [
+          {
+            src: "/icons/colibri-96.png?v=3",
+            sizes: "96x96",
+            type: "image/png",
+          },
+          {
+            src: "/icons/colibri-192.png?v=3",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
+      },
+      {
+        name: "Hablar con Colibrí",
+        short_name: "Dictar",
+        description: "Abre Colibrí listo para dictado por voz",
+        url: "/colibri?voice=1&source=shortcut",
+        icons: [
+          {
+            src: "/icons/colibri-voice-96.png?v=3",
+            sizes: "96x96",
+            type: "image/png",
+          },
+          {
+            src: "/icons/colibri-voice-192.png?v=3",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
+      },
+      {
+        name: "Tickets IBKR",
+        short_name: "Trading",
+        description: "Revisa tus tickets guardados y operaciones abiertas",
+        url: "/trading?source=shortcut",
+        icons: [
+          {
+            src: "/icons/trading-shortcut-96.png?v=3",
+            sizes: "96x96",
+            type: "image/png",
+          },
+          {
+            src: "/icons/trading-shortcut-192.png?v=3",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
+      },
+    ],
+    share_target: SHARED_IMAGE_SHARE_TARGET,
+  };
+}

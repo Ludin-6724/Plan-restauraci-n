@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Mic, Smartphone, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -15,27 +15,46 @@ import { consumeSharedColibriPayload } from "../utils/share-payload";
 import { usePwaInstallState } from "../utils/pwa-install-store";
 
 /**
- * Isolated lightweight full-screen (100dvh) Colibrí view (`/colibri`).
- * - No 3D WebGL `<ForestBackground />`, no `AppNav`, no `ForestAudio`.
- * - Inherits the single root `/manifest.webmanifest` + `/sw.js` so Android WebAPK
- *   pinned `shortcuts` open `/colibri` seamlessly with shared Supabase session cookies.
+ * Isolated full-screen (100dvh) Colibrí PWA view (`colibri-bosque.vercel.app/` or `/colibri`).
+ * - Lightweight: skips 3D WebGL `<ForestBackground />`, `AppNav`, and `ForestAudio`.
+ * - Respects Android Chrome's user-gesture requirement: captures `beforeinstallprompt` early
+ *   and ONLY invokes `deferredPrompt.prompt()` when the user taps "Instalar Colibrí".
+ * - Shows a concise manual install guide when `?install=1` is present without `beforeinstallprompt`
+ *   (e.g., Chrome Custom Tab), and auto-hides on `appinstalled` or `standalone` display mode.
  */
 export function ColibriStandaloneView() {
   const { ready, user, cloudStatus, refreshFromCloud } = useData();
   const supabaseConfigured = isSupabaseConfigured();
   const searchParams = useSearchParams();
+  const pathname = usePathname();
   const router = useRouter();
 
   const assistantApiRef = useRef<BosqueAiAssistantHandle | null>(null);
   const voiceColdStartRef = useRef(searchParams.get("voice") === "1");
 
-  const { canPromptNative, isStandalone, triggerNativeInstallPrompt } =
+  const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
     usePwaInstallState();
 
   const [autoListenToken] = useState(() =>
     searchParams.get("voice") === "1" ? 1 : 0
   );
+  const [installRequested] = useState(
+    () => searchParams.get("install") === "1"
+  );
+  const [dismissedInstallBanner, setDismissedInstallBanner] = useState(false);
   const [showTapToSpeakCta, setShowTapToSpeakCta] = useState(false);
+
+  const [authErrorHint] = useState<string | null>(() => {
+    const err = searchParams.get("auth_error");
+    if (err === "expired") {
+      return "El enlace de acceso ya fue utilizado o expiró. Vuelve a abrir Colibrí desde Bosque o inicia sesión aquí.";
+    }
+    if (err === "handoff_failed") {
+      return "No se pudo transferir tu sesión automáticamente. Inicia sesión aquí para continuar.";
+    }
+    return null;
+  });
+
   const [sharedBanner, setSharedBanner] = useState<string | null>(() => {
     const err = searchParams.get("share_error");
     if (err === "sw_not_ready") {
@@ -46,16 +65,17 @@ export function ColibriStandaloneView() {
     }
     return null;
   });
-  const [showInstallGuide, setShowInstallGuide] = useState(
-    () => searchParams.get("install") === "1"
-  );
-  const [dismissedFloatingInstall, setDismissedFloatingInstall] = useState(false);
 
-  // Clean `?install=1` from URL once hydrated
+  // Preserve root `/` on `colibri-bosque.vercel.app` instead of rewriting browser URL to `/colibri`
+  const cleanBasePath = pathname === "/" ? "/" : "/colibri";
+
+  // Clean transient `?install=1` / `?auth_error=...` params from the address bar after hydrating initial state
   useEffect(() => {
-    if (searchParams.get("install") !== "1") return;
-    router.replace("/colibri", { scroll: false });
-  }, [router, searchParams]);
+    if (searchParams.get("install") !== "1" && !searchParams.get("auth_error")) {
+      return;
+    }
+    router.replace(cleanBasePath, { scroll: false });
+  }, [cleanBasePath, router, searchParams]);
 
   // Consume Android Share Target screenshot/text saved by the Service Worker in Cache API
   useEffect(() => {
@@ -83,24 +103,21 @@ export function ColibriStandaloneView() {
         );
       }
 
-      router.replace("/colibri", { scroll: false });
+      router.replace(cleanBasePath, { scroll: false });
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [ready, router, searchParams, supabaseConfigured, user]);
+  }, [cleanBasePath, ready, router, searchParams, supabaseConfigured, user]);
 
+  // Strictly triggered by direct user click (respects Chrome Android gesture requirement)
   const handleInstallClick = useCallback(async () => {
-    if (canPromptNative) {
-      const outcome = await triggerNativeInstallPrompt();
-      if (outcome === "accepted") {
-        setShowInstallGuide(true);
-        return;
-      }
+    const outcome = await triggerNativeInstallPrompt();
+    if (outcome === "accepted") {
+      setDismissedInstallBanner(true);
     }
-    setShowInstallGuide((prev) => !prev);
-  }, [canPromptNative, triggerNativeInstallPrompt]);
+  }, [triggerNativeInstallPrompt]);
 
   const handleVoiceErrorCode = useCallback((code: string) => {
     if (
@@ -131,8 +148,14 @@ export function ColibriStandaloneView() {
   }
 
   if (supabaseConfigured && !user) {
-    return <LoginScreen />;
+    return <LoginScreen errorHint={authErrorHint} />;
   }
+
+  const shouldShowInstallBanner =
+    !isStandalone &&
+    !isInstalled &&
+    !dismissedInstallBanner &&
+    (installRequested || canPromptNative);
 
   return (
     <div className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas md:border-x md:border-line/70">
@@ -154,6 +177,68 @@ export function ColibriStandaloneView() {
           </div>
         </div>
       </header>
+
+      {/* Gesture-Safe Android Install Banner / Fallback Guide */}
+      {shouldShowInstallBanner && (
+        <div className="border-b border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-surface-raised overflow-hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/icons/colibri-mascot.png?v=2"
+                  alt=""
+                  width={26}
+                  height={26}
+                  className="h-6 w-6 object-contain"
+                />
+              </span>
+
+              {canPromptNative ? (
+                <div className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink">
+                      Instala Colibrí como app aparte
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Ícono propio en tu pantalla de inicio de Android.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallClick()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-500 active:scale-95 shrink-0"
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    <span>Instalar Colibrí</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                    <Smartphone size={13} className="text-primary-bright shrink-0" />
+                    <span>Instalar Colibrí en Android</span>
+                  </p>
+                  <p className="text-[11px] text-muted leading-snug">
+                    Toca el menú <strong className="text-ink">⋮</strong> arriba a la derecha →{" "}
+                    <strong className="text-ink">Instalar aplicación</strong> /{" "}
+                    <strong className="text-ink">Agregar a la pantalla principal</strong>.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDismissedInstallBanner(true)}
+              aria-label="Ocultar aviso de instalación"
+              className="rounded-lg p-1 text-subtle hover:text-ink shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Android Share Sheet feedback banner */}
       {sharedBanner && (
@@ -198,80 +283,6 @@ export function ColibriStandaloneView() {
           onVoiceErrorCode={handleVoiceErrorCode}
         />
       </div>
-
-      {/* Floating "Instalar Colibrí" Pill + Android Shortcut Drag Guide */}
-      {!isStandalone && !dismissedFloatingInstall && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[5.1rem] z-30 mx-auto flex max-w-2xl flex-col items-end gap-2 px-3.5">
-          {showInstallGuide && (
-            <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-emerald-500/45 bg-surface-raised/98 p-3.5 text-xs text-ink shadow-2xl backdrop-blur-md">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5">
-                  <Smartphone size={16} className="mt-0.5 shrink-0 text-primary-bright" />
-                  <div className="space-y-1.5">
-                    <p className="font-semibold text-ink">
-                      Fijar ícono propio de Colibrí en Android
-                    </p>
-                    <ol className="list-decimal pl-4 space-y-1.5 text-[11px] text-muted leading-relaxed">
-                      <li>
-                        <strong>Instala la PWA actualizada:</strong> en Chrome toca{" "}
-                        <strong>⋮ → Instalar aplicación</strong>.{" "}
-                        <span className="text-subtle">
-                          (Si tenías un ícono viejo de Bosque instalado antes de hoy, bórralo
-                          primero e instálalo de nuevo una vez).
-                        </span>
-                      </li>
-                      <li>
-                        <strong>Arrastra a Colibrí:</strong> mantén presionado el ícono de{" "}
-                        <strong>Bosque</strong> en tu celular hasta que salga{" "}
-                        <strong>«Colibrí»</strong> → mantén presionada esa etiqueta y{" "}
-                        <strong>arrástrala a tu pantalla de inicio</strong>.
-                      </li>
-                    </ol>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowInstallGuide(false)}
-                  aria-label="Cerrar instrucciones"
-                  className="rounded-lg p-1 text-subtle hover:text-ink"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-emerald-500/55 bg-surface-raised/95 p-1 pr-1.5 shadow-xl backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => void handleInstallClick()}
-              className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-500 active:scale-95"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/icons/colibri-mascot.png?v=2"
-                alt=""
-                width={20}
-                height={20}
-                className="h-5 w-5 rounded-full object-contain"
-              />
-              <span>Instalar Colibrí</span>
-              <Download size={13} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowInstallGuide(false);
-                setDismissedFloatingInstall(true);
-              }}
-              aria-label="Ocultar botón de instalar"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-subtle hover:bg-surface-soft hover:text-ink transition"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

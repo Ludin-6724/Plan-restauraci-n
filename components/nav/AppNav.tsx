@@ -533,7 +533,7 @@ export function AppNav() {
                   onGo={goFromSheet}
                 />
               ) : (
-                <ConfigMenu onGo={goFromSheet} />
+                <ConfigMenu onGo={goFromSheet} onCloseSheet={() => setSheet(null)} />
               )}
             </div>
           </div>
@@ -698,7 +698,13 @@ function RegisterSections({
 }
 
 /** Menú móvil = solo configuración (no repite Registrar). */
-function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void }) {
+function ConfigMenu({
+  onGo,
+  onCloseSheet,
+}: {
+  onGo: (href: string) => (e: MouseEvent) => void;
+  onCloseSheet: () => void;
+}) {
   const { data, updateProfile, user, cloudStatus, forceSync } = useData();
   const [syncMsg, setSyncMsg] = useState("");
   // Nombre: edición local, commit al salir (evita un commit global por tecla)
@@ -752,11 +758,11 @@ function ConfigMenu({ onGo }: { onGo: (href: string) => (e: MouseEvent) => void 
         </div>
       </section>
 
-      {/* 3. Asistente Colibrí (Instalar app en móvil) */}
+      {/* 3. Asistente Colibrí (Instalar app independiente en móvil) */}
       <section className="space-y-2">
         <p className="text-xs font-semibold text-ink px-0.5">3 · Asistente Colibrí</p>
         <div className="nav-menu-group rounded-2xl border border-emerald-500/35 overflow-hidden">
-          <InstallColibriAction variant="menu-tile" onNavigate={onGo("/colibri?install=1")} />
+          <InstallColibriAction variant="menu-tile" onOpened={onCloseSheet} />
         </div>
       </section>
 
