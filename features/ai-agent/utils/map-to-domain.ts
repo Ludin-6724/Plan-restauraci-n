@@ -131,6 +131,133 @@ export function buildBosqueActionDraft(
   let fallbackQuestion: string | null = op.follow_up_question ?? null;
 
   switch (op.operation_type) {
+    case "TRADE_CREATE": {
+      badgeLabel = "Registrar Trade IBKR";
+      const d = op.trade_create_data;
+      const symbol = d?.symbol?.trim().toUpperCase() || null;
+      const optType = d?.option_type ?? null;
+      const strike = d?.strike ?? null;
+      const exp = d?.expiration_date ?? null;
+      const contracts = d?.contracts ?? null;
+      const fill = d?.entry_fill_price ?? null;
+      const stop = d?.invalidation_underlying_price ?? null;
+
+      if (!symbol) missingFields.add("symbol");
+      else missingFields.delete("symbol");
+      if (!optType) missingFields.add("option_type");
+      else missingFields.delete("option_type");
+      if (!strike || strike <= 0) missingFields.add("strike");
+      else missingFields.delete("strike");
+      if (!contracts || contracts < 1) missingFields.add("contracts");
+      else missingFields.delete("contracts");
+      if (!fill || fill <= 0) missingFields.add("entry_fill_price");
+      else missingFields.delete("entry_fill_price");
+      if (!stop || stop <= 0) {
+        missingFields.add("invalidation_underlying_price");
+        fallbackQuestion =
+          fallbackQuestion ||
+          `¿Cuál es tu stop técnico (precio de invalidación) en ${symbol || "la acción"} para activar el trade y sus 3 alertas automáticas?`;
+      } else {
+        missingFields.delete("invalidation_underlying_price");
+      }
+
+      // Compute DTE and inferred horizon cleanly
+      let computedDte: number | null = null;
+      if (exp && /^\d{4}-\d{2}-\d{2}$/.test(exp)) {
+        const todayMs = Date.parse(`${today}T00:00:00Z`);
+        const expMs = Date.parse(`${exp}T00:00:00Z`);
+        if (!Number.isNaN(todayMs) && !Number.isNaN(expMs)) {
+          computedDte = Math.max(0, Math.round((expMs - todayMs) / 86_400_000));
+        }
+      }
+      const inferredHorizon =
+        d?.horizon ??
+        (computedDte === null
+          ? "SWING"
+          : computedDte <= 2
+            ? "INTRADAY"
+            : computedDte <= 21
+              ? "SHORT"
+              : "SWING");
+
+      const strikeStr = strike ? `$${strike}${optType === "PUT" ? "P" : "C"}` : optType ?? "Opción";
+      title = symbol ? `Abrir ${symbol} ${strikeStr}` : "Registrar trade desde captura IBKR";
+      subtitle = [
+        exp ? `Vence ${exp}` : null,
+        computedDte !== null ? `${computedDte} DTE (${inferredHorizon})` : inferredHorizon,
+        d?.is_paper_trade ? "Paper Trading" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      if (symbol && strike && optType) {
+        detailRows.push({
+          label: "Contrato",
+          value: `${symbol} ${strikeStr}${exp ? ` (${exp})` : ""}`,
+        });
+      }
+      if (contracts && fill) {
+        detailRows.push({
+          label: "Ejecución",
+          value: `${contracts} ct${contracts > 1 ? "s" : ""} @ $${fill.toFixed(2)} ($${(fill * 100 * contracts).toFixed(0)} prima)`,
+        });
+      }
+      if (d?.target_exit_price) {
+        const gainPct = fill && fill > 0 ? ((d.target_exit_price - fill) / fill) * 100 : null;
+        detailRows.push({
+          label: "Target venta",
+          value: `$${d.target_exit_price.toFixed(2)}${gainPct !== null ? ` (+${gainPct.toFixed(0)}%)` : ""}`,
+        });
+      } else if (fill && fill > 0) {
+        detailRows.push({
+          label: "Toma parcial +40%/+50%",
+          value: `$${(fill * 1.4).toFixed(2)} / $${(fill * 1.5).toFixed(2)}`,
+        });
+      }
+      if (d?.current_option_price !== null && d?.current_option_price !== undefined) {
+        detailRows.push({
+          label: "Último precio",
+          value: `$${d.current_option_price.toFixed(2)}`,
+        });
+      }
+      if (stop) {
+        detailRows.push({
+          label: `Stop técnico ${symbol || ""}`.trim(),
+          value: `$${stop.toFixed(2)}`,
+        });
+      }
+      if (d?.underlying_price) {
+        detailRows.push({
+          label: `Precio ${symbol || "acción"}`,
+          value: `$${d.underlying_price.toFixed(2)}`,
+        });
+      }
+      detailRows.push({
+        label: "Alertas automáticas",
+        value: d?.custom_reminder_iso
+          ? "Anti-Theta 30% · Parcial · Zona Roja + Recordatorio"
+          : "Anti-Theta 30% · Toma Parcial · Zona Roja (<5 DTE)",
+      });
+
+      if (d?.is_paper_trade) {
+        warnings.push("Cuenta simulada (Paper Trading): se registrará con etiqueta [Paper Trading].");
+      }
+      if (catalogs.coolOffActive) {
+        warnings.push(
+          `Cool-Off 24h activo (${catalogs.coolOffReason || "límite de disciplina"}). Se registrará con advertencia.`
+        );
+      }
+      if (d?.underlying_price && stop && optType) {
+        if (optType === "CALL" && stop >= d.underlying_price) {
+          warnings.push("Para un CALL alcista, el stop técnico debe estar debajo del precio actual de la acción.");
+        }
+        if (optType === "PUT" && stop <= d.underlying_price) {
+          warnings.push("Para un PUT bajista, el stop técnico debe estar arriba del precio actual de la acción.");
+        }
+      }
+      break;
+    }
+
     case "TRADE_HEALTH_CHECK": {
       badgeLabel = "Revisión Rentabilidad";
       const d = op.trade_health_data;
@@ -152,6 +279,8 @@ export function buildBosqueActionDraft(
         fallbackQuestion =
           fallbackQuestion ||
           `¿A qué precio actual está cotizando la opción${resolvedTrade ? ` ${resolvedTrade.symbol} ${resolvedTrade.strikeLabel}` : ""}?`;
+      } else {
+        missingFields.delete("current_option_price");
       }
 
       if (resolvedTrade) {

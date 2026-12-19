@@ -116,6 +116,19 @@ function applyLocalPatchToOperation(
   patch: BosqueLocalPatch
 ): BosqueOperation {
   if (
+    patch.invalidationUnderlyingPrice !== undefined &&
+    op.operation_type === "TRADE_CREATE" &&
+    op.trade_create_data
+  ) {
+    return {
+      ...op,
+      trade_create_data: {
+        ...op.trade_create_data,
+        invalidation_underlying_price: patch.invalidationUnderlyingPrice,
+      },
+    };
+  }
+  if (
     patch.currentOptionPrice !== undefined &&
     op.operation_type === "TRADE_HEALTH_CHECK" &&
     op.trade_health_data
@@ -446,7 +459,9 @@ export function BosqueAiAssistant({
           ? explicitImageDataUrl
           : pendingImageDataUrl;
       if (!text && !imageToSend) return;
-      const effectiveMessage = text || "Analiza esta captura de IBKR y dime qué hacer.";
+      const effectiveMessage =
+        text ||
+        "Lee esta captura de IBKR: si es una orden ejecutada o compra nueva, prepara el registro del trade con sus alertas; si es una cotización de un trade abierto, revisa su rentabilidad.";
 
       setVoiceError(null);
       setInputText("");

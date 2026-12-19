@@ -76,6 +76,11 @@ export type ReceiptUndoTarget =
       alertId: string;
     }
   | {
+      kind: "TRADE_CREATED";
+      tradeId: string;
+      analysisId: string;
+    }
+  | {
       kind: "TRADE_SNAPSHOT";
       tradeId: string;
       previousTradePatch: Record<string, unknown>;

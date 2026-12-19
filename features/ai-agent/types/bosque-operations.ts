@@ -7,6 +7,7 @@ import {
 } from "./envelope";
 
 export const BOSQUE_OPERATION_TYPES = [
+  "TRADE_CREATE",
   "TRADE_HEALTH_CHECK",
   "TRADE_REMINDER",
   "TRADE_UPDATE",
@@ -37,6 +38,32 @@ export type AgentRoutineBlock = (typeof ROUTINE_BLOCKS)[number];
 
 export const WORK_SUB_ACTIONS = ["LOG_SESSION", "SET_WEEKLY_GOAL"] as const;
 export type WorkSubAction = (typeof WORK_SUB_ACTIONS)[number];
+
+export const TRADE_OPTION_TYPES = ["CALL", "PUT"] as const;
+export type TradeOptionType = (typeof TRADE_OPTION_TYPES)[number];
+
+export const TRADE_HORIZONS = ["INTRADAY", "SHORT", "SWING"] as const;
+export type AgentTradeHorizon = (typeof TRADE_HORIZONS)[number];
+
+export const tradeCreateDataSchema = z.object({
+  symbol: z.string().nullable().optional().default(null),
+  option_type: z.enum(TRADE_OPTION_TYPES).nullable().optional().default(null),
+  strike: z.number().positive().nullable().optional().default(null),
+  expiration_date: z.string().nullable().optional().default(null),
+  contracts: z.number().int().positive().nullable().optional().default(null),
+  entry_fill_price: z.number().positive().nullable().optional().default(null),
+  limit_price: z.number().positive().nullable().optional().default(null),
+  target_exit_price: z.number().positive().nullable().optional().default(null),
+  current_option_price: z.number().nonnegative().nullable().optional().default(null),
+  underlying_price: z.number().positive().nullable().optional().default(null),
+  invalidation_underlying_price: z.number().positive().nullable().optional().default(null),
+  commission_usd: z.number().nonnegative().nullable().optional().default(null),
+  horizon: z.enum(TRADE_HORIZONS).nullable().optional().default(null),
+  is_paper_trade: z.boolean().nullable().optional().default(false),
+  thesis_notes: z.string().nullable().optional().default(null),
+  custom_reminder_iso: z.string().nullable().optional().default(null),
+  custom_reminder_title: z.string().nullable().optional().default(null),
+});
 
 export const tradeHealthDataSchema = z.object({
   trade_ref: z.string().nullable().optional().default(null),
@@ -113,6 +140,7 @@ export const bosqueOperationSchema = z
     human_summary: z.string().min(1),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     warnings: z.array(z.string()).optional().default([]),
+    trade_create_data: tradeCreateDataSchema.nullable().optional().default(null),
     trade_health_data: tradeHealthDataSchema.nullable().optional().default(null),
     trade_reminder_data: tradeReminderDataSchema.nullable().optional().default(null),
     trade_update_data: tradeUpdateDataSchema.nullable().optional().default(null),
@@ -123,6 +151,7 @@ export const bosqueOperationSchema = z
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
+      TRADE_CREATE: "trade_create_data",
       TRADE_HEALTH_CHECK: "trade_health_data",
       TRADE_REMINDER: "trade_reminder_data",
       TRADE_UPDATE: "trade_update_data",

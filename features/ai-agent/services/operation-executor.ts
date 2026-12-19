@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createCustomTradeReminder,
+  createDirectOpenTradeFromAgent,
   deleteUserAlert,
   DisciplineGateError,
   getOrInitRiskConfig,
@@ -55,6 +56,59 @@ export async function executeBosqueOperation(params: {
   const admin = createAdminClient();
 
   switch (operation.operation_type) {
+    case "TRADE_CREATE": {
+      const d = operation.trade_create_data!;
+      const created = await createDirectOpenTradeFromAgent({
+        userId,
+        symbol: d.symbol!,
+        optionType: d.option_type!,
+        strike: d.strike!,
+        expirationDate: d.expiration_date ?? null,
+        contracts: d.contracts!,
+        entryFillPrice: d.entry_fill_price!,
+        limitPrice: d.limit_price ?? null,
+        targetExitPrice: d.target_exit_price ?? null,
+        currentOptionPrice: d.current_option_price ?? null,
+        underlyingPrice: d.underlying_price ?? null,
+        invalidationUnderlyingPrice: d.invalidation_underlying_price!,
+        commissionUsd: d.commission_usd ?? null,
+        horizon: d.horizon ?? null,
+        isPaperTrade: Boolean(d.is_paper_trade),
+        thesisNotes: d.thesis_notes ?? null,
+        customReminderIso: d.custom_reminder_iso ?? null,
+        customReminderTitle: d.custom_reminder_title ?? null,
+      });
+
+      const t = created.trade;
+      const strikeLabel = `$${t.long_strike}${t.strategy_type === "LONG_PUT" ? "P" : "C"}`;
+      const fmt = new Intl.DateTimeFormat("es-MX", {
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      const alertSummaryLines = created.scheduledAlerts.map(
+        (a) => `${a.title} · ${fmt.format(new Date(a.scheduled_for))}`
+      );
+
+      return {
+        ok: true,
+        receiptTitle: `Trade abierto · ${t.symbol} ${strikeLabel}`,
+        receiptDetail: `${t.contracts_opened} ct${t.contracts_opened > 1 ? "s" : ""} @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)} · Stop $${t.invalidation_underlying_price?.toFixed(2)} · ${created.scheduledAlerts.length} alertas activas`,
+        detailLines: [
+          `Toma parcial objetivo: $${t.partial_target_price_40?.toFixed(2) ?? "—"} / $${t.partial_target_price_50?.toFixed(2) ?? "—"} (${t.horizon}, ${t.dte_at_decision} DTE)`,
+          ...alertSummaryLines,
+        ],
+        undoTarget: {
+          kind: "TRADE_CREATED",
+          tradeId: t.id,
+          analysisId: created.analysisId,
+        },
+        domainRefresh: "trading",
+      };
+    }
+
     case "TRADE_HEALTH_CHECK": {
       const d = operation.trade_health_data!;
       const trade = mapped.resolvedTrade!;
@@ -564,6 +618,21 @@ export async function undoBosqueOperation(params: {
 
     case "TRADE_REMINDER": {
       await deleteUserAlert({ userId, alertId: undoTarget.alertId });
+      return { ok: true, domainRefresh: "trading" };
+    }
+
+    case "TRADE_CREATED": {
+      // Deleting the trade cascades all its scheduled options_alerts; then clean up synthetic analysis
+      await admin
+        .from("options_trades")
+        .delete()
+        .eq("id", undoTarget.tradeId)
+        .eq("user_id", userId);
+      await admin
+        .from("options_chain_analyses")
+        .delete()
+        .eq("id", undoTarget.analysisId)
+        .eq("user_id", userId);
       return { ok: true, domainRefresh: "trading" };
     }
 

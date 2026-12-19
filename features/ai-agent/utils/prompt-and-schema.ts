@@ -9,6 +9,8 @@ import {
   ROUTINE_BLOCKS,
   ROUTINE_STATUSES,
   ROUTINE_SUB_ACTIONS,
+  TRADE_HORIZONS,
+  TRADE_OPTION_TYPES,
   TRADE_UPDATE_SUB_ACTIONS,
   WORK_SUB_ACTIONS,
   type AgentContextCatalogs,
@@ -31,6 +33,10 @@ REGLAS DEL SOBRE (conversation_action):
 5. "DISCARD_DRAFT": Úsalo cuando el usuario pida descartar o cancelar un borrador abierto. Devuelve operations = [] y confirma en 1 línea en assistant_reply.
 
 REGLAS POR TIPO DE OPERACIÓN (operation_type):
+- "TRADE_CREATE": Úsalo cuando el usuario adjunte una captura de IBKR (pantalla "Cartera -> Órdenes", "Trade Log", "Portafolio" o confirmación de compra) o dicte la compra de una opción NUEVA que NO coincide con ningún ticket PLANNED existente en SAVED_TICKETS.
+  * Rellena trade_create_data con: symbol (mayúsculas, ej. "AAPL"), option_type ("CALL"|"PUT"), strike (número), expiration_date ("YYYY-MM-DD", ej. "JAN 15 '27" -> "2027-01-15"), contracts (cantidad ejecutada), entry_fill_price (precio medio ejecutado por acción, ej. "$10.35" -> 10.35), limit_price (si se ve precio límite de compra), target_exit_price (si en la misma captura aparece una orden de venta Limit / profit taker como "Vender 1 ... Limit 15.49" con "0 ejecutada", guárdalo como target_exit_price=15.49 — NO lo confundas con un cierre!), current_option_price (si se ve "último precio" / "Last" / "Mark", ej. 10.00), underlying_price (solo si es visible o mencionado), invalidation_underlying_price (stop técnico en la acción subyacente), commission_usd, horizon ("INTRADAY"|"SHORT"|"SWING" si se indica), is_paper_trade (true si se ve "Negociación simulada" o "Paper"), thesis_notes, y opcionalmente custom_reminder_iso + custom_reminder_title si pidió un recordatorio extra en la misma frase.
+  * Al confirmar un TRADE_CREATE el sistema programa automáticamente las 3 alertas obligatorias (Anti-Theta 30%, Toma Parcial +45%/target y Zona Roja <5 DTE) + notificación push/campana.
+  * Si falta invalidation_underlying_price (lo normal en capturas de IBKR porque el stop en la acción no aparece en Órdenes), devuelve igualmente TODOS los datos extraídos de la imagen con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase corta por el precio de stop técnico en el subyacente (indicando los datos que ya leíste y que al confirmar se programarán las alertas).
 - "TRADE_HEALTH_CHECK": Cuando el usuario indique un precio actual de una opción activa o pegue una captura de cotización/posición pidiendo revisar rentabilidad o qué hacer ("La opción de AAPL va a $5.10, revisa si sigue rentable"). Rellena trade_health_data (trade_ref con símbolo/strike, current_option_price, current_underlying_price si lo mencionó o se ve en la imagen, user_note). Si falta el precio actual de la opción, usa state="MISSING_DATA", missing_fields=["current_option_price"] y pregunta en 1 frase corta.
 - "TRADE_REMINDER": Cuando el usuario pida crear un recordatorio/alerta para un ticket guardado o trade abierto ("Recuérdame mañana a las 9:40 ET revisar AAPL", "Avísame en 1 hora sobre NVDA"). Rellena trade_reminder_data con trade_ref, scheduled_for_iso (ISO-8601 UTC exacto calculado a partir de CURRENT_TIME_UTC y TIMEZONE_OFFSET del contexto; si dice "ET" o "NY", usa America/New_York), title y body.
 - "TRADE_UPDATE": Para acciones de ciclo de vida de un ticket/trade en IBKR:
@@ -65,6 +71,29 @@ const operationResponseSchema: Schema = {
     human_summary: { type: Type.STRING },
     date: { type: Type.STRING, description: "YYYY-MM-DD" },
     warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
+    trade_create_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        symbol: { type: Type.STRING, nullable: true },
+        option_type: { type: Type.STRING, enum: [...TRADE_OPTION_TYPES], nullable: true },
+        strike: { type: Type.NUMBER, nullable: true },
+        expiration_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD" },
+        contracts: { type: Type.INTEGER, nullable: true },
+        entry_fill_price: { type: Type.NUMBER, nullable: true },
+        limit_price: { type: Type.NUMBER, nullable: true },
+        target_exit_price: { type: Type.NUMBER, nullable: true },
+        current_option_price: { type: Type.NUMBER, nullable: true },
+        underlying_price: { type: Type.NUMBER, nullable: true },
+        invalidation_underlying_price: { type: Type.NUMBER, nullable: true },
+        commission_usd: { type: Type.NUMBER, nullable: true },
+        horizon: { type: Type.STRING, enum: [...TRADE_HORIZONS], nullable: true },
+        is_paper_trade: { type: Type.BOOLEAN, nullable: true },
+        thesis_notes: { type: Type.STRING, nullable: true },
+        custom_reminder_iso: { type: Type.STRING, nullable: true },
+        custom_reminder_title: { type: Type.STRING, nullable: true },
+      },
+    },
     trade_health_data: {
       type: Type.OBJECT,
       nullable: true,
@@ -191,6 +220,7 @@ export function normalizeBosqueOperation(
     human_summary: op.human_summary.trim(),
     date: validDate,
     warnings: [...new Set((op.warnings ?? []).filter(Boolean))],
+    trade_create_data: null,
     trade_health_data: null,
     trade_reminder_data: null,
     trade_update_data: null,
@@ -201,6 +231,36 @@ export function normalizeBosqueOperation(
   };
 
   switch (op.operation_type) {
+    case "TRADE_CREATE":
+      base.trade_create_data = op.trade_create_data
+        ? {
+            symbol: op.trade_create_data.symbol
+              ? op.trade_create_data.symbol.trim().toUpperCase().replace(/[^A-Z0-9.]/g, "") || null
+              : null,
+            option_type: op.trade_create_data.option_type ?? null,
+            strike: op.trade_create_data.strike ?? null,
+            expiration_date:
+              op.trade_create_data.expiration_date &&
+              /^\d{4}-\d{2}-\d{2}$/.test(op.trade_create_data.expiration_date.trim())
+                ? op.trade_create_data.expiration_date.trim()
+                : null,
+            contracts: op.trade_create_data.contracts ?? null,
+            entry_fill_price: op.trade_create_data.entry_fill_price ?? null,
+            limit_price: op.trade_create_data.limit_price ?? null,
+            target_exit_price: op.trade_create_data.target_exit_price ?? null,
+            current_option_price: op.trade_create_data.current_option_price ?? null,
+            underlying_price: op.trade_create_data.underlying_price ?? null,
+            invalidation_underlying_price:
+              op.trade_create_data.invalidation_underlying_price ?? null,
+            commission_usd: op.trade_create_data.commission_usd ?? null,
+            horizon: op.trade_create_data.horizon ?? null,
+            is_paper_trade: Boolean(op.trade_create_data.is_paper_trade),
+            thesis_notes: op.trade_create_data.thesis_notes?.trim() || null,
+            custom_reminder_iso: op.trade_create_data.custom_reminder_iso?.trim() || null,
+            custom_reminder_title: op.trade_create_data.custom_reminder_title?.trim() || null,
+          }
+        : null;
+      break;
     case "TRADE_HEALTH_CHECK":
       base.trade_health_data = op.trade_health_data
         ? {

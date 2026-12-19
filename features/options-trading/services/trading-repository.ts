@@ -2028,3 +2028,268 @@ export async function updateUserAlertStatus(params: {
     throw new Error(`No se pudo actualizar la alerta: ${error.message}`);
   }
 }
+
+/**
+ * Creates a brand-new OPEN options trade directly from Colibrí (e.g. an IBKR mobile
+ * Orders/Fill screenshot or voice dictation) without requiring a prior Options Chain
+ * analyzer ticket. Automatically schedules all 3 mandatory NY-market alerts
+ * (ANTI_THETA_30PCT, PARTIAL_TAKE_PROFIT, GAMMA_THETA_RED_ZONE) plus an optional
+ * user custom reminder.
+ */
+export async function createDirectOpenTradeFromAgent(params: {
+  userId: string;
+  symbol: string;
+  optionType: "CALL" | "PUT";
+  strike: number;
+  expirationDate: string | null;
+  contracts: number;
+  entryFillPrice: number;
+  limitPrice?: number | null;
+  targetExitPrice?: number | null;
+  currentOptionPrice?: number | null;
+  underlyingPrice?: number | null;
+  invalidationUnderlyingPrice: number;
+  commissionUsd?: number | null;
+  horizon?: TradeHorizon | null;
+  isPaperTrade?: boolean;
+  thesisNotes?: string | null;
+  customReminderIso?: string | null;
+  customReminderTitle?: string | null;
+}): Promise<{
+  trade: OptionsTradeRecord;
+  analysisId: string;
+  scheduledAlerts: OptionsAlertRecord[];
+}> {
+  if (!(params.entryFillPrice > 0)) {
+    throw new DisciplineGateError("El precio de entrada ejecutado debe ser mayor a 0.");
+  }
+  if (!(params.contracts >= 1)) {
+    throw new DisciplineGateError("La cantidad de contratos debe ser al menos 1.");
+  }
+  if (!(params.invalidationUnderlyingPrice > 0)) {
+    throw new DisciplineGateError(
+      "Debes definir un stop técnico (precio de invalidación del subyacente) antes de abrir el trade."
+    );
+  }
+
+  const admin = createAdminClient();
+  const [riskConfig, coolOff] = await Promise.all([
+    getOrInitRiskConfig(params.userId),
+    getCircuitBreakerStatus(params.userId),
+  ]);
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const cleanSymbol = params.symbol.trim().toUpperCase();
+  const direction: TradeDirection = params.optionType === "PUT" ? "BEARISH" : "BULLISH";
+  const strategyType = params.optionType === "PUT" ? "LONG_PUT" : "LONG_CALL";
+
+  let dteAtDecision = 14;
+  if (params.expirationDate && /^\d{4}-\d{2}-\d{2}$/.test(params.expirationDate)) {
+    const todayMs = Date.parse(`${nowIso.slice(0, 10)}T00:00:00Z`);
+    const expMs = Date.parse(`${params.expirationDate}T00:00:00Z`);
+    if (!Number.isNaN(todayMs) && !Number.isNaN(expMs)) {
+      dteAtDecision = Math.max(0, Math.round((expMs - todayMs) / 86_400_000));
+    }
+  }
+
+  const horizon: TradeHorizon =
+    params.horizon ??
+    (dteAtDecision <= 2 ? "INTRADAY" : dteAtDecision <= 21 ? "SHORT" : "SWING");
+
+  // Use explicit underlying price if provided, otherwise derive a direction-consistent positive reference
+  const underlyingPriceAtEntry =
+    params.underlyingPrice && params.underlyingPrice > 0
+      ? roundTo(params.underlyingPrice, 4)
+      : roundTo(
+          params.invalidationUnderlyingPrice * (params.optionType === "CALL" ? 1.03 : 0.97),
+          2
+        );
+
+  const entryFill = roundTo(params.entryFillPrice, 4);
+  const entryLimit =
+    params.limitPrice && params.limitPrice > 0 ? roundTo(params.limitPrice, 4) : entryFill;
+
+  const partialTarget40 = roundToTick(entryFill * 1.4, 0.01);
+  const partialTarget50 =
+    params.targetExitPrice && params.targetExitPrice > entryFill
+      ? roundToTick(params.targetExitPrice, 0.01)
+      : roundToTick(entryFill * 1.5, 0.01);
+
+  const estimatedRiskPerContract = roundTo(entryFill * 100, 2);
+  const totalPlannedRisk = roundTo(estimatedRiskPerContract * params.contracts, 2);
+
+  const noteParts = [
+    params.isPaperTrade ? "[Paper Trading]" : null,
+    params.thesisNotes?.trim() || null,
+    params.targetExitPrice ? `Target IBKR: $${params.targetExitPrice.toFixed(2)}` : null,
+  ].filter(Boolean);
+  const finalThesisNotes = noteParts.join(" · ");
+
+  const analysisId = randomUUID();
+  const { error: analysisErr } = await admin.from("options_chain_analyses").insert({
+    id: analysisId,
+    user_id: params.userId,
+    direction,
+    horizon,
+    image_storage_path: "",
+    image_sha256: "",
+    vision_model_used: "agent-direct-ibkr-ocr",
+    used_fallback_model: false,
+    extraction_confidence: "high",
+    extraction_warnings: params.isPaperTrade ? ["Cuenta simulada (Paper Trading)"] : [],
+    raw_extracted_json: {
+      source: "agent_trade_create",
+      symbol: cleanSymbol,
+      optionType: params.optionType,
+      strike: params.strike,
+      expirationDate: params.expirationDate,
+      contracts: params.contracts,
+      entryFillPrice: entryFill,
+      limitPrice: entryLimit,
+      targetExitPrice: params.targetExitPrice ?? null,
+      currentOptionPrice: params.currentOptionPrice ?? null,
+      isPaperTrade: Boolean(params.isPaperTrade),
+    },
+    symbol: cleanSymbol,
+    underlying_price: underlyingPriceAtEntry,
+    expiration_label: params.expirationDate ?? `${dteAtDecision} DTE`,
+    expiration_date: params.expirationDate,
+    dte_days: dteAtDecision,
+    verdict: "AMBER",
+    verdict_reasons: ["Registrado directamente desde captura/orden de IBKR vía Colibrí."],
+    execution_warnings: coolOff.isCoolOffActive
+      ? [`Cool-Off 24h activo al registrar (${coolOff.coolOffReason || "disciplina"})`]
+      : [],
+    recommended_strategy: strategyType,
+    engine_version: "1.2.0",
+  });
+
+  if (analysisErr) {
+    throw new Error(`No se pudo crear el registro de auditoría del trade: ${analysisErr.message}`);
+  }
+
+  const tradeId = randomUUID();
+  const { data: insertedTrade, error: tradeErr } = await admin
+    .from("options_trades")
+    .insert({
+      id: tradeId,
+      user_id: params.userId,
+      analysis_id: analysisId,
+      status: "OPEN",
+      strategy_type: strategyType,
+      direction,
+      horizon,
+      symbol: cleanSymbol,
+      expiration_date: params.expirationDate,
+      dte_at_decision: dteAtDecision,
+      long_strike: params.strike,
+      short_strike: null,
+      entry_limit_mid: entryLimit,
+      entry_fill_price: entryFill,
+      contracts_recommended: params.contracts,
+      contracts_opened: params.contracts,
+      underlying_price_at_entry: underlyingPriceAtEntry,
+      invalidation_underlying_price: roundTo(params.invalidationUnderlyingPrice, 4),
+      max_risk_usd: riskConfig.max_risk_per_trade_usd,
+      estimated_risk_per_contract_usd: estimatedRiskPerContract,
+      total_planned_risk_usd: totalPlannedRisk,
+      partial_target_price_40: partialTarget40,
+      partial_target_price_50: partialTarget50,
+      opened_at: nowIso,
+      commission_usd: params.commissionUsd ?? 0,
+      thesis_notes: finalThesisNotes,
+      verdict_at_entry: "AMBER",
+      cool_off_override_warning: coolOff.isCoolOffActive,
+      last_checked_option_price:
+        params.currentOptionPrice !== null && params.currentOptionPrice !== undefined
+          ? roundTo(params.currentOptionPrice, 4)
+          : null,
+      last_checkin_at:
+        params.currentOptionPrice !== null && params.currentOptionPrice !== undefined
+          ? nowIso
+          : null,
+    })
+    .select("*")
+    .single();
+
+  if (tradeErr || !insertedTrade) {
+    // Clean up orphaned synthetic analysis row on failure
+    await admin
+      .from("options_chain_analyses")
+      .delete()
+      .eq("id", analysisId)
+      .eq("user_id", params.userId);
+    throw new Error(`No se pudo guardar el trade abierto: ${tradeErr?.message ?? "error"}`);
+  }
+
+  const strikeLabel = `$${params.strike}${params.optionType === "PUT" ? "P" : "C"}`;
+  const mandatoryDrafts = buildOpenTradeAlerts({
+    tradeId,
+    symbol: cleanSymbol,
+    strikeLabel,
+    horizon,
+    dteAtOpen: dteAtDecision,
+    expirationDate: params.expirationDate,
+    entryPrice: entryFill,
+    invalidationUnderlyingPrice: params.invalidationUnderlyingPrice,
+    partialTargetPrice40: partialTarget40,
+    partialTargetPrice50: partialTarget50,
+    openedAt: now,
+  });
+
+  const alertRows = mandatoryDrafts.map((a) => ({
+    user_id: params.userId,
+    trade_id: tradeId,
+    alert_type: a.alertType,
+    status: "PENDING" as const,
+    scheduled_for: a.scheduledFor,
+    title: a.title,
+    body: a.body,
+    action_url: a.actionUrl,
+    metadata: a.metadata,
+  }));
+
+  if (
+    params.customReminderIso &&
+    !Number.isNaN(new Date(params.customReminderIso).getTime())
+  ) {
+    alertRows.push({
+      user_id: params.userId,
+      trade_id: tradeId,
+      alert_type: "CUSTOM_REMINDER" as AlertType,
+      status: "PENDING" as const,
+      scheduled_for: new Date(params.customReminderIso).toISOString(),
+      title: params.customReminderTitle?.trim() || `Revisar ${cleanSymbol} ${strikeLabel}`,
+      body: `Recordatorio para tu trade ${cleanSymbol} ${strikeLabel} (@ $${entryFill.toFixed(2)}, stop $${params.invalidationUnderlyingPrice.toFixed(2)}).`,
+      action_url: `/trading?trade=${tradeId}`,
+      metadata: { custom: true },
+    });
+  }
+
+  const { data: insertedAlerts } = await admin
+    .from("options_alerts")
+    .insert(alertRows)
+    .select("*");
+
+  const scheduledAlerts: OptionsAlertRecord[] = (insertedAlerts ?? []).map((r) => ({
+    id: String(r.id),
+    trade_id: String(r.trade_id),
+    alert_type: r.alert_type as AlertType,
+    status: r.status as AlertStatus,
+    scheduled_for: String(r.scheduled_for),
+    title: String(r.title),
+    body: String(r.body),
+    action_url: String(r.action_url || "/trading"),
+    metadata: (r.metadata as Record<string, unknown>) ?? {},
+    sent_at: r.sent_at ? String(r.sent_at) : null,
+    acknowledged_at: r.acknowledged_at ? String(r.acknowledged_at) : null,
+    created_at: String(r.created_at),
+  }));
+
+  return {
+    trade: mapTradeRow(insertedTrade as Record<string, unknown>, null, null),
+    analysisId,
+    scheduledAlerts,
+  };
+}

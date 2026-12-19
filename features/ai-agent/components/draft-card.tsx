@@ -109,6 +109,64 @@ export function DraftCard({
         </div>
       )}
 
+      {/* Zero-Token Inline Quick-Edit Inputs for Direct IBKR Trade Creation */}
+      {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
+              Stop técnico en {op.trade_create_data.symbol || "acción"} ($) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={op.trade_create_data.invalidation_underlying_price ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  trade_create_data: {
+                    ...op.trade_create_data!,
+                    invalidation_underlying_price:
+                      parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 245.00"
+              className="input-field !py-1.5 text-xs tabular-nums"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+              Target venta opción ($)
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={op.trade_create_data.target_exit_price ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  trade_create_data: {
+                    ...op.trade_create_data!,
+                    target_exit_price:
+                      parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Opcional (+50% auto)"
+              className="input-field !py-1.5 text-xs tabular-nums"
+            />
+          </label>
+        </div>
+      )}
+
       {/* Zero-Token Inline Quick-Edit Chips */}
       {op.operation_type === "ROUTINE_LOG" &&
         op.routine_data?.sub_action !== "ADD_CUSTOM_HABIT" && (

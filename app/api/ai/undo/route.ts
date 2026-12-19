@@ -21,6 +21,11 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     alertId: z.string().uuid(),
   }),
   z.object({
+    kind: z.literal("TRADE_CREATED"),
+    tradeId: z.string().uuid(),
+    analysisId: z.string().uuid(),
+  }),
+  z.object({
     kind: z.literal("TRADE_SNAPSHOT"),
     tradeId: z.string().uuid(),
     previousTradePatch: z.record(z.string(), z.unknown()),

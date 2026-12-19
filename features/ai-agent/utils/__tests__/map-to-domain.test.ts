@@ -201,4 +201,50 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(draft.isReadyToConfirm).toBe(true);
     expect(draft.resolvedRoutineItem?.key).toBe("oracion");
   });
+
+  it("maps IBKR order screenshot into TRADE_CREATE, asks for technical stop, and becomes READY once patched", () => {
+    const missingStopOp = bosqueOperationSchema.parse({
+      state: "MISSING_DATA",
+      missing_fields: ["invalidation_underlying_price"],
+      operation_type: "TRADE_CREATE",
+      confidence: "HIGH",
+      human_summary: "Registrar compra AAPL Jan 15 '27 $335 Call (1 ct @ $10.35)",
+      date: "2026-12-18",
+      trade_create_data: {
+        symbol: "aapl",
+        option_type: "CALL",
+        strike: 335,
+        expiration_date: "2027-01-15",
+        contracts: 1,
+        entry_fill_price: 10.35,
+        limit_price: 10.68,
+        target_exit_price: 15.49,
+        current_option_price: 10.0,
+        is_paper_trade: true,
+        invalidation_underlying_price: null,
+      },
+    });
+
+    const normalized = normalizeBosqueOperation(missingStopOp, "2026-12-18");
+    expect(normalized.trade_create_data?.symbol).toBe("AAPL");
+
+    const draftMissing = buildBosqueActionDraft(normalized, CATALOGS);
+    expect(draftMissing.isReadyToConfirm).toBe(false);
+    expect(draftMissing.missingFields).toEqual(["invalidation_underlying_price"]);
+    expect(draftMissing.warnings.some((w) => w.includes("Paper Trading"))).toBe(true);
+    expect(draftMissing.detailRows.some((r) => r.value.includes("$15.49"))).toBe(true);
+
+    // Simulate user typing technical stop inline on DraftCard or via fast-path
+    const patchedOp: BosqueOperation = {
+      ...draftMissing.operation,
+      trade_create_data: {
+        ...draftMissing.operation.trade_create_data!,
+        invalidation_underlying_price: 245,
+      },
+    };
+    const draftReady = buildBosqueActionDraft(patchedOp, CATALOGS);
+    expect(draftReady.isReadyToConfirm).toBe(true);
+    expect(draftReady.missingFields).toHaveLength(0);
+    expect(draftReady.title).toBe("Abrir AAPL $335C");
+  });
 });

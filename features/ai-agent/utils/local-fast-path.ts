@@ -4,6 +4,7 @@ export type LocalFollowUpAction = "confirm" | "modify" | "cancel" | "patch";
 
 export interface BosqueLocalPatch {
   currentOptionPrice?: number;
+  invalidationUnderlyingPrice?: number;
   minutes?: number;
   routineStatus?: "done" | "partial" | "skipped" | "pending";
 }
@@ -65,6 +66,22 @@ function extractBosqueDefaultPatch(
   activeOperationType?: BosqueOperationType | null
 ): { patch?: BosqueLocalPatch; notes: string[] } {
   if (!activeOperationType) return { notes: [] };
+
+  // Direct technical stop price reply on active TRADE_CREATE (e.g. "$245" or "en 245.50")
+  if (activeOperationType === "TRADE_CREATE") {
+    const m = /^(?:a\s+|en\s+|precio\s+)?\$?\s*(\d+(?:[.,]\d{1,4})?)\s*(?:usd|dolares?)?$/i.exec(
+      rawTranscript.trim()
+    );
+    if (m) {
+      const val = Number(m[1]!.replace(",", "."));
+      if (Number.isFinite(val) && val > 0 && val <= 100_000) {
+        return {
+          patch: { invalidationUnderlyingPrice: val },
+          notes: [`stop técnico $${val.toFixed(2)}`],
+        };
+      }
+    }
+  }
 
   // Direct option price reply on active TRADE_HEALTH_CHECK (e.g. "$5.10" or "5,25" or "a 4.80")
   if (activeOperationType === "TRADE_HEALTH_CHECK") {
