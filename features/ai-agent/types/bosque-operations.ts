@@ -17,6 +17,7 @@ export const BOSQUE_OPERATION_TYPES = [
   "JOURNAL_NOTE",
   "PANIC_LOG",
   "BOOK_NOTE",
+  "CALENDAR_EVENT",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
 
@@ -31,6 +32,7 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   JOURNAL_NOTE: "Diario",
   PANIC_LOG: "Ansiedad",
   BOOK_NOTE: "Lectura",
+  CALENDAR_EVENT: "Calendario",
 };
 
 export const TRADE_REMINDER_SUB_ACTIONS = [
@@ -63,6 +65,25 @@ export type WorkSubAction = (typeof WORK_SUB_ACTIONS)[number];
 
 export const BOOK_NOTE_SUB_ACTIONS = ["ADD_NOTE", "LOG_PROGRESS"] as const;
 export type BookNoteSubAction = (typeof BOOK_NOTE_SUB_ACTIONS)[number];
+
+export const CALENDAR_EVENT_SUB_ACTIONS = [
+  "CREATE",
+  "RESCHEDULE",
+  "UPDATE",
+  "CANCEL",
+  "COMPLETE",
+] as const;
+export type CalendarEventSubAction = (typeof CALENDAR_EVENT_SUB_ACTIONS)[number];
+
+export const CALENDAR_AGENT_CATEGORIES = [
+  "empresa",
+  "personal",
+  "salud",
+  "espiritual",
+  "finanzas",
+  "enfoque",
+] as const;
+export type CalendarAgentCategory = (typeof CALENDAR_AGENT_CATEGORIES)[number];
 
 export const TRADE_OPTION_TYPES = ["CALL", "PUT"] as const;
 export type TradeOptionType = (typeof TRADE_OPTION_TYPES)[number];
@@ -174,6 +195,21 @@ export const bookNoteDataSchema = z.object({
   filter_keep: z.boolean().nullable().optional().default(null),
 });
 
+export const calendarEventDataSchema = z.object({
+  sub_action: z.enum(CALENDAR_EVENT_SUB_ACTIONS).optional().default("CREATE"),
+  event_ref: z.string().nullable().optional().default(null),
+  title: z.string().nullable().optional().default(null),
+  starts_at_iso: z.string().nullable().optional().default(null),
+  ends_at_iso: z.string().nullable().optional().default(null),
+  duration_minutes: z.number().int().min(5).max(1440).nullable().optional().default(null),
+  all_day: z.boolean().nullable().optional().default(false),
+  category: z.enum(CALENDAR_AGENT_CATEGORIES).nullable().optional().default(null),
+  location: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+  reminder_minutes_before: z.number().int().min(0).max(10080).nullable().optional().default(null),
+  reminder_disabled: z.boolean().nullable().optional().default(false),
+});
+
 export const bosqueOperationSchema = z
   .object({
     state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
@@ -194,6 +230,7 @@ export const bosqueOperationSchema = z
     journal_data: journalDataSchema.nullable().optional().default(null),
     panic_log_data: panicLogDataSchema.nullable().optional().default(null),
     book_note_data: bookNoteDataSchema.nullable().optional().default(null),
+    calendar_event_data: calendarEventDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -207,6 +244,7 @@ export const bosqueOperationSchema = z
       JOURNAL_NOTE: "journal_data",
       PANIC_LOG: "panic_log_data",
       BOOK_NOTE: "book_note_data",
+      CALENDAR_EVENT: "calendar_event_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -274,12 +312,26 @@ export interface HydratedBookItem {
   author: string;
 }
 
+export interface HydratedCalendarEventItem {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  category: CalendarAgentCategory;
+  location: string;
+  notes: string;
+  status: "CONFIRMED" | "COMPLETED" | "CANCELLED";
+  reminderMinutesBefore: number | null;
+}
+
 export interface AgentContextCatalogs {
   today: string;
   trades: HydratedTradeItem[];
   alerts: HydratedAlertItem[];
   routineItems: HydratedRoutineItem[];
   books?: HydratedBookItem[];
+  calendarEvents?: HydratedCalendarEventItem[];
   coolOffActive: boolean;
   coolOffReason: string;
   maxRiskPerTradeUsd: number;

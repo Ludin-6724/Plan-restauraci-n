@@ -49,7 +49,7 @@ const CONFIRM_RE =
  * Domain action verbs/nouns that signal a new write instruction or question -> always defer to LLM.
  */
 export const BOSQUE_DOMAIN_SIGNAL_RE =
-  /\b(compre|comprar|compro|cerre|cerrar|cierra|vendi|vender|ticket|tickets|opcion|opciones|trade|trades|recuerdame|recordatorio|recordatorios|alerta|alertas|reprogramar|reprograma|mover|mueve|revisa|revisar|rentable|stop|parcial|entrene|entrenar|camine|caminar|ejercicio|diario|habito|pilar|pilares|rutina|software|sesion|meta|anota|anotar|agrega|agregar|crea|crear|marca|marcar|sube|subir|captura|panico|ansiedad|crisis|libro|libros|lectura|paginas|capitulo|lei|gastado|gasto|tokens|creditos|fue|era)\b/;
+  /\b(compre|comprar|compro|cerre|cerrar|cierra|vendi|vender|ticket|tickets|opcion|opciones|trade|trades|recuerdame|recordatorio|recordatorios|alerta|alertas|reprogramar|reprograma|mover|mueve|revisa|revisar|rentable|stop|parcial|entrene|entrenar|camine|caminar|ejercicio|diario|habito|pilar|pilares|rutina|software|sesion|meta|anota|anotar|agrega|agregar|crea|crear|marca|marcar|sube|subir|captura|panico|ansiedad|crisis|libro|libros|lectura|paginas|capitulo|lei|gastado|gasto|tokens|creditos|fue|era|calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|posponer|pospon|avisame|empresa|cliente|clientes)\b/;
 
 export interface InterpretFastPathOptions<TPatch> {
   activeOperationType?: BosqueOperationType | null;

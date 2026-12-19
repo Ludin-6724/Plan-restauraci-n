@@ -56,7 +56,7 @@ export const FOCUS_AREAS: FocusArea[] = [
     label: "Propósito y trabajo",
     question: "Quiero avanzar en un proyecto (estudio, software, trading…)",
     hint: "Bloques de propósito + rutina + mente clara",
-    priorityHrefs: ["/software", "/trading", "/rutina", "/tablero", "/ejercicio"],
+    priorityHrefs: ["/calendario", "/software", "/trading", "/rutina", "/tablero"],
   },
   {
     id: "cuerpo",
@@ -70,7 +70,7 @@ export const FOCUS_AREAS: FocusArea[] = [
     label: "Hábitos y constancia",
     question: "Sé qué hacer pero no lo sostengo día a día",
     hint: "Rutina + tablero + progreso visibles",
-    priorityHrefs: ["/rutina", "/tablero", "/progreso", "/diario", "/verdades"],
+    priorityHrefs: ["/calendario", "/rutina", "/tablero", "/progreso", "/diario"],
   },
 ];
 
@@ -131,8 +131,8 @@ export const REGISTER_SECTIONS: NavSectionDef[] = [
   {
     id: "estructura",
     title: "Estructura del día",
-    subtitle: "Checklist y visión de la semana",
-    hrefs: ["/rutina", "/tablero"],
+    subtitle: "Agenda, checklist y visión de la semana",
+    hrefs: ["/calendario", "/rutina", "/tablero"],
   },
 ];
 

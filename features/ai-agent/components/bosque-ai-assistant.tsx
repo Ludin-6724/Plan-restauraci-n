@@ -57,10 +57,10 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const STARTER_PROMPTS = [
-  "¿Qué tickets tengo guardados o abiertos?",
-  "¿Cuánto llevo gastado en IA este mes?",
+  "¿Qué reuniones tengo hoy y esta semana?",
+  "Agenda una reunión mañana a las 10am de empresa",
   "¿Cómo voy con mis pilares y actividades hoy?",
-  "Registra 60 min de software avanzando mi proyecto",
+  "¿Qué tickets tengo guardados o abiertos?",
 ] as const;
 
 const IMAGE_CONTEXT_CHIPS = [
@@ -269,9 +269,11 @@ export function BosqueAiAssistant({
   }, []);
 
   const notifyDomainUpdated = useCallback(
-    async (domain: "trading" | "activities") => {
+    async (domain: "trading" | "activities" | "calendar") => {
       if (domain === "trading") {
         window.dispatchEvent(new CustomEvent("bosque:trading-updated"));
+      } else if (domain === "calendar") {
+        window.dispatchEvent(new CustomEvent("bosque:calendar-updated"));
       } else {
         await onActivitiesMutated();
       }
@@ -305,7 +307,7 @@ export function BosqueAiAssistant({
           receiptDetail?: string;
           detailLines?: string[];
           undoTarget?: ReceiptUndoTarget;
-          domainRefresh?: "trading" | "activities";
+          domainRefresh?: "trading" | "activities" | "calendar";
           domainHref?: string;
           catalogs?: AgentContextCatalogs;
           advisorUsage?: AiRequestUsageMeta;
@@ -400,7 +402,7 @@ export function BosqueAiAssistant({
         const payload = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
-          domainRefresh?: "trading" | "activities";
+          domainRefresh?: "trading" | "activities" | "calendar";
         };
         if (!res.ok) {
           setMessages((prev) => [

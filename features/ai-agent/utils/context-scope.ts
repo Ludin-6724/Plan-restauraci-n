@@ -6,6 +6,7 @@ export interface AgentContextScope {
   routines: boolean;
   activity: boolean;
   reflection: boolean;
+  calendar: boolean;
   spend: boolean;
   compactOverview: boolean;
 }
@@ -21,6 +22,9 @@ const ACTIVITY_RE =
 
 const REFLECTION_RE =
   /\b(diario|gracias|verdad|manana hare|semanal|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|anota|anotar|nota|notas)\b/;
+
+const CALENDAR_RE =
+  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordar|aviso|avisame)\b/;
 
 const SPEND_RE =
   /\b(gastado|gasto|gastos|gaste|costo|costos|token|tokens|credito|creditos|presupuesto|cache|consumo|cuanto llevo|cuanto he gastado|cuanto cuesta|gemini|api|saldo|dolares|quetzales|factura)\b/;
@@ -44,6 +48,8 @@ function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentConte
     case "PANIC_LOG":
     case "BOOK_NOTE":
       return { reflection: true };
+    case "CALENDAR_EVENT":
+      return { calendar: true };
   }
 }
 
@@ -66,6 +72,7 @@ export function resolveContextScope(input: {
     routines: false,
     activity: false,
     reflection: false,
+    calendar: false,
     spend: false,
     compactOverview: false,
   };
@@ -80,6 +87,7 @@ export function resolveContextScope(input: {
     if (patch.routines) scope.routines = true;
     if (patch.activity) scope.activity = true;
     if (patch.reflection) scope.reflection = true;
+    if (patch.calendar) scope.calendar = true;
   }
 
   const combined = normalizeVoiceText(
@@ -90,16 +98,18 @@ export function resolveContextScope(input: {
   if (ROUTINES_RE.test(combined)) scope.routines = true;
   if (ACTIVITY_RE.test(combined)) scope.activity = true;
   if (REFLECTION_RE.test(combined)) scope.reflection = true;
+  if (CALENDAR_RE.test(combined)) scope.calendar = true;
   if (SPEND_RE.test(combined)) scope.spend = true;
 
   const matchedAnyDomain =
-    scope.trading || scope.routines || scope.activity || scope.reflection;
+    scope.trading || scope.routines || scope.activity || scope.reflection || scope.calendar;
 
   if (OVERVIEW_RE.test(normalizeVoiceText(input.message)) && !matchedAnyDomain) {
     scope.trading = true;
     scope.routines = true;
     scope.activity = true;
     scope.reflection = true;
+    scope.calendar = true;
     scope.compactOverview = true;
     return scope;
   }
@@ -114,6 +124,7 @@ export function resolveContextScope(input: {
     scope.routines = true;
     scope.activity = true;
     scope.reflection = true;
+    scope.calendar = true;
     scope.compactOverview = true;
     return scope;
   }
@@ -133,6 +144,7 @@ export function resolveContextScope(input: {
     scope.routines = true;
     scope.activity = true;
     scope.reflection = true;
+    scope.calendar = true;
     scope.compactOverview = true;
   }
 
@@ -146,6 +158,7 @@ export function scopeForSingleOperation(opType: BosqueOperationType): AgentConte
     routines: Boolean(patch.routines),
     activity: Boolean(patch.activity),
     reflection: Boolean(patch.reflection),
+    calendar: Boolean(patch.calendar),
     spend: false,
     compactOverview: false,
   };

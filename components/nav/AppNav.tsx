@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType,
 import {
   BookOpen,
   Brain,
+  CalendarDays,
   Dumbbell,
   HeartPulse,
   Home,
@@ -58,6 +59,7 @@ type NavGroup = {
 
 const NAV_BY_HREF: Record<string, NavItem> = {
   "/": { href: "/", label: "Hoy", icon: Home, hint: "Resumen del día" },
+  "/calendario": { href: "/calendario", label: "Calendario", icon: CalendarDays, hint: "Reuniones, agenda y avisos" },
   "/rutina": { href: "/rutina", label: "Rutina", icon: TreePine, hint: "Checklist del día" },
   "/diario": { href: "/diario", label: "Diario", icon: NotebookPen, hint: "3 líneas", spiritual: true },
   "/verdades": { href: "/verdades", label: "Verdades", icon: Sparkles, hint: "Repetir y archivar", spiritual: true },

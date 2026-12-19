@@ -29,6 +29,20 @@ const CATALOGS: AgentContextCatalogs = {
       author: "James Clear",
     },
   ],
+  calendarEvents: [
+    {
+      id: "66666666-6666-4666-8666-666666666666",
+      title: "Reunión semanal con equipo",
+      startsAt: "2026-12-20T15:00:00.000Z",
+      endsAt: "2026-12-20T16:00:00.000Z",
+      allDay: false,
+      category: "empresa",
+      location: "https://meet.google.com/abc",
+      notes: "",
+      status: "CONFIRMED",
+      reminderMinutesBefore: 15,
+    },
+  ],
   trades: [
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -328,5 +342,57 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(bookDraft.isReadyToConfirm).toBe(true);
     expect(bookDraft.resolvedBook?.id).toBe("55555555-5555-4555-8555-555555555555");
     expect(bookDraft.manualHref).toBe("/lecturas");
+  });
+
+  it("maps CALENDAR_EVENT CREATE with overlap warning, missing-date prompt, and RESCHEDULE resolution", () => {
+    const overlapOp = bosqueOperationSchema.parse({
+      operation_type: "CALENDAR_EVENT",
+      confidence: "HIGH",
+      human_summary: "Agendar llamada con cliente",
+      date: "2026-12-20",
+      calendar_event_data: {
+        sub_action: "CREATE",
+        title: "Llamada con Carlos",
+        starts_at_iso: "2026-12-20T15:30:00.000Z",
+        duration_minutes: 45,
+        category: "empresa",
+        reminder_minutes_before: 30,
+      },
+    });
+    const overlapDraft = buildBosqueActionDraft(overlapOp, CATALOGS);
+    expect(overlapDraft.isReadyToConfirm).toBe(true);
+    expect(overlapDraft.manualHref).toBe("/calendario");
+    expect(overlapDraft.warnings.some((w) => w.includes("Reunión semanal con equipo"))).toBe(true);
+
+    const missingDateOp = bosqueOperationSchema.parse({
+      operation_type: "CALENDAR_EVENT",
+      confidence: "MEDIUM",
+      human_summary: "Agendar dentista",
+      date: "2026-12-20",
+      calendar_event_data: {
+        sub_action: "CREATE",
+        title: "Cita dentista",
+        starts_at_iso: null,
+        category: "salud",
+      },
+    });
+    const missingDraft = buildBosqueActionDraft(missingDateOp, CATALOGS);
+    expect(missingDraft.isReadyToConfirm).toBe(false);
+    expect(missingDraft.missingFields).toContain("starts_at_iso");
+
+    const rescheduleOp = bosqueOperationSchema.parse({
+      operation_type: "CALENDAR_EVENT",
+      confidence: "HIGH",
+      human_summary: "Mover junta de equipo",
+      date: "2026-12-21",
+      calendar_event_data: {
+        sub_action: "RESCHEDULE",
+        event_ref: "semanal equipo",
+        starts_at_iso: "2026-12-21T16:00:00.000Z",
+      },
+    });
+    const resDraft = buildBosqueActionDraft(rescheduleOp, CATALOGS);
+    expect(resDraft.isReadyToConfirm).toBe(true);
+    expect(resDraft.resolvedCalendarEvent?.id).toBe("66666666-6666-4666-8666-666666666666");
   });
 });

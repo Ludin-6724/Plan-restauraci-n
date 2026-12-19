@@ -17,6 +17,13 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "app/api/schedules/calendar-reminders/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -28,6 +35,10 @@
       "schedule": "*/15 9-16 * * 1-5",
       "timezone": "America/New_York",
       "function": "api/schedules/options-alerts"
+    },
+    "calendar-reminders": {
+      "schedule": "*/15 * * * *",
+      "function": "api/schedules/calendar-reminders"
     }
   }
 }

@@ -7,6 +7,8 @@ import {
 import {
   BOOK_NOTE_SUB_ACTIONS,
   BOSQUE_OPERATION_TYPES,
+  CALENDAR_AGENT_CATEGORIES,
+  CALENDAR_EVENT_SUB_ACTIONS,
   ROUTINE_BLOCKS,
   ROUTINE_STATUSES,
   ROUTINE_SUB_ACTIONS,
@@ -19,6 +21,7 @@ import {
   type BosqueOperation,
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "./context-scope";
+import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
 
 /**
  * 100% STATIC PREFIX FOR GEMINI PROMPT EFFICIENCY.
@@ -49,6 +52,13 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 - "JOURNAL_NOTE": Diario 3 líneas (gracias, verdad, manana_hare, weekly_notes).
 - "PANIC_LOG": Registrar episodio de ansiedad/pánico en panic_log_data (intensity_before 1..10 obligatorio, intensity_after 1..10, trigger, helped, notes, protocol_completed).
 - "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content) o LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep).
+- "CALENDAR_EVENT": Calendario personal y de empresa (reuniones, citas, llamadas, compromisos, bloques de enfoque) en calendar_event_data:
+  * sub_action="CREATE": agendar evento nuevo (title obligatorio; starts_at_iso UTC exacto usando TODAY + NOW_UTC + TZ_OFFSET_MIN; ends_at_iso o duration_minutes default 60; all_day si es fecha sin hora como cumpleaños o entrega; category en empresa|personal|salud|espiritual|finanzas|enfoque inferida por contexto; location/link opcional; notes opcional; reminder_minutes_before default 15 para eventos con hora salvo que pida otro tiempo como 30, 60 o 1440). Si falta fecha u hora (y no es all_day), devuelve state="MISSING_DATA", missing_fields=["starts_at_iso"] y pregunta breve en 1 frase.
+  * sub_action="RESCHEDULE": mover evento existente de UPCOMING_CALENDAR_EVENTS (event_ref por ID corto o título, starts_at_iso nuevo, ends_at_iso/duration_minutes opcional).
+  * sub_action="UPDATE": editar título, categoría, ubicación, notas o reminder_minutes_before de un evento existente (event_ref).
+  * sub_action="CANCEL": cancelar evento existente (event_ref).
+  * sub_action="COMPLETE": marcar evento como completado (event_ref).
+  * Para preguntas de agenda ("¿qué reuniones tengo hoy/mañana?", "¿tengo libre el jueves?"), usa conversation_action="CONVERSATION" leyendo UPCOMING_CALENDAR_EVENTS.
 
 MULTIMODAL: Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 CONCISIÓN: assistant_reply breve, directo y útil. Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
@@ -201,6 +211,24 @@ const operationResponseSchema: Schema = {
         filter_keep: { type: Type.BOOLEAN, nullable: true },
       },
     },
+    calendar_event_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...CALENDAR_EVENT_SUB_ACTIONS] },
+        event_ref: { type: Type.STRING, nullable: true },
+        title: { type: Type.STRING, nullable: true },
+        starts_at_iso: { type: Type.STRING, nullable: true },
+        ends_at_iso: { type: Type.STRING, nullable: true },
+        duration_minutes: { type: Type.INTEGER, nullable: true },
+        all_day: { type: Type.BOOLEAN, nullable: true },
+        category: { type: Type.STRING, enum: [...CALENDAR_AGENT_CATEGORIES], nullable: true },
+        location: { type: Type.STRING, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+        reminder_minutes_before: { type: Type.INTEGER, nullable: true },
+        reminder_disabled: { type: Type.BOOLEAN, nullable: true },
+      },
+    },
   },
 };
 
@@ -250,6 +278,7 @@ export function normalizeBosqueOperation(
     journal_data: null,
     panic_log_data: null,
     book_note_data: null,
+    calendar_event_data: null,
   };
 
   switch (op.operation_type) {
@@ -400,6 +429,35 @@ export function normalizeBosqueOperation(
           }
         : null;
       break;
+    case "CALENDAR_EVENT":
+      base.calendar_event_data = op.calendar_event_data
+        ? {
+            sub_action: op.calendar_event_data.sub_action ?? "CREATE",
+            event_ref: op.calendar_event_data.event_ref?.trim() || null,
+            title: op.calendar_event_data.title?.trim() || null,
+            starts_at_iso: op.calendar_event_data.starts_at_iso?.trim() || null,
+            ends_at_iso: op.calendar_event_data.ends_at_iso?.trim() || null,
+            duration_minutes:
+              op.calendar_event_data.duration_minutes !== null &&
+              op.calendar_event_data.duration_minutes !== undefined
+                ? Math.max(5, Math.min(1440, Math.round(op.calendar_event_data.duration_minutes)))
+                : null,
+            all_day: Boolean(op.calendar_event_data.all_day),
+            category: op.calendar_event_data.category ?? null,
+            location: op.calendar_event_data.location?.trim() || null,
+            notes: op.calendar_event_data.notes?.trim() || null,
+            reminder_minutes_before:
+              op.calendar_event_data.reminder_minutes_before !== null &&
+              op.calendar_event_data.reminder_minutes_before !== undefined
+                ? Math.max(
+                    0,
+                    Math.min(10080, Math.round(op.calendar_event_data.reminder_minutes_before))
+                  )
+                : null,
+            reminder_disabled: Boolean(op.calendar_event_data.reminder_disabled),
+          }
+        : null;
+      break;
   }
 
   return base;
@@ -429,6 +487,7 @@ export function buildBosqueDynamicContextLines(params: {
   const includeRoutines = scope ? scope.routines : true;
   const includeActivity = scope ? scope.activity : true;
   const includeReflection = scope ? scope.reflection : true;
+  const includeCalendar = scope ? scope.calendar : true;
   const compact = Boolean(scope?.compactOverview);
 
   // Round UTC timestamp to minute so dynamic tail stays concise
@@ -547,6 +606,29 @@ export function buildBosqueDynamicContextLines(params: {
     }
     if (params.activeBookTitles.length > 0) {
       lines.push(`ACTIVE_BOOKS: ${params.activeBookTitles.join(" | ")}`);
+    }
+  }
+
+  if (includeCalendar) {
+    const events = catalogs.calendarEvents ?? [];
+    if (events.length > 0) {
+      const eventLines = events.slice(0, compact ? 12 : 40).map((ev) => {
+        const st = formatIsoWithClientOffset(ev.startsAt, params.clientTimezoneOffsetMin);
+        const en = formatIsoWithClientOffset(ev.endsAt, params.clientTimezoneOffsetMin);
+        const when = ev.allDay
+          ? `${st?.date ?? ev.startsAt.slice(0, 10)} ALL_DAY`
+          : `${st?.date ?? ev.startsAt.slice(0, 10)} ${st?.time ?? ""}–${en?.time ?? ""}`;
+        const extras = [
+          ev.reminderMinutesBefore !== null ? `rem=${ev.reminderMinutesBefore}m` : null,
+          ev.location ? `loc=${ev.location.slice(0, 40)}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        return `- [${ev.id.slice(0, 8)}|${ev.category}|${ev.status}] ${when} ${ev.title}${extras ? ` (${extras})` : ""}`;
+      });
+      lines.push(`UPCOMING_CALENDAR_EVENTS (local time):\n${eventLines.join("\n")}`);
+    } else {
+      lines.push("UPCOMING_CALENDAR_EVENTS: none");
     }
   }
 

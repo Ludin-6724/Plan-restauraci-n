@@ -43,6 +43,17 @@ describe("resolveContextScope", () => {
     expect(scope.routines).toBe(true);
     expect(scope.activity).toBe(true);
     expect(scope.reflection).toBe(true);
+    expect(scope.calendar).toBe(true);
+  });
+
+  it("hydrates only calendar on a focused meeting scheduling command", () => {
+    const scope = resolveContextScope({
+      message: "Agrega una reunión con Carlos el jueves a las 3pm de empresa",
+    });
+    expect(scope.calendar).toBe(true);
+    expect(scope.trading).toBe(false);
+    expect(scope.routines).toBe(false);
+    expect(scope.reflection).toBe(false);
   });
 
   it("forces trading slice when an image screenshot is attached", () => {
@@ -72,6 +83,10 @@ describe("resolveContextScope", () => {
     const bookScope = scopeForSingleOperation("BOOK_NOTE");
     expect(bookScope.reflection).toBe(true);
     expect(bookScope.trading).toBe(false);
+
+    const calScope = scopeForSingleOperation("CALENDAR_EVENT");
+    expect(calScope.calendar).toBe(true);
+    expect(calScope.trading).toBe(false);
   });
 });
 

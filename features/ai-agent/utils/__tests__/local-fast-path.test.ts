@@ -50,6 +50,8 @@ describe("interpretLocalFollowUp (safe <5ms local fast-path)", () => {
       "Anota en mi libro una idea",
       "Cancela el recordatorio de AAPL",
       "Cuánto llevo gastado",
+      "Agenda una reunión mañana a las 10am",
+      "Mueve la cita con Carlos al viernes",
       "Sí todo está perfecto pero agrega una nota muy larga para mañana por la mañana",
     ];
 

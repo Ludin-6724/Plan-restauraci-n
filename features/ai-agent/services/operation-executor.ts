@@ -15,6 +15,15 @@ import type {
   BosqueOperation,
 } from "../types/bosque-operations";
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  updateCalendarEvent,
+} from "@/features/calendar/services/calendar-repository";
+import {
+  CALENDAR_CATEGORY_META,
+  formatReminderLabel,
+} from "@/features/calendar/types";
 
 export interface ExecutionReceiptResult {
   ok: true;
@@ -22,7 +31,7 @@ export interface ExecutionReceiptResult {
   receiptDetail: string;
   detailLines: string[];
   undoTarget: ReceiptUndoTarget;
-  domainRefresh: "trading" | "activities";
+  domainRefresh: "trading" | "activities" | "calendar";
   domainHref: string;
   advisorUsage?: AiRequestUsageMeta;
 }
@@ -787,6 +796,153 @@ export async function executeBosqueOperation(params: {
         domainHref: "/lecturas",
       };
     }
+
+    case "CALENDAR_EVENT": {
+      const d = operation.calendar_event_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const fmt = new Intl.DateTimeFormat("es-MX", {
+        weekday: "short",
+        month: "short",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      if (sub === "CREATE") {
+        const allDay = Boolean(d.all_day);
+        const startMs = Date.parse(d.starts_at_iso!);
+        const durationMins = d.duration_minutes ?? (allDay ? 1440 : 60);
+        const endsAtIso =
+          d.ends_at_iso && !Number.isNaN(Date.parse(d.ends_at_iso)) && Date.parse(d.ends_at_iso) >= startMs
+            ? new Date(d.ends_at_iso).toISOString()
+            : new Date(startMs + durationMins * 60_000).toISOString();
+        const reminderMins = d.reminder_disabled
+          ? null
+          : d.reminder_minutes_before !== null && d.reminder_minutes_before !== undefined
+            ? d.reminder_minutes_before
+            : allDay
+              ? null
+              : 15;
+
+        const created = await createCalendarEvent({
+          userId,
+          input: {
+            title: d.title!,
+            startsAtIso: new Date(startMs).toISOString(),
+            endsAtIso,
+            allDay,
+            category: d.category ?? "empresa",
+            location: d.location ?? "",
+            notes: d.notes ?? "",
+            reminderMinutesBefore: reminderMins,
+            source: "AGENT",
+          },
+        });
+
+        const catLabel = CALENDAR_CATEGORY_META[created.category].label;
+        return {
+          ok: true,
+          receiptTitle: `Evento agendado · ${created.title}`,
+          receiptDetail: `${catLabel} · ${created.all_day ? created.starts_at.slice(0, 10) + " (Todo el día)" : fmt.format(new Date(created.starts_at))}`,
+          detailLines: [
+            `Recordatorio: ${formatReminderLabel(created.reminder_minutes_before)}`,
+            ...(created.location ? [`Lugar / Link: ${created.location}`] : []),
+            ...(created.notes ? [created.notes] : []),
+          ],
+          undoTarget: {
+            kind: "CALENDAR_EVENT_CREATED",
+            eventId: created.id,
+          },
+          domainRefresh: "calendar",
+          domainHref: `/calendario?date=${created.starts_at.slice(0, 10)}&event=${created.id}`,
+        };
+      }
+
+      const target = mapped.resolvedCalendarEvent!;
+      const patch =
+        sub === "CANCEL"
+          ? { status: "CANCELLED" as const }
+          : sub === "COMPLETE"
+            ? { status: "COMPLETED" as const }
+            : sub === "RESCHEDULE"
+              ? {
+                  startsAtIso: d.starts_at_iso!,
+                  endsAtIso: d.ends_at_iso ?? undefined,
+                  ...(d.title ? { title: d.title } : {}),
+                  ...(d.location !== null && d.location !== undefined ? { location: d.location } : {}),
+                  ...(d.notes !== null && d.notes !== undefined ? { notes: d.notes } : {}),
+                  ...(d.reminder_disabled
+                    ? { reminderMinutesBefore: null }
+                    : d.reminder_minutes_before !== null && d.reminder_minutes_before !== undefined
+                      ? { reminderMinutesBefore: d.reminder_minutes_before }
+                      : {}),
+                }
+              : {
+                  ...(d.title ? { title: d.title } : {}),
+                  ...(d.category ? { category: d.category } : {}),
+                  ...(d.location !== null && d.location !== undefined ? { location: d.location } : {}),
+                  ...(d.notes !== null && d.notes !== undefined ? { notes: d.notes } : {}),
+                  ...(d.starts_at_iso ? { startsAtIso: d.starts_at_iso } : {}),
+                  ...(d.ends_at_iso ? { endsAtIso: d.ends_at_iso } : {}),
+                  ...(d.reminder_disabled
+                    ? { reminderMinutesBefore: null }
+                    : d.reminder_minutes_before !== null && d.reminder_minutes_before !== undefined
+                      ? { reminderMinutesBefore: d.reminder_minutes_before }
+                      : {}),
+                };
+
+      const { event: updated, previous } = await updateCalendarEvent({
+        userId,
+        eventId: target.id,
+        patch,
+      });
+
+      const previousPatch: Record<string, unknown> = {
+        title: previous.title,
+        starts_at: previous.starts_at,
+        ends_at: previous.ends_at,
+        all_day: previous.all_day,
+        category: previous.category,
+        location: previous.location,
+        notes: previous.notes,
+        status: previous.status,
+        reminder_minutes_before: previous.reminder_minutes_before,
+        remind_at: previous.remind_at,
+        reminder_status: previous.reminder_status,
+        reminded_at: previous.reminded_at,
+      };
+
+      const titleBySub = {
+        RESCHEDULE: `Evento reprogramado · ${updated.title}`,
+        UPDATE: `Evento actualizado · ${updated.title}`,
+        CANCEL: `Evento cancelado · ${updated.title}`,
+        COMPLETE: `Evento completado · ${updated.title}`,
+      } as const;
+
+      return {
+        ok: true,
+        receiptTitle: titleBySub[sub],
+        receiptDetail:
+          sub === "CANCEL"
+            ? "Cancelado y recordatorio desactivado"
+            : sub === "COMPLETE"
+              ? "Marcado como completado en tu agenda"
+              : `${CALENDAR_CATEGORY_META[updated.category].label} · ${updated.all_day ? updated.starts_at.slice(0, 10) : fmt.format(new Date(updated.starts_at))}`,
+        detailLines: [
+          ...(sub === "RESCHEDULE"
+            ? [`Nuevo horario: ${fmt.format(new Date(updated.starts_at))} · Recordatorio: ${formatReminderLabel(updated.reminder_minutes_before)}`]
+            : []),
+          ...(updated.location ? [`Lugar / Link: ${updated.location}`] : []),
+        ],
+        undoTarget: {
+          kind: "CALENDAR_EVENT_RESTORE",
+          eventId: updated.id,
+          previousPatch,
+        },
+        domainRefresh: "calendar",
+        domainHref: `/calendario?date=${updated.starts_at.slice(0, 10)}&event=${updated.id}`,
+      };
+    }
   }
 }
 
@@ -796,7 +952,7 @@ export async function executeBosqueOperation(params: {
 export async function undoBosqueOperation(params: {
   userId: string;
   undoTarget: ReceiptUndoTarget;
-}): Promise<{ ok: true; domainRefresh: "trading" | "activities" }> {
+}): Promise<{ ok: true; domainRefresh: "trading" | "activities" | "calendar" }> {
   const { userId, undoTarget } = params;
   const admin = createAdminClient();
 
@@ -996,6 +1152,20 @@ export async function undoBosqueOperation(params: {
         .eq("id", undoTarget.recordId)
         .eq("user_id", userId);
       return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "CALENDAR_EVENT_CREATED": {
+      await deleteCalendarEvent({ userId, eventId: undoTarget.eventId });
+      return { ok: true, domainRefresh: "calendar" };
+    }
+
+    case "CALENDAR_EVENT_RESTORE": {
+      await admin
+        .from("calendar_events")
+        .update(undoTarget.previousPatch)
+        .eq("id", undoTarget.eventId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "calendar" };
     }
   }
 }

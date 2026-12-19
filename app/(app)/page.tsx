@@ -24,6 +24,7 @@ import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
 import { syncRoutineStatusNow } from "@/lib/supabase/cloud";
 import { notifyPartnersPillarsCompleted } from "@/features/notifications/push-client";
 import { MorningCompassCard } from "@/features/morning-ritual/components/MorningCompassCard";
+import { CalendarQuickCard } from "@/features/calendar/components/CalendarQuickCard";
 import { SoftwareQuickCard } from "@/features/software/components/SoftwareQuickCard";
 import { ArrowRight, Check, Circle, HeartPulse, Sunrise, TrendingUp } from "lucide-react";
 import { computeDailyScore } from "@/lib/scoring";
@@ -223,6 +224,9 @@ export default function DashboardPage() {
           }}
         />
       )}
+
+      {/* ——— Acceso rápido 1 toque: Agenda y reuniones ——— */}
+      <CalendarQuickCard />
 
       {/* ——— Acceso rápido 1 toque: Software / Propósito ——— */}
       <SoftwareQuickCard />

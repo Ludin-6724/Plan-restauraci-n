@@ -6,8 +6,10 @@ import type {
   AgentContextCatalogs,
   AgentRoutineBlock,
   AgentRoutineStatus,
+  CalendarAgentCategory,
   HydratedAlertItem,
   HydratedBookItem,
+  HydratedCalendarEventItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
@@ -40,6 +42,7 @@ const FULL_SCOPE: AgentContextScope = {
   routines: true,
   activity: true,
   reflection: true,
+  calendar: true,
   spend: false,
   compactOverview: false,
 };
@@ -62,6 +65,9 @@ export async function hydrateAgentContext(params: {
   const yesterday = subtractDaysIso(today, 1);
   const sevenDaysAgo = subtractDaysIso(today, 7);
   const weekStart = weekStartForIso(today);
+  const nowMs = Date.parse(params.nowIso) || Date.now();
+  const calendarFromIso = new Date(nowMs - 36 * 60 * 60_000).toISOString();
+  const calendarToIso = new Date(nowMs + 35 * 86_400_000).toISOString();
 
   const [
     tradesRes,
@@ -76,6 +82,7 @@ export async function hydrateAgentContext(params: {
     journalRes,
     panicRes,
     booksRes,
+    calendarRes,
     spendSummary,
   ] = await Promise.all([
     scope.trading
@@ -175,6 +182,19 @@ export async function hydrateAgentContext(params: {
           .eq("active", true)
           .order("sort_order", { ascending: true })
           .limit(15)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.calendar
+      ? admin
+          .from("calendar_events")
+          .select(
+            "id, title, starts_at, ends_at, all_day, category, location, notes, status, reminder_minutes_before"
+          )
+          .eq("user_id", userId)
+          .in("status", ["CONFIRMED", "COMPLETED"])
+          .gte("ends_at", calendarFromIso)
+          .lte("starts_at", calendarToIso)
+          .order("starts_at", { ascending: true })
+          .limit(scope.compactOverview ? 12 : 40)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     scope.spend ? getCompactAiSpendSummary(userId) : Promise.resolve(null),
   ]);
@@ -298,12 +318,29 @@ export async function hydrateAgentContext(params: {
     author: String(b.author ?? ""),
   }));
 
+  const calendarEvents: HydratedCalendarEventItem[] = (calendarRes.data ?? []).map((c) => ({
+    id: String(c.id),
+    title: String(c.title),
+    startsAt: String(c.starts_at),
+    endsAt: String(c.ends_at),
+    allDay: Boolean(c.all_day),
+    category: (c.category as CalendarAgentCategory) || "empresa",
+    location: String(c.location ?? ""),
+    notes: String(c.notes ?? ""),
+    status: (c.status as HydratedCalendarEventItem["status"]) || "CONFIRMED",
+    reminderMinutesBefore:
+      c.reminder_minutes_before !== null && c.reminder_minutes_before !== undefined
+        ? Number(c.reminder_minutes_before)
+        : null,
+  }));
+
   const catalogs: AgentContextCatalogs = {
     today,
     trades,
     alerts,
     routineItems,
     books,
+    calendarEvents,
     coolOffActive: circuitBreaker.isCoolOffActive,
     coolOffReason: circuitBreaker.coolOffReason,
     maxRiskPerTradeUsd: riskConfig?.max_risk_per_trade_usd ?? 200,

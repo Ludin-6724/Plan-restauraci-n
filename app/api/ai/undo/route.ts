@@ -103,6 +103,15 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     kind: z.literal("READING_LOG"),
     recordId: z.string().uuid(),
   }),
+  z.object({
+    kind: z.literal("CALENDAR_EVENT_CREATED"),
+    eventId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("CALENDAR_EVENT_RESTORE"),
+    eventId: z.string().uuid(),
+    previousPatch: z.record(z.string(), z.unknown()),
+  }),
 ]);
 
 export async function POST(request: Request) {

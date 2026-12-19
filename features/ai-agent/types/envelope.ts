@@ -151,4 +151,13 @@ export type ReceiptUndoTarget =
   | {
       kind: "READING_LOG";
       recordId: string;
+    }
+  | {
+      kind: "CALENDAR_EVENT_CREATED";
+      eventId: string;
+    }
+  | {
+      kind: "CALENDAR_EVENT_RESTORE";
+      eventId: string;
+      previousPatch: Record<string, unknown>;
     };

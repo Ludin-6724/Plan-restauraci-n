@@ -3,9 +3,15 @@ import type {
   BosqueOperation,
   HydratedAlertItem,
   HydratedBookItem,
+  HydratedCalendarEventItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
+import {
+  CALENDAR_CATEGORY_META,
+  formatReminderLabel,
+} from "@/features/calendar/types";
+import { detectEventConflicts } from "@/features/calendar/utils/calendar-math";
 import { normalizeVoiceText } from "./local-fast-path";
 
 export interface MappedBosqueDraft {
@@ -17,6 +23,7 @@ export interface MappedBosqueDraft {
   resolvedAlert: HydratedAlertItem | null;
   resolvedRoutineItem: HydratedRoutineItem | null;
   resolvedBook: HydratedBookItem | null;
+  resolvedCalendarEvent: HydratedCalendarEventItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
   isReadyToConfirm: boolean;
@@ -197,6 +204,73 @@ function resolveBookReference(
   return { book: null, ambiguous: [] };
 }
 
+function resolveCalendarEventReference(
+  rawRef: string | null | undefined,
+  events: HydratedCalendarEventItem[]
+): {
+  event: HydratedCalendarEventItem | null;
+  ambiguous: HydratedCalendarEventItem[];
+} {
+  const pool = events.filter((e) => e.status !== "CANCELLED");
+  if (pool.length === 0) return { event: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    if (pool.length === 1) return { event: pool[0]!, ambiguous: [] };
+    return { event: null, ambiguous: pool.slice(0, 4) };
+  }
+
+  const refLower = ref.toLowerCase();
+  const byId = pool.find(
+    (e) => e.id.toLowerCase() === refLower || e.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { event: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const exact = pool.find((e) => normalizeVoiceText(e.title) === normRef);
+  if (exact) return { event: exact, ambiguous: [] };
+
+  const substringMatches = pool.filter((e) => {
+    const hay = normalizeVoiceText(`${e.title} ${e.location} ${e.category}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(e.title));
+  });
+  if (substringMatches.length === 1) return { event: substringMatches[0]!, ambiguous: [] };
+  if (substringMatches.length > 1) return { event: null, ambiguous: substringMatches.slice(0, 4) };
+
+  // Token overlap fallback ("reunion con carlos" -> "Reunión Carlos")
+  const tokens = normRef.split(" ").filter((t) => t.length >= 3);
+  if (tokens.length > 0) {
+    const scored = pool
+      .map((e) => {
+        const hay = normalizeVoiceText(`${e.title} ${e.location} ${e.notes}`);
+        const hits = tokens.filter((t) => hay.includes(t)).length;
+        return { e, hits };
+      })
+      .filter((x) => x.hits > 0)
+      .sort((a, b) => b.hits - a.hits);
+    if (scored.length === 1) return { event: scored[0]!.e, ambiguous: [] };
+    if (scored.length > 1) {
+      const topHits = scored[0]!.hits;
+      const tied = scored.filter((x) => x.hits === topHits).map((x) => x.e);
+      if (tied.length === 1) return { event: tied[0]!, ambiguous: [] };
+      return { event: null, ambiguous: tied.slice(0, 4) };
+    }
+  }
+
+  return { event: null, ambiguous: [] };
+}
+
+function formatShortDateTimeEs(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("es-MX", {
+    weekday: "short",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -214,6 +288,7 @@ export function buildBosqueActionDraft(
   let resolvedAlert: HydratedAlertItem | null = null;
   let resolvedRoutineItem: HydratedRoutineItem | null = null;
   let resolvedBook: HydratedBookItem | null = null;
+  let resolvedCalendarEvent: HydratedCalendarEventItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
   let subtitle = op.date || today;
@@ -890,6 +965,170 @@ export function buildBosqueActionDraft(
       }
       break;
     }
+
+    case "CALENDAR_EVENT": {
+      manualHref = "/calendario";
+      const d = op.calendar_event_data;
+      const sub = d?.sub_action ?? "CREATE";
+      const events = catalogs.calendarEvents ?? [];
+
+      if (sub === "CREATE") {
+        badgeLabel = "Agendar Evento";
+        const cleanTitle = d?.title?.trim() || null;
+        const allDay = Boolean(d?.all_day);
+        const startValid = Boolean(d?.starts_at_iso && !Number.isNaN(Date.parse(d.starts_at_iso)));
+        const category = d?.category ?? "empresa";
+        const catMeta = CALENDAR_CATEGORY_META[category];
+
+        if (!cleanTitle) {
+          missingFields.add("title");
+          fallbackQuestion = fallbackQuestion || "¿Qué título le pongo a este evento o reunión?";
+        } else {
+          missingFields.delete("title");
+        }
+
+        if (!startValid) {
+          missingFields.add("starts_at_iso");
+          fallbackQuestion =
+            fallbackQuestion ||
+            `¿Para qué fecha y hora deseas agendar "${cleanTitle || "este evento"}"?`;
+        } else {
+          missingFields.delete("starts_at_iso");
+        }
+
+        const durationMins = d?.duration_minutes ?? (allDay ? 1440 : 60);
+        let computedEndIso: string | null = null;
+        if (startValid && d?.starts_at_iso) {
+          const startMs = Date.parse(d.starts_at_iso);
+          const explicitEndValid = Boolean(
+            d.ends_at_iso && !Number.isNaN(Date.parse(d.ends_at_iso)) && Date.parse(d.ends_at_iso) >= startMs
+          );
+          computedEndIso = explicitEndValid
+            ? new Date(d.ends_at_iso!).toISOString()
+            : new Date(startMs + durationMins * 60_000).toISOString();
+
+          const conflicts = detectEventConflicts({
+            startsAtIso: new Date(startMs).toISOString(),
+            endsAtIso: computedEndIso,
+            allDay,
+            events,
+          });
+          if (conflicts.length > 0) {
+            const names = conflicts.slice(0, 2).map((c) => `"${c.title}"`).join(" y ");
+            warnings.push(`Choca en horario con ${names}. Puedes ajustar la hora abajo antes de confirmar.`);
+          }
+        }
+
+        const effectiveReminder = d?.reminder_disabled
+          ? null
+          : d?.reminder_minutes_before !== null && d?.reminder_minutes_before !== undefined
+            ? d.reminder_minutes_before
+            : allDay
+              ? null
+              : 15;
+
+        title = cleanTitle || "Nuevo evento en calendario";
+        subtitle = startValid && d?.starts_at_iso
+          ? `${catMeta.label} · ${allDay ? d.starts_at_iso.slice(0, 10) + " (Todo el día)" : formatShortDateTimeEs(d.starts_at_iso)}`
+          : `${catMeta.label} · Fecha/hora pendiente`;
+
+        detailRows.push({ label: "Categoría", value: catMeta.label });
+        if (startValid && d?.starts_at_iso) {
+          detailRows.push({
+            label: "Inicio",
+            value: allDay ? `${d.starts_at_iso.slice(0, 10)} · Todo el día` : formatShortDateTimeEs(d.starts_at_iso),
+          });
+          if (!allDay && computedEndIso) {
+            const dur = Math.max(5, Math.round((Date.parse(computedEndIso) - Date.parse(d.starts_at_iso)) / 60_000));
+            detailRows.push({ label: "Duración", value: dur >= 60 && dur % 60 === 0 ? `${dur / 60} h` : `${dur} min` });
+          }
+        }
+        detailRows.push({ label: "Recordatorio", value: formatReminderLabel(effectiveReminder) });
+        if (d?.location) detailRows.push({ label: "Lugar / Link", value: d.location });
+        if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
+      } else {
+        const badgeBySub = {
+          RESCHEDULE: "Reprogramar Evento",
+          UPDATE: "Editar Evento",
+          CANCEL: "Cancelar Evento",
+          COMPLETE: "Completar Evento",
+        } as const;
+        badgeLabel = badgeBySub[sub];
+
+        const resolved = resolveCalendarEventReference(d?.event_ref || d?.title, events);
+        resolvedCalendarEvent = resolved.event;
+
+        if (!resolvedCalendarEvent) {
+          missingFields.add("event_ref");
+          if (resolved.ambiguous.length > 0) {
+            ambiguousCandidates = resolved.ambiguous.map((e) => `${e.title} (${formatShortDateTimeEs(e.startsAt)})`);
+            fallbackQuestion = `Encontré varios eventos (${ambiguousCandidates.join(", ")}). ¿Cuál deseas modificar?`;
+          } else {
+            fallbackQuestion =
+              fallbackQuestion || "No encontré ese evento en tu agenda próxima. ¿A cuál te refieres?";
+          }
+        } else {
+          missingFields.delete("event_ref");
+          detailRows.push({ label: "Evento", value: resolvedCalendarEvent.title });
+          detailRows.push({
+            label: "Horario actual",
+            value: resolvedCalendarEvent.allDay
+              ? `${resolvedCalendarEvent.startsAt.slice(0, 10)} · Todo el día`
+              : formatShortDateTimeEs(resolvedCalendarEvent.startsAt),
+          });
+        }
+
+        if (sub === "RESCHEDULE") {
+          const newStartValid = Boolean(d?.starts_at_iso && !Number.isNaN(Date.parse(d.starts_at_iso)));
+          if (!newStartValid) {
+            missingFields.add("starts_at_iso");
+            fallbackQuestion = fallbackQuestion || "¿Para qué nueva fecha y hora deseas mover este evento?";
+          } else {
+            missingFields.delete("starts_at_iso");
+            detailRows.push({ label: "Nuevo horario", value: formatShortDateTimeEs(d!.starts_at_iso!) });
+            if (resolvedCalendarEvent) {
+              const prevDurMs = Math.max(
+                15 * 60_000,
+                Date.parse(resolvedCalendarEvent.endsAt) - Date.parse(resolvedCalendarEvent.startsAt)
+              );
+              const startMs = Date.parse(d!.starts_at_iso!);
+              const endIso = d?.ends_at_iso && !Number.isNaN(Date.parse(d.ends_at_iso))
+                ? new Date(d.ends_at_iso).toISOString()
+                : new Date(startMs + (d?.duration_minutes ? d.duration_minutes * 60_000 : prevDurMs)).toISOString();
+              const conflicts = detectEventConflicts({
+                startsAtIso: new Date(startMs).toISOString(),
+                endsAtIso: endIso,
+                allDay: Boolean(d?.all_day ?? resolvedCalendarEvent.allDay),
+                events,
+                excludeEventId: resolvedCalendarEvent.id,
+              });
+              if (conflicts.length > 0) {
+                const names = conflicts.slice(0, 2).map((c) => `"${c.title}"`).join(" y ");
+                warnings.push(`El nuevo horario choca con ${names}.`);
+              }
+            }
+          }
+        }
+
+        if (sub === "UPDATE") {
+          if (d?.title) detailRows.push({ label: "Nuevo título", value: d.title });
+          if (d?.category) detailRows.push({ label: "Categoría", value: CALENDAR_CATEGORY_META[d.category].label });
+          if (d?.location) detailRows.push({ label: "Lugar / Link", value: d.location });
+          if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
+          if (d?.reminder_minutes_before !== null && d?.reminder_minutes_before !== undefined) {
+            detailRows.push({ label: "Recordatorio", value: formatReminderLabel(d.reminder_minutes_before) });
+          }
+        }
+
+        title = resolvedCalendarEvent
+          ? `${badgeLabel} · ${resolvedCalendarEvent.title}`
+          : badgeLabel;
+        subtitle = resolvedCalendarEvent
+          ? CALENDAR_CATEGORY_META[resolvedCalendarEvent.category].label
+          : op.date;
+      }
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -909,6 +1148,7 @@ export function buildBosqueActionDraft(
     resolvedAlert,
     resolvedRoutineItem,
     resolvedBook,
+    resolvedCalendarEvent,
     ambiguousCandidates,
     detailRows,
     isReadyToConfirm,

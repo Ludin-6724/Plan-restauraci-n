@@ -11,7 +11,13 @@ import {
 import type {
   AgentRoutineStatus,
   BosqueOperation,
+  CalendarAgentCategory,
 } from "../types/bosque-operations";
+import {
+  CALENDAR_CATEGORIES,
+  CALENDAR_CATEGORY_META,
+  CALENDAR_REMINDER_PRESETS,
+} from "@/features/calendar/types";
 import type { MappedBosqueDraft } from "../utils/map-to-domain";
 
 interface DraftCardProps {
@@ -303,6 +309,158 @@ export function DraftCard({
               }}
               className="input-field !py-1.5 text-xs font-mono tabular-nums"
             />
+          </div>
+        )}
+
+      {op.operation_type === "CALENDAR_EVENT" &&
+        op.calendar_event_data &&
+        op.calendar_event_data.sub_action !== "CANCEL" &&
+        op.calendar_event_data.sub_action !== "COMPLETE" && (
+          <div className="space-y-2 rounded-xl border border-primary/30 bg-surface-soft/50 p-2.5">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                  Fecha y hora inicio
+                </span>
+                <input
+                  type="datetime-local"
+                  aria-label="Fecha y hora de inicio del evento"
+                  value={isoToLocalDatetimeInput(op.calendar_event_data.starts_at_iso)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const dt = new Date(e.target.value);
+                    if (Number.isNaN(dt.getTime())) return;
+                    const dur = op.calendar_event_data?.duration_minutes ?? 60;
+                    onPatchDraft({
+                      ...op,
+                      date: e.target.value.slice(0, 10),
+                      calendar_event_data: {
+                        ...op.calendar_event_data!,
+                        starts_at_iso: dt.toISOString(),
+                        ends_at_iso: new Date(dt.getTime() + dur * 60_000).toISOString(),
+                      },
+                    });
+                  }}
+                  className="input-field !py-1.5 text-xs font-mono tabular-nums"
+                />
+              </label>
+              <div className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+                  Duración
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {[30, 60, 90, 120].map((mins) => {
+                    const active = (op.calendar_event_data?.duration_minutes ?? 60) === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => {
+                          const startMs = op.calendar_event_data?.starts_at_iso
+                            ? Date.parse(op.calendar_event_data.starts_at_iso)
+                            : Number.NaN;
+                          onPatchDraft({
+                            ...op,
+                            calendar_event_data: {
+                              ...op.calendar_event_data!,
+                              duration_minutes: mins,
+                              ends_at_iso: !Number.isNaN(startMs)
+                                ? new Date(startMs + mins * 60_000).toISOString()
+                                : op.calendar_event_data!.ends_at_iso,
+                            },
+                          });
+                        }}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                          active
+                            ? "border-primary bg-primary text-white"
+                            : "border-line bg-surface-raised text-muted hover:text-ink"
+                        }`}
+                      >
+                        {mins >= 60 && mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+                Categoría
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {CALENDAR_CATEGORIES.map((cat) => {
+                  const active = (op.calendar_event_data?.category ?? "empresa") === cat;
+                  const meta = CALENDAR_CATEGORY_META[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          calendar_event_data: {
+                            ...op.calendar_event_data!,
+                            category: cat as CalendarAgentCategory,
+                          },
+                        })
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        active
+                          ? "border-primary bg-primary text-white"
+                          : "border-line bg-surface-raised text-muted hover:text-ink"
+                      }`}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: active ? "#ffffff" : meta.dotColor }}
+                      />
+                      {meta.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+                Recordatorio push
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {CALENDAR_REMINDER_PRESETS.filter((p) => p.value !== 0).map((preset) => {
+                  const current = op.calendar_event_data?.reminder_disabled
+                    ? null
+                    : op.calendar_event_data?.reminder_minutes_before !== null &&
+                        op.calendar_event_data?.reminder_minutes_before !== undefined
+                      ? op.calendar_event_data.reminder_minutes_before
+                      : op.calendar_event_data?.all_day
+                        ? null
+                        : 15;
+                  const active = current === preset.value;
+                  return (
+                    <button
+                      key={String(preset.value)}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          calendar_event_data: {
+                            ...op.calendar_event_data!,
+                            reminder_minutes_before: preset.value,
+                            reminder_disabled: preset.value === null,
+                          },
+                        })
+                      }
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        active
+                          ? "border-primary bg-primary text-white"
+                          : "border-line bg-surface-raised text-muted hover:text-ink"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 

@@ -193,8 +193,20 @@ export function AiAgentShellLauncher() {
         setIsOpen((prev) => !prev);
       }
     };
+    const onOpenColibri = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ voice?: boolean }>).detail;
+      setHasOpened(true);
+      setIsOpen(true);
+      if (detail?.voice) {
+        setAutoListenToken((n) => n + 1);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("bosque:open-colibri", onOpenColibri);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("bosque:open-colibri", onOpenColibri);
+    };
   }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
