@@ -426,6 +426,11 @@ body {
   margin-right: auto;
 }
 
+/* Páginas de tablero/calendario ocupan todo el ancho de pantalla en cualquier viewport */
+.content-center--full {
+  max-width: 100%;
+}
+
 @media (min-width: 1024px) {
   .content-center {
     max-width: 48rem;
@@ -434,6 +439,17 @@ body {
   .content-center--wide {
     max-width: min(88rem, 100%);
   }
+  .content-center--full {
+    max-width: 100%;
+  }
+}
+
+.calendar-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.calendar-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 a > .glass-card:hover,
@@ -1510,7 +1526,8 @@ html[data-theme="blanco"] .text-primary-bright {
     margin-left: 0;
   }
 
-  html.sidebar-closed .content-center--wide .app-topbar {
+  html.sidebar-closed .content-center--wide .app-topbar,
+  html.sidebar-closed .content-center--full .app-topbar {
     padding-left: 6.5rem;
   }
 

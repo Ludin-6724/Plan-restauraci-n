@@ -27,7 +27,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const supabaseConfigured = isSupabaseConfigured();
   const [authError, setAuthError] = useState<string | null>(null);
   const pathname = usePathname();
-  // Estudio bíblico trabaja en dos columnas: necesita todo el ancho disponible
+  // Estudio bíblico y trading usan ancho amplio; calendario usa toda la pantalla disponible
+  const fullWidth = pathname?.startsWith("/calendario") ?? false;
   const wide = (pathname?.startsWith("/palabra") || pathname?.startsWith("/trading")) ?? false;
 
   if (!ready) {
@@ -61,7 +62,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AppNav />
       <AiAgentShellLauncher />
       <main className="main-pad relative">
-        <div className={`content-center${wide ? " content-center--wide" : ""}`}>
+        <div
+          className={`content-center${
+            fullWidth
+              ? " content-center--full"
+              : wide
+                ? " content-center--wide"
+                : ""
+          }`}
+        >
           <header className="app-topbar relative z-[45] flex items-center justify-between gap-2 mb-3">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-subtle min-w-0 truncate">
               <span

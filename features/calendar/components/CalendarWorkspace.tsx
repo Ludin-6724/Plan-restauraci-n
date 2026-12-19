@@ -7,12 +7,12 @@ import {
   CalendarDays,
   Columns3,
   ListTodo,
+  MessageSquare,
   Mic,
   Plus,
   Search,
-  Sparkles,
 } from "lucide-react";
-import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
+import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { parseLocalDate, todayISO } from "@/lib/plan-calendar";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 import {
@@ -44,7 +44,11 @@ export function CalendarWorkspace() {
       : todayISO();
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
-  const [dateState, setDateState] = useState<{ param: string | null; selected: string; anchor: Date }>(() => ({
+  const [dateState, setDateState] = useState<{
+    param: string | null;
+    selected: string;
+    anchor: Date;
+  }>(() => ({
     param: initialDateParam,
     selected: validInitialDate,
     anchor: parseLocalDate(validInitialDate),
@@ -52,7 +56,9 @@ export function CalendarWorkspace() {
   const selectedDate =
     dateState.param === initialDateParam ? dateState.selected : validInitialDate;
   const anchorDate =
-    dateState.param === initialDateParam ? dateState.anchor : parseLocalDate(validInitialDate);
+    dateState.param === initialDateParam
+      ? dateState.anchor
+      : parseLocalDate(validInitialDate);
 
   const setSelectedDate = (ymd: string) =>
     setDateState({ param: initialDateParam, selected: ymd, anchor: anchorDate });
@@ -66,7 +72,6 @@ export function CalendarWorkspace() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
-  // Fetch generous 3-month rolling window around anchorDate so month/week/upcoming stay instant
   const rangeWindow = useMemo(() => {
     const from = startOfMonth(subMonths(anchorDate, 1));
     const to = endOfMonth(addMonths(anchorDate, 2));
@@ -130,57 +135,16 @@ export function CalendarWorkspace() {
   };
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Calendario"
-        subtitle="Planifica tu empresa y tu vida en un solo lugar. Pídele a Colibrí que agende, mueva o te recuerde cualquier reunión."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openColibriAssistant({ voice: true })}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/50 bg-primary/14 px-3 py-2 text-xs font-semibold text-ink hover:bg-primary/22 transition"
-            >
-              <Mic size={14} className="text-primary-bright" />
-              <span>Dictar a Colibrí</span>
-            </button>
-            <PrimaryButton
-              onClick={() => handleOpenCreate(selectedDate)}
-              className="!py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
-            >
-              <Plus size={14} />
-              <span>Nuevo evento</span>
-            </PrimaryButton>
-          </div>
-        }
-      />
+    <div className="space-y-3">
+      {/* Compact Command Bar: Keeps the full calendar grid immediately above the fold */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-start lg:gap-4">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+            Calendario
+          </h1>
 
-      {/* Colibri Conversational Strip */}
-      <GlassCard className="border-primary/35 !py-3 !px-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <Sparkles size={16} className="text-primary-bright shrink-0 mt-0.5" />
-          <p className="text-xs text-muted leading-relaxed">
-            Prueba decirle a <strong className="text-ink">Colibrí</strong>:{" "}
-            <span className="italic text-ink/90">
-              “Agrega reunión con el equipo el lunes a las 9am y recuérdame 30 min antes”
-            </span>{" "}
-            o{" "}
-            <span className="italic text-ink/90">“¿Qué tengo libre el jueves?”</span>
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => openColibriAssistant({ voice: false })}
-          className="shrink-0 self-start sm:self-auto rounded-lg border border-line bg-surface-soft px-2.5 py-1.5 text-xs font-medium text-ink hover:border-primary/60 transition"
-        >
-          Abrir chat
-        </button>
-      </GlassCard>
-
-      {/* Toolbar: View Switcher + Search + Category Filter */}
-      <div className="space-y-2.5">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="inline-flex rounded-xl border border-line bg-surface-soft/60 p-1 self-start">
+          {/* View Mode Switcher */}
+          <div className="inline-flex rounded-xl border border-line bg-surface-soft/65 p-0.5">
             {(
               [
                 { id: "month", label: "Mes", icon: CalendarDays },
@@ -194,7 +158,7 @@ export function CalendarWorkspace() {
                   key={id}
                   type="button"
                   onClick={() => setViewMode(id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition ${
                     active
                       ? "bg-primary text-white shadow-xs"
                       : "text-muted hover:text-ink"
@@ -206,28 +170,44 @@ export function CalendarWorkspace() {
               );
             })}
           </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar reunión, lugar o nota..."
-              className="input-field !py-1.5 !pl-8 text-xs"
-            />
-          </div>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Actions: Dictate to Colibri + Chat + New Event */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => openColibriAssistant({ voice: true })}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/50 bg-primary/14 px-3 py-2 text-xs font-semibold text-ink hover:bg-primary/22 transition"
+          >
+            <Mic size={14} className="text-primary-bright shrink-0" />
+            <span>Dictar a Colibrí</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openColibriAssistant({ voice: false })}
+            title="Abrir chat de Colibrí"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-soft/70 px-2.5 py-2 text-xs font-medium text-ink hover:border-primary/55 transition"
+          >
+            <MessageSquare size={14} className="text-primary-bright shrink-0" />
+            <span className="hidden sm:inline">Chat</span>
+          </button>
+          <PrimaryButton
+            onClick={() => handleOpenCreate(selectedDate)}
+            className="!py-2 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <Plus size={14} />
+            <span>Nuevo</span>
+          </PrimaryButton>
+        </div>
+      </div>
+
+      {/* Single-Row Scrollable Category Pills + Compact Search */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="calendar-no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 min-w-0">
           <button
             type="button"
             onClick={() => setCategoryFilter("all")}
-            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
               categoryFilter === "all"
                 ? "border-primary bg-primary text-white"
                 : "border-line bg-surface-soft/50 text-muted hover:text-ink"
@@ -251,20 +231,34 @@ export function CalendarWorkspace() {
                       }
                     : undefined
                 }
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
                   active
                     ? "text-ink"
                     : "border-line bg-surface-soft/50 text-muted hover:text-ink"
                 }`}
               >
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2 w-2 rounded-full shrink-0"
                   style={{ backgroundColor: meta.dotColor }}
                 />
                 {meta.label}
               </button>
             );
           })}
+        </div>
+
+        <div className="relative w-full sm:w-56 shrink-0">
+          <Search
+            size={13}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar evento o lugar..."
+            className="input-field !py-1.5 !pl-8 text-xs"
+          />
         </div>
       </div>
 
@@ -281,7 +275,7 @@ export function CalendarWorkspace() {
         </div>
       )}
 
-      {/* Main Calendar View */}
+      {/* Main Calendar Canvas */}
       {loading && events.length === 0 ? (
         <GlassCard className="p-8 text-center text-sm text-muted">
           Cargando tu calendario...
@@ -303,11 +297,14 @@ export function CalendarWorkspace() {
         <WeekGridView
           weekAnchor={anchorDate}
           selectedDate={selectedDate}
+          highlightedEventId={initialEventId}
           eventsByDay={eventsByDay}
           onChangeWeek={setAnchorDate}
           onSelectDate={setSelectedDate}
           onCreateForDate={handleOpenCreate}
           onEditEvent={handleOpenEdit}
+          onToggleComplete={handleToggleComplete}
+          onAskColibriVoice={() => openColibriAssistant({ voice: true })}
         />
       ) : (
         <UpcomingListView
@@ -322,27 +319,31 @@ export function CalendarWorkspace() {
       <PushToggleCard compact />
 
       {modalOpen && (
-      <EventFormModal
-        key={editingEvent ? `edit-${editingEvent.id}-${editingEvent.updated_at}` : `new-${modalInitialDate}`}
-        open={modalOpen}
-        initialDate={modalInitialDate}
-        editingEvent={editingEvent}
-        existingEvents={events}
-        saving={saving}
-        onClose={() => setModalOpen(false)}
-        onCreate={async (payload) => {
-          const created = await createEvent(payload);
-          showToast(`Evento agendado: ${created.title}`);
-        }}
-        onUpdate={async (eventId, patch) => {
-          const updated = await updateEvent(eventId, patch);
-          showToast(`Cambios guardados: ${updated.title}`);
-        }}
-        onDelete={async (eventId) => {
-          await deleteEvent(eventId);
-          showToast("Evento eliminado del calendario.");
-        }}
-      />
+        <EventFormModal
+          key={
+            editingEvent
+              ? `edit-${editingEvent.id}-${editingEvent.updated_at}`
+              : `new-${modalInitialDate}`
+          }
+          open={modalOpen}
+          initialDate={modalInitialDate}
+          editingEvent={editingEvent}
+          existingEvents={events}
+          saving={saving}
+          onClose={() => setModalOpen(false)}
+          onCreate={async (payload) => {
+            const created = await createEvent(payload);
+            showToast(`Evento agendado: ${created.title}`);
+          }}
+          onUpdate={async (eventId, patch) => {
+            const updated = await updateEvent(eventId, patch);
+            showToast(`Cambios guardados: ${updated.title}`);
+          }}
+          onDelete={async (eventId) => {
+            await deleteEvent(eventId);
+            showToast("Evento eliminado del calendario.");
+          }}
+        />
       )}
     </div>
   );
