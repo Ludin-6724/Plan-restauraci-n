@@ -37,12 +37,14 @@ import type {
   TruthSession,
   StudyNote,
   VerseMark,
+  SermonIdea,
   WeeklyBoardCell,
 } from "./types";
 import type { RoutineBlock } from "./seeds/content";
 import { allRoutineItemsFor } from "./seeds/content";
 import { todayISO, weekStartISO } from "./plan-calendar";
 import { applyDerivedSync } from "./derived-sync";
+import { markScriptureStudiedIn } from "@/features/palabra/utils/study-progress";
 import { applyPackToData, type ContentPackId } from "./packs";
 import {
   pullAuthoritativeActivities,
@@ -103,6 +105,13 @@ interface DataContextValue {
   saveStudyNote: (bookKey: string, chapter: number, content: string) => void;
   saveVerseMark: (mark: Omit<VerseMark, "id" | "created_at"> & { id?: string }) => void;
   deleteVerseMark: (id: string) => void;
+  /** Marks the date as "Palabra done" without overwriting an existing daily phrase. */
+  markScriptureStudied: (date: string, passageKey: string) => void;
+  saveSermonIdea: (
+    idea: Omit<SermonIdea, "id" | "created_at" | "updated_at"> & { id?: string }
+  ) => string;
+  deleteSermonIdea: (id: string) => void;
+  restoreSermonIdea: (idea: SermonIdea) => void;
   addReadingLog: (log: Omit<ReadingLog, "id">) => void;
   deleteReadingLog: (id: string) => void;
   setBoardCell: (weekStart: string, day: string, pillar: string, checked: boolean, panicScore?: number | null) => void;
@@ -715,6 +724,48 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           verse_marks: (prev.verse_marks || []).filter((m) => m.id !== id),
         }));
+      },
+
+      markScriptureStudied: (date, passageKey) => {
+        commit((prev) => {
+          const next = markScriptureStudiedIn(prev.scripture_logs, date, passageKey, uid);
+          return next === prev.scripture_logs ? prev : { ...prev, scripture_logs: next };
+        });
+      },
+
+      saveSermonIdea: (idea) => {
+        const id = idea.id ?? uid();
+        const stamp = new Date().toISOString();
+        commit((prev) => {
+          const ideas = prev.sermon_ideas || [];
+          const existing = ideas.find((i) => i.id === id);
+          if (existing) {
+            return {
+              ...prev,
+              sermon_ideas: ideas.map((i) =>
+                i.id === id ? { ...i, ...idea, id, updated_at: stamp } : i
+              ),
+            };
+          }
+          const entry: SermonIdea = { ...idea, id, created_at: stamp, updated_at: stamp };
+          return { ...prev, sermon_ideas: [entry, ...ideas] };
+        });
+        return id;
+      },
+
+      deleteSermonIdea: (id) => {
+        commit((prev) => ({
+          ...prev,
+          sermon_ideas: (prev.sermon_ideas || []).filter((i) => i.id !== id),
+        }));
+      },
+
+      restoreSermonIdea: (idea) => {
+        commit((prev) => {
+          const ideas = prev.sermon_ideas || [];
+          if (ideas.some((i) => i.id === idea.id)) return prev;
+          return { ...prev, sermon_ideas: [idea, ...ideas] };
+        });
       },
 
       addReadingLog: (log) => {

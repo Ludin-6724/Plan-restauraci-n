@@ -284,6 +284,24 @@ export interface VerseMark {
   created_at: string;
 }
 
+/** Lifecycle of a sermon idea captured while studying. */
+export type SermonIdeaStatus = "seed" | "developing" | "ready" | "preached";
+
+/** Sermon idea anchored to a Bible passage (/palabra). */
+export interface SermonIdea {
+  id: string;
+  title: string;
+  book_key: string;
+  chapter: number;
+  verse_start: number | null;
+  verse_end: number | null;
+  /** Markdown body */
+  content: string;
+  status: SermonIdeaStatus;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface WeeklyBoardCell {
   id: string;
   week_start: string;
@@ -339,6 +357,7 @@ export interface AppData {
   phase_milestones: PhaseMilestone[];
   study_notes: StudyNote[];
   verse_marks: VerseMark[];
+  sermon_ideas?: SermonIdea[];
   morning_rituals?: MorningRitualEntry[];
   morning_ritual_config?: MorningRitualConfig;
   custom_routine_items?: CustomRoutineItem[];

@@ -139,6 +139,7 @@ export function createInitialData(packId: ContentPackId = DEFAULT_PACK_ID): AppD
     phase_milestones: [],
     study_notes: [],
     verse_marks: [],
+    sermon_ideas: [],
     morning_rituals: [],
     morning_ritual_config: defaultMorningRitualConfig(),
     custom_routine_items: [],
@@ -241,6 +242,7 @@ export function migrateData(raw: AppData): AppData {
   if (!Array.isArray(data.book_notes)) data.book_notes = [];
   if (!Array.isArray(data.study_notes)) data.study_notes = [];
   if (!Array.isArray(data.verse_marks)) data.verse_marks = [];
+  if (!Array.isArray(data.sermon_ideas)) data.sermon_ideas = [];
   if (!data.daily_scores) data.daily_scores = [];
   if (!data.reading) data.reading = [];
   if (!Array.isArray(data.books)) data.books = base.books;
