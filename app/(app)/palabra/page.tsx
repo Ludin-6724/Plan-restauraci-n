@@ -26,10 +26,10 @@ type ReaderView = BibleVersion | "paralela";
 type BookTexts = Record<BibleVersion, Record<string, BibleVerse[]>>;
 
 const HIGHLIGHTS: { key: string; label: string; swatch: string; verse: string }[] = [
-  { key: "yellow", label: "Amarillo", swatch: "bg-yellow-300", verse: "verse-hl-yellow" },
-  { key: "green", label: "Verde", swatch: "bg-green-600", verse: "verse-hl-green" },
-  { key: "blue", label: "Azul", swatch: "bg-sky-700", verse: "verse-hl-blue" },
-  { key: "pink", label: "Rosa", swatch: "bg-pink-700", verse: "verse-hl-pink" },
+  { key: "yellow", label: "Amarillo", swatch: "verse-hl-yellow", verse: "verse-hl-yellow" },
+  { key: "green", label: "Verde", swatch: "verse-hl-green", verse: "verse-hl-green" },
+  { key: "blue", label: "Azul", swatch: "verse-hl-blue", verse: "verse-hl-blue" },
+  { key: "pink", label: "Rosa", swatch: "verse-hl-pink", verse: "verse-hl-pink" },
 ];
 
 function highlightClass(color: string): string {
@@ -252,11 +252,11 @@ export default function PalabraPage() {
       <p
         key={`${versionTag ?? "v"}-${n}`}
         onClick={() => setSelectedVerse(selected ? null : n)}
-        className={`leading-[1.75] text-[15px] sm:text-base text-black rounded-md px-1 -mx-1 cursor-pointer transition ${
+        className={`leading-[1.75] text-[15px] sm:text-base text-reader-ink rounded-md px-1 -mx-1 cursor-pointer transition ${
           mark?.color ? highlightClass(mark.color) : ""
-        } ${selected ? "ring-2 ring-primary/60" : "hover:bg-black/5"}`}
+        } ${selected ? "ring-2 ring-primary/60" : "hover:bg-reader-ink/5"}`}
       >
-        <sup className="mr-1.5 text-[11px] font-semibold text-black/45 select-none">{n}</sup>
+        <sup className="mr-1.5 text-[11px] font-semibold text-reader-muted select-none">{n}</sup>
         {text}
         {mark?.comment ? (
           <MessageSquare size={12} className="inline-block ml-1.5 -mt-0.5 text-current opacity-70" />
@@ -280,7 +280,7 @@ export default function PalabraPage() {
             aria-label={`Subrayar en ${h.label}`}
             onClick={() => applyHighlight(h.key)}
             className={`w-7 h-7 rounded-full ${h.swatch} border-2 transition ${
-              selectedMark?.color === h.key ? "border-ink scale-110" : "border-transparent"
+              selectedMark?.color === h.key ? "border-ink scale-110" : "border-line-strong"
             }`}
           />
         ))}
@@ -302,7 +302,7 @@ export default function PalabraPage() {
         onChange={(e) => setCommentDraft(e.target.value)}
       />
       <div className="flex gap-2">
-        <PrimaryButton onClick={saveComment} style={{ color: "#ffffff" }}>Guardar comentario</PrimaryButton>
+        <PrimaryButton onClick={saveComment} className="text-on-primary">Guardar comentario</PrimaryButton>
         <SecondaryButton onClick={() => setSelectedVerse(null)}>Cerrar</SecondaryButton>
       </div>
     </div>
@@ -341,10 +341,9 @@ export default function PalabraPage() {
               aria-pressed={bookKey === availableBook.key}
               className={`rounded-xl border px-3 py-2 text-sm transition-colors ${
                 bookKey === availableBook.key
-                  ? "border-primary bg-primary font-semibold"
+                  ? "border-primary bg-primary text-on-primary font-semibold"
                   : "border-line bg-surface-soft text-ink hover:bg-surface-raised/60"
               }`}
-              style={bookKey === availableBook.key ? { color: "#ffffff" } : undefined}
             >
               {availableBook.name}
             </button>
@@ -434,10 +433,9 @@ export default function PalabraPage() {
                 onClick={() => setChapterNum(c)}
                 className={`seg-btn w-9 py-1.5 text-sm rounded-[10px] transition-colors ${
                   active
-                    ? "bg-primary font-semibold shadow-sm"
-                    : "text-muted hover:text-ink hover:bg-surface-raised/60"
+                    ? "border border-primary bg-primary text-on-primary font-semibold shadow-sm"
+                    : "border border-line bg-surface-soft text-ink hover:bg-hover"
                 }`}
-                style={active ? { color: "#ffffff" } : undefined}
                 aria-pressed={active}
               >
                 {c}
@@ -458,10 +456,9 @@ export default function PalabraPage() {
               onClick={() => setMobilePanel(p)}
               className={`seg-btn px-4 py-1.5 text-sm rounded-[10px] transition-colors ${
                 active
-                  ? "bg-primary font-semibold shadow-sm"
-                  : "text-muted hover:text-ink hover:bg-surface-raised/60"
+                  ? "border border-primary bg-primary text-on-primary font-semibold shadow-sm"
+                  : "border border-line bg-surface-soft text-ink hover:bg-hover"
               }`}
-              style={active ? { color: "#ffffff" } : undefined}
               aria-pressed={active}
             >
               {p === "biblia" ? "Biblia" : "Mis notas"}
@@ -490,10 +487,9 @@ export default function PalabraPage() {
                     onClick={() => selectView(v)}
                     className={`seg-btn px-3 py-1.5 text-xs sm:text-sm rounded-[10px] transition-colors ${
                       active
-                        ? "bg-primary font-semibold shadow-sm"
-                        : "text-muted hover:text-ink hover:bg-surface-raised/60"
+                        ? "border border-primary bg-primary text-on-primary font-semibold shadow-sm"
+                        : "border border-line bg-surface-soft text-ink hover:bg-hover"
                     }`}
-                    style={active ? { color: "#ffffff" } : undefined}
                     aria-pressed={active}
                   >
                     {v === "paralela" ? "Paralela" : BIBLE_VERSION_LABELS[v]}
@@ -506,12 +502,12 @@ export default function PalabraPage() {
             Toca un versículo para subrayarlo o comentarlo.
           </p>
           <div
-            className="bible-reader rounded-xl border border-black/10 bg-white px-3.5 py-4 sm:px-5 sm:py-5 max-h-[min(70vh,40rem)] overflow-y-auto"
-            style={{ WebkitOverflowScrolling: "touch", color: "#111111" }}
+            className="bible-reader rounded-xl border border-reader-line bg-reader text-reader-ink px-3.5 py-4 sm:px-5 sm:py-5 max-h-[min(70vh,40rem)] overflow-y-auto"
+            style={{ WebkitOverflowScrolling: "touch" }}
           >
             {loadError ? (
               <div className="space-y-2">
-                <p className="text-sm text-black/60">
+                <p className="text-sm text-reader-muted">
                   No se pudo cargar el texto de {book.name}. Revisa tu conexión.
                 </p>
                 <SecondaryButton onClick={() => setLoadRetry((n) => n + 1)}>
@@ -519,7 +515,7 @@ export default function PalabraPage() {
                 </SecondaryButton>
               </div>
             ) : !chapterVerses ? (
-              <p className="text-sm text-black/60">Cargando {book.name}…</p>
+              <p className="text-sm text-reader-muted">Cargando {book.name}…</p>
             ) : view === "paralela" ? (
               <div className="space-y-3">
                 {(() => {
@@ -528,19 +524,19 @@ export default function PalabraPage() {
                   return chapterVerses.rvr1960.map((rv) => (
                     <div key={rv.n} className="grid grid-cols-2 gap-3">
                       <div>
-                        <p className="text-[10px] uppercase tracking-wide text-black/40 mb-0.5">
+                        <p className="text-[10px] uppercase tracking-wide text-reader-muted mb-0.5">
                           RVR 1960
                         </p>
                         {verseRow(rv.n, rv.t, "rvr")}
                       </div>
                       <div>
-                        <p className="text-[10px] uppercase tracking-wide text-black/40 mb-0.5">
+                        <p className="text-[10px] uppercase tracking-wide text-reader-muted mb-0.5">
                           NTV
                         </p>
                         {ntvByNum.has(rv.n) ? (
                           verseRow(rv.n, ntvByNum.get(rv.n) ?? "", "ntv")
                         ) : (
-                          <p className="leading-[1.75] text-[13px] text-black/35 italic px-1 -mx-1">
+                          <p className="leading-[1.75] text-[13px] text-reader-muted/80 italic px-1 -mx-1">
                             (versículo no presente en NTV)
                           </p>
                         )}
@@ -551,13 +547,13 @@ export default function PalabraPage() {
               </div>
             ) : (
               <div className="space-y-2.5">
-                <p className="text-[11px] uppercase tracking-wider font-medium mb-2 text-black/55">
+                <p className="text-[11px] uppercase tracking-wider font-medium mb-2 text-reader-muted">
                   {book.name} {chapterNum} · {BIBLE_VERSION_LABELS[view]}
                 </p>
                 {chapterVerses[view].map((v) => verseRow(v.n, v.t))}
               </div>
             )}
-            <p className="mt-4 pt-3 border-t border-black/10 text-[10px] text-black/40 leading-snug">
+            <p className="mt-4 pt-3 border-t border-reader-line text-[10px] text-reader-muted leading-snug">
               Reina-Valera 1960 © Sociedades Bíblicas Unidas. Nueva Traducción Viviente (NTV) ©
               Tyndale House Foundation. Uso personal de meditación.
             </p>
@@ -603,16 +599,16 @@ export default function PalabraPage() {
         </div>
 
         <div
-          className="bible-reader rounded-xl border border-black/10 bg-white px-3.5 py-4 sm:px-5 sm:py-5 max-h-[min(50vh,28rem)] overflow-y-auto"
-          style={{ WebkitOverflowScrolling: "touch", color: "#111111" }}
+          className="bible-reader rounded-xl border border-reader-line bg-reader text-reader-ink px-3.5 py-4 sm:px-5 sm:py-5 max-h-[min(50vh,28rem)] overflow-y-auto"
+          style={{ WebkitOverflowScrolling: "touch" }}
         >
           {planVerses.length === 0 ? (
-            <p className="text-sm text-black/60">Texto no disponible para este pasaje.</p>
+            <p className="text-sm text-reader-muted">Texto no disponible para este pasaje.</p>
           ) : (
             <div className="space-y-2.5">
               {planVerses.map((v) => (
-                <p key={v.n} className="leading-[1.75] text-[15px] sm:text-base text-black">
-                  <sup className="mr-1.5 text-[11px] font-semibold text-black/45 select-none">
+                <p key={v.n} className="leading-[1.75] text-[15px] sm:text-base text-reader-ink">
+                  <sup className="mr-1.5 text-[11px] font-semibold text-reader-muted select-none">
                     {v.n}
                   </sup>
                   {v.t}
@@ -632,7 +628,7 @@ export default function PalabraPage() {
         <div className="flex flex-wrap gap-2">
           <PrimaryButton
             disabled={busy}
-            style={{ color: "#ffffff" }}
+            className="text-on-primary"
             onClick={() =>
               void persist(
                 () => {

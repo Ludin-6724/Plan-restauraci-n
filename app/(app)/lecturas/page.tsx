@@ -77,8 +77,8 @@ export default function LecturasPage() {
 
       {/* ——— Nuevo libro ——— */}
       <GlassCard className="space-y-3">
-        <div className="flex items-center gap-2 text-white">
-          <Plus size={18} className="text-emerald-300" />
+        <div className="flex items-center gap-2 text-ink">
+          <Plus size={18} className="text-primary-bright" />
           <h2 className="text-sm font-semibold">Nuevo libro</h2>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -118,15 +118,15 @@ export default function LecturasPage() {
                 }}
                 className={`shrink-0 max-w-[210px] text-left px-3 py-2 rounded-xl border transition ${
                   active
-                    ? "choice-chip--active border-primary bg-primary"
-                    : "bg-black/25 border-white/12 text-white/75 hover:border-white/30"
+                    ? "choice-chip--active border-primary bg-primary text-on-primary"
+                    : "bg-surface-soft border-line text-muted hover:border-line-strong"
                 }`}
               >
                 <p className="text-sm font-medium truncate flex items-center gap-1.5">
-                  <BookOpen size={14} className={active ? "text-emerald-300" : "text-white/50"} />
+                  <BookOpen size={14} className={active ? "text-on-primary" : "text-subtle"} />
                   {b.title}
                 </p>
-                <p className="text-[10px] text-white/50 mt-0.5">
+                <p className={`text-[10px] mt-0.5 ${active ? "text-on-primary opacity-85" : "text-subtle"}`}>
                   {n} nota{n === 1 ? "" : "s"}
                   {b.author ? ` · ${b.author}` : ""}
                 </p>
@@ -161,13 +161,13 @@ export default function LecturasPage() {
           ) : (
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-xl font-semibold text-white">{selected.title}</h2>
-                {selected.author && <p className="text-sm text-white/70">{selected.author}</p>}
+                <h2 className="text-xl font-semibold text-ink">{selected.title}</h2>
+                {selected.author && <p className="text-sm text-muted">{selected.author}</p>}
               </div>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  className="p-2 rounded-lg border border-white/15 text-white/70"
+                  className="p-2 rounded-lg border border-line text-muted"
                   onClick={() => {
                     setEditMeta(true);
                     setEditTitle(selected.title);
@@ -178,7 +178,7 @@ export default function LecturasPage() {
                 </button>
                 <button
                   type="button"
-                  className="p-2 rounded-lg border border-rose-400/30 text-rose-200"
+                  className="p-2 rounded-lg border border-danger-line text-danger-text"
                   onClick={() => {
                     if (confirm(`¿Borrar «${selected.title}» y sus notas?`)) {
                       void persist(() => {
@@ -195,10 +195,10 @@ export default function LecturasPage() {
           )}
 
           {/* Escribir nota */}
-          <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-4 space-y-3">
+          <div className="rounded-xl border border-primary/30 bg-surface-soft p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <StickyNote size={16} className="text-emerald-300" />
-              <h3 className="text-sm font-semibold text-emerald-100">Escribir nota</h3>
+              <StickyNote size={16} className="text-primary-bright" />
+              <h3 className="text-sm font-semibold text-ink">Escribir nota</h3>
             </div>
             <TextArea
               label="Nota del libro"
@@ -238,8 +238,8 @@ export default function LecturasPage() {
 
           {/* VER NOTAS DE ESTE LIBRO — siempre visible */}
           <div ref={notesListRef} className="space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-              <h3 className="text-base font-semibold text-white">
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
+              <h3 className="text-base font-semibold text-ink">
                 Notas de «{selected.title}»
               </h3>
               <span className="tag tag--accent">
@@ -248,7 +248,7 @@ export default function LecturasPage() {
             </div>
 
             {bookNotes.length === 0 ? (
-              <p className="text-sm text-white/55 py-3 text-center border border-dashed border-white/15 rounded-xl">
+              <p className="text-sm text-subtle py-3 text-center border border-dashed border-line rounded-xl">
                 Todavía no hay notas de este libro. Escribe una arriba y pulsa Guardar.
               </p>
             ) : (
@@ -256,13 +256,13 @@ export default function LecturasPage() {
                 {bookNotes.map((n) => (
                   <li
                     key={n.id}
-                    className="rounded-xl border border-white/15 bg-black/30 px-4 py-3 space-y-2"
+                    className="rounded-xl border border-line bg-sunken px-4 py-3 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-emerald-200/80">{formatNoteDate(n.created_at)}</p>
+                      <p className="text-xs text-primary-bright">{formatNoteDate(n.created_at)}</p>
                       <button
                         type="button"
-                        className="text-xs text-rose-200 underline"
+                        className="text-xs text-danger-text underline"
                         onClick={() => {
                           if (confirm("¿Borrar esta nota?")) {
                             void persist(() => deleteBookNote(n.id), "Nota borrada.");
@@ -272,7 +272,7 @@ export default function LecturasPage() {
                         Borrar
                       </button>
                     </div>
-                    <p className="text-sm text-white leading-relaxed whitespace-pre-wrap">
+                    <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
                       {n.content}
                     </p>
                   </li>
@@ -286,16 +286,16 @@ export default function LecturasPage() {
       {/* ——— TODAS LAS NOTAS (todos los libros) — siempre en Lecturas ——— */}
       <GlassCard className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-white">Todas las notas de lectura</h2>
-          <span className="text-xs text-white/50 bg-white/10 px-2 py-1 rounded-full">
+          <h2 className="text-base font-semibold text-ink">Todas las notas de lectura</h2>
+          <span className="text-xs text-subtle bg-surface-soft px-2 py-1 rounded-full">
             {allBookNotes.length} en total
           </span>
         </div>
-        <p className="text-xs text-white/50">
-          Vista completa: lo mismo aparece en <strong className="text-white/70">Archivo → Mente</strong>.
+        <p className="text-xs text-subtle">
+          Vista completa: lo mismo aparece en <strong className="text-muted">Archivo → Mente</strong>.
         </p>
         {allBookNotes.length === 0 ? (
-          <p className="text-sm text-white/50 py-4 text-center">
+          <p className="text-sm text-subtle py-4 text-center">
             Aún no has guardado notas. Elige un libro, escribe y guarda.
           </p>
         ) : (
@@ -303,24 +303,24 @@ export default function LecturasPage() {
             {allBookNotes.map((n) => (
               <li
                 key={n.id}
-                className="rounded-xl border border-white/12 bg-black/25 px-4 py-3 space-y-1.5"
+                className="rounded-xl border border-line bg-sunken px-4 py-3 space-y-1.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium text-emerald-200">
+                    <p className="text-sm font-medium text-primary-bright">
                       {bookTitle(n.book_id)}
                     </p>
-                    <p className="text-[11px] text-white/45">{formatNoteDate(n.created_at)}</p>
+                    <p className="text-[11px] text-subtle">{formatNoteDate(n.created_at)}</p>
                   </div>
                   <button
                     type="button"
-                    className="text-[10px] text-white/50 underline hover:text-emerald-200"
+                    className="text-[10px] text-subtle underline hover:text-primary-bright"
                     onClick={() => setSelectedId(n.book_id)}
                   >
                     Ver libro
                   </button>
                 </div>
-                <p className="text-sm text-white/90 whitespace-pre-wrap leading-relaxed">
+                <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
                   {n.content}
                 </p>
               </li>
@@ -332,7 +332,7 @@ export default function LecturasPage() {
       {/* Avance opcional */}
       {selected && (
         <GlassCard className="space-y-3">
-          <h2 className="text-sm font-semibold text-white">Avance de páginas (opcional)</h2>
+          <h2 className="text-sm font-semibold text-ink">Avance de páginas (opcional)</h2>
           <TextInput
             label="Capítulo / páginas"
             value={progress}
@@ -366,14 +366,14 @@ export default function LecturasPage() {
             Guardar avance
           </PrimaryButton>
           {avanceLogs.length > 0 && (
-            <ul className="text-sm space-y-2 border-t border-white/10 pt-3">
+            <ul className="text-sm space-y-2 border-t border-line pt-3">
               {avanceLogs.map((l) => (
-                <li key={l.id} className="text-white/80">
-                  <span className="text-white/45 text-xs">{l.date}</span> · {l.progress_label || "Avance"}
+                <li key={l.id} className="text-muted">
+                  <span className="text-subtle text-xs">{l.date}</span> · {l.progress_label || "Avance"}
                   {l.notes ? ` — ${l.notes}` : ""}
                   <button
                     type="button"
-                    className="ml-2 text-[10px] text-rose-200 underline"
+                    className="ml-2 text-[10px] text-danger-text underline"
                     onClick={() => deleteReadingLog(l.id)}
                   >
                     borrar
@@ -387,7 +387,7 @@ export default function LecturasPage() {
 
       {!books.length && (
         <GlassCard>
-          <p className="text-sm text-white/60 text-center py-6">
+          <p className="text-sm text-subtle text-center py-6">
             Agrega un libro arriba para empezar a guardar y ver notas.
           </p>
         </GlassCard>
