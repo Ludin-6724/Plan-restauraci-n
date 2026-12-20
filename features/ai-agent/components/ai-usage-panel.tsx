@@ -77,9 +77,9 @@ export function AiUsagePanel() {
   const usedPct = data.budget.usedPct ?? 0;
   const barTone =
     usedPct >= 90
-      ? "bg-rose-500"
+      ? "bg-danger-solid"
       : usedPct >= 70
-        ? "bg-amber-500"
+        ? "bg-warning-solid"
         : "bg-primary";
   const maxDailyRequests = Math.max(1, ...data.dailySeries.map((d) => d.requests));
 
@@ -133,8 +133,8 @@ export function AiUsagePanel() {
             <span
               className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
                 data.apiKeyConfigured
-                  ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
-                  : "bg-rose-600/15 text-rose-700 dark:text-rose-300"
+                  ? "bg-success-soft text-success"
+                  : "bg-danger-soft text-danger-text"
               }`}
             >
               {data.apiKeyConfigured ? data.configuredModel : "Sin GEMINI_API_KEY"}
@@ -174,8 +174,8 @@ export function AiUsagePanel() {
         <div
           className={`rounded-xl border px-3 py-2 text-xs ${
             feedback.type === "ok"
-              ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-600/40 bg-rose-600/10 text-rose-700 dark:text-rose-300"
+              ? "border-success-line bg-success-soft text-success"
+              : "border-danger-line bg-danger-soft text-danger-text"
           }`}
         >
           {feedback.text}

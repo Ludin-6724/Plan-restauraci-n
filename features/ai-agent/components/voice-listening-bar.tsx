@@ -21,7 +21,7 @@ export function VoiceListeningBar({
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/45 bg-rose-500/10 px-3 py-2"
+      className="flex items-center justify-between gap-2 rounded-xl border border-danger-line bg-danger-soft px-3 py-2"
     >
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <span className="colibri-voice-bars" aria-hidden="true">
@@ -51,7 +51,7 @@ export function VoiceListeningBar({
             type="button"
             onClick={onSendNow}
             aria-label="Enviar dictado ahora"
-            className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-white"
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-on-primary"
           >
             <Send size={11} />
             <span>Enviar</span>

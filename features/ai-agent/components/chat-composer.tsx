@@ -53,7 +53,7 @@ export function ChatComposer({
   return (
     <div className="space-y-2">
       {voiceError && (
-        <p role="alert" className="text-[11px] text-rose-500 px-1">
+        <p role="alert" className="text-[11px] text-danger-text px-1">
           {voiceError}
         </p>
       )}
@@ -96,7 +96,7 @@ export function ChatComposer({
         }}
         className={`flex items-end gap-1.5 rounded-2xl border p-1.5 transition ${
           isListening
-            ? "border-rose-500/65 bg-rose-500/[0.06]"
+            ? "border-danger-line bg-danger-soft"
             : "border-line bg-surface-soft/55 focus-within:border-primary/70"
         }`}
       >
@@ -147,7 +147,7 @@ export function ChatComposer({
             aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
             className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
               isListening
-                ? "ai-orb-listening border-rose-500 bg-rose-600 text-white"
+                ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
                 : canSend
                   ? "border-transparent text-muted hover:bg-surface-raised hover:text-ink"
                   : "border-primary/35 bg-primary/14 text-primary-bright hover:bg-primary/22"

@@ -137,8 +137,8 @@ export function DraftCard({
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 draft.isReadyToConfirm
-                  ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
-                  : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                  ? "bg-success-soft text-success"
+                  : "bg-warning-soft text-warning"
               }`}
             >
               {draft.isReadyToConfirm ? "Listo para confirmar" : "Faltan datos"}
@@ -153,7 +153,7 @@ export function DraftCard({
           onClick={onDiscard}
           disabled={executing}
           aria-label="Descartar borrador"
-          className="rounded-lg p-1 text-subtle hover:text-rose-500 transition"
+          className="rounded-lg p-1 text-subtle hover:text-danger-text transition"
         >
           <Trash2 size={14} />
         </button>
@@ -307,7 +307,7 @@ export function DraftCard({
                   }
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
                     active
-                      ? "border-primary bg-primary text-white"
+                      ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
                   }`}
                 >
@@ -382,7 +382,7 @@ export function DraftCard({
                   if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
                   else onPatchDraft(nextOp);
                 }}
-                className="inline-flex items-center gap-1 rounded-full border border-primary/45 bg-primary/14 px-2.5 py-1 text-[11px] font-mono font-semibold text-ink hover:bg-primary hover:text-white transition"
+                className="inline-flex items-center gap-1 rounded-full border border-primary/45 bg-primary/14 px-2.5 py-1 text-[11px] font-mono font-semibold text-ink hover:bg-primary hover:text-on-primary transition"
               >
                 <Clock size={10} />
                 {hhmm}
@@ -427,7 +427,7 @@ export function DraftCard({
                 if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
                 else onPatchDraft(nextOp);
               }}
-              className="rounded-lg border border-primary/50 bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 transition"
+              className="rounded-lg border border-primary/50 bg-primary px-2.5 py-1 text-[11px] font-semibold text-on-primary hover:opacity-95 transition"
             >
               Agendar a las {customTime}
             </button>
@@ -506,7 +506,7 @@ export function DraftCard({
                         }}
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
                           active
-                            ? "border-primary bg-primary text-white"
+                            ? "border-primary bg-primary text-on-primary"
                             : "border-line bg-surface-raised text-muted hover:text-ink"
                         }`}
                       >
@@ -540,13 +540,13 @@ export function DraftCard({
                       }
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
                         active
-                          ? "border-primary bg-primary text-white"
+                          ? "border-primary bg-primary text-on-primary"
                           : "border-line bg-surface-raised text-muted hover:text-ink"
                       }`}
                     >
                       <span
                         className="h-1.5 w-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: active ? "#ffffff" : meta.dotColor }}
+                        style={{ backgroundColor: active ? "var(--on-primary)" : meta.dotColor }}
                       />
                       {meta.shortLabel}
                     </button>
@@ -585,7 +585,7 @@ export function DraftCard({
                       }
                       className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
                         active
-                          ? "border-primary bg-primary text-white"
+                          ? "border-primary bg-primary text-on-primary"
                           : "border-line bg-surface-raised text-muted hover:text-ink"
                       }`}
                     >
@@ -614,7 +614,7 @@ export function DraftCard({
               }
               className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
                 op.exercise_data?.minutes === mins
-                  ? "border-primary bg-primary text-white"
+                  ? "border-primary bg-primary text-on-primary"
                   : "border-line bg-surface-soft text-muted hover:text-ink"
               }`}
             >
@@ -635,7 +635,7 @@ export function DraftCard({
             }
             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
               op.exercise_data.circuit_done
-                ? "border-primary bg-primary text-white"
+                ? "border-primary bg-primary text-on-primary"
                 : "border-line bg-surface-soft text-muted"
             }`}
           >
@@ -655,7 +655,7 @@ export function DraftCard({
             }
             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
               op.exercise_data.walk_only
-                ? "border-primary bg-primary text-white"
+                ? "border-primary bg-primary text-on-primary"
                 : "border-line bg-surface-soft text-muted"
             }`}
           >
@@ -680,7 +680,7 @@ export function DraftCard({
                 }
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
                   op.work_session_data?.minutes === mins
-                    ? "border-primary bg-primary text-white"
+                    ? "border-primary bg-primary text-on-primary"
                     : "border-line bg-surface-soft text-muted hover:text-ink"
                 }`}
               >
@@ -714,8 +714,8 @@ export function DraftCard({
                   className={`h-7 w-7 rounded-lg border text-[11px] font-mono font-semibold tabular-nums transition ${
                     active
                       ? lvl >= 7
-                        ? "border-rose-500 bg-rose-600 text-white"
-                        : "border-primary bg-primary text-white"
+                        ? "border-danger-solid bg-danger-solid text-on-solid"
+                        : "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
                   }`}
                 >
@@ -733,7 +733,7 @@ export function DraftCard({
           {draft.warnings.map((w, idx) => (
             <div
               key={idx}
-              className="rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5"
+              className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] text-warning flex items-start gap-1.5"
             >
               <AlertTriangle size={12} className="mt-0.5 shrink-0" />
               <span>{w}</span>
@@ -744,7 +744,7 @@ export function DraftCard({
 
       {/* Missing data guidance */}
       {!draft.isReadyToConfirm && draft.followUpQuestion && (
-        <p className="rounded-lg border border-amber-500/40 bg-amber-500/[0.08] px-2.5 py-1.5 text-xs text-ink">
+        <p className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1.5 text-xs text-ink">
           {draft.followUpQuestion}
         </p>
       )}

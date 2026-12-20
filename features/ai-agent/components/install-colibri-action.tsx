@@ -47,9 +47,9 @@ export function InstallColibriAction({
 
   if (variant === "settings-card") {
     return (
-      <GlassCard className="border-emerald-500/35 space-y-3">
+      <GlassCard className="border-primary/35 space-y-3">
         <div className="flex items-start gap-3">
-          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/40 bg-surface-soft overflow-hidden">
+          <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-primary/40 bg-surface-soft overflow-hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/icons/colibri-mascot.png?v=2"
@@ -97,7 +97,7 @@ export function InstallColibriAction({
       onClick={onOpened}
       className="nav-tile nav-tile--row nav-tile--flat flex items-center gap-3 px-3 py-3 select-none"
     >
-      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/12 overflow-hidden">
+      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/icons/colibri-mascot.png?v=2"
@@ -115,7 +115,7 @@ export function InstallColibriAction({
           App independiente con tu cuenta lista
         </span>
       </span>
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white shrink-0">
+      <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-on-primary shrink-0">
         <Download size={12} aria-hidden="true" />
         <span>Instalar</span>
       </span>

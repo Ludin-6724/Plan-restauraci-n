@@ -973,16 +973,13 @@ export function BosqueAiAssistant({
       if (msg.kind === "user") {
         return (
           <div key={msg.id} className="colibri-msg-in flex justify-end">
-            <div
-              className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm space-y-2 shadow-xs"
-              style={{ color: "var(--on-primary)" }}
-            >
+            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm text-on-primary space-y-2 shadow-xs">
               {msg.imagePreviewUrl ? (
                 <button
                   type="button"
                   onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
                   aria-label="Ver captura en pantalla completa"
-                  className="block rounded-lg overflow-hidden border border-white/25 bg-black/20 hover:opacity-95 transition"
+                  className="block rounded-lg overflow-hidden border border-on-primary/25 bg-on-primary-soft hover:opacity-95 transition"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -992,7 +989,7 @@ export function BosqueAiAssistant({
                   />
                 </button>
               ) : msg.hadImage ? (
-                <span className="inline-flex items-center gap-1 rounded-md bg-black/15 px-2 py-0.5 text-[10px]">
+                <span className="inline-flex items-center gap-1 rounded-md bg-on-primary-soft px-2 py-0.5 text-[10px]">
                   <ImageIcon size={11} /> Captura IBKR adjunta
                 </span>
               ) : null}
@@ -1006,7 +1003,7 @@ export function BosqueAiAssistant({
         return (
           <div key={msg.id} className="colibri-msg-in flex items-start gap-2">
             {/* Static hummingbird on historical messages -> zero composited animation lag */}
-            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-surface-raised">
+            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-surface-raised">
               <HummingbirdMascot size={22} animated={false} facing="right" />
             </span>
             <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink">
@@ -1045,7 +1042,7 @@ export function BosqueAiAssistant({
               className={`rounded-2xl border p-3 space-y-1.5 text-xs ${
                 msg.undone
                   ? "border-line bg-surface-soft/35 opacity-70"
-                  : "border-emerald-600/45 bg-emerald-600/[0.08]"
+                  : "border-success-line bg-success-soft"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -1055,7 +1052,7 @@ export function BosqueAiAssistant({
                     className={`mt-0.5 shrink-0 ${
                       msg.undone
                         ? "text-subtle"
-                        : "text-emerald-600 dark:text-emerald-400"
+                        : "text-success"
                     }`}
                   />
                   <div className="min-w-0">
@@ -1117,7 +1114,7 @@ export function BosqueAiAssistant({
       // Error bubble with 1-tap retry
       return (
         <div key={msg.id} className="colibri-msg-in pl-7">
-          <div className="rounded-2xl border border-rose-500/45 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+          <div className="rounded-2xl border border-danger-line bg-danger-soft p-3 text-xs text-danger-text space-y-2">
             <p>{msg.text}</p>
             {msg.retryText && (
               <button
@@ -1125,7 +1122,7 @@ export function BosqueAiAssistant({
                 onClick={() =>
                   void sendMessage(msg.retryText!, msg.retryImageDataUrl ?? null)
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary"
+                className="inline-flex items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary"
               >
                 <RotateCcw size={11} /> Reintentar
               </button>
@@ -1199,7 +1196,7 @@ export function BosqueAiAssistant({
       >
         {messages.length === 0 ? (
           <div className="py-5 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised shadow-md">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-primary/40 bg-surface-raised shadow-md">
               <HummingbirdMascot size={46} animated facing="right" />
             </div>
             <div className="space-y-1">
@@ -1235,7 +1232,7 @@ export function BosqueAiAssistant({
             aria-live="polite"
             className="colibri-msg-in flex items-center gap-2"
           >
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-raised">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-surface-raised">
               <HummingbirdMascot size={24} animated flying facing="right" />
             </span>
             <div className="inline-flex items-center gap-2 rounded-2xl border border-line bg-surface-raised px-3.5 py-2 text-xs text-muted">
@@ -1283,7 +1280,7 @@ export function BosqueAiAssistant({
                   onClick={() => setActiveDraftMsgId(m.id)}
                   className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
                     active
-                      ? "border-primary bg-primary text-white"
+                      ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
                   }`}
                 >
@@ -1386,13 +1383,13 @@ export function BosqueAiAssistant({
           aria-modal="true"
           aria-label="Vista previa de captura"
           onClick={() => setLightboxImageUrl(null)}
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-scrim p-4 backdrop-blur-xs"
         >
           <button
             type="button"
             onClick={() => setLightboxImageUrl(null)}
             aria-label="Cerrar vista previa"
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white hover:bg-black/80"
+            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-ink shadow-md hover:bg-surface-soft"
           >
             <X size={16} />
           </button>
@@ -1401,7 +1398,7 @@ export function BosqueAiAssistant({
             src={lightboxImageUrl}
             alt="Captura IBKR ampliada"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[88dvh] max-w-full rounded-xl border border-white/20 object-contain shadow-2xl"
+            className="max-h-[88dvh] max-w-full rounded-xl border border-line-strong object-contain shadow-2xl"
           />
         </div>
       )}

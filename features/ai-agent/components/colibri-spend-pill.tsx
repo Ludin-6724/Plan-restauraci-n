@@ -156,9 +156,9 @@ export function ColibriSpendPill({
 
   const ringStroke =
     usedPct >= 85
-      ? "text-rose-500"
+      ? "text-danger-text"
       : usedPct >= 65
-        ? "text-amber-500"
+        ? "text-warning"
         : "text-primary-bright";
 
   const pillDisplay = formatLocalCurrency(
@@ -308,9 +308,9 @@ export function ColibriSpendPill({
                 <div
                   className={`h-full rounded-full transition-all ${
                     usedPct >= 85
-                      ? "bg-rose-500"
+                      ? "bg-danger-solid"
                       : usedPct >= 65
-                        ? "bg-amber-500"
+                        ? "bg-warning-solid"
                         : "bg-primary"
                   }`}
                   style={{ width: `${Math.min(100, Math.max(usedPct > 0 ? 2 : 0, usedPct))}%` }}

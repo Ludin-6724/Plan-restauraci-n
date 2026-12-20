@@ -279,7 +279,7 @@ export function AgentModalHost({
       onTouchMove={handleDialogTouchMove}
       onTouchEnd={finishBodyPull}
       onTouchCancel={finishBodyPull}
-      className="fixed inset-0 m-auto h-[min(85dvh,45rem)] max-h-[92dvh] w-[min(calc(100%-1.25rem),36rem)] max-w-none flex-col overflow-hidden rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain will-change-transform backdrop:bg-black/60 backdrop:backdrop-blur-[2px] open:flex [&:not([open])]:hidden"
+      className="fixed inset-0 m-auto h-[min(85dvh,45rem)] max-h-[92dvh] w-[min(calc(100%-1.25rem),36rem)] max-w-none flex-col overflow-hidden rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain will-change-transform backdrop:bg-scrim backdrop:backdrop-blur-[2px] open:flex [&:not([open])]:hidden"
     >
       <div
         data-sheet-header
@@ -307,7 +307,7 @@ export function AgentModalHost({
 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-500/35 bg-surface-soft">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/35 bg-surface-soft">
               <HummingbirdMascot size={28} animated={false} facing="right" />
             </span>
             <div className="min-w-0">

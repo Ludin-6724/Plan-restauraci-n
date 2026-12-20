@@ -176,7 +176,7 @@ export function ColibriStandaloneView() {
       {/* Pure Colibrí Minimal Header */}
       <header className="flex items-center justify-between gap-2 border-b border-line bg-surface-raised/95 px-3.5 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-surface-soft overflow-hidden">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-surface-soft overflow-hidden">
             <HummingbirdMascot size={38} animated={false} facing="right" />
           </span>
           <div className="min-w-0">
@@ -214,10 +214,10 @@ export function ColibriStandaloneView() {
 
       {/* Gesture-Safe Android Install Banner / Fallback Guide */}
       {shouldShowInstallBanner && (
-        <div className="border-b border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5">
+        <div className="border-b border-primary/35 bg-primary/10 px-3.5 py-2.5">
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-surface-raised overflow-hidden">
+              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-surface-raised overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/icons/colibri-mascot.png?v=2"
@@ -241,7 +241,7 @@ export function ColibriStandaloneView() {
                   <button
                     type="button"
                     onClick={() => void handleInstallClick()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-500 active:scale-95 shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary/90 active:scale-95 shrink-0"
                   >
                     <Download size={13} aria-hidden="true" />
                     <span>Instalar Colibrí</span>
@@ -276,7 +276,7 @@ export function ColibriStandaloneView() {
 
       {/* Android Share Sheet feedback banner */}
       {sharedBanner && (
-        <div className="flex items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-[11px] text-ink">
+        <div className="flex items-center justify-between gap-2 border-b border-primary/30 bg-primary/10 px-3.5 py-2 text-[11px] text-ink">
           <span>{sharedBanner}</span>
           <button
             type="button"

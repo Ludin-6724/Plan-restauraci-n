@@ -342,7 +342,7 @@ export function AiAgentShellLauncher() {
           onClick={handleMascotClick}
           aria-label="Asistente Colibrí: arrastra para moverlo o haz clic para conversar (Cmd+K)"
           title="Asistente Colibrí · Arrastra para mover o clic para abrir (⌘K)"
-          className="hummingbird-mascot-shell relative flex h-full w-full cursor-grab active:cursor-grabbing items-center justify-center rounded-full border border-emerald-500/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-emerald-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="hummingbird-mascot-shell relative flex h-full w-full cursor-grab active:cursor-grabbing items-center justify-center rounded-full border border-primary/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-primary-bright/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <HummingbirdMascot
             size={58}
@@ -362,7 +362,7 @@ export function AiAgentShellLauncher() {
           }}
           aria-label="Dictar al Colibrí por voz"
           title="Hablar ahora"
-          className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line bg-surface-raised text-muted shadow-md transition hover:scale-105 hover:border-primary hover:bg-primary hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line bg-surface-raised text-muted shadow-md transition hover:scale-105 hover:border-primary hover:bg-primary hover:text-on-primary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Mic size={13} aria-hidden="true" />
         </button>
