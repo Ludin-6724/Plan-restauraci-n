@@ -180,7 +180,7 @@ export function DayAgendaContent({
                       title={isDone ? "Marcar pendiente" : "Marcar completado"}
                       className={`rounded-lg border p-1.5 transition ${
                         isDone
-                          ? "border-emerald-500/50 bg-emerald-500/20 text-primary-bright"
+                          ? "border-success-line bg-success-soft text-success"
                           : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/50"
                       }`}
                     >
@@ -271,7 +271,7 @@ export function DayAgendaDrawer({
 
   return (
     <div
-      className="hidden lg:flex fixed inset-0 z-50 justify-end bg-black/45 backdrop-blur-[2px]"
+      className="hidden lg:flex fixed inset-0 z-50 justify-end bg-scrim backdrop-blur-[2px]"
       onClick={onClose}
     >
       <aside

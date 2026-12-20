@@ -519,8 +519,7 @@ export function NotificationBell({
         <Bell size={17} className={unreadCount > 0 ? "text-primary-bright" : ""} />
         {unreadCount > 0 && (
           <span
-            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-[10px] font-bold flex items-center justify-center shadow-sm"
-            style={{ color: "var(--on-primary)" }}
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[10px] font-bold flex items-center justify-center shadow-sm"
           >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
@@ -534,7 +533,7 @@ export function NotificationBell({
                 <div
                   aria-hidden="true"
                   onClick={() => setOpen(false)}
-                  className="fixed inset-0 z-[84] bg-black/40 backdrop-blur-[1px]"
+                  className="fixed inset-0 z-[84] bg-scrim backdrop-blur-[1px]"
                 />
                 {panelContent}
               </>,
@@ -558,7 +557,7 @@ function CategoryIcon({ category }: { category: NotificationCategory }) {
     case "accepted":
       return <Handshake size={16} className="text-primary-bright" />;
     case "trading":
-      return <TrendingUp size={16} className="text-amber-500" />;
+      return <TrendingUp size={16} className="text-warning" />;
     default:
       return <Sunrise size={16} className="text-primary-bright" />;
   }

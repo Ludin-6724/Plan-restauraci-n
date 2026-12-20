@@ -103,7 +103,7 @@ export function WeekGridView({
             );
             const dotColors = [
               ...new Set(
-                dayEvents.map((e) => CALENDAR_CATEGORY_META[e.category]?.dotColor ?? "#22c55e")
+                dayEvents.map((e) => CALENDAR_CATEGORY_META[e.category]?.dotColor ?? "var(--primary)")
               ),
             ].slice(0, 3);
 
@@ -174,7 +174,7 @@ export function WeekGridView({
                     <span
                       className={`inline-flex items-center justify-center tabular-nums text-xs font-bold ${
                         isToday
-                          ? "h-6 min-w-6 rounded-full bg-primary px-1 text-white"
+                          ? "h-6 min-w-6 rounded-full bg-primary px-1 text-on-primary"
                           : "text-ink"
                       }`}
                     >
@@ -249,7 +249,7 @@ export function WeekGridView({
                                 title={done ? "Marcar pendiente" : "Completar"}
                                 className={`rounded p-0.5 transition ${
                                   done
-                                    ? "bg-emerald-500/25 text-primary-bright"
+                                    ? "bg-success-soft text-success"
                                     : "text-subtle hover:text-ink"
                                 }`}
                               >

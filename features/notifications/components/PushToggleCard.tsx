@@ -362,7 +362,7 @@ export function PushToggleCard({
                   onChange={(e) =>
                     setPrefs((p) => ({ ...p, morning_enabled: e.target.checked }))
                   }
-                  className="accent-emerald-500"
+                  className="accent-primary"
                 />
                 <span>☀️ Recordatorio matutino (5 pilares)</span>
               </label>
@@ -385,7 +385,7 @@ export function PushToggleCard({
                       onChange={(e) =>
                         setPrefs((p) => ({ ...p, night_enabled: e.target.checked }))
                       }
-                      className="accent-emerald-500"
+                      className="accent-primary"
                     />
                     <span>🌙 Santuario nocturno (preparar mañana)</span>
                   </label>
@@ -409,7 +409,7 @@ export function PushToggleCard({
                           partner_rescue_enabled: e.target.checked,
                         }))
                       }
-                      className="accent-emerald-500"
+                      className="accent-primary"
                     />
                     <span>👀 Avisar a mi acompañante si sigo en 0/5</span>
                   </label>

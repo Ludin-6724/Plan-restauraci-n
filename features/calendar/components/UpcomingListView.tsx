@@ -194,7 +194,7 @@ export function UpcomingListView({
                         title={done ? "Marcar pendiente" : "Completar"}
                         className={`rounded-lg border p-1.5 transition ${
                           done
-                            ? "border-emerald-500/50 bg-emerald-500/20 text-primary-bright"
+                            ? "border-success-line bg-success-soft text-success"
                             : "border-line bg-surface-raised text-muted hover:text-ink"
                         }`}
                       >

@@ -189,7 +189,7 @@ export function MonthAgendaView({
                     <span
                       className={`inline-flex items-center justify-center tabular-nums leading-none ${
                         isToday
-                          ? "h-5 min-w-5 sm:h-6 sm:min-w-6 rounded-full bg-primary px-1 text-[11px] sm:text-xs font-bold text-white shadow-xs"
+                          ? "h-5 min-w-5 sm:h-6 sm:min-w-6 rounded-full bg-primary px-1 text-[11px] sm:text-xs font-bold text-on-primary shadow-xs"
                           : `text-[11px] sm:text-xs font-semibold px-0.5 ${
                               inMonth ? "text-ink" : "text-subtle opacity-50"
                             }`

@@ -182,7 +182,7 @@ export function EventFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-scrim backdrop-blur-sm p-0 sm:p-4"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -337,8 +337,8 @@ export function EventFormModal({
 
           {/* Conflict Warning */}
           {conflicts.length > 0 && (
-            <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-xs text-ink">
-              <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-xs text-ink">
+              <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
               <span>
                 Se traslapa con{" "}
                 <strong>{conflicts.map((c) => c.title).join(", ")}</strong>. Puedes
@@ -363,7 +363,7 @@ export function EventFormModal({
                     onClick={() => setReminderMinutes(preset.value)}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                       active
-                        ? "border-primary bg-primary text-white"
+                        ? "border-primary bg-primary text-on-primary"
                         : "border-line bg-surface-soft/50 text-muted hover:text-ink"
                     }`}
                   >
@@ -399,7 +399,7 @@ export function EventFormModal({
           </label>
 
           {formError && (
-            <p className="rounded-xl border border-danger/40 bg-danger/12 px-3 py-2 text-xs text-danger-text">
+            <p className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-text">
               {formError}
             </p>
           )}
@@ -412,8 +412,8 @@ export function EventFormModal({
                 onClick={handleDelete}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
                   confirmDelete
-                    ? "border-danger bg-danger text-white"
-                    : "border-danger/35 text-danger-text hover:bg-danger/10"
+                    ? "border-danger-solid bg-danger-solid text-on-solid"
+                    : "border-danger-line text-danger-text hover:bg-danger-soft"
                 }`}
               >
                 <Trash2 size={13} />

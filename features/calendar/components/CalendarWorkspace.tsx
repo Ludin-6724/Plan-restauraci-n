@@ -160,7 +160,7 @@ export function CalendarWorkspace() {
                   onClick={() => setViewMode(id)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? "bg-primary text-white shadow-xs"
+                      ? "bg-primary text-on-primary shadow-xs"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -209,7 +209,7 @@ export function CalendarWorkspace() {
             onClick={() => setCategoryFilter("all")}
             className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
               categoryFilter === "all"
-                ? "border-primary bg-primary text-white"
+                ? "border-primary bg-primary text-on-primary"
                 : "border-line bg-surface-soft/50 text-muted hover:text-ink"
             }`}
           >
