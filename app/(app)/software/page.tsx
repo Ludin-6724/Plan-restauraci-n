@@ -153,7 +153,7 @@ export default function SoftwarePage() {
               onClick={handleToggleActiveGoal}
               className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
                 summary.activeWeekly.done
-                  ? "border-emerald-500/45 bg-emerald-500/15 text-primary-bright"
+                  ? "border-primary/45 bg-primary/15 text-primary-bright"
                   : "border-line bg-surface-raised text-muted hover:text-ink"
               }`}
             >
@@ -200,7 +200,7 @@ export default function SoftwarePage() {
                   onClick={() => setMinutes(String(preset))}
                   className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
                     active
-                      ? "border-primary bg-primary text-white"
+                      ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
                   }`}
                 >

@@ -123,7 +123,7 @@ export function SoftwareQuickCard() {
             onClick={handleToggleWeeklyDone}
             className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
               summary.activeWeekly.done
-                ? "border-emerald-500/45 bg-emerald-500/15 text-primary-bright"
+                ? "border-success-line bg-success-soft text-success"
                 : "border-line bg-surface-raised text-muted hover:text-ink"
             }`}
           >
@@ -174,7 +174,7 @@ export function SoftwareQuickCard() {
                 onClick={() => setMinutes(preset)}
                 className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
                   minutes === preset
-                    ? "border-primary bg-primary text-white"
+                    ? "border-primary bg-primary text-on-primary"
                     : "border-line bg-surface-raised text-muted hover:text-ink"
                 }`}
               >

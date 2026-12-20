@@ -52,7 +52,7 @@ export default function ProgresoPage() {
                 title={`${s.date}: ${s.score}`}
                 onClick={() => setSelected(s.date)}
                 className={`flex-1 min-w-0 rounded-t transition ${color} ${
-                  active ? "ring-2 ring-white opacity-100" : "opacity-80 hover:opacity-100"
+                  active ? "ring-2 ring-ink opacity-100" : "opacity-80 hover:opacity-100"
                 }`}
                 style={{ height: `${h}%` }}
               />
@@ -68,8 +68,8 @@ export default function ProgresoPage() {
       {current && (
         <GlassCard className="space-y-3">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-lg font-semibold text-white">{current.date}</h2>
-            <p className="text-3xl font-bold text-white">
+            <h2 className="text-lg font-semibold text-ink">{current.date}</h2>
+            <p className="text-3xl font-bold text-ink">
               {current.score}
               <span className="text-sm font-normal text-subtle">/100</span>
             </p>

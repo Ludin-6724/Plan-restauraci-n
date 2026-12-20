@@ -343,7 +343,7 @@ export function AppNav() {
 
       {/* Sidebar escritorio agrupado */}
       <aside
-        className={`desktop-sidebar hidden lg:flex fixed left-0 top-0 bottom-0 w-56 z-50 flex-col border-r border-line bg-canvas/95 backdrop-blur-xl pointer-events-auto transition-transform duration-200 ease-out ${
+        className={`desktop-sidebar hidden lg:flex fixed left-0 top-0 bottom-0 w-56 z-50 flex-col border-r border-line backdrop-blur-xl pointer-events-auto transition-transform duration-200 ease-out ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -415,7 +415,7 @@ export function AppNav() {
 
       {/* Barra inferior móvil — siempre por encima del sheet Registrar/Menú */}
       <nav
-        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-[70] border-t border-line bg-canvas/95 backdrop-blur-xl safe-bottom"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-[70] border-t border-line backdrop-blur-xl safe-bottom"
         aria-label="Navegación principal"
       >
         <div className="grid grid-cols-5 items-end gap-0 px-1 pt-1 pb-1.5 max-w-lg mx-auto">
@@ -439,11 +439,11 @@ export function AppNav() {
             <span
               className={`flex items-center justify-center w-14 h-14 rounded-full border shadow-lg shadow-danger-deep/40 transition active:scale-95 ${
                 isActive(pathname, "/panico")
-                  ? "bg-danger border-white/45"
+                  ? "bg-danger-solid border-on-solid/45"
                   : "bg-danger-deep border-danger/70"
               }`}
             >
-              <HeartPulse size={24} className="text-white" />
+              <HeartPulse size={24} className="text-on-solid" />
             </span>
             <span
               className={`text-[10px] ${
@@ -495,7 +495,7 @@ export function AppNav() {
         <div className="mobile-sheet-layer lg:hidden fixed inset-x-0 top-0 z-[60] flex flex-col justify-end pointer-events-none">
           <button
             type="button"
-            className="absolute inset-0 bg-black/40 pointer-events-auto"
+            className="absolute inset-0 bg-scrim pointer-events-auto"
             aria-label="Cerrar"
             onClick={() => setSheet(null)}
           />
@@ -763,7 +763,7 @@ function ConfigMenu({
       {/* 3. Asistente Colibrí (Instalar app independiente en móvil) */}
       <section className="space-y-2">
         <p className="text-xs font-semibold text-ink px-0.5">3 · Asistente Colibrí</p>
-        <div className="nav-menu-group rounded-2xl border border-emerald-500/35 overflow-hidden">
+        <div className="nav-menu-group rounded-2xl border border-primary/35 overflow-hidden">
           <InstallColibriAction variant="menu-tile" onOpened={onCloseSheet} />
         </div>
       </section>

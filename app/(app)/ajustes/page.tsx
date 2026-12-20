@@ -139,7 +139,7 @@ export default function AjustesPage() {
                   updateSettings({ focus_areas: next, primary_focus: pri });
                 }}
                 className={`text-xs rounded-full border px-3 py-1.5 ${
-                  on ? "bg-primary border-primary text-white" : "border-line text-ink bg-surface-soft"
+                  on ? "bg-primary border-primary text-on-primary" : "border-line text-ink bg-surface-soft"
                 }`}
               >
                 {f.label}

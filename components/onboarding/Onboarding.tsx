@@ -199,7 +199,6 @@ export function Onboarding() {
                         ? "bg-primary text-on-primary border-primary"
                         : "bg-surface-soft border-line text-ink"
                     }`}
-                    style={on ? { color: "var(--on-primary, #fff)" } : undefined}
                   >
                     {f.label}
                   </button>
@@ -283,7 +282,6 @@ export function Onboarding() {
                 className={`flex-1 text-xs rounded-xl py-2 transition ${
                   contentMode === "pack" ? "bg-primary text-on-primary" : "text-ink"
                 }`}
-                style={contentMode === "pack" ? { color: "var(--on-primary, #fff)" } : undefined}
               >
                 Usar plantilla
               </button>
@@ -293,7 +291,6 @@ export function Onboarding() {
                 className={`flex-1 text-xs rounded-xl py-2 transition ${
                   contentMode === "manual" ? "bg-primary text-on-primary" : "text-ink"
                 }`}
-                style={contentMode === "manual" ? { color: "var(--on-primary, #fff)" } : undefined}
               >
                 Escribir las mías
               </button>

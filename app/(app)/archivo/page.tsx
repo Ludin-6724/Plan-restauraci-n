@@ -70,7 +70,7 @@ export default function ArchivoPage() {
       />
 
       <GlassCard className="space-y-3">
-        <p className="text-sm text-white/80">
+        <p className="text-sm text-muted">
           Todo lo que guardas en cada sección queda aquí (dispositivo + nube). Elige un área abajo.
         </p>
         <PrimaryButton
@@ -113,16 +113,16 @@ export default function ArchivoPage() {
               ] as const
             ).map(([id, label, n]) => (
               <button key={id} type="button" onClick={() => setTab(id)} className="text-left">
-                <GlassCard className="!p-3 h-full hover:border-white/30 transition">
-                  <p className="text-xs text-white/60">{label}</p>
-                  <p className="text-2xl font-bold text-emerald-200 mt-1">{n}</p>
+                <GlassCard className="!p-3 h-full hover:border-line-strong transition">
+                  <p className="text-xs text-subtle">{label}</p>
+                  <p className="text-2xl font-bold text-primary-bright mt-1">{n}</p>
                 </GlassCard>
               </button>
             ))}
             <Link href="/lecturas">
-              <GlassCard className="!p-3 h-full hover:border-white/30 transition">
-                <p className="text-xs text-white/60">Ir a Lecturas</p>
-                <p className="text-sm text-white mt-2">Ver y escribir notas →</p>
+              <GlassCard className="!p-3 h-full hover:border-line-strong transition">
+                <p className="text-xs text-subtle">Ir a Lecturas</p>
+                <p className="text-sm text-ink mt-2">Ver y escribir notas →</p>
               </GlassCard>
             </Link>
           </div>
@@ -151,7 +151,7 @@ export default function ArchivoPage() {
           {(data.book_notes?.length ?? 0) > 20 && (
             <button
               type="button"
-              className="text-sm text-emerald-200 underline"
+              className="text-sm text-primary-bright underline"
               onClick={() => setTab("mente")}
             >
               Ver todas en pestaña Mente →
@@ -216,9 +216,9 @@ export default function ArchivoPage() {
       {tab === "mente" && (
         <div className="space-y-4">
           <GlassCard className="!py-3">
-            <p className="text-sm text-white/80">
-              Aquí ves <strong className="text-white">todas</strong> las notas de lectura. También
-              están en <Link href="/lecturas" className="text-emerald-200 underline">Lecturas</Link>.
+            <p className="text-sm text-muted">
+              Aquí ves <strong className="text-ink">todas</strong> las notas de lectura. También
+              están en <Link href="/lecturas" className="text-primary-bright underline">Lecturas</Link>.
             </p>
           </GlassCard>
 

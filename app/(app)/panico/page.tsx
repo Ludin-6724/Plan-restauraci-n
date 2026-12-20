@@ -39,12 +39,12 @@ export default function PanicoPage() {
 
       {episodes.length > 0 && (
         <GlassCard className="space-y-3">
-          <h2 className="text-sm font-semibold text-white">Intensidad (reciente)</h2>
+          <h2 className="text-sm font-semibold text-ink">Intensidad (reciente)</h2>
           <div className="flex items-end gap-1 h-28">
             {[...episodes].slice(0, 20).reverse().map((e) => (
               <div key={e.id} className="flex-1 flex flex-col items-center gap-1 min-w-0">
                 <div
-                  className="w-full rounded-t bg-rose-400/80"
+                  className="w-full rounded-t bg-danger/80"
                   style={{ height: `${(e.intensity_before / max) * 100}%`, minHeight: 4 }}
                   title={`${e.intensity_before}${e.intensity_after != null ? ` → ${e.intensity_after}` : ""}`}
                 />
@@ -73,7 +73,7 @@ export default function PanicoPage() {
       </ArchiveSection>
 
       <GlassCard>
-        <p className="text-xs text-white/50 leading-relaxed">
+        <p className="text-xs text-subtle leading-relaxed">
           Si el pánico es severo o hay ideas de daño: médico, urgencias o línea de crisis. Esta app
           acompaña; no reemplaza tratamiento.
         </p>

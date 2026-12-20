@@ -50,7 +50,7 @@ export function AddHabitModal({
     >
       <button
         type="button"
-        className="absolute inset-0 bg-black/55 backdrop-blur-xs"
+        className="absolute inset-0 bg-scrim backdrop-blur-xs"
         aria-label="Cerrar"
         onClick={onClose}
       />
@@ -120,7 +120,7 @@ export function AddHabitModal({
               type="checkbox"
               checked={shareWithPartner}
               onChange={(e) => setShareWithPartner(e.target.checked)}
-              className="mt-0.5 accent-emerald-500"
+              className="mt-0.5 accent-primary"
             />
             <span className="text-xs text-muted leading-snug">
               <strong className="text-ink flex items-center gap-1">

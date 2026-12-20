@@ -403,10 +403,10 @@ export default function DashboardPage() {
 
       <Link href="/panico" className="block">
         <div className="panic-cta rounded-2xl p-4 flex items-center gap-3">
-          <HeartPulse className="text-white shrink-0" size={28} />
+          <HeartPulse className="shrink-0" size={28} />
           <div>
-            <p className="font-semibold text-white">Estoy en pánico</p>
-            <p className="text-xs text-white/80">Protocolo de 10 minutos · un tap</p>
+            <p className="font-semibold">Estoy en pánico</p>
+            <p className="text-xs opacity-80">Protocolo de 10 minutos · un tap</p>
           </div>
         </div>
       </Link>

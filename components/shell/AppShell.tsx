@@ -77,11 +77,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-hidden="true"
                 className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                   cloudStatus === "saved"
-                    ? "bg-emerald-500"
+                    ? "bg-success"
                     : cloudStatus === "syncing"
-                      ? "bg-amber-400 animate-pulse"
+                      ? "bg-warning animate-pulse"
                       : cloudStatus === "error"
-                        ? "bg-rose-500"
+                        ? "bg-danger-text"
                         : "bg-subtle/60"
                 }`}
               />

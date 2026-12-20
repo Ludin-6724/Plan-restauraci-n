@@ -96,29 +96,29 @@ export default function DiarioPage() {
 
       <GlassCard className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">Diario guardado</h2>
+          <h2 className="text-base font-semibold text-ink">Diario guardado</h2>
           <span className="tag tag--accent">{history.length}</span>
         </div>
         {history.length === 0 ? (
-          <p className="text-sm text-white/50 text-center py-4 border border-dashed border-white/15 rounded-xl">
+          <p className="text-sm text-subtle text-center py-4 border border-dashed border-line rounded-xl">
             Aún no hay entradas. Guarda arriba y aparecen aquí.
           </p>
         ) : (
           <ul className="space-y-3 max-h-96 overflow-y-auto">
             {history.map((h) => (
-              <li key={h.id} className="rounded-xl border border-white/12 bg-black/25 px-3 py-2.5 space-y-1">
-                <p className="text-xs text-emerald-200/80">{h.date}</p>
-                <p className="text-sm text-white">
-                  <span className="text-white/50">Gracias:</span> {h.gracias || "—"}
+              <li key={h.id} className="rounded-xl border border-line bg-sunken px-3 py-2.5 space-y-1">
+                <p className="text-xs text-primary-bright">{h.date}</p>
+                <p className="text-sm text-ink">
+                  <span className="text-subtle">Gracias:</span> {h.gracias || "—"}
                 </p>
-                <p className="text-sm text-white">
-                  <span className="text-white/50">Verdad:</span> {h.verdad || "—"}
+                <p className="text-sm text-ink">
+                  <span className="text-subtle">Verdad:</span> {h.verdad || "—"}
                 </p>
-                <p className="text-sm text-white">
-                  <span className="text-white/50">Mañana:</span> {h.manana_hare || "—"}
+                <p className="text-sm text-ink">
+                  <span className="text-subtle">Mañana:</span> {h.manana_hare || "—"}
                 </p>
                 {h.weekly_notes && (
-                  <p className="text-sm text-white/75">Semanal: {h.weekly_notes}</p>
+                  <p className="text-sm text-muted">Semanal: {h.weekly_notes}</p>
                 )}
               </li>
             ))}

@@ -27,11 +27,11 @@ export default function SantidadPage() {
       />
 
       <GlassCard className="space-y-2">
-        <h2 className="text-sm font-semibold text-white">Líneas no negociables</h2>
+        <h2 className="text-sm font-semibold text-ink">Líneas no negociables</h2>
         {data.holiness_lines.map((h) => (
           <div key={h.id} className="flex items-start justify-between gap-2 check-row">
-            <span className="text-sm text-white">{h.text}</span>
-            <button type="button" className="text-xs text-rose-200" onClick={() => removeHolinessLine(h.id)}>
+            <span className="text-sm text-ink">{h.text}</span>
+            <button type="button" className="text-xs text-danger-text" onClick={() => removeHolinessLine(h.id)}>
               Quitar
             </button>
           </div>
@@ -52,7 +52,7 @@ export default function SantidadPage() {
       </GlassCard>
 
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Log de luz (privado)</h2>
+        <h2 className="text-sm font-semibold text-ink">Log de luz (privado)</h2>
         <TextArea label="Nota breve (opcional)" value={note} onChange={setNote} rows={2} />
         <div className="flex flex-wrap gap-2">
           <PrimaryButton
@@ -99,7 +99,7 @@ export default function SantidadPage() {
       </ArchiveSection>
 
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Hermano / contacto de confianza</h2>
+        <h2 className="text-sm font-semibold text-ink">Hermano / contacto de confianza</h2>
         <TextInput
           label="Nombre"
           value={settings.trust_contact_name}
@@ -110,12 +110,12 @@ export default function SantidadPage() {
           value={settings.trust_contact_note}
           onChange={(v) => updateSettings({ trust_contact_note: v })}
         />
-        <label className="flex items-center gap-2 text-sm text-white cursor-pointer">
+        <label className="flex items-center gap-2 text-sm text-ink cursor-pointer">
           <input
             type="checkbox"
             checked={settings.no_preach_for_now}
             onChange={(e) => updateSettings({ no_preach_for_now: e.target.checked })}
-            className="accent-emerald-500"
+            className="accent-primary"
           />
           Por ahora no predico
         </label>

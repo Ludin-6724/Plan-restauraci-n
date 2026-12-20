@@ -10,7 +10,7 @@ export function SaveBanner({ msg, busy }: { msg?: string; busy?: boolean }) {
     <p
       className={`text-sm px-3 py-2 rounded-xl border ${
         isError
-          ? "bg-amber-500/15 text-warning border-warning/30"
+          ? "bg-warning-soft text-warning border-warning-line"
           : "tag-banner-ok"
       }`}
     >

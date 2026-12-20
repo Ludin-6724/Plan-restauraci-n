@@ -42,8 +42,8 @@ export default function EjercicioPage() {
       />
 
       <GlassCard className="space-y-2">
-        <h2 className="text-sm font-semibold text-white">Circuito A</h2>
-        <ol className="text-sm text-white/80 list-decimal pl-5 space-y-1">
+        <h2 className="text-sm font-semibold text-ink">Circuito A</h2>
+        <ol className="text-sm text-muted list-decimal pl-5 space-y-1">
           {EXERCISE_CIRCUIT.map((s) => (
             <li key={s}>{s}</li>
           ))}
@@ -51,24 +51,24 @@ export default function EjercicioPage() {
       </GlassCard>
 
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-white">Nueva sesión</h2>
+        <h2 className="text-sm font-semibold text-ink">Nueva sesión</h2>
         <TextInput label="Minutos" type="number" value={minutes} onChange={setMinutes} />
         <TextInput label="Esfuerzo (1–10)" type="number" value={rpe} onChange={setRpe} />
-        <label className="flex items-center gap-2 text-sm text-white">
+        <label className="flex items-center gap-2 text-sm text-ink">
           <input
             type="checkbox"
             checked={circuit}
             onChange={(e) => setCircuit(e.target.checked)}
-            className="accent-emerald-500"
+            className="accent-primary"
           />
           Completé el circuito
         </label>
-        <label className="flex items-center gap-2 text-sm text-white">
+        <label className="flex items-center gap-2 text-sm text-ink">
           <input
             type="checkbox"
             checked={walkOnly}
             onChange={(e) => setWalkOnly(e.target.checked)}
-            className="accent-emerald-500"
+            className="accent-primary"
           />
           Solo caminata
         </label>
@@ -98,15 +98,15 @@ export default function EjercicioPage() {
       </GlassCard>
 
       <GlassCard className="space-y-2">
-        <h2 className="text-sm font-semibold text-white">Esta semana: {thisWeek.length}/5</h2>
+        <h2 className="text-sm font-semibold text-ink">Esta semana: {thisWeek.length}/5</h2>
         <div className="flex gap-1">
           {days.map((d) => (
             <div
               key={d}
               className={`flex-1 h-8 rounded-lg ${
                 thisWeek.some((e) => e.date === d)
-                  ? "bg-emerald-500/50"
-                  : "bg-black/30 border border-white/15"
+                  ? "bg-primary/50"
+                  : "bg-sunken border border-line"
               }`}
               title={d}
             />
@@ -116,22 +116,22 @@ export default function EjercicioPage() {
 
       <GlassCard className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">Sesiones guardadas</h2>
+          <h2 className="text-base font-semibold text-ink">Sesiones guardadas</h2>
           <span className="tag tag--accent">{history.length}</span>
         </div>
         {history.length === 0 ? (
-          <p className="text-sm text-white/50 text-center py-4">Sin sesiones aún.</p>
+          <p className="text-sm text-subtle text-center py-4">Sin sesiones aún.</p>
         ) : (
           <ul className="space-y-2 max-h-80 overflow-y-auto">
             {history.map((e) => (
-              <li key={e.id} className="rounded-xl border border-white/12 bg-black/25 px-3 py-2">
+              <li key={e.id} className="rounded-xl border border-line bg-sunken px-3 py-2">
                 <div className="flex justify-between gap-2">
-                  <p className="text-xs text-emerald-200/80">
+                  <p className="text-xs text-primary-bright">
                     {e.date} · {e.minutes} min · RPE {e.rpe}
                   </p>
                   <button
                     type="button"
-                    className="text-[10px] text-rose-200 underline"
+                    className="text-[10px] text-danger-text underline"
                     onClick={() => {
                       if (confirm("¿Borrar?")) {
                         void persist(() => deleteExercise(e.id), "Sesión borrada.");
@@ -141,7 +141,7 @@ export default function EjercicioPage() {
                     Borrar
                   </button>
                 </div>
-                <p className="text-sm text-white/80 mt-1">
+                <p className="text-sm text-muted mt-1">
                   {[e.circuit_done && "Circuito", e.walk_only && "Caminata", e.notes]
                     .filter(Boolean)
                     .join(" · ") || "—"}
