@@ -11,15 +11,13 @@ import {
   weekDates,
   weekStartISO,
 } from "@/lib/plan-calendar";
-import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
-import { ArchiveItem, ArchiveSection, SaveBanner } from "@/components/ui/Archive";
-import { usePersist } from "@/lib/use-persist";
+import { GlassCard, PageHeader } from "@/components/ui/Glass";
+import { ArchiveItem, ArchiveSection } from "@/components/ui/Archive";
 import { isAutoMilestone } from "@/lib/milestones-sync";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 
 export default function TableroPage() {
   const { data, ensureDayRoutines, toggleMilestone } = useData();
-  const { persist, msg, busy } = usePersist();
   const week = weekStartISO();
   const days = weekDates(week);
   const dayNum = planDayNumber(data.profile.plan_start_date, todayISO());
@@ -94,9 +92,9 @@ export default function TableroPage() {
         <table className="w-full text-xs sm:text-sm border-collapse min-w-[520px]">
           <thead>
             <tr>
-              <th className="text-left p-2 text-subtle font-medium">Pilar</th>
+              <th scope="col" className="text-left p-2 text-subtle font-medium">Pilar</th>
               {days.map((d, i) => (
-                <th key={d} className="p-2 text-muted font-medium">
+                <th scope="col" key={d} className="p-2 text-muted font-medium">
                   {DAY_LABELS[i]}
                 </th>
               ))}
@@ -105,22 +103,23 @@ export default function TableroPage() {
           <tbody>
             {visiblePillars.map((p) => (
               <tr key={p.key} className="border-t border-line">
-                <td className="p-2 text-ink">{p.label}</td>
-                {days.map((d) => {
+                <th scope="row" className="text-left font-normal p-2 text-ink">{p.label}</th>
+                {days.map((d, i) => {
                   const cell = getCell(d, p.key);
                   const checked = cell?.checked ?? false;
                   return (
                     <td key={d} className="p-1 text-center">
                       <span
+                        role="img"
                         className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border text-sm ${
                           checked
                             ? "board-cell board-cell--on"
                             : "board-cell board-cell--off"
                         }`}
                         title={checked ? "Registrado" : "Sin registro"}
-                        aria-label={`${p.label} ${d}: ${checked ? "sí" : "no"}`}
+                        aria-label={`${p.label}, ${DAY_LABELS[i]} ${d}: ${checked ? "registrado" : "sin registro"}`}
                       >
-                        {checked ? "✓" : ""}
+                        <span aria-hidden="true">{checked ? "✓" : ""}</span>
                       </span>
                     </td>
                   );
@@ -128,14 +127,17 @@ export default function TableroPage() {
               </tr>
             ))}
             <tr className="border-t border-line">
-              <td className="p-2 text-ink">Pánico /10</td>
-              {days.map((d) => {
+              <th scope="row" className="text-left font-normal p-2 text-ink">Pánico /10</th>
+              {days.map((d, i) => {
                 const cell = getPanic(d);
                 const score = cell?.panic_score;
                 return (
                   <td key={d} className="p-1 text-center">
                     <span className="inline-block min-w-[2rem] text-sm font-medium text-ink tabular-nums">
-                      {score != null ? score : "—"}
+                      <span aria-hidden="true">{score != null ? score : "—"}</span>
+                      <span className="sr-only">
+                        {`Pánico, ${DAY_LABELS[i]} ${d}: ${score != null ? `${score} de 10` : "sin registro"}`}
+                      </span>
                     </span>
                   </td>
                 );
@@ -144,14 +146,6 @@ export default function TableroPage() {
           </tbody>
         </table>
       </GlassCard>
-
-      <PrimaryButton
-        disabled={busy}
-        onClick={() => void persist(() => undefined, "Tablero de la semana sincronizado con la nube.")}
-      >
-        {busy ? "Sincronizando…" : "Sincronizar semana con la nube"}
-      </PrimaryButton>
-      <SaveBanner msg={msg} busy={busy} />
 
       {([1, 2, 3] as const).map((ph) => (
         <GlassCard key={ph} className="space-y-2">

@@ -12,15 +12,51 @@ import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
 
+const CLOUD_STATUS_LABELS: Record<
+  "idle" | "syncing" | "saved" | "error" | "offline",
+  { label: string; className: string }
+> = {
+  idle: { label: "Listo para sincronizar", className: "text-subtle" },
+  syncing: { label: "Sincronizando…", className: "text-info" },
+  saved: { label: "Sincronizado", className: "text-success" },
+  error: { label: "Error al sincronizar", className: "text-danger-text" },
+  offline: { label: "Sin conexión (solo local)", className: "text-warning" },
+};
+
+function clampPanicThreshold(value: number): number {
+  if (!Number.isFinite(value)) return 7;
+  return Math.min(10, Math.max(1, Math.round(value)));
+}
+
 export default function AjustesPage() {
   const { data, user, cloudStatus, updateProfile, updateSettings, exportJson, importJson, resetAll, forceSync } =
     useData();
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const supabaseOk = isSupabaseConfigured();
   const pack = getPack(data.profile.settings.content_pack_id);
   const focusAreas = (data.profile.settings.focus_areas || []) as FocusId[];
   const primaryFocus = data.profile.settings.primary_focus || "";
+  const statusInfo = CLOUD_STATUS_LABELS[cloudStatus];
+
+  const handleForceSync = async () => {
+    setSyncing(true);
+    setSyncFeedback(null);
+    try {
+      await forceSync();
+      setSyncFeedback({ type: "ok", text: "Sincronizado con la nube." });
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message
+          ? err.message
+          : "No se pudo completar la sincronización.";
+      setSyncFeedback({ type: "error", text: `Error al sincronizar: ${detail}` });
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -28,7 +64,7 @@ export default function AjustesPage() {
 
       <div id="perfil">
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-ink">1 · Perfil</h2>
+        <h2 className="text-sm font-semibold text-ink">Perfil</h2>
         <TextInput label="Nombre" value={data.profile.name} onCommit={(v) => updateProfile({ name: v })} />
         <TextInput
           label="Inicio del plan"
@@ -42,18 +78,16 @@ export default function AjustesPage() {
           value={data.profile.settings.sleep_goal}
           onCommit={(v) => updateSettings({ sleep_goal: v })}
         />
-        <TextInput
-          label="Umbral pánico para no tradear (1–10)"
-          type="number"
-          value={String(data.profile.settings.panic_skip_trade_threshold)}
-          onChange={(v) => updateSettings({ panic_skip_trade_threshold: Number(v) || 7 })}
+        <PanicThresholdInput
+          value={data.profile.settings.panic_skip_trade_threshold}
+          onChange={(v) => updateSettings({ panic_skip_trade_threshold: v })}
         />
       </GlassCard>
       </div>
 
       <div id="tema">
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-ink">2 · Apariencia</h2>
+        <h2 className="text-sm font-semibold text-ink">Apariencia</h2>
         <p className="text-xs text-subtle">
           Elige cómo se ve la app. Los cambios se aplican al instante.
         </p>
@@ -72,15 +106,16 @@ export default function AjustesPage() {
             <p className="text-sm text-muted">
               Conectado: <span className="text-primary-bright">{user.email}</span>
             </p>
-            <p className="text-xs text-subtle">Nube: {cloudStatus}</p>
+            <p className="text-xs text-subtle">
+              Estado de nube:{" "}
+              <span className={`font-medium ${statusInfo.className}`}>{statusInfo.label}</span>
+            </p>
             <div className="flex flex-wrap gap-2">
               <PrimaryButton
-                onClick={async () => {
-                  await forceSync();
-                  setMsg("Sincronizado con la nube.");
-                }}
+                disabled={syncing || cloudStatus === "syncing"}
+                onClick={handleForceSync}
               >
-                Forzar sync ahora
+                {syncing || cloudStatus === "syncing" ? "Sincronizando…" : "Forzar sincronización"}
               </PrimaryButton>
               <SecondaryButton
                 onClick={async () => {
@@ -91,6 +126,16 @@ export default function AjustesPage() {
                 Cerrar sesión
               </SecondaryButton>
             </div>
+            {syncFeedback && (syncFeedback.type === "error" || cloudStatus !== "error") && (
+              <p
+                role={syncFeedback.type === "error" ? "alert" : "status"}
+                className={`text-xs ${
+                  syncFeedback.type === "error" ? "text-danger-text" : "text-success"
+                }`}
+              >
+                {syncFeedback.text}
+              </p>
+            )}
           </>
         ) : (
           <p className="text-sm text-muted">
@@ -271,7 +316,60 @@ export default function AjustesPage() {
   );
 }
 
-/** Slider de volumen: arrastra en local y guarda una sola vez al soltar. */
+/** Clamped 1..10 numeric input for panic trade threshold. */
+function PanicThresholdInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const safeValue = clampPanicThreshold(value);
+  const [draft, setDraft] = useState(String(safeValue));
+  const [editing, setEditing] = useState(false);
+  const shown = editing ? draft : String(safeValue);
+
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm text-muted">Umbral de pánico para no operar (1–10)</span>
+      <input
+        className="input-field"
+        type="number"
+        min={1}
+        max={10}
+        step={1}
+        inputMode="numeric"
+        value={shown}
+        onFocus={() => {
+          setDraft(String(safeValue));
+          setEditing(true);
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setDraft(raw);
+          if (raw.trim() === "") return;
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) return;
+          const clamped = clampPanicThreshold(parsed);
+          setDraft(String(clamped));
+          onChange(clamped);
+        }}
+        onBlur={() => {
+          setEditing(false);
+          if (draft.trim() === "") {
+            setDraft(String(safeValue));
+            return;
+          }
+          const clamped = clampPanicThreshold(Number(draft));
+          setDraft(String(clamped));
+          if (clamped !== safeValue) onChange(clamped);
+        }}
+      />
+    </label>
+  );
+}
+
+/** Volume slider: drags locally and commits once on release. */
 function VolumeSlider({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
   const [draft, setDraft] = useState(value);
   const [dirty, setDirty] = useState(false);

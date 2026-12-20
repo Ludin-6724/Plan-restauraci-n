@@ -9,8 +9,9 @@ import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { GlassCard, PrimaryButton, SecondaryButton, TextInput, TextArea } from "@/components/ui/Glass";
 import { TreePine } from "lucide-react";
 
-/** Pack neutro usado como esqueleto (libros/hitos/santidad) cuando el usuario escribe sus propias verdades. */
+/** Neutral pack used as skeleton (books/milestones/holiness) when the user writes custom truths. */
 const MANUAL_SKELETON_PACK_ID: ContentPackId = "reprogramar-calma";
+const TOTAL_STEPS = 6;
 
 export function Onboarding() {
   const { completeOnboarding, updateSettings } = useData();
@@ -102,13 +103,35 @@ export function Onboarding() {
     updateSettings({ audio_muted: true });
   };
 
+  const currentStep = step + 1;
+  const progressPct = Math.round((currentStep / TOTAL_STEPS) * 100);
+  const goBack = () => setStep((s) => Math.max(0, s - 1));
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4 relative z-10">
       <GlassCard className="card-spiritual w-full max-w-lg space-y-5 max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center gap-2 text-spiritual sticky top-0 bg-inherit pb-1 z-10">
-          <TreePine />
-          <span className="font-semibold tracking-wide">Bosque de Restauración</span>
-          <span className="ml-auto text-[10px] text-subtle">{step + 1}/6</span>
+        <div className="sticky top-0 bg-inherit pb-2 z-10 space-y-2">
+          <div className="flex items-center gap-2 text-spiritual">
+            <TreePine aria-hidden="true" />
+            <span className="font-semibold tracking-wide">Bosque de Restauración</span>
+            <span className="ml-auto text-xs font-medium text-muted tabular-nums">
+              Paso {currentStep} de {TOTAL_STEPS}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Progreso de bienvenida"
+            aria-valuenow={currentStep}
+            aria-valuemin={1}
+            aria-valuemax={TOTAL_STEPS}
+            aria-valuetext={`Paso ${currentStep} de ${TOTAL_STEPS}`}
+            className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden border border-line"
+          >
+            <div
+              className="h-full bg-primary transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
         </div>
 
         {step === 0 && (
@@ -149,9 +172,14 @@ export function Onboarding() {
                 pequeñas es lo que sostiene el cambio en el tiempo.
               </li>
             </ul>
-            <PrimaryButton onClick={() => setStep(2)} className="w-full">
-              Entiendo, seguir
-            </PrimaryButton>
+            <div className="flex items-center gap-2 pt-1">
+              <SecondaryButton onClick={goBack} className="shrink-0">
+                Atrás
+              </SecondaryButton>
+              <PrimaryButton onClick={() => setStep(2)} className="flex-1">
+                Entiendo, seguir
+              </PrimaryButton>
+            </div>
           </>
         )}
 
@@ -173,9 +201,14 @@ export function Onboarding() {
               />
               <span>He leído y acepto. Caminaré con paciencia.</span>
             </label>
-            <PrimaryButton onClick={() => accepted && setStep(3)} disabled={!accepted} className="w-full">
-              Continuar
-            </PrimaryButton>
+            <div className="flex items-center gap-2 pt-1">
+              <SecondaryButton onClick={goBack} className="shrink-0">
+                Atrás
+              </SecondaryButton>
+              <PrimaryButton onClick={() => accepted && setStep(3)} disabled={!accepted} className="flex-1">
+                Continuar
+              </PrimaryButton>
+            </div>
           </>
         )}
 
@@ -235,13 +268,18 @@ export function Onboarding() {
               rows={2}
               placeholder="Ej. «No valgo si no me aprueban»…"
             />
-            <PrimaryButton
-              onClick={() => setStep(4)}
-              disabled={!focusIds.length || !primary}
-              className="w-full"
-            >
-              Continuar
-            </PrimaryButton>
+            <div className="flex items-center gap-2 pt-1">
+              <SecondaryButton onClick={goBack} className="shrink-0">
+                Atrás
+              </SecondaryButton>
+              <PrimaryButton
+                onClick={() => setStep(4)}
+                disabled={!focusIds.length || !primary}
+                className="flex-1"
+              >
+                Continuar
+              </PrimaryButton>
+            </div>
           </>
         )}
 
@@ -257,7 +295,7 @@ export function Onboarding() {
             </p>
             <h3 className="text-sm font-semibold text-ink pt-1">Tu propósito</h3>
             <TextInput
-              label="¿En qué querés poner tu enfoque? (estudio, arte, negocio, software, lo que sea)"
+              label="¿En qué quieres poner tu enfoque? (estudio, arte, negocio, software, lo que sea)"
               value={purposeLabel}
               onChange={setPurposeLabel}
               placeholder={
@@ -362,7 +400,7 @@ export function Onboarding() {
                         className="flex items-start gap-2 text-sm rounded-xl border border-line bg-surface-soft/30 px-3 py-2"
                       >
                         <span className="flex-1">
-                          <span className="text-[10px] text-subtle font-medium block">
+                          <span className="text-xs text-subtle font-medium block">
                             Bloque {t.block}
                           </span>
                           {t.text}
@@ -436,13 +474,18 @@ export function Onboarding() {
               </div>
             )}
 
-            <PrimaryButton
-              onClick={() => setStep(5)}
-              disabled={contentMode === "manual" && manualTruths.length < 1}
-              className="w-full"
-            >
-              Continuar
-            </PrimaryButton>
+            <div className="flex items-center gap-2 pt-1">
+              <SecondaryButton onClick={goBack} className="shrink-0">
+                Atrás
+              </SecondaryButton>
+              <PrimaryButton
+                onClick={() => setStep(5)}
+                disabled={contentMode === "manual" && manualTruths.length < 1}
+                className="flex-1"
+              >
+                Continuar
+              </PrimaryButton>
+            </div>
           </>
         )}
 
@@ -477,16 +520,14 @@ export function Onboarding() {
               ) : null}
               .
             </p>
-            <PrimaryButton onClick={finish} disabled={!name.trim()} className="w-full">
-              Entrar a mi bosque
-            </PrimaryButton>
-            <button
-              type="button"
-              className="text-xs text-muted underline w-full text-center"
-              onClick={() => setStep(3)}
-            >
-              Volver a las preguntas
-            </button>
+            <div className="flex items-center gap-2 pt-1">
+              <SecondaryButton onClick={goBack} className="shrink-0">
+                Atrás
+              </SecondaryButton>
+              <PrimaryButton onClick={finish} disabled={!name.trim()} className="flex-1">
+                Entrar a mi bosque
+              </PrimaryButton>
+            </div>
           </>
         )}
       </GlassCard>
