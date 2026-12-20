@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint:theme": "node scripts/check-theme-tokens.mjs",
+    "theme:css": "node scripts/generate-theme-css.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.146",

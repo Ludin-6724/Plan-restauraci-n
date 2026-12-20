@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { ThemeId } from "@/lib/types";
-import { getTheme, type ThemeForest3D } from "@/lib/themes";
+import { getForest3D, getTheme, type ThemeForest3D } from "@/lib/themes";
 
 function mulberry32(seed: number) {
   return () => {
@@ -384,7 +384,7 @@ export function Forest3D({
   quality?: "auto" | "low" | "high";
   theme?: ThemeId;
 }) {
-  const palette = getTheme(theme).forest3d;
+  const palette = getForest3D(getTheme(theme));
   const isMobile =
     typeof window !== "undefined" &&
     (window.innerWidth < 768 || /Mobi|Android/i.test(navigator.userAgent));

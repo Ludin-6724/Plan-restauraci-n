@@ -11,7 +11,15 @@ export type ThemeId =
   | "atardecer"
   | "noche"
   | "arena"
-  | "blanco";
+  /** "Papel" (Notion-like white). Id kept from the former teal "Blanco" theme. */
+  | "blanco"
+  /** Antigravity-like neutral black. */
+  | "grafito"
+  /** Follows the OS color scheme (Papel / Grafito). */
+  | "auto";
+
+/** A theme that maps to a concrete palette ("auto" is resolved at runtime). */
+export type ConcreteThemeId = Exclude<ThemeId, "auto">;
 
 export interface Profile {
   id: string;

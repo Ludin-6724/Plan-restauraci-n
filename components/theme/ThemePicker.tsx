@@ -1,53 +1,146 @@
 "use client";
 
+import { Monitor } from "lucide-react";
 import { useData } from "@/lib/data-context";
-import { THEMES } from "@/lib/themes";
+import { AUTO_THEME, getTheme, THEMES, themeStyle, type ThemeDef } from "@/lib/themes";
+import type { ThemeId } from "@/lib/types";
 
-/** Selector completo de tema: swatches de color + nombre + por qué puede ayudar. */
+const FOCUS_THEMES = THEMES.filter((t) => themeStyle(t) === "flat");
+const IMMERSIVE_THEMES = THEMES.filter((t) => themeStyle(t) === "immersive");
+
+/** Miniature of the theme's real UI (canvas, sidebar, card, text, accent). Uses the theme's own palette. */
+function ThemePreview({ theme }: { theme: ThemeDef }) {
+  const v = theme.vars;
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-14 w-full overflow-hidden rounded-md border"
+      style={{ background: v["--forest-deep"], borderColor: v["--line"] }}
+    >
+      <span className="w-1/4 h-full" style={{ background: v["--forest-mid"] }} />
+      <span className="flex-1 p-1.5">
+        <span
+          className="flex h-full flex-col justify-center gap-1 rounded px-1.5"
+          style={{ background: v["--surface-raised"], border: `1px solid ${v["--line"]}` }}
+        >
+          <span className="block h-1 w-3/4 rounded-full" style={{ background: v["--text"] }} />
+          <span className="block h-1 w-1/2 rounded-full" style={{ background: v["--text-subtle"] }} />
+          <span className="block h-1.5 w-1/3 rounded-full" style={{ background: v["--primary"] }} />
+        </span>
+      </span>
+    </span>
+  );
+}
+
+function AutoPreview() {
+  return (
+    <span aria-hidden="true" className="flex h-14 w-full overflow-hidden rounded-md">
+      <span className="w-1/2 h-full">
+        <ThemePreview theme={getTheme(AUTO_THEME.light)} />
+      </span>
+      <span className="w-1/2 h-full">
+        <ThemePreview theme={getTheme(AUTO_THEME.dark)} />
+      </span>
+    </span>
+  );
+}
+
+function ThemeCard({
+  id,
+  label,
+  description,
+  preview,
+  active,
+  onPick,
+}: {
+  id: ThemeId;
+  label: string;
+  description: string;
+  preview: React.ReactNode;
+  active: boolean;
+  onPick: (id: ThemeId) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onPick(id)}
+      aria-pressed={active}
+      className={`choice-card${active ? " choice-card--active" : ""}`}
+    >
+      {preview}
+      <span className="choice-card__title">{label}</span>
+      <span className="choice-card__desc">{description}</span>
+    </button>
+  );
+}
+
+/** Full theme picker (Ajustes → Apariencia): focused (flat) vs immersive (forest) groups. */
 export function ThemePicker() {
   const { data, updateSettings } = useData();
   const active = data.profile.settings.theme ?? "bosque";
+  const pick = (theme: ThemeId) => updateSettings({ theme });
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {THEMES.map((t) => {
-        const isActive = t.id === active;
-        return (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => updateSettings({ theme: t.id })}
-            aria-pressed={isActive}
-            className={`choice-card${isActive ? " choice-card--active" : ""}`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="flex -space-x-1.5 shrink-0">
-                {t.swatch.map((c, i) => (
-                  <span
-                    key={i}
-                    className="w-4 h-4 rounded-full border border-black/15 shadow-sm"
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-              </span>
-              <span className="choice-card__title">{t.label}</span>
-            </div>
-            <p className="choice-card__desc">{t.description}</p>
-          </button>
-        );
-      })}
+    <div className="space-y-4">
+      <section className="space-y-2">
+        <div>
+          <h3 className="text-xs font-semibold text-ink">Enfocado</h3>
+          <p className="text-xs text-subtle">Superficies limpias, sin bosque de fondo. Más rápido y sin distracciones.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {FOCUS_THEMES.map((t) => (
+            <ThemeCard
+              key={t.id}
+              id={t.id}
+              label={t.label}
+              description={t.description}
+              preview={<ThemePreview theme={t} />}
+              active={active === t.id}
+              onPick={pick}
+            />
+          ))}
+          <ThemeCard
+            id="auto"
+            label="Automático"
+            description="Papel de día y Grafito de noche, según el modo de tu dispositivo."
+            preview={<AutoPreview />}
+            active={active === "auto"}
+            onPick={pick}
+          />
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <div>
+          <h3 className="text-xs font-semibold text-ink">Inmersivo</h3>
+          <p className="text-xs text-subtle">El bosque vivo detrás de la app, con paletas pensadas para la calma.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {IMMERSIVE_THEMES.map((t) => (
+            <ThemeCard
+              key={t.id}
+              id={t.id}
+              label={t.label}
+              description={t.description}
+              preview={<ThemePreview theme={t} />}
+              active={active === t.id}
+              onPick={pick}
+            />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
 
-/** Selector compacto (solo swatches) para pantallas donde el espacio importa, como Pánico. */
+/** Compact picker (swatches only) for tight spaces such as Pánico or the menu sheet. */
 export function ThemePickerCompact() {
   const { data, updateSettings } = useData();
   const active = data.profile.settings.theme ?? "bosque";
 
   return (
     <div className="flex flex-wrap gap-2">
-      {THEMES.map((t) => {
+      {[...FOCUS_THEMES, ...IMMERSIVE_THEMES].map((t) => {
         const isActive = t.id === active;
         return (
           <button
@@ -62,7 +155,7 @@ export function ThemePickerCompact() {
               {t.swatch.map((c, i) => (
                 <span
                   key={i}
-                  className="w-2.5 h-2.5 rounded-full border border-black/15"
+                  className="w-2.5 h-2.5 rounded-full border border-line-strong"
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -71,6 +164,16 @@ export function ThemePickerCompact() {
           </button>
         );
       })}
+      <button
+        type="button"
+        onClick={() => updateSettings({ theme: "auto" })}
+        aria-pressed={active === "auto"}
+        title="Automático"
+        className={`choice-chip choice-chip--row${active === "auto" ? " choice-chip--active" : ""}`}
+      >
+        <Monitor className="w-3 h-3" aria-hidden="true" />
+        Automático
+      </button>
     </div>
   );
 }

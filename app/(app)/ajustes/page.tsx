@@ -53,9 +53,9 @@ export default function AjustesPage() {
 
       <div id="tema">
       <GlassCard className="space-y-3">
-        <h2 className="text-sm font-semibold text-ink">2 · Tema de color</h2>
+        <h2 className="text-sm font-semibold text-ink">2 · Apariencia</h2>
         <p className="text-xs text-subtle">
-          Elige la paleta que más te ayude a bajar la ansiedad.
+          Elige cómo se ve la app. Los cambios se aplican al instante.
         </p>
         <ThemePicker />
       </GlassCard>

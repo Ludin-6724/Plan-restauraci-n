@@ -36,7 +36,7 @@ import {
   registerSectionsFor,
 } from "@/lib/focus-areas";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
-import { ThemePicker } from "@/components/theme/ThemePicker";
+import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
 
 type NavIcon = ComponentType<{ size?: number; className?: string }>;
@@ -751,12 +751,12 @@ function ConfigMenu({
 
       {/* 2. Tema de color (justo después del perfil) */}
       <section className="space-y-2">
-        <p className="text-xs font-semibold text-ink px-0.5">2 · Tema de color</p>
+        <p className="text-xs font-semibold text-ink px-0.5">2 · Apariencia</p>
         <p className="text-[11px] text-subtle px-0.5 -mt-1">
-          Elige la paleta que te dé más calma.
+          Cambio rápido. Vista previa completa en Ajustes → Apariencia.
         </p>
         <div className="rounded-2xl border border-line bg-surface-raised p-3">
-          <ThemePicker />
+          <ThemePickerCompact />
         </div>
       </section>
 

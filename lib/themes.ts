@@ -1,4 +1,4 @@
-import type { ThemeId } from "./types";
+import type { ConcreteThemeId, ThemeId } from "./types";
 
 /** Variables CSS (globals.css) que cambian según el tema elegido. */
 export interface ThemeCssVars {
@@ -45,16 +45,25 @@ export interface ThemeForest3D {
   rayColor: string;
 }
 
+/**
+ * immersive = glass cards over the living forest (video / 3D / SVG).
+ * flat = solid surfaces, hairline borders, no forest (Notion / Antigravity feel).
+ */
+export type ThemeStyle = "immersive" | "flat";
+
 export interface ThemeDef {
-  id: ThemeId;
+  id: ConcreteThemeId;
   label: string;
   description: string;
   swatch: [string, string, string];
   themeColor: string;
-  /** light = fondos claros + texto oscuro (requiere overrides CSS) */
+  /** Defaults to "dark". */
   mode?: "light" | "dark";
+  /** Defaults to "immersive". */
+  style?: ThemeStyle;
   vars: ThemeCssVars;
-  forest3d: ThemeForest3D;
+  /** Only immersive themes render the 3D forest; flat themes may omit it. */
+  forest3d?: ThemeForest3D;
 }
 
 export const THEMES: ThemeDef[] = [
@@ -341,91 +350,294 @@ export const THEMES: ThemeDef[] = [
     },
   },
   {
+    /* Same id as the former teal "Blanco" so saved preferences migrate for free. */
     id: "blanco",
-    label: "Blanco",
+    label: "Papel",
     description:
-      "Claridad y convicción: blanco limpio, texto casi negro (alto contraste) y acento teal oscuro legible.",
-    swatch: ["#ffffff", "#0b3d36", "#115e59"],
-    themeColor: "#f4f7f5",
+      "Blanco limpio tipo Notion: tinta cálida, bordes finos y cero ruido. Ideal para leer y escribir.",
+    swatch: ["#ffffff", "#37352f", "#1a6dc0"],
+    themeColor: "#ffffff",
     mode: "light",
+    style: "flat",
     vars: {
-      /* Fondos claros sólidos (no lavados) */
-      "--forest-deep": "#f4f7f5",
-      "--forest-mid": "#e6eeea",
-      "--forest-leaf": "#0b3d36",
-      "--forest-light": "#115e59",
-      /* Tarjetas blancas opacas para contraste máximo */
-      "--surface": "rgba(255, 255, 255, 0.97)",
+      "--forest-deep": "#ffffff",
+      "--forest-mid": "#f7f7f5",
+      "--forest-leaf": "#1a6dc0",
+      "--forest-light": "#1a6dc0",
+      "--surface": "#ffffff",
       "--surface-raised": "#ffffff",
-      "--surface-soft": "rgba(232, 240, 236, 0.98)",
-      "--glass-border": "rgba(11, 40, 32, 0.18)",
-      /* Texto: casi negro + grises oscuros (WCAG AA+) */
-      "--text": "#0a1210",
-      "--text-muted": "#1e332c",
-      "--text-subtle": "#3a5249",
-      "--primary": "#0b3d36",
-      "--primary-bright": "#115e59",
-      "--line": "rgba(11, 40, 32, 0.16)",
+      "--surface-soft": "#f7f7f5",
+      "--glass-border": "rgba(55, 53, 47, 0.12)",
+      "--text": "#37352f",
+      "--text-muted": "#5f5e5a",
+      "--text-subtle": "#6e6d69",
+      "--primary": "#1a6dc0",
+      "--primary-bright": "#1a6dc0",
+      "--line": "rgba(55, 53, 47, 0.1)",
     },
-    forest3d: {
-      fogColor: "#c5ddd4",
-      fogDensity: 0.02,
-      hemiSky: "#f8fffc",
-      hemiGround: "#9fc4b4",
-      hemiIntensity: 1.1,
-      ambientColor: "#7aab95",
-      ambientIntensity: 0.75,
-      dirColor: "#ffffff",
-      dirIntensity: 1.6,
-      dir2Color: "#4d8a6e",
-      dir2Intensity: 0.45,
-      pointColor: "#2dd4bf",
-      pointIntensity: 2.8,
-      foliage: ["#0f4a2e", "#165c3a", "#1c6e45", "#124f32", "#1a6640", "#20784c", "#155a38"],
-      trunkColor: "#3d2a1c",
-      groundColor: "#b8d4c6",
-      groundEmissive: "#9abdae",
-      trailColor: "#a8c9ba",
-      trailEmissive: "#8fb5a4",
-      fireflyColor: "#fef08a",
-      fireflyGlowRgb: "250, 204, 21",
-      rayColor: "153, 246, 228",
+  },
+  {
+    id: "grafito",
+    label: "Grafito",
+    description:
+      "Negro neutro tipo Antigravity: superficies carbón, contraste alto y un solo acento azul suave.",
+    swatch: ["#0e0e10", "#ececee", "#8ab4f8"],
+    themeColor: "#0e0e10",
+    mode: "dark",
+    style: "flat",
+    vars: {
+      "--forest-deep": "#0e0e10",
+      "--forest-mid": "#161618",
+      "--forest-leaf": "#8ab4f8",
+      "--forest-light": "#aecbfa",
+      "--surface": "#161618",
+      "--surface-raised": "#1c1c1f",
+      "--surface-soft": "#232327",
+      "--glass-border": "rgba(255, 255, 255, 0.09)",
+      "--text": "#ececee",
+      "--text-muted": "#a0a0a8",
+      "--text-subtle": "#8b8b94",
+      "--primary": "#8ab4f8",
+      "--primary-bright": "#aecbfa",
+      "--line": "rgba(255, 255, 255, 0.08)",
     },
   },
 ];
 
-export function getTheme(id: ThemeId | undefined): ThemeDef {
-  return THEMES.find((t) => t.id === id) ?? THEMES[0];
+/** Theme the "auto" preference resolves to, per OS color scheme. */
+export const AUTO_THEME = { light: "blanco", dark: "grafito" } as const satisfies Record<
+  "light" | "dark",
+  ConcreteThemeId
+>;
+
+export function resolveThemeId(id: ThemeId | undefined, prefersDark: boolean): ConcreteThemeId {
+  if (id === "auto") return prefersDark ? AUTO_THEME.dark : AUTO_THEME.light;
+  return id && THEMES.some((t) => t.id === id) ? id : "bosque";
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
-  const n = parseInt(full, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+export function getTheme(id: ThemeId | undefined, prefersDark = false): ThemeDef {
+  const resolved = resolveThemeId(id, prefersDark);
+  return THEMES.find((t) => t.id === resolved) ?? THEMES[0];
 }
 
-function rgba(hex: string, a: number): string {
-  const [r, g, b] = hexToRgb(hex);
+export function themeMode(theme: ThemeDef): "light" | "dark" {
+  return theme.mode ?? "dark";
+}
+
+export function themeStyle(theme: ThemeDef): ThemeStyle {
+  return theme.style ?? "immersive";
+}
+
+/** 3D palette with a safe fallback for flat themes (which never render the forest). */
+export function getForest3D(theme: ThemeDef): ThemeForest3D {
+  return theme.forest3d ?? (THEMES[0].forest3d as ThemeForest3D);
+}
+
+/* ——— Color math ——— */
+
+type Rgba = [number, number, number, number];
+
+function parseColor(input: string): Rgba {
+  const c = input.trim();
+  if (c.startsWith("#")) {
+    const clean = c.slice(1);
+    const full = clean.length === 3 ? clean.split("").map((x) => x + x).join("") : clean;
+    const n = parseInt(full.slice(0, 6), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+  }
+  const m = c.match(/rgba?\(([^)]+)\)/);
+  if (m) {
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+  }
+  throw new Error(`Unsupported color: ${input}`);
+}
+
+function toHex([r, g, b]: Rgba): string {
+  return `#${[r, g, b].map((x) => Math.round(x).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Composites a (possibly translucent) color over an opaque background → opaque hex. */
+export function blendOver(fg: string, bg: string): string {
+  const [fr, fg2, fb, fa] = parseColor(fg);
+  const [br, bgG, bb] = parseColor(bg);
+  return toHex([fr * fa + br * (1 - fa), fg2 * fa + bgG * (1 - fa), fb * fa + bb * (1 - fa), 1]);
+}
+
+function rgba(color: string, a: number): string {
+  const [r, g, b] = parseColor(color);
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
-/** Mezcla un hex con negro (pct% del color original, resto negro). */
+/** Mixes a hex with black (pct% of the original color). */
 function darken(hex: string, pct: number): string {
-  const [r, g, b] = hexToRgb(hex);
+  const [r, g, b] = parseColor(hex);
   const f = pct / 100;
   return `rgb(${Math.round(r * f)}, ${Math.round(g * f)}, ${Math.round(b * f)})`;
 }
 
+function luminance(color: string): number {
+  const [r, g, b] = parseColor(color).map((v, i) => {
+    if (i === 3) return v;
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2.x contrast ratio between two opaque colors. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Prefers white when it passes AA (4.5:1); otherwise the candidate with the best contrast. */
+function pickOnColor(bg: string, dark: string): string {
+  if (contrastRatio("#ffffff", bg) >= 4.5) return "#ffffff";
+  return contrastRatio(dark, bg) > contrastRatio("#ffffff", bg) ? dark : "#ffffff";
+}
+
+/* ——— Semantic tokens ——— */
+
+const STATUS = {
+  dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
+  light: { success: "#1e7a46", warning: "#975a00", danger: "#b4232c", info: "#1c6aa6", spiritual: "#8a5a00" },
+} as const;
+
+/** Solid status fills keep white text at ≥ 5:1 in every theme. */
+const STATUS_SOLID = { success: "#15803d", warning: "#b45309", danger: "#be123c", info: "#0369a1" } as const;
+
 /**
- * Variables CSS "derivadas" (tonos translúcidos y degradados) calculadas en JS a partir
- * de la paleta base del tema. Se calculan aquí — y NO con color-mix() en el CSS — porque
- * el minificador de Turbopack (Lightning CSS) resuelve color-mix() con var()s en tiempo de
- * build usando los valores de :root, "congelando" el color y rompiendo el cambio de tema
- * en tiempo real. Estas variables sí quedan como var() planas en el CSS, que sí se
- * actualizan correctamente al cambiar de tema.
+ * Every CSS variable a theme resolves to: base palette + derived atmosphere + semantic roles.
+ * Computed in JS — NOT with color-mix() in CSS — because Turbopack's minifier (Lightning CSS)
+ * resolves color-mix() with var()s at build time using :root values, freezing the color and
+ * breaking live theme switching. Plain var()s update correctly.
  */
-export function getDerivedVars(theme: ThemeDef): Record<string, string> {
+export function getThemeVars(theme: ThemeDef): Record<string, string> {
+  const v = theme.vars;
+  const isLight = themeMode(theme) === "light";
+  const isFlat = themeStyle(theme) === "flat";
+  const canvas = v["--forest-deep"];
+  const text = v["--text"];
+  const primary = v["--primary"];
+  const status = isLight ? STATUS.light : STATUS.dark;
+
+  const surface1 = blendOver(v["--surface"], canvas);
+  const surfaceRaised = blendOver(v["--surface-raised"], canvas);
+  const surfaceSoft = blendOver(v["--surface-soft"], canvas);
+  const onPrimary = pickOnColor(primary, isLight ? text : canvas);
+  const softA = isLight ? 0.09 : 0.13;
+  const lineA = isLight ? 0.28 : 0.34;
+
+  const semantic: Record<string, string> = {
+    /* Surfaces */
+    "--surface-1": surface1,
+    "--surface-raised-solid": surfaceRaised,
+    "--surface-soft-solid": surfaceSoft,
+    "--surface-sunken": isLight ? rgba(text, 0.045) : "rgba(0, 0, 0, 0.22)",
+    "--surface-hover": rgba(text, isLight ? 0.05 : 0.06),
+    "--overlay-scrim": isLight ? "rgba(15, 15, 15, 0.35)" : "rgba(0, 0, 0, 0.6)",
+    "--line-strong": rgba(text, isLight ? 0.2 : 0.22),
+    "--nav-bg": rgba(canvas, isFlat ? 0.98 : 0.96),
+    "--sidebar-bg": isFlat ? v["--forest-mid"] : rgba(canvas, 0.94),
+    "--input-bg": isLight ? "#ffffff" : isFlat ? surface1 : rgba(canvas, 0.72),
+
+    /* Cards & controls (shape differs between immersive and flat) */
+    "--card-bg": isFlat ? surface1 : `linear-gradient(155deg, ${v["--surface-raised"]}, ${v["--surface"]})`,
+    "--card-blur": isFlat ? "none" : "blur(20px) saturate(1.08)",
+    "--card-shadow": isFlat
+      ? isLight
+        ? "0 1px 2px rgba(15, 15, 15, 0.04)"
+        : "none"
+      : isLight
+        ? "0 8px 28px rgba(15, 15, 15, 0.08)"
+        : "inset 0 1px 0 rgba(245, 250, 247, 0.08), 0 12px 38px rgba(0, 0, 0, 0.34)",
+    "--card-shadow-hover": isFlat
+      ? isLight
+        ? "0 2px 8px rgba(15, 15, 15, 0.08)"
+        : "0 0 0 1px rgba(255, 255, 255, 0.06)"
+      : "0 16px 44px rgba(0, 0, 0, 0.4)",
+    "--pop-shadow": isLight ? "0 12px 40px rgba(15, 15, 15, 0.14)" : "0 16px 48px rgba(0, 0, 0, 0.5)",
+    "--radius-card": isFlat ? "0.75rem" : "1.25rem",
+    "--radius-control": isFlat ? "0.5rem" : "0.9rem",
+    "--check-bg": isFlat || isLight ? surface1 : rgba(surfaceRaised, 0.42),
+
+    /* Accent */
+    "--on-primary": onPrimary,
+    "--on-primary-soft": rgba(onPrimary, 0.18),
+    "--btn-primary-bg": isFlat ? primary : `linear-gradient(135deg, ${primary}, ${darken(primary, isLight ? 88 : 78)})`,
+    "--focus-ring": isLight ? primary : v["--primary-bright"],
+
+    /* Status */
+    "--success": status.success,
+    "--success-soft": rgba(status.success, softA),
+    "--success-line": rgba(status.success, lineA),
+    "--success-solid": STATUS_SOLID.success,
+    "--warning": status.warning,
+    "--warning-soft": rgba(status.warning, softA),
+    "--warning-line": rgba(status.warning, lineA),
+    "--warning-solid": STATUS_SOLID.warning,
+    "--danger-text": status.danger,
+    "--danger-soft": rgba(status.danger, softA),
+    "--danger-line": rgba(status.danger, lineA),
+    "--danger-solid": STATUS_SOLID.danger,
+    "--danger": isLight ? STATUS_SOLID.danger : "#e05268",
+    "--danger-deep": isLight ? "#9f1239" : "#6f2634",
+    "--info": status.info,
+    "--info-soft": rgba(status.info, softA),
+    "--info-line": rgba(status.info, lineA),
+    "--info-solid": STATUS_SOLID.info,
+    "--on-solid": "#ffffff",
+
+    /* Spiritual (Palabra, Diario, Verdades) */
+    "--spiritual": status.spiritual,
+    "--spiritual-soft": rgba(status.spiritual, isLight ? 0.1 : 0.16),
+    "--spiritual-line": rgba(status.spiritual, isLight ? 0.3 : 0.34),
+    "--card-spiritual-bg": isFlat
+      ? surface1
+      : isLight
+        ? "linear-gradient(155deg, #fffaf0, #ffffff)"
+        : "linear-gradient(155deg, rgba(61, 52, 29, 0.94), rgba(25, 39, 27, 0.94))",
+
+    /* Panic / destructive buttons */
+    "--panic-bg":
+      isLight || isFlat
+        ? "linear-gradient(135deg, #be123c, #9f1239)"
+        : "linear-gradient(135deg, rgba(111, 38, 52, 0.96), rgba(64, 27, 36, 0.96))",
+    "--panic-border": isLight ? "rgba(159, 18, 57, 0.55)" : "rgba(224, 82, 104, 0.58)",
+    "--panic-ink": "#fff4f5",
+    "--btn-danger-bg": "linear-gradient(135deg, #be123c, #9f1239)",
+
+    /* Charts (trading, progress) */
+    "--chart-grid": v["--line"],
+    "--chart-axis": v["--text-subtle"],
+    "--chart-gain": status.success,
+    "--chart-loss": status.danger,
+    "--chart-gain-zone": rgba(status.success, isLight ? 0.08 : 0.07),
+    "--chart-loss-zone": rgba(status.danger, isLight ? 0.08 : 0.07),
+    "--chart-series-1": isLight ? primary : v["--primary-bright"],
+    "--chart-series-2": status.info,
+    "--chart-crosshair": v["--text-muted"],
+
+    /* Bible reader */
+    "--reader-bg": isLight ? "#ffffff" : surfaceRaised,
+    "--reader-ink": text,
+    "--reader-muted": v["--text-subtle"],
+    "--reader-line": v["--line"],
+
+    /* Highlighter tints (keep reader ink on top) */
+    "--hl-yellow": isLight ? "rgba(250, 204, 21, 0.4)" : "rgba(250, 204, 21, 0.28)",
+    "--hl-green": isLight ? "rgba(34, 197, 94, 0.24)" : "rgba(74, 222, 128, 0.24)",
+    "--hl-blue": isLight ? "rgba(56, 189, 248, 0.26)" : "rgba(56, 189, 248, 0.26)",
+    "--hl-pink": isLight ? "rgba(244, 114, 182, 0.26)" : "rgba(244, 114, 182, 0.3)",
+  };
+
+  return { ...v, ...getAtmosphereVars(theme), ...semantic };
+}
+
+/** Forest atmosphere + accent alpha steps (legacy names kept for existing CSS). */
+function getAtmosphereVars(theme: ThemeDef): Record<string, string> {
   const v = theme.vars;
   const forestDeep = v["--forest-deep"];
   const forestMid = v["--forest-mid"];
@@ -433,53 +645,45 @@ export function getDerivedVars(theme: ThemeDef): Record<string, string> {
   const primary = v["--primary"];
   const primaryBright = v["--primary-bright"];
   const text = v["--text"];
-  const isLight = theme.mode === "light";
 
-  if (isLight) {
-    // Fondos de atmósfera claros; acentos con primary oscuro para contraste
+  if (themeMode(theme) === "light") {
     return {
       "--amb-sky-1": rgba(primaryBright, 0.12),
       "--amb-sky-2": rgba(primary, 0.08),
       "--amb-sky-3": rgba(forestLight, 0.1),
-      "--amb-sky-top": "#f8fbf9",
-      "--amb-sky-bot1": "#eef4f1",
-      "--amb-sky-bot2": "#e4ede8",
+      "--amb-sky-top": forestDeep,
+      "--amb-sky-bot1": forestMid,
+      "--amb-sky-bot2": forestMid,
       "--amb-canopy-1": "rgba(255, 255, 255, 0.55)",
-      "--amb-canopy-2": "rgba(232, 240, 236, 0.35)",
+      "--amb-canopy-2": rgba(forestMid, 0.35),
       "--amb-canopy-1-sm": "rgba(255, 255, 255, 0.4)",
-      "--amb-canopy-2-sm": "rgba(232, 240, 236, 0.25)",
-      "--amb-mist-1": "rgba(244, 247, 245, 0.92)",
-      "--amb-mist-2": "rgba(220, 232, 226, 0.45)",
-      "--amb-mist-1-sm": "rgba(244, 247, 245, 0.75)",
-      "--amb-mist-2-sm": "rgba(220, 232, 226, 0.3)",
-      "--amb-mist2": "rgba(214, 228, 220, 0.5)",
+      "--amb-canopy-2-sm": rgba(forestMid, 0.25),
+      "--amb-mist-1": rgba(forestDeep, 0.92),
+      "--amb-mist-2": rgba(forestMid, 0.45),
+      "--amb-mist-1-sm": rgba(forestDeep, 0.75),
+      "--amb-mist-2-sm": rgba(forestMid, 0.3),
+      "--amb-mist2": rgba(forestMid, 0.5),
       "--amb-rays": rgba(primaryBright, 0.06),
       "--amb-dust-cool": rgba(primary, 0.18),
-      "--amb-dust-warm": "rgba(15, 40, 32, 0.12)",
-      "--amb-vignette-edge": "rgba(15, 40, 32, 0.06)",
-      "--amb-vignette-center": "rgba(15, 40, 32, 0.03)",
-      "--amb-vignette-edge-sm": "rgba(15, 40, 32, 0.05)",
-      "--amb-vignette-center-sm": "rgba(15, 40, 32, 0.02)",
+      "--amb-dust-warm": rgba(text, 0.12),
+      "--amb-vignette-edge": rgba(text, 0.06),
+      "--amb-vignette-center": rgba(text, 0.03),
+      "--amb-vignette-edge-sm": rgba(text, 0.05),
+      "--amb-vignette-center-sm": rgba(text, 0.02),
       "--acc-14": rgba(primary, 0.12),
       "--acc-48": rgba(primary, 0.45),
       "--acc-30": rgba(primary, 0.28),
-      "--acc-16": rgba(primary, 0.14),
+      "--acc-16": rgba(primary, 0.12),
       "--acc-45": rgba(primary, 0.4),
       "--acc-12": rgba(primary, 0.1),
-      "--acc-08": rgba(primary, 0.07),
+      "--acc-08": rgba(primary, 0.06),
       "--acc-35": rgba(primary, 0.32),
       "--acc-13": rgba(primary, 0.12),
       "--primary-deep": darken(primary, 88),
-      "--on-primary": "#ffffff",
-      "--input-bg": "#ffffff",
       "--breath-border": rgba(primary, 0.65),
       "--breath-glow": rgba(primary, 0.15),
       "--breath-base": "rgba(255, 255, 255, 0.85)",
-      "--danger-text": "#9f1239",
-      "--spiritual": "#a16207",
-      /* Velo sobre el video real: blanco/crema para texto oscuro legible */
-      "--video-scrim":
-        "linear-gradient(180deg, rgba(255,255,255,0.78) 0%, rgba(248,251,249,0.62) 40%, rgba(244,247,245,0.7) 100%)",
+      "--video-scrim": `linear-gradient(180deg, ${rgba(forestDeep, 0.78)} 0%, ${rgba(forestDeep, 0.62)} 40%, ${rgba(forestDeep, 0.7)} 100%)`,
     };
   }
 
@@ -516,13 +720,28 @@ export function getDerivedVars(theme: ThemeDef): Record<string, string> {
     "--acc-35": rgba(primaryBright, 0.35),
     "--acc-13": rgba(primary, 0.13),
     "--primary-deep": darken(primary, 78),
-    /* Texto sobre fondos verdes: blanco en todos los temas oscuros */
-    "--on-primary": "#ffffff",
-    "--input-bg": rgba(forestDeep, 0.72),
     "--breath-border": rgba(primaryBright, 0.72),
     "--breath-glow": rgba(primary, 0.2),
     "--breath-base": rgba(forestMid, 0.55),
-    /* Velo tintado con el tema: el video se ve, pero la UI siempre contrasta */
     "--video-scrim": `linear-gradient(180deg, ${rgba(forestDeep, 0.72)} 0%, ${rgba(forestMid, 0.52)} 45%, ${rgba(forestDeep, 0.68)} 100%)`,
+  };
+}
+
+/** Root attributes + variables for one resolved theme (shared by ThemeEffect and the no-flash script). */
+export interface ThemePayload {
+  id: ConcreteThemeId;
+  mode: "light" | "dark";
+  style: ThemeStyle;
+  color: string;
+  vars: Record<string, string>;
+}
+
+export function getThemePayload(theme: ThemeDef): ThemePayload {
+  return {
+    id: theme.id,
+    mode: themeMode(theme),
+    style: themeStyle(theme),
+    color: theme.themeColor,
+    vars: getThemeVars(theme),
   };
 }

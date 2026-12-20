@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { useData } from "@/lib/data-context";
-import { getTheme } from "@/lib/themes";
-import type { ThemeId } from "@/lib/types";
+import { getForest3D, getTheme, themeMode, themeStyle } from "@/lib/themes";
+import type { ConcreteThemeId } from "@/lib/types";
+import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ForestVideo } from "./ForestVideo";
 
 const Forest3D = dynamic(() => import("./Forest3D").then((m) => m.Forest3D), {
@@ -15,11 +16,13 @@ const Forest3D = dynamic(() => import("./Forest3D").then((m) => m.Forest3D), {
 /**
  * Bosque inmersivo detrás de la UI.
  * Preferencia: video real → 3D (WebGL) → siluetas SVG.
+ * Flat themes (Papel, Grafito) render no forest at all.
  * REGLA DE ORO: esta capa NUNCA captura clics/taps.
  */
 export function ForestBackground() {
-  const { data } = useData();
-  const theme = data.profile.settings.theme ?? "bosque";
+  const { ready } = useData();
+  const themeDef = useResolvedTheme();
+  const theme = themeDef.id;
   const [reduceMotion, setReduceMotion] = useState(false);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [visible, setVisible] = useState(true);
@@ -62,8 +65,10 @@ export function ForestBackground() {
     };
   }, []);
 
-  const themeDef = getTheme(theme);
-  const isLight = themeDef.mode === "light";
+  const isLight = themeMode(themeDef) === "light";
+  // Wait for real settings before mounting heavy media (14 MB video / WebGL).
+  if (!ready || themeStyle(themeDef) === "flat") return null;
+
   const wantVideo = !reduceMotion;
   const videoActive = wantVideo && videoOk !== false;
   // Fallback 3D solo si no hay video (o falló) y no es tema claro
@@ -127,7 +132,7 @@ function hexToRgb(hex: string): string {
  * Capa de partículas 2D (fallback sin video): motas de luz y polen
  * flotando suavemente, coloreadas según el tema activo.
  */
-function ForestMotes({ visible, theme }: { visible: boolean; theme: ThemeId }) {
+function ForestMotes({ visible, theme }: { visible: boolean; theme: ConcreteThemeId }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -138,7 +143,7 @@ function ForestMotes({ visible, theme }: { visible: boolean; theme: ThemeId }) {
 
     const palette = getTheme(theme);
     const coolRgb = hexToRgb(palette.vars["--forest-light"]);
-    const warmRgb = hexToRgb(palette.forest3d.fireflyColor);
+    const warmRgb = hexToRgb(getForest3D(palette).fireflyColor);
 
     let width = 0;
     let height = 0;

@@ -1,7 +1,15 @@
 @import "tailwindcss";
 @import "../styles/ai-agent.css";
 
+/* Tailwind v4: bind `dark:` to the APP theme (data-theme-mode), not the OS preference. */
+@custom-variant dark (&:where([data-theme-mode="dark"], [data-theme-mode="dark"] *));
+
+/* @generated theme-tokens:start */
+/* Defaults = "bosque". ThemeEffect + the inline boot script override these per theme
+   (lib/themes.ts::getThemeVars). Do not edit by hand: run scripts/generate-theme-css.mjs.
+   NO color-mix() with var()s here: Lightning CSS resolves it at build time. */
 :root {
+  --glass: var(--surface);
   --forest-deep: #071a12;
   --forest-mid: #0d2a1d;
   --forest-leaf: #22c55e;
@@ -9,23 +17,13 @@
   --surface: rgba(13, 42, 29, 0.9);
   --surface-raised: rgba(16, 50, 35, 0.94);
   --surface-soft: rgba(21, 61, 43, 0.78);
-  --glass: var(--surface);
   --glass-border: rgba(184, 203, 192, 0.24);
   --text: #f5faf7;
   --text-muted: #b8cbc0;
   --text-subtle: #8fa79a;
   --primary: #22c55e;
   --primary-bright: #6ee7a5;
-  --spiritual: #e7c873;
-  --danger: #e05268;
-  --danger-text: #ff8da0;
-  --danger-deep: #6f2634;
-  --warning: #f0b95b;
   --line: rgba(184, 203, 192, 0.2);
-
-  /* Variables derivadas (bosque, valores por defecto antes de que ThemeEffect las
-     recalcule en JS por tema — ver lib/themes.ts::getDerivedVars). NO usar color-mix()
-     aquí: Lightning CSS lo resuelve en build time y rompe el cambio de tema en runtime. */
   --amb-sky-1: rgba(110, 231, 165, 0.45);
   --amb-sky-2: rgba(34, 197, 94, 0.22);
   --amb-sky-3: rgba(110, 231, 165, 0.2);
@@ -58,12 +56,76 @@
   --acc-35: rgba(110, 231, 165, 0.35);
   --acc-13: rgba(34, 197, 94, 0.13);
   --primary-deep: rgb(27, 154, 73);
-  --input-bg: rgba(7, 26, 18, 0.72);
   --breath-border: rgba(110, 231, 165, 0.72);
   --breath-glow: rgba(34, 197, 94, 0.2);
   --breath-base: rgba(13, 42, 29, 0.55);
-  --on-primary: #ffffff;
   --video-scrim: linear-gradient(180deg, rgba(7, 26, 18, 0.72) 0%, rgba(13, 42, 29, 0.52) 45%, rgba(7, 26, 18, 0.68) 100%);
+  --surface-1: #0c281c;
+  --surface-raised-solid: #0f3122;
+  --surface-soft-solid: #123526;
+  --surface-sunken: rgba(0, 0, 0, 0.22);
+  --surface-hover: rgba(245, 250, 247, 0.06);
+  --overlay-scrim: rgba(0, 0, 0, 0.6);
+  --line-strong: rgba(245, 250, 247, 0.22);
+  --nav-bg: rgba(7, 26, 18, 0.96);
+  --sidebar-bg: rgba(7, 26, 18, 0.94);
+  --input-bg: rgba(7, 26, 18, 0.72);
+  --card-bg: linear-gradient(155deg, rgba(16, 50, 35, 0.94), rgba(13, 42, 29, 0.9));
+  --card-blur: blur(20px) saturate(1.08);
+  --card-shadow: inset 0 1px 0 rgba(245, 250, 247, 0.08), 0 12px 38px rgba(0, 0, 0, 0.34);
+  --card-shadow-hover: 0 16px 44px rgba(0, 0, 0, 0.4);
+  --pop-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --radius-card: 1.25rem;
+  --radius-control: 0.9rem;
+  --check-bg: rgba(15, 49, 34, 0.42);
+  --on-primary: #071a12;
+  --on-primary-soft: rgba(7, 26, 18, 0.18);
+  --btn-primary-bg: linear-gradient(135deg, #22c55e, rgb(27, 154, 73));
+  --focus-ring: #6ee7a5;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.13);
+  --success-line: rgba(74, 222, 128, 0.34);
+  --success-solid: #15803d;
+  --warning: #f0b95b;
+  --warning-soft: rgba(240, 185, 91, 0.13);
+  --warning-line: rgba(240, 185, 91, 0.34);
+  --warning-solid: #b45309;
+  --danger-text: #ff8da0;
+  --danger-soft: rgba(255, 141, 160, 0.13);
+  --danger-line: rgba(255, 141, 160, 0.34);
+  --danger-solid: #be123c;
+  --danger: #e05268;
+  --danger-deep: #6f2634;
+  --info: #7dd3fc;
+  --info-soft: rgba(125, 211, 252, 0.13);
+  --info-line: rgba(125, 211, 252, 0.34);
+  --info-solid: #0369a1;
+  --on-solid: #ffffff;
+  --spiritual: #e7c873;
+  --spiritual-soft: rgba(231, 200, 115, 0.16);
+  --spiritual-line: rgba(231, 200, 115, 0.34);
+  --card-spiritual-bg: linear-gradient(155deg, rgba(61, 52, 29, 0.94), rgba(25, 39, 27, 0.94));
+  --panic-bg: linear-gradient(135deg, rgba(111, 38, 52, 0.96), rgba(64, 27, 36, 0.96));
+  --panic-border: rgba(224, 82, 104, 0.58);
+  --panic-ink: #fff4f5;
+  --btn-danger-bg: linear-gradient(135deg, #be123c, #9f1239);
+  --chart-grid: rgba(184, 203, 192, 0.2);
+  --chart-axis: #8fa79a;
+  --chart-gain: #4ade80;
+  --chart-loss: #ff8da0;
+  --chart-gain-zone: rgba(74, 222, 128, 0.07);
+  --chart-loss-zone: rgba(255, 141, 160, 0.07);
+  --chart-series-1: #6ee7a5;
+  --chart-series-2: #7dd3fc;
+  --chart-crosshair: #b8cbc0;
+  --reader-bg: #0f3122;
+  --reader-ink: #f5faf7;
+  --reader-muted: #8fa79a;
+  --reader-line: rgba(184, 203, 192, 0.2);
+  --hl-yellow: rgba(250, 204, 21, 0.28);
+  --hl-green: rgba(74, 222, 128, 0.24);
+  --hl-blue: rgba(56, 189, 248, 0.26);
+  --hl-pink: rgba(244, 114, 182, 0.3);
 }
 
 @theme inline {
@@ -71,22 +133,60 @@
   --color-foreground: var(--text);
   --color-canvas: var(--forest-deep);
   --color-surface: var(--forest-mid);
-  --color-surface-raised: #103223;
-  --color-surface-soft: #153d2b;
+  --color-surface-1: var(--surface-1);
+  --color-surface-raised: var(--surface-raised-solid);
+  --color-surface-soft: var(--surface-soft-solid);
+  --color-sunken: var(--surface-sunken);
+  --color-hover: var(--surface-hover);
+  --color-scrim: var(--overlay-scrim);
   --color-ink: var(--text);
   --color-muted: var(--text-muted);
   --color-subtle: var(--text-subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-primary: var(--primary);
   --color-primary-bright: var(--primary-bright);
+  --color-on-primary: var(--on-primary);
+  --color-on-primary-soft: var(--on-primary-soft);
   --color-spiritual: var(--spiritual);
+  --color-spiritual-soft: var(--spiritual-soft);
+  --color-spiritual-line: var(--spiritual-line);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-success-solid: var(--success-solid);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
+  --color-warning-solid: var(--warning-solid);
   --color-danger: var(--danger);
   --color-danger-text: var(--danger-text);
   --color-danger-deep: var(--danger-deep);
-  --color-warning: var(--warning);
-  --color-line: var(--line);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-danger-solid: var(--danger-solid);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-line: var(--info-line);
+  --color-info-solid: var(--info-solid);
+  --color-on-solid: var(--on-solid);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-gain: var(--chart-gain);
+  --color-chart-loss: var(--chart-loss);
+  --color-chart-gain-zone: var(--chart-gain-zone);
+  --color-chart-loss-zone: var(--chart-loss-zone);
+  --color-chart-series-1: var(--chart-series-1);
+  --color-chart-series-2: var(--chart-series-2);
+  --color-chart-crosshair: var(--chart-crosshair);
+  --color-reader: var(--reader-bg);
+  --color-reader-ink: var(--reader-ink);
+  --color-reader-muted: var(--reader-muted);
+  --color-reader-line: var(--reader-line);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
+/* @generated theme-tokens:end */
 
 * {
   box-sizing: border-box;
@@ -387,28 +487,26 @@ body {
 
 /* ——— UI ——— */
 .glass-card {
-  background: linear-gradient(155deg, var(--surface-raised), var(--surface));
+  background: var(--card-bg);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(20px) saturate(1.08);
-  -webkit-backdrop-filter: blur(20px) saturate(1.08);
-  border-radius: 1.25rem;
+  backdrop-filter: var(--card-blur);
+  -webkit-backdrop-filter: var(--card-blur);
+  border-radius: var(--radius-card);
   padding: 1.25rem;
   color: var(--text);
-  box-shadow:
-    inset 0 1px 0 rgba(245, 250, 247, 0.08),
-    0 12px 38px rgba(0, 0, 0, 0.34);
+  box-shadow: var(--card-shadow);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .card-spiritual {
-  border-color: rgba(231, 200, 115, 0.34);
-  background: linear-gradient(155deg, rgba(61, 52, 29, 0.94), rgba(25, 39, 27, 0.94));
+  border-color: var(--spiritual-line);
+  background: var(--card-spiritual-bg);
 }
 
 .panic-cta {
-  background: linear-gradient(135deg, rgba(111, 38, 52, 0.96), rgba(64, 27, 36, 0.96));
-  border: 1px solid rgba(224, 82, 104, 0.58);
-  color: #fff4f5;
+  background: var(--panic-bg);
+  border: 1px solid var(--panic-border);
+  color: var(--panic-ink);
   box-shadow: 0 12px 32px rgba(44, 8, 16, 0.3);
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
@@ -455,15 +553,13 @@ body {
 a > .glass-card:hover,
 a .glass-card:hover {
   transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 var(--acc-14),
-    0 16px 44px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--card-shadow-hover);
 }
 
 .glass-btn {
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--card-blur);
   color: var(--text);
   border-radius: 999px;
   padding: 0.5rem 0.9rem;
@@ -479,13 +575,12 @@ a .glass-card:hover {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background: linear-gradient(135deg, var(--primary), var(--primary-deep));
-  /* En temas oscuros: texto oscuro sobre verde brillante.
-     En Blanco, se sobreescribe a blanco sobre teal (ver más abajo). */
-  color: var(--on-primary, var(--forest-deep));
+  background: var(--btn-primary-bg);
+  /* --on-primary is chosen per theme by contrast (lib/themes.ts). */
+  color: var(--on-primary);
   font-weight: 600;
   border: none;
-  border-radius: 0.9rem;
+  border-radius: var(--radius-control);
   padding: 0.7rem 1.2rem;
   cursor: pointer;
   transition: transform 0.12s, filter 0.12s, background 0.15s, color 0.15s;
@@ -504,8 +599,8 @@ a .glass-card:hover {
 }
 
 .btn-danger {
-  background: linear-gradient(135deg, #e05268, #b83e53);
-  color: #fff8f9;
+  background: var(--btn-danger-bg);
+  color: #ffffff;
   box-shadow: 0 8px 24px rgba(111, 38, 52, 0.34);
 }
 
@@ -521,7 +616,7 @@ a .glass-card:hover {
   background: var(--surface-soft);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
+  border-radius: var(--radius-control);
   padding: 0.65rem 1.1rem;
   cursor: pointer;
   transition: background 0.12s;
@@ -659,7 +754,7 @@ a .glass-card:hover {
   width: 100%;
   background: var(--input-bg);
   border: 1px solid var(--line);
-  border-radius: 0.85rem;
+  border-radius: var(--radius-control);
   padding: 0.65rem 0.85rem;
   color: var(--text);
   outline: none;
@@ -679,9 +774,9 @@ a .glass-card:hover {
   gap: 0.75rem;
   padding: 0.85rem 0.85rem;
   min-height: 3.1rem;
-  border-radius: 0.9rem;
+  border-radius: var(--radius-control);
   border: 1px solid var(--line);
-  background: rgba(16, 50, 35, 0.42);
+  background: var(--check-bg);
   transition: background 0.12s, border-color 0.12s, transform 0.1s;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -698,8 +793,8 @@ a .glass-card:hover {
   background: var(--acc-16);
 }
 .check-row.partial {
-  border-color: rgba(240, 185, 91, 0.42);
-  background: rgba(240, 185, 91, 0.1);
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
 }
 
 .safe-bottom {
@@ -1198,20 +1293,6 @@ a .glass-card:hover {
   color: rgba(220, 252, 231, 0.35);
 }
 
-/* Landing siempre “noche” sobre el video, independiente del tema de la app */
-html[data-theme="blanco"] .landing-scrim {
-  background:
-    linear-gradient(105deg, rgba(3, 12, 9, 0.88) 0%, rgba(3, 12, 9, 0.55) 48%, rgba(3, 12, 9, 0.75) 100%),
-    linear-gradient(180deg, rgba(3, 12, 9, 0.45) 0%, transparent 35%, rgba(3, 12, 9, 0.85) 100%);
-}
-
-/* Chips de foco onboarding: texto blanco sobre primary */
-html[data-theme="blanco"] .bg-primary.text-white,
-html[data-theme="blanco"] .bg-primary.text-on-primary {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-
 /* Altura de la barra inferior móvil (espacio para el sheet encima) */
 :root {
   --mobile-nav-height: calc(4.5rem + env(safe-area-inset-bottom, 0px));
@@ -1231,12 +1312,12 @@ html[data-theme="blanco"] .bg-primary.text-on-primary {
 }
 
 .mobile-bottom-nav {
-  /* Asegura fondo opaco para que el sheet no se vea “debajo” */
-  background: color-mix(in srgb, var(--forest-deep) 96%, transparent);
+  /* Opaque so the sheet never shows through. */
+  background: var(--nav-bg);
 }
 
-html[data-theme="blanco"] .mobile-bottom-nav {
-  background: rgba(255, 255, 255, 0.98) !important;
+.desktop-sidebar {
+  background: var(--sidebar-bg);
 }
 
 /* Sparkline home + chips de pilares */
@@ -1278,24 +1359,6 @@ html[data-theme="blanco"] .mobile-bottom-nav {
   color: var(--text-subtle);
 }
 
-html[data-theme="blanco"] .spark-bar--good {
-  background: #0f766e;
-}
-html[data-theme="blanco"] .pillar-chip--done {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .pillar-chip--done svg {
-  color: #ffffff !important;
-  stroke: currentColor;
-}
-html[data-theme="blanco"] .pillar-chip--todo {
-  background: #f4f7f5;
-  border-color: rgba(11, 40, 32, 0.16);
-  color: #3a5249;
-}
-
 /* Pestañas Verdades: Practicar | Administrar */
 .verdades-tab {
   display: inline-flex;
@@ -1318,34 +1381,17 @@ html[data-theme="blanco"] .pillar-chip--todo {
   color: var(--on-primary, #fff);
   box-shadow: 0 4px 12px var(--acc-30);
 }
-html[data-theme="blanco"] .verdades-tab--on {
-  background: #0f766e !important;
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .verdades-tab--on svg {
-  color: #ffffff !important;
-  stroke: currentColor;
-}
 
 /* Tablero: celdas auto (solo lectura visual) */
 .board-cell--on {
-  background: rgba(34, 197, 94, 0.35);
-  border-color: rgba(110, 231, 165, 0.55);
-  color: var(--text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
 }
 .board-cell--off {
   background: var(--surface-soft);
   border-color: var(--line);
   color: transparent;
-}
-html[data-theme="blanco"] .board-cell--on {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .board-cell--off {
-  background: #f4f7f5;
-  border-color: rgba(11, 40, 32, 0.14);
 }
 
 /* ——— Tiles de navegación (Registrar / Menú / atajos Hoy) ——— */
@@ -1365,7 +1411,7 @@ html[data-theme="blanco"] .board-cell--off {
   color: var(--primary-bright);
 }
 .nav-tile--spiritual .nav-icon-box {
-  background: rgba(231, 200, 115, 0.16);
+  background: var(--spiritual-soft);
   color: var(--spiritual);
 }
 .nav-tile--active {
@@ -1382,8 +1428,8 @@ html[data-theme="blanco"] .board-cell--off {
   opacity: 0.9;
 }
 .nav-tile--active .nav-icon-box {
-  background: rgba(255, 255, 255, 0.22);
-  color: var(--on-primary, #fff);
+  background: var(--on-primary-soft);
+  color: var(--on-primary);
 }
 .nav-menu-group {
   background: var(--surface-raised);
@@ -1399,77 +1445,6 @@ html[data-theme="blanco"] .board-cell--off {
 }
 .nav-tile--flat.nav-tile--active {
   border-radius: 0;
-}
-
-/* Blanco: inactivo = fondo claro + texto oscuro; activo = teal + texto BLANCO */
-html[data-theme="blanco"] .mobile-sheet {
-  background: #ffffff;
-  border-color: rgba(11, 40, 32, 0.12);
-  box-shadow: 0 -8px 40px rgba(11, 40, 32, 0.12);
-  color: #0a1210;
-}
-
-html[data-theme="blanco"] .nav-tile {
-  background: #f4f7f5;
-  border-color: rgba(11, 40, 32, 0.14);
-  color: #0a1210;
-}
-html[data-theme="blanco"] .nav-tile__title {
-  color: #0a1210;
-}
-html[data-theme="blanco"] .nav-tile__hint {
-  color: #3a5249;
-}
-html[data-theme="blanco"] .nav-icon-box {
-  background: #e0f2ee;
-  color: #0f766e;
-}
-html[data-theme="blanco"] .nav-tile--spiritual .nav-icon-box {
-  background: #fef3c7;
-  color: #a16207;
-}
-
-/* Activo: verde sólido + blanco (nunca negro sobre verde) */
-html[data-theme="blanco"] .nav-tile--active {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.28);
-}
-html[data-theme="blanco"] .nav-tile--active .nav-tile__title,
-html[data-theme="blanco"] .nav-tile--active .nav-tile__hint {
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .nav-tile--active .nav-icon-box {
-  background: rgba(255, 255, 255, 0.22) !important;
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .nav-tile--active .nav-icon-box svg,
-html[data-theme="blanco"] .nav-tile--active svg {
-  color: #ffffff !important;
-  stroke: currentColor;
-}
-
-html[data-theme="blanco"] .nav-menu-group {
-  background: #ffffff;
-  border-color: rgba(11, 40, 32, 0.12);
-}
-html[data-theme="blanco"] .nav-tile--flat:not(.nav-tile--active) {
-  background: #ffffff;
-}
-html[data-theme="blanco"] .nav-tile--flat.nav-tile--active {
-  background: #0f766e !important;
-}
-
-/* Barra inferior móvil en Blanco */
-html[data-theme="blanco"] nav.lg\:hidden,
-html[data-theme="blanco"] nav.fixed.bottom-0,
-html[data-theme="blanco"] .mobile-bottom-nav {
-  background: rgba(255, 255, 255, 0.98) !important;
-  border-color: rgba(11, 40, 32, 0.12) !important;
-}
-html[data-theme="blanco"] .text-primary-bright {
-  color: #0f766e !important;
 }
 
 .scrollbar-none::-webkit-scrollbar {
@@ -1542,11 +1517,11 @@ html[data-theme="blanco"] .text-primary-bright {
     padding: 0.5rem 0.75rem;
     border-radius: 0.75rem;
     border: 1px solid var(--line);
-    background: color-mix(in srgb, var(--canvas) 92%, transparent);
-    backdrop-filter: blur(12px);
+    background: var(--nav-bg);
+    backdrop-filter: var(--card-blur);
     color: var(--text);
     cursor: pointer;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--pop-shadow);
     transition: background 0.15s, border-color 0.15s, left 0.2s ease;
   }
 
@@ -1610,7 +1585,7 @@ label,
 
 /* Accesibilidad: foco visible con teclado */
 :focus-visible {
-  outline: 2px solid var(--primary-bright);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 0.5rem;
 }
@@ -1631,471 +1606,79 @@ a {
     transition: none;
   }
 }
-
-/* ═══════════════════════════════════════════════════════════
-   TEMA BLANCO (light) — contraste forzado
-   Muchos componentes usan text-white / emerald-200 hardcodeados
-   pensados para fondos oscuros. Aquí se remapean a tinta oscura.
-   ═══════════════════════════════════════════════════════════ */
-html[data-theme="blanco"] {
-  color-scheme: light;
-}
-
-html[data-theme="blanco"] body {
-  background: var(--forest-deep);
-  color: var(--text);
-}
-
-html[data-theme="blanco"] .glass-card {
-  background: #ffffff;
-  border: 1px solid rgba(11, 40, 32, 0.14);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 8px 28px rgba(11, 40, 32, 0.08);
-  color: var(--text);
-}
-
-/* Selectores de tema y sonido: contraste forzado en Blanco */
-html[data-theme="blanco"] .choice-card {
-  background: #f4f7f5;
-  border: 1.5px solid rgba(11, 40, 32, 0.16);
-  color: #0a1210;
-  box-shadow: 0 1px 2px rgba(11, 40, 32, 0.04);
-}
-html[data-theme="blanco"] .choice-card:hover {
-  background: #e8f0ec;
-  border-color: rgba(15, 118, 110, 0.45);
-}
-html[data-theme="blanco"] .choice-card__title {
-  color: #0a1210;
-}
-html[data-theme="blanco"] .choice-card__desc {
-  color: #3a5249;
-}
-html[data-theme="blanco"] .choice-card--active {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.28);
-}
-html[data-theme="blanco"] .choice-card--active .choice-card__title {
-  color: #ffffff !important;
-}
-html[data-theme="blanco"] .choice-card--active .choice-card__desc {
-  color: rgba(255, 255, 255, 0.9) !important;
-  opacity: 1;
-}
-html[data-theme="blanco"] .choice-card--active:hover {
-  background: #0d9488 !important;
-  border-color: #0f766e !important;
-  filter: none;
-}
-
-html[data-theme="blanco"] .choice-chip {
-  background: #f4f7f5;
-  border: 1.5px solid rgba(11, 40, 32, 0.16);
-  color: #1e332c;
-}
-html[data-theme="blanco"] .choice-chip:hover {
-  background: #e8f0ec;
-  border-color: rgba(15, 118, 110, 0.45);
-  color: #0a1210;
-}
-html[data-theme="blanco"] .choice-chip--active {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-  box-shadow: 0 4px 14px rgba(15, 118, 110, 0.28);
-}
-html[data-theme="blanco"] .choice-chip--active:hover {
-  background: #0d9488 !important;
-  color: #ffffff !important;
-  filter: none;
-}
-html[data-theme="blanco"] .choice-chip--active svg {
-  color: #ffffff !important;
-  stroke: currentColor;
-}
-
-/* Badges/etiquetas verdes: teal sólido + letra blanca (nunca negro sobre verde) */
-html[data-theme="blanco"] .tag--accent,
-html[data-theme="blanco"] .tag--ok {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-html[data-theme="blanco"] .tag--muted {
-  background: #eef4f1 !important;
-  border-color: rgba(11, 40, 32, 0.16) !important;
-  color: #3a5249 !important;
-}
-
-/*
- * Pills emerald/primary heredadas (text-emerald-200 + bg-emerald-500/20, etc.):
- * en Blanco el texto se volvía negro y el fondo verde → ilegible.
- * Forzamos teal + blanco en el mismo elemento.
- */
-html[data-theme="blanco"] .bg-emerald-500\/15,
-html[data-theme="blanco"] .bg-emerald-500\/20,
-html[data-theme="blanco"] .bg-emerald-500\/25,
-html[data-theme="blanco"] .bg-emerald-500\/40,
-html[data-theme="blanco"] .bg-emerald-500\/50 {
-  background-color: #0f766e !important;
-  border-color: #0b3d36 !important;
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-html[data-theme="blanco"] .bg-emerald-500\/15.text-white,
-html[data-theme="blanco"] .bg-emerald-500\/20.text-white,
-html[data-theme="blanco"] .bg-emerald-500\/25.text-white,
-html[data-theme="blanco"] .bg-emerald-500\/40.text-white,
-html[data-theme="blanco"] .bg-emerald-500\/20.text-emerald-100,
-html[data-theme="blanco"] .bg-emerald-500\/20.text-emerald-200,
-html[data-theme="blanco"] .bg-emerald-500\/25.text-emerald-200,
-html[data-theme="blanco"] .text-emerald-200.bg-emerald-500\/20,
-html[data-theme="blanco"] .text-emerald-200.bg-emerald-500\/25,
-html[data-theme="blanco"] .text-emerald-100.bg-emerald-500\/20 {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-
-/* Banner de guardado exitoso */
-html[data-theme="blanco"] .tag-banner-ok {
-  background: rgba(15, 118, 110, 0.1);
-  border: 1px solid rgba(15, 118, 110, 0.28);
-  color: #0b3d36;
-}
 .tag-banner-ok {
   background: var(--acc-14);
   border: 1px solid var(--acc-30);
   color: var(--text);
 }
 
-html[data-theme="blanco"] .glass-btn {
-  background: #ffffff;
-  border-color: rgba(11, 40, 32, 0.18);
-  color: var(--text);
-}
-
-html[data-theme="blanco"] .input-field {
-  background: #ffffff;
-  border: 1.5px solid rgba(11, 40, 32, 0.2);
-  color: #0a1210;
-}
-
-html[data-theme="blanco"] .input-field::placeholder {
-  color: #4a635a;
-  opacity: 1;
-}
-
-/*
- * Botón primario en Blanco: fondo teal sólido + letra BLANCA.
- * (Verde oscuro + negro es ilegible; no heredar color del glass-card.)
- */
-html[data-theme="blanco"] .btn-primary,
-html[data-theme="blanco"] button.btn-primary,
-html[data-theme="blanco"] a.btn-primary {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-  background: linear-gradient(135deg, #0f766e, #0b3d36) !important;
-  border: none !important;
-}
-
-html[data-theme="blanco"] .btn-primary *,
-html[data-theme="blanco"] button.btn-primary *,
-html[data-theme="blanco"] a.btn-primary * {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-  fill: currentColor;
-  stroke: currentColor;
-}
-
-html[data-theme="blanco"] .btn-secondary {
-  background: #eef4f1;
-  color: #0a1210;
-  border-color: rgba(11, 40, 32, 0.18);
-}
-
-/* CTA pánico y botón rojo: siempre texto/icono blanco */
-html[data-theme="blanco"] .panic-cta {
-  background: linear-gradient(135deg, #b91c3c, #9f1239);
-  border-color: rgba(159, 18, 57, 0.55);
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-  box-shadow: 0 10px 28px rgba(159, 18, 57, 0.22);
-}
-
-html[data-theme="blanco"] .btn-danger {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-  background: linear-gradient(135deg, #dc2626, #b91c1c);
-}
-
-/* Texto blanco hardcodeado → tinta oscura (sobre fondos claros) */
-html[data-theme="blanco"] .text-white {
-  color: #0a1210 !important;
-}
-html[data-theme="blanco"] .text-white\/90 {
-  color: rgba(10, 18, 16, 0.92) !important;
-}
-html[data-theme="blanco"] .text-white\/85 {
-  color: rgba(10, 18, 16, 0.88) !important;
-}
-html[data-theme="blanco"] .text-white\/80 {
-  color: rgba(10, 18, 16, 0.84) !important;
-}
-html[data-theme="blanco"] .text-white\/75 {
-  color: rgba(10, 18, 16, 0.78) !important;
-}
-html[data-theme="blanco"] .text-white\/70 {
-  color: rgba(30, 51, 44, 0.95) !important;
-}
-html[data-theme="blanco"] .text-white\/65 {
-  color: rgba(30, 51, 44, 0.9) !important;
-}
-html[data-theme="blanco"] .text-white\/60 {
-  color: #3a5249 !important;
-}
-html[data-theme="blanco"] .text-white\/55 {
-  color: #3a5249 !important;
-}
-html[data-theme="blanco"] .text-white\/50 {
-  color: #3a5249 !important;
-}
-html[data-theme="blanco"] .text-white\/45 {
-  color: #4a635a !important;
-}
-html[data-theme="blanco"] .text-white\/40 {
-  color: #4a635a !important;
-}
-html[data-theme="blanco"] .text-white\/25 {
-  color: #6b857a !important;
-}
-
-/* Esmeraldas claras → teal oscuro legible sobre blanco */
-html[data-theme="blanco"] .text-emerald-100,
-html[data-theme="blanco"] .text-emerald-200,
-html[data-theme="blanco"] .text-emerald-200\/90,
-html[data-theme="blanco"] .text-emerald-200\/80,
-html[data-theme="blanco"] .text-emerald-300 {
-  color: #0b3d36 !important;
-}
-
-html[data-theme="blanco"] .text-emerald-100\/90 {
-  color: #115e59 !important;
-}
-
-/*
- * EXCEPCIÓN: sobre fondos de color sólido (rojo / verde / primary),
- * el texto debe seguir siendo BLANCO. Si no, .text-white se vuelve negro
- * y desaparece sobre el botón.
- */
-html[data-theme="blanco"] .btn-primary,
-html[data-theme="blanco"] .btn-primary .text-white,
-html[data-theme="blanco"] .btn-primary .text-white\/90,
-html[data-theme="blanco"] .btn-primary .text-white\/80,
-html[data-theme="blanco"] .btn-primary .text-white\/70,
-html[data-theme="blanco"] .btn-danger,
-html[data-theme="blanco"] .btn-danger .text-white,
-html[data-theme="blanco"] .btn-danger .text-white\/90,
-html[data-theme="blanco"] .btn-danger .text-white\/80,
-html[data-theme="blanco"] .panic-cta,
-html[data-theme="blanco"] .panic-cta .text-white,
-html[data-theme="blanco"] .panic-cta .text-white\/90,
-html[data-theme="blanco"] .panic-cta .text-white\/85,
-html[data-theme="blanco"] .panic-cta .text-white\/80,
-html[data-theme="blanco"] .panic-cta .text-white\/70,
-html[data-theme="blanco"] .bg-danger,
-html[data-theme="blanco"] .bg-danger .text-white,
-html[data-theme="blanco"] .bg-danger-deep,
-html[data-theme="blanco"] .bg-danger-deep .text-white,
-html[data-theme="blanco"] .bg-primary:not([class*="bg-primary\/"]),
-html[data-theme="blanco"] .bg-primary:not([class*="bg-primary\/"]) .text-white,
-html[data-theme="blanco"] .bg-primary-bright,
-html[data-theme="blanco"] .bg-primary-bright .text-white,
-/* Chips activos en Ajustes (temas, audio): blanco sobre teal sólido */
-html[data-theme="blanco"] .chip-active,
-html[data-theme="blanco"] .chip-active.text-white,
-html[data-theme="blanco"] .chip-active .text-white,
-html[data-theme="blanco"] .chip-active .text-white\/90,
-html[data-theme="blanco"] .chip-active .text-white\/85,
-html[data-theme="blanco"] .chip-active .text-white\/80,
-html[data-theme="blanco"] button.chip-active,
-html[data-theme="blanco"] button.chip-active .text-white {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-
-html[data-theme="blanco"] .chip-active,
-html[data-theme="blanco"] button.chip-active {
-  background: #0f766e !important;
-  border-color: #0b3d36 !important;
-}
-
-/* Iconos SVG (Lucide usa currentColor) dentro de botones de color */
-html[data-theme="blanco"] .btn-primary svg,
-html[data-theme="blanco"] .btn-danger svg,
-html[data-theme="blanco"] .panic-cta svg,
-html[data-theme="blanco"] .bg-danger svg,
-html[data-theme="blanco"] .bg-danger-deep svg {
-  color: #ffffff !important;
-  stroke: currentColor;
-}
-
-/* Badges verdes suaves: texto teal oscuro (ya remapeado), OK.
-   Badges verdes más densos con texto claro → forzar contraste oscuro o blanco según fondo */
-html[data-theme="blanco"] .bg-emerald-500\/40,
-html[data-theme="blanco"] .bg-emerald-500\/50 {
-  background-color: rgba(11, 61, 54, 0.18) !important;
-}
-
-/* Asegurar danger-text legible sobre blanco (rosa claro no se lee) */
-html[data-theme="blanco"] {
-  --danger-text: #9f1239;
-  --on-primary: #ffffff;
-  --primary-deep: #0b3d36;
-}
-
-/* text-on-primary / texto en fondo primary sólido */
-html[data-theme="blanco"] .text-on-primary,
-html[data-theme="blanco"] .bg-primary.text-on-primary,
-html[data-theme="blanco"] .bg-primary .text-on-primary {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-
-/* Fondo primary sólido (sin opacidad) en Blanco: texto blanco */
-html[data-theme="blanco"] .bg-primary:not([class*="bg-primary\/"]) {
-  background-color: #0f766e !important;
-  color: #ffffff !important;
-}
-
-html[data-theme="blanco"] .text-danger-text {
-  color: #9f1239 !important;
-}
-
-html[data-theme="blanco"] .text-primary-bright {
-  color: #0b3d36 !important;
-}
-
-html[data-theme="blanco"] .text-primary {
-  color: #0b3d36 !important;
-}
-
-/* Fondos oscuros semi-transparentes → grises claros */
-html[data-theme="blanco"] .bg-black\/30,
-html[data-theme="blanco"] .bg-black\/25,
-html[data-theme="blanco"] .bg-black\/20 {
-  background-color: rgba(11, 40, 32, 0.05) !important;
-}
-
-html[data-theme="blanco"] .bg-emerald-950\/30,
-html[data-theme="blanco"] .bg-emerald-950\/25,
-html[data-theme="blanco"] .bg-emerald-900\/40 {
-  background-color: rgba(11, 61, 54, 0.08) !important;
-}
-
-html[data-theme="blanco"] .bg-emerald-500\/20,
-html[data-theme="blanco"] .bg-emerald-500\/25,
-html[data-theme="blanco"] .bg-emerald-500\/15 {
-  background-color: rgba(11, 61, 54, 0.12) !important;
-}
-
-html[data-theme="blanco"] .border-white\/15,
-html[data-theme="blanco"] .border-white\/12,
-html[data-theme="blanco"] .border-white\/10 {
-  border-color: rgba(11, 40, 32, 0.14) !important;
-}
-
-html[data-theme="blanco"] .border-white\/20 {
-  border-color: rgba(11, 40, 32, 0.18) !important;
-}
-
-html[data-theme="blanco"] .border-dashed {
-  border-color: rgba(11, 40, 32, 0.22) !important;
-}
-
-/* Sidebar / nav desktop */
-html[data-theme="blanco"] .desktop-sidebar,
-html[data-theme="blanco"] aside.desktop-sidebar {
-  background: rgba(255, 255, 255, 0.96) !important;
-  border-color: rgba(11, 40, 32, 0.12) !important;
-}
-
-html[data-theme="blanco"] .sidebar-toggle {
-  background: #ffffff;
-  border-color: rgba(11, 40, 32, 0.16);
-  color: #0a1210;
-  box-shadow: 0 4px 16px rgba(11, 40, 32, 0.1);
-}
-
-/* Mobile bottom nav */
-html[data-theme="blanco"] nav.lg\:hidden {
-  background: rgba(255, 255, 255, 0.97) !important;
-  border-color: rgba(11, 40, 32, 0.12) !important;
-}
-
-/* Check rows legibles */
-html[data-theme="blanco"] .check-row {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.78);
-  border-color: rgba(11, 40, 32, 0.14);
-}
-html[data-theme="blanco"] .check-row.done {
-  background: rgba(11, 61, 54, 0.1);
-  border-color: rgba(11, 61, 54, 0.34);
-}
-
-/* Bosque de fondo en Blanco: forzar atmósfera clara (por si fallan vars derivadas) */
-html[data-theme="blanco"] .forest-root {
-  background: #f4f7f5;
-}
-
-html[data-theme="blanco"] .forest-vignette {
-  background:
-    linear-gradient(90deg, rgba(15, 40, 32, 0.03), transparent 18%, transparent 82%, rgba(15, 40, 32, 0.03)),
-    radial-gradient(ellipse at center, transparent 45%, rgba(15, 40, 32, 0.04) 100%) !important;
-}
-
-/* Subrayados de versículos (Palabra · Estudio): verde/azul/rosa fuertes con
-   letra y números blancos; amarillo claro conserva tinta oscura (blanco sobre
-   amarillo no se lee). */
+/* Verse highlights (Palabra): soft highlighter tints per theme; reader ink stays on top. */
 .verse-hl-yellow {
-  background: rgba(250, 204, 21, 0.45);
+  background: var(--hl-yellow);
 }
 .verse-hl-green {
-  background: rgba(21, 128, 61, 0.92);
-  color: #ffffff;
+  background: var(--hl-green);
 }
 .verse-hl-blue {
-  background: rgba(3, 105, 161, 0.92);
-  color: #ffffff;
+  background: var(--hl-blue);
 }
 .verse-hl-pink {
-  background: rgba(190, 24, 93, 0.92);
-  color: #ffffff;
-}
-.verse-hl-green sup,
-.verse-hl-blue sup,
-.verse-hl-pink sup {
-  color: rgba(255, 255, 255, 0.78);
+  background: var(--hl-pink);
 }
 
-/* Botones de selección (versión, capítulo, paneles) y herramientas del editor:
-   en tema Blanco el fondo verdoso con tinta oscura apenas contrasta →
-   fondo blanco + tinta casi negra. El estado activo sigue teal + blanco. */
-html[data-theme="blanco"] .seg-btn {
-  background: #ffffff;
-  color: #0a1210;
-  border: 1px solid rgba(11, 40, 32, 0.2);
+/* ═══════════════════════════════════════════════════════════
+   FLAT STYLE (Papel / Grafito): Notion / Antigravity feel.
+   Solid surfaces, hairline borders, no glass, no forest.
+   Colors come from tokens; this block only changes SHAPE.
+   ═══════════════════════════════════════════════════════════ */
+html[data-theme-style="flat"] .forest-root {
+  display: none;
 }
-html[data-theme="blanco"] .seg-btn:hover {
-  background: #f4f7f5;
-  color: #0a1210;
+
+html[data-theme-style="flat"] .desktop-sidebar,
+html[data-theme-style="flat"] .mobile-bottom-nav,
+html[data-theme-style="flat"] .mobile-sheet,
+html[data-theme-style="flat"] .glass-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
-html[data-theme="blanco"] .seg-btn[aria-pressed="true"] {
-  background: #0f766e !important;
-  color: #ffffff !important;
-  border-color: #0b3d36 !important;
+
+html[data-theme-style="flat"] .mobile-sheet {
+  box-shadow: var(--pop-shadow);
+}
+
+html[data-theme-style="flat"] .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: none;
+  box-shadow: none;
+}
+
+html[data-theme-style="flat"] a > .glass-card:hover,
+html[data-theme-style="flat"] a .glass-card:hover {
+  transform: none;
+  border-color: var(--line-strong);
+}
+
+html[data-theme-style="flat"] .choice-card,
+html[data-theme-style="flat"] .choice-chip,
+html[data-theme-style="flat"] .pillar-chip,
+html[data-theme-style="flat"] .nav-tile {
+  border-width: 1px;
+}
+
+html[data-theme-style="flat"] .choice-card--active,
+html[data-theme-style="flat"] .choice-chip--active,
+html[data-theme-style="flat"] .nav-tile--active,
+html[data-theme-style="flat"] .verdades-tab--on {
+  box-shadow: none;
+}
+
+/* Notion-like hover: a quiet grey wash instead of accent glows. */
+html[data-theme-style="flat"] .check-row:hover,
+html[data-theme-style="flat"] .choice-card:hover:not(.choice-card--active),
+html[data-theme-style="flat"] .choice-chip:hover:not(.choice-chip--active),
+html[data-theme-style="flat"] .glass-btn:hover,
+html[data-theme-style="flat"] .btn-secondary:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
 }
