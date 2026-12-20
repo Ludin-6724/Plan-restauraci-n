@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { buildPayoffChartData, PAYOFF_Y_MAX, PAYOFF_Y_MIN } from "../engine/payoff-curve";
 import type {
   ComputedContractMetrics,
@@ -19,8 +19,8 @@ interface PayoffCurveChartProps {
 }
 
 const SVG_W = 680;
-const SVG_H = 264;
-const PAD = { top: 24, right: 24, bottom: 36, left: 52 };
+const SVG_H = 280;
+const PAD = { top: 28, right: 28, bottom: 40, left: 60 };
 const PLOT_W = SVG_W - PAD.left - PAD.right;
 const PLOT_H = SVG_H - PAD.top - PAD.bottom;
 
@@ -36,6 +36,7 @@ export function PayoffCurveChart({
   selectedMode,
 }: PayoffCurveChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const isPointerScrubbingRef = useRef(false);
 
   const chart = useMemo(
     () =>
@@ -80,9 +81,23 @@ export function PayoffCurveChart({
 
   const hovered = hoverIdx !== null ? chart.points[hoverIdx] ?? null : null;
 
-  const handlePointerMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * SVG_W;
+  const spotPointIdx = useMemo(() => {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < chart.points.length; i++) {
+      const dist = Math.abs(chart.points[i].price - chart.underlyingPrice);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }, [chart.points, chart.underlyingPrice]);
+
+  const updateIndexFromClientX = (svgEl: SVGSVGElement, clientX: number) => {
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((clientX - rect.left) / rect.width) * SVG_W;
     const clampedX = Math.max(PAD.left, Math.min(PAD.left + PLOT_W, relX));
     const targetPrice = chart.xMin + ((clampedX - PAD.left) / PLOT_W) * xSpan;
 
@@ -97,6 +112,64 @@ export function PayoffCurveChart({
     }
     setHoverIdx(bestIdx);
   };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    isPointerScrubbingRef.current = true;
+    updateIndexFromClientX(e.currentTarget, e.clientX);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === "mouse" || isPointerScrubbingRef.current) {
+      updateIndexFromClientX(e.currentTarget, e.clientX);
+    }
+  };
+
+  const handlePointerUp = () => {
+    isPointerScrubbingRef.current = false;
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<SVGSVGElement>) => {
+    isPointerScrubbingRef.current = false;
+    if (e.pointerType === "mouse") {
+      setHoverIdx(null);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    const total = chart.points.length;
+    if (total === 0) return;
+    const step = e.shiftKey ? 5 : 1;
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setHoverIdx((prev) => Math.max(0, (prev ?? spotPointIdx) - step));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setHoverIdx((prev) => Math.min(total - 1, (prev ?? spotPointIdx) + step));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setHoverIdx(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setHoverIdx(total - 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setHoverIdx(null);
+    }
+  };
+
+  const chartAriaLabel = hovered
+    ? `Curva de retorno para ${symbol}. Precio $${hovered.price.toFixed(2)}: Compra simple ${hovered.singleReturnPct >= 0 ? "+" : ""}${hovered.singleReturnPct.toFixed(0)}%${
+        hovered.spreadReturnPct !== null
+          ? `, Vertical spread ${hovered.spreadReturnPct >= 0 ? "+" : ""}${hovered.spreadReturnPct.toFixed(0)}%`
+          : ""
+      }. Usa flechas izquierda y derecha para recorrer precios.`
+    : `Curvas de retorno porcentual para ${symbol}. Break-even simple $${chart.singleBreakEven.toFixed(2)}${
+        chart.spreadBreakEven !== null ? `, Break-even spread $${chart.spreadBreakEven.toFixed(2)}` : ""
+      }. Usa flechas izquierda y derecha para explorar precios.`;
+
+  const clampLabelX = (x: number, halfWidth: number) =>
+    Math.max(PAD.left + halfWidth, Math.min(PAD.left + PLOT_W - halfWidth, x));
 
   return (
     <div className="rounded-2xl border border-line bg-surface-raised/90 p-4 space-y-3">
@@ -126,7 +199,10 @@ export function PayoffCurveChart({
         </div>
 
         {/* Live Hover or Summary Pill */}
-        <div className="rounded-xl border border-line bg-surface-soft/55 px-3 py-1.5 font-mono text-[11px] tabular-nums text-ink">
+        <div
+          aria-live="polite"
+          className="rounded-xl border border-line bg-surface-soft/55 px-3 py-1.5 font-mono text-[11px] tabular-nums text-ink"
+        >
           {hovered ? (
             <span>
               Si {symbol} = <strong>${hovered.price.toFixed(2)}</strong> → Simple:{" "}
@@ -176,10 +252,20 @@ export function PayoffCurveChart({
         <svg
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           role="img"
-          aria-label={`Curvas de retorno porcentual para ${symbol}`}
-          onMouseMove={handlePointerMove}
-          onMouseLeave={() => setHoverIdx(null)}
-          className="h-auto w-full select-none cursor-crosshair"
+          tabIndex={0}
+          aria-label={chartAriaLabel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={handlePointerLeave}
+          onKeyDown={handleKeyDown}
+          onFocus={() => {
+            if (hoverIdx === null && chart.points.length > 0) {
+              setHoverIdx(spotPointIdx);
+            }
+          }}
+          className="h-auto w-full select-none cursor-crosshair touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           {/* Profit & Loss subtle background zones */}
           <rect
@@ -215,9 +301,9 @@ export function PayoffCurveChart({
                 />
                 <text
                   x={PAD.left - 8}
-                  y={y + 3.5}
+                  y={y + 4}
                   textAnchor="end"
-                  className="fill-chart-axis font-mono text-[10px]"
+                  className="fill-chart-axis font-mono text-[12px]"
                 >
                   {tick > 0 ? `+${tick}%` : `${tick}%`}
                 </text>
@@ -239,9 +325,9 @@ export function PayoffCurveChart({
                 />
                 <text
                   x={x}
-                  y={SVG_H - 10}
+                  y={SVG_H - 11}
                   textAnchor="middle"
-                  className="fill-chart-axis font-mono text-[10px]"
+                  className="fill-chart-axis font-mono text-[12px]"
                 >
                   ${price.toFixed(price >= 100 ? 0 : 1)}
                 </text>
@@ -261,10 +347,10 @@ export function PayoffCurveChart({
             strokeDasharray="3 3"
           />
           <text
-            x={spotX}
-            y={PAD.top - 7}
+            x={clampLabelX(spotX, 46)}
+            y={PAD.top - 9}
             textAnchor="middle"
-            className="fill-ink font-mono text-[10px] font-bold"
+            className="fill-ink font-mono text-[12px] font-bold"
           >
             Hoy ${chart.underlyingPrice.toFixed(2)}
           </text>
@@ -282,18 +368,18 @@ export function PayoffCurveChart({
                 strokeDasharray="4 3"
               />
               <rect
-                x={Math.max(PAD.left, Math.min(PAD.left + PLOT_W - 82, invX - 41))}
+                x={Math.max(PAD.left, Math.min(PAD.left + PLOT_W - 106, invX - 53))}
                 y={PAD.top + 4}
-                width={82}
-                height={17}
-                rx={4}
+                width={106}
+                height={22}
+                rx={5}
                 className="fill-danger-solid"
               />
               <text
-                x={Math.max(PAD.left + 41, Math.min(PAD.left + PLOT_W - 41, invX))}
-                y={PAD.top + 15.5}
+                x={Math.max(PAD.left + 53, Math.min(PAD.left + PLOT_W - 53, invX))}
+                y={PAD.top + 19}
                 textAnchor="middle"
-                className="fill-on-solid font-mono text-[9.5px] font-bold"
+                className="fill-on-solid font-mono text-[12px] font-bold"
               >
                 Stop ${chart.invalidationPrice.toFixed(2)}
               </text>
@@ -335,12 +421,12 @@ export function PayoffCurveChart({
                   strokeWidth={1.5}
                 />
                 <text
-                  x={Math.min(PAD.left + PLOT_W - 4, toX(chart.spreadCapStartPrice) + (direction === "BULLISH" ? 6 : -6))}
-                  y={Math.max(PAD.top + 14, toY(Math.min(PAYOFF_Y_MAX, chart.spreadMaxReturnPct)) - 7)}
+                  x={Math.min(PAD.left + PLOT_W - 4, Math.max(PAD.left + 4, toX(chart.spreadCapStartPrice) + (direction === "BULLISH" ? 6 : -6)))}
+                  y={Math.max(PAD.top + 16, toY(Math.min(PAYOFF_Y_MAX, chart.spreadMaxReturnPct)) - 8)}
                   textAnchor={direction === "BULLISH" ? "start" : "end"}
-                  className="fill-warning font-mono text-[10px] font-bold"
+                  className="fill-warning font-mono text-[12px] font-bold"
                 >
-                  Techo +{chart.spreadMaxReturnPct.toFixed(0)}%
+                  Máx +{chart.spreadMaxReturnPct.toFixed(0)}%
                 </text>
               </g>
             )}
@@ -355,10 +441,10 @@ export function PayoffCurveChart({
               strokeWidth={1.5}
             />
             <text
-              x={singleBeX}
-              y={zeroY + 15}
+              x={clampLabelX(singleBeX, 46)}
+              y={zeroY + 18}
               textAnchor="middle"
-              className="fill-chart-gain font-mono text-[9.5px] font-semibold"
+              className="fill-chart-gain font-mono text-[12px] font-semibold"
             >
               BE ${chart.singleBreakEven.toFixed(2)}
             </text>
@@ -375,12 +461,12 @@ export function PayoffCurveChart({
                 strokeWidth={1.5}
               />
               <text
-                x={spreadBeX}
-                y={zeroY - 8}
+                x={clampLabelX(spreadBeX, 52)}
+                y={zeroY - 10}
                 textAnchor="middle"
-                className="fill-warning font-mono text-[9.5px] font-semibold"
+                className="fill-warning font-mono text-[12px] font-semibold"
               >
-                BE Spd ${chart.spreadBreakEven.toFixed(2)}
+                Spd ${chart.spreadBreakEven.toFixed(2)}
               </text>
             </g>
           )}
@@ -416,9 +502,10 @@ export function PayoffCurveChart({
         </svg>
       </div>
 
-      <p className="text-[10px] text-subtle">
+      <p className="text-[11px] text-subtle">
         Retorno proyectado al vencimiento sobre el débito pagado (eje Y acotado de -100% a +150%).
-        Antes del vencimiento la opción conserva valor tiempo; pasa el cursor para explorar precios.
+        Antes del vencimiento la opción conserva valor tiempo; arrastra, pasa el cursor o usa las
+        flechas para explorar precios.
       </p>
     </div>
   );

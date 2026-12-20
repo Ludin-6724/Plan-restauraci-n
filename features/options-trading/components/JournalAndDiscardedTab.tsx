@@ -63,19 +63,19 @@ export function JournalAndDiscardedTab({
       {/* Compact 4-KPI Discipline Strip */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <div className="rounded-2xl border border-success-line bg-success-soft p-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             Dinero ahorrado (Filtro)
           </p>
           <p className="mt-1 font-mono text-xl font-bold text-success">
             ${stats.totalMoneySavedUsd.toFixed(0)}
           </p>
-          <p className="text-[10px] text-subtle">
+          <p className="text-[11px] text-subtle">
             {stats.discardedAuditedCount}/{stats.discardedCount} descartados auditados
           </p>
         </div>
 
         <div className="rounded-2xl border border-line bg-surface-raised p-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             PnL Realizado
           </p>
           <p
@@ -87,25 +87,25 @@ export function JournalAndDiscardedTab({
           >
             {stats.netRealizedPnlUsd >= 0 ? "+" : ""}${stats.netRealizedPnlUsd.toFixed(0)}
           </p>
-          <p className="text-[10px] text-subtle">{stats.closedCount} trades cerrados</p>
+          <p className="text-[11px] text-subtle">{stats.closedCount} trades cerrados</p>
         </div>
 
         <div className="rounded-2xl border border-line bg-surface-raised p-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             Win Rate
           </p>
           <p className="mt-1 font-mono text-xl font-bold text-ink">{winRate}%</p>
-          <p className="text-[10px] text-subtle">
+          <p className="text-[11px] text-subtle">
             {stats.winCount}W / {stats.lossCount}L
           </p>
         </div>
 
         <div className="rounded-2xl border border-line bg-surface-raised p-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             Disciplina Activa
           </p>
           <p className="mt-1 font-mono text-xl font-bold text-ink">{stats.discardedCount}</p>
-          <p className="text-[10px] text-subtle">Setups rechazados a tiempo</p>
+          <p className="text-[11px] text-subtle">Setups rechazados a tiempo</p>
         </div>
       </div>
 
@@ -155,7 +155,7 @@ export function JournalAndDiscardedTab({
                         {t.symbol} {strikeLabel}
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                           t.status === "DISCARDED"
                             ? "border border-warning-line bg-warning-soft text-warning"
                             : (t.realized_pnl_usd ?? 0) >= 0
@@ -167,7 +167,7 @@ export function JournalAndDiscardedTab({
                           ? `DESCARTADO · ${t.verdict_at_entry}`
                           : `CERRADO · ${(t.realized_pnl_usd ?? 0) >= 0 ? "+" : ""}$${(t.realized_pnl_usd ?? 0).toFixed(2)}`}
                       </span>
-                      <span className="text-[10px] font-mono text-subtle">
+                      <span className="text-[11px] font-mono text-subtle">
                         {t.created_at.slice(0, 10)} · {t.dte_at_decision} DTE
                       </span>
                     </div>

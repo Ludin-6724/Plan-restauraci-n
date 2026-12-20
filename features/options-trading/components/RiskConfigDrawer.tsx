@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { SizingMode } from "../types";
 import type { RiskConfigRecord } from "../services/trading-repository";
@@ -29,6 +29,9 @@ export function RiskConfigDrawer({
   onSave,
   onClose,
 }: RiskConfigDrawerProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pointerDownOnBackdropRef = useRef(false);
+
   const [equity, setEquity] = useState(String(config.account_equity_usd));
   const [maxRisk, setMaxRisk] = useState(String(config.max_risk_per_trade_usd));
   const [maxDaily, setMaxDaily] = useState(String(config.max_daily_loss_usd));
@@ -39,6 +42,19 @@ export function RiskConfigDrawer({
   const [hardCap, setHardCap] = useState(String(config.max_contracts_hard_limit));
   const [panicLock, setPanicLock] = useState(config.panic_lock_enabled);
   const [notes, setNotes] = useState(config.rules_notes);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,14 +74,33 @@ export function RiskConfigDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-scrim p-4 backdrop-blur-xs">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="risk-config-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onPointerDown={(e) => {
+        pointerDownOnBackdropRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pointerDownOnBackdropRef.current) {
+          onClose();
+        }
+        pointerDownOnBackdropRef.current = false;
+      }}
+      className="m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[90vh] overflow-visible border-0 bg-transparent p-0 text-ink backdrop:bg-scrim backdrop:backdrop-blur-xs"
+    >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-lg rounded-2xl border border-line bg-surface-raised p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+        className="w-full rounded-2xl border border-line bg-surface-raised p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div>
-            <h2 className="text-base font-semibold text-ink">Parámetros de Riesgo y Disciplina</h2>
+            <h2 id="risk-config-dialog-title" className="text-base font-semibold text-ink">
+              Parámetros de Riesgo y Disciplina
+            </h2>
             <p className="text-xs text-subtle">
               Controla el tamaño automático de posición y el Circuit Breaker diario.
             </p>
@@ -198,6 +233,6 @@ export function RiskConfigDrawer({
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }

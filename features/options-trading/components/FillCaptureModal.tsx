@@ -44,6 +44,8 @@ export function FillCaptureModal({
   onConfirmFill,
   onClose,
 }: FillCaptureModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pointerDownOnBackdropRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [step, setStep] = useState<"upload" | "confirm">("upload");
   const [scanning, setScanning] = useState(false);
@@ -127,6 +129,19 @@ export function FillCaptureModal({
   }, [step, scanning, trade.id]);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
@@ -175,17 +190,32 @@ export function FillCaptureModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Subir captura de compra"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-scrim backdrop-blur-sm p-3 sm:p-4"
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="fill-capture-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onPointerDown={(e) => {
+        pointerDownOnBackdropRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pointerDownOnBackdropRef.current) {
+          onClose();
+        }
+        pointerDownOnBackdropRef.current = false;
+      }}
+      className="m-auto w-[min(36rem,calc(100vw-1.5rem))] max-h-[90vh] overflow-visible border-0 bg-transparent p-0 text-ink backdrop:bg-scrim backdrop:backdrop-blur-sm"
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-canvas shadow-2xl p-4 sm:p-5 space-y-4">
+      <div className="w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-canvas shadow-2xl p-4 sm:p-5 space-y-4">
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm sm:text-base font-semibold text-ink flex items-center gap-2">
+            <h3
+              id="fill-capture-dialog-title"
+              className="text-sm sm:text-base font-semibold text-ink flex items-center gap-2"
+            >
               <Camera size={16} className="text-primary-bright" />
               {trade.status === "PLANNED"
                 ? "Confirmar compra y activar trade"
@@ -347,7 +377,7 @@ export function FillCaptureModal({
                 />
                 {liveSlippagePct !== null && (
                   <span
-                    className={`block text-[10px] font-mono ${
+                    className={`block text-[11px] font-mono ${
                       liveSlippagePct > 3
                         ? "text-warning"
                         : liveSlippagePct <= 0
@@ -404,7 +434,7 @@ export function FillCaptureModal({
                   className="input-field !py-1.5 text-xs font-mono"
                 />
                 {invalidationWrongSide && (
-                  <span className="text-[10px] text-danger-text flex items-center gap-1">
+                  <span className="text-[11px] text-danger-text flex items-center gap-1">
                     <ShieldAlert size={11} />
                     {trade.direction === "BULLISH"
                       ? `Debe ser menor a $${trade.underlying_price_at_entry.toFixed(2)}`
@@ -465,6 +495,6 @@ export function FillCaptureModal({
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

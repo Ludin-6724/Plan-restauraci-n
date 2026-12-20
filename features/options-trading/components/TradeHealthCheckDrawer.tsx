@@ -193,7 +193,7 @@ export function TradeHealthCheckDrawer({
       {/* Input Form */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
         <label className="sm:col-span-4 block space-y-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             Precio actual opción ($) *
           </span>
           <input
@@ -207,7 +207,7 @@ export function TradeHealthCheckDrawer({
         </label>
 
         <label className="sm:col-span-4 block space-y-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
             Precio {trade.symbol} ahora (opc.)
           </span>
           <input
@@ -322,7 +322,7 @@ export function TradeHealthCheckDrawer({
             {/* 4 Deterministic Quantitative KPIs */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-xl border border-line bg-surface-raised/90 p-2">
-                <p className="text-[10px] uppercase text-subtle">PnL Abierto</p>
+                <p className="text-[11px] uppercase text-subtle">PnL Abierto</p>
                 <p
                   className={`font-mono text-sm font-bold tabular-nums ${
                     m.unrealizedPnlUsd >= 0
@@ -336,27 +336,27 @@ export function TradeHealthCheckDrawer({
                 </p>
               </div>
               <div className="rounded-xl border border-line bg-surface-raised/90 p-2">
-                <p className="text-[10px] uppercase text-subtle">R/R hacia adelante</p>
+                <p className="text-[11px] uppercase text-subtle">R/R hacia adelante</p>
                 <p className="font-mono text-sm font-bold text-ink tabular-nums">
                   {m.forwardRewardToRisk !== null ? `${m.forwardRewardToRisk.toFixed(2)}x` : "—"}
                 </p>
-                <p className="text-[10px] text-subtle">Meta ${m.partialTargetPrice45.toFixed(2)}</p>
+                <p className="text-[11px] text-subtle">Meta ${m.partialTargetPrice45.toFixed(2)}</p>
               </div>
               <div className="rounded-xl border border-line bg-surface-raised/90 p-2">
-                <p className="text-[10px] uppercase text-subtle">Reloj Anti-Theta</p>
+                <p className="text-[11px] uppercase text-subtle">Reloj Anti-Theta</p>
                 <p className="font-mono text-sm font-bold text-ink tabular-nums">
                   {m.antiThetaElapsedPct.toFixed(0)}%
                 </p>
-                <p className="text-[10px] text-subtle">
+                <p className="text-[11px] text-subtle">
                   {m.elapsedMarketMinutes}/{m.antiThetaLimitMinutes} min NY
                 </p>
               </div>
               <div className="rounded-xl border border-line bg-surface-raised/90 p-2">
-                <p className="text-[10px] uppercase text-subtle">DTE / Quema Theta</p>
+                <p className="text-[11px] uppercase text-subtle">DTE / Quema Theta</p>
                 <p className="font-mono text-sm font-bold text-ink tabular-nums">
                   {m.remainingDte} DTE
                 </p>
-                <p className="text-[10px] text-subtle">
+                <p className="text-[11px] text-subtle">
                   {m.currentDailyThetaBurnPct !== null
                     ? `${m.currentDailyThetaBurnPct.toFixed(1)}%/día`
                     : "Sin Theta"}
@@ -372,7 +372,7 @@ export function TradeHealthCheckDrawer({
                   {aiAdvice ? aiAdvice.headline : "Análisis Cuantitativo"}
                 </span>
                 {aiAdvice && (
-                  <span className="text-[10px] font-mono text-subtle">
+                  <span className="text-[11px] font-mono text-subtle">
                     Recomendación verificada
                   </span>
                 )}
@@ -391,13 +391,13 @@ export function TradeHealthCheckDrawer({
               </ul>
 
               <div className="border-t border-line pt-2 space-y-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-subtle">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-subtle">
                   Qué hacer ahora en TWS
                 </p>
                 <ol className="space-y-1 text-ink">
                   {(aiAdvice ? aiAdvice.twsNextSteps : health.twsRuleChecklist).map((step, idx) => (
                     <li key={idx} className="flex items-start gap-1.5">
-                      <span className="font-mono text-[10px] font-bold text-primary-bright mt-0.5">
+                      <span className="font-mono text-[11px] font-bold text-primary-bright mt-0.5">
                         {idx + 1}.
                       </span>
                       <span>{step}</span>
@@ -475,11 +475,11 @@ export function TradeHealthCheckDrawer({
                         {h.unrealized_pnl_pct >= 0 ? "+" : ""}
                         {h.unrealized_pnl_pct.toFixed(1)}%)
                       </span>
-                      <span className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] text-ink">
+                      <span className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[11px] text-ink">
                         {h.deterministic_action}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] text-subtle">
+                    <div className="flex items-center gap-2 text-[11px] text-subtle">
                       {h.capture_signed_url && (
                         <a
                           href={h.capture_signed_url}

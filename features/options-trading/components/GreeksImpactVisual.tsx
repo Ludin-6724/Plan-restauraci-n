@@ -54,7 +54,7 @@ function ForceBar({ label, valueLabel, pct, tone, markers, subtext }: ForceBarPr
           />
         ))}
       </div>
-      {subtext && <p className="text-[10px] text-subtle">{subtext}</p>}
+      {subtext && <p className="text-[11px] text-subtle">{subtext}</p>}
     </div>
   );
 }
@@ -129,7 +129,7 @@ export function GreeksImpactVisual({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">
             Balance de fuerzas · Empuje vs. Freno
           </h3>
-          <span className="text-[10px] font-mono text-subtle">
+          <span className="text-[11px] font-mono text-subtle">
             Strike {contract.strike} {contract.optionType}
           </span>
         </div>
@@ -137,7 +137,7 @@ export function GreeksImpactVisual({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* Push forces */}
           <div className="space-y-3 rounded-xl border border-line/70 bg-surface-soft/35 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-success">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-success">
               Empuje direccional
             </p>
             <ForceBar
@@ -162,7 +162,7 @@ export function GreeksImpactVisual({
 
           {/* Drag forces */}
           <div className="space-y-3 rounded-xl border border-line/70 bg-surface-soft/35 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-danger-text">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-danger-text">
               Freno temporal y fricción
             </p>
             <ForceBar
@@ -243,7 +243,7 @@ export function GreeksImpactVisual({
                 style={{ left: `${invPos}%` }}
               >
                 <span className="h-6 w-1 rounded-full bg-danger" />
-                <span className="mt-1 whitespace-nowrap rounded bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-danger-text">
+                <span className="mt-1 whitespace-nowrap rounded bg-danger-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-danger-text">
                   Stop ${invalidationPrice!.toFixed(2)}
                 </span>
               </div>
@@ -263,7 +263,7 @@ export function GreeksImpactVisual({
               className="absolute -top-7 flex flex-col items-center -translate-x-1/2"
               style={{ left: `${spotPos}%` }}
             >
-              <span className="whitespace-nowrap rounded border border-line bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink shadow-xs">
+              <span className="whitespace-nowrap rounded border border-line bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink shadow-xs">
                 Hoy ${underlyingPrice.toFixed(2)}
               </span>
               <span className="mt-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface-raised bg-ink" />
@@ -279,7 +279,7 @@ export function GreeksImpactVisual({
                   direction === "BULLISH" ? "bg-success" : "bg-danger"
                 }`}
               />
-              <span className="mt-1 whitespace-nowrap font-mono text-[10px] font-semibold text-ink">
+              <span className="mt-1 whitespace-nowrap font-mono text-[11px] font-semibold text-ink">
                 BE ${contract.breakevenPrice.toFixed(2)}
               </span>
             </div>
@@ -289,19 +289,19 @@ export function GreeksImpactVisual({
         {/* Compact quantitative strip */}
         <div className="grid grid-cols-3 gap-2 border-t border-line pt-3 text-center">
           <div className="rounded-lg bg-surface-soft/45 px-2 py-1.5">
-            <p className="text-[10px] text-subtle">Valor intrínseco</p>
+            <p className="text-[11px] text-subtle">Valor intrínseco</p>
             <p className="font-mono text-xs font-semibold text-ink">
               ${contract.intrinsicValue.toFixed(2)}
             </p>
           </div>
           <div className="rounded-lg bg-surface-soft/45 px-2 py-1.5">
-            <p className="text-[10px] text-subtle">Extrínseco</p>
+            <p className="text-[11px] text-subtle">Extrínseco</p>
             <p className="font-mono text-xs font-semibold text-ink">
               ${contract.extrinsicValue.toFixed(2)}
             </p>
           </div>
           <div className="rounded-lg bg-surface-soft/45 px-2 py-1.5">
-            <p className="text-[10px] text-subtle">Mov. 1d (1σ)</p>
+            <p className="text-[11px] text-subtle">Mov. 1d (1σ)</p>
             <p className="font-mono text-xs font-semibold text-ink">
               {expected1dMovePct !== null ? `±${expected1dMovePct.toFixed(2)}%` : "—"}
             </p>

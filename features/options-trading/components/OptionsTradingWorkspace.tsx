@@ -77,6 +77,13 @@ export function OptionsTradingWorkspace({
     (t) => t.status === "CLOSED" || t.status === "DISCARDED"
   ).length;
 
+  const selectTabWithFocus = (nextTab: WorkspaceTab) => {
+    setTab(nextTab);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`options-tab-${nextTab}`)?.focus();
+    });
+  };
+
   return (
     <div className="space-y-5">
       {/* Compact Header */}
@@ -173,35 +180,55 @@ export function OptionsTradingWorkspace({
       )}
 
       {/* 3 Clear Top-Level Section Tabs */}
-      <nav
+      <div
+        role="tablist"
         aria-label="Secciones de Trading"
         className="grid grid-cols-3 gap-2 rounded-2xl border border-line bg-surface-raised/85 p-1.5"
       >
         <TabButton
+          id="options-tab-analyzer"
+          controls="options-panel-analyzer"
           active={tab === "analyzer"}
           onClick={() => setTab("analyzer")}
+          onKeyNav={(dir) => selectTabWithFocus(dir === "next" ? "active" : "journal")}
           icon={ScanEye}
-          label="Analizador (Ctrl+V)"
+          mobileLabel="Analizar"
+          desktopLabel="Analizador"
+          desktopHint="(Ctrl+V)"
         />
         <TabButton
+          id="options-tab-active"
+          controls="options-panel-active"
           active={tab === "active"}
           onClick={() => setTab("active")}
+          onKeyNav={(dir) => selectTabWithFocus(dir === "next" ? "journal" : "analyzer")}
           icon={Activity}
-          label="Tickets, Trades y Alertas"
+          mobileLabel="Activos"
+          desktopLabel="Tickets, Trades y Alertas"
           badge={plannedTradesCount + openTradesCount + activeAlertsCount}
         />
         <TabButton
+          id="options-tab-journal"
+          controls="options-panel-journal"
           active={tab === "journal"}
           onClick={() => setTab("journal")}
+          onKeyNav={(dir) => selectTabWithFocus(dir === "next" ? "analyzer" : "active")}
           icon={BookOpenCheck}
-          label="Bitácora / Descartados"
+          mobileLabel="Diario"
+          desktopLabel="Bitácora / Descartados"
           badge={historyCount}
         />
-      </nav>
+      </div>
 
       {/* Section 1: Analyzer (Ctrl+V) */}
       {tab === "analyzer" && (
-        <div ref={dropzoneAnchorRef} className="space-y-4">
+        <div
+          id="options-panel-analyzer"
+          role="tabpanel"
+          aria-labelledby="options-tab-analyzer"
+          ref={dropzoneAnchorRef}
+          className="space-y-4"
+        >
           <CaptureDropzone
             key={dropzoneResetKey}
             direction={direction}
@@ -256,35 +283,47 @@ export function OptionsTradingWorkspace({
 
       {/* Section 2: Saved Tickets, Active Trades & Alerts */}
       {tab === "active" && (
-        <ActiveTradesAndAlertsTab
-          trades={ws.trades}
-          alerts={ws.alerts}
-          highlightedTradeId={highlightedTradeId}
-          submitting={ws.submitting}
-          onRefreshAll={ws.refreshAll}
-          onConfirmFill={async (id, body) => {
-            const res = await ws.updateTrade(id, body);
-            if (res) setHighlightedTradeId(res.trade.id);
-            return res;
-          }}
-          onDiscardPlanned={(id, body) => ws.updateTrade(id, body)}
-          onTakePartial={(id, body) => ws.updateTrade(id, body)}
-          onCloseTrade={(id, body) => ws.updateTrade(id, body)}
-          onCreateReminder={(body) => ws.addCustomReminder(body)}
-          onMarkAlert={(id, status) => ws.markAlert(id, status)}
-          onDeleteAlert={(id) => ws.removeAlert(id)}
-        />
+        <div
+          id="options-panel-active"
+          role="tabpanel"
+          aria-labelledby="options-tab-active"
+        >
+          <ActiveTradesAndAlertsTab
+            trades={ws.trades}
+            alerts={ws.alerts}
+            highlightedTradeId={highlightedTradeId}
+            submitting={ws.submitting}
+            onRefreshAll={ws.refreshAll}
+            onConfirmFill={async (id, body) => {
+              const res = await ws.updateTrade(id, body);
+              if (res) setHighlightedTradeId(res.trade.id);
+              return res;
+            }}
+            onDiscardPlanned={(id, body) => ws.updateTrade(id, body)}
+            onTakePartial={(id, body) => ws.updateTrade(id, body)}
+            onCloseTrade={(id, body) => ws.updateTrade(id, body)}
+            onCreateReminder={(body) => ws.addCustomReminder(body)}
+            onMarkAlert={(id, status) => ws.markAlert(id, status)}
+            onDeleteAlert={(id) => ws.removeAlert(id)}
+          />
+        </div>
       )}
 
       {/* Section 3: Journal & Discarded Audit */}
       {tab === "journal" && (
-        <JournalAndDiscardedTab
-          trades={ws.trades}
-          stats={ws.stats}
-          legacyEntries={data.trading_entries ?? []}
-          submitting={ws.submitting}
-          onAuditDiscarded={(id, body) => ws.updateTrade(id, body)}
-        />
+        <div
+          id="options-panel-journal"
+          role="tabpanel"
+          aria-labelledby="options-tab-journal"
+        >
+          <JournalAndDiscardedTab
+            trades={ws.trades}
+            stats={ws.stats}
+            legacyEntries={data.trading_entries ?? []}
+            submitting={ws.submitting}
+            onAuditDiscarded={(id, body) => ws.updateTrade(id, body)}
+          />
+        </div>
       )}
 
       {/* Risk Config Drawer */}
@@ -301,33 +340,61 @@ export function OptionsTradingWorkspace({
 }
 
 function TabButton({
+  id,
+  controls,
   active,
   onClick,
+  onKeyNav,
   icon: Icon,
-  label,
+  mobileLabel,
+  desktopLabel,
+  desktopHint,
   badge,
 }: {
+  id: string;
+  controls: string;
   active: boolean;
   onClick: () => void;
+  onKeyNav: (direction: "prev" | "next") => void;
   icon: typeof ScanEye;
-  label: string;
+  mobileLabel: string;
+  desktopLabel: string;
+  desktopHint?: string;
   badge?: number;
 }) {
   return (
     <button
+      id={id}
       type="button"
+      role="tab"
+      aria-selected={active}
+      aria-controls={controls}
+      tabIndex={active ? 0 : -1}
       onClick={onClick}
-      className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold transition ${
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          onKeyNav("next");
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          onKeyNav("prev");
+        }
+      }}
+      className={`min-h-11 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         active
           ? "bg-primary text-on-primary shadow-xs"
           : "text-muted hover:bg-surface-soft/70 hover:text-ink"
       }`}
     >
-      <Icon size={15} className="shrink-0" />
-      <span className="truncate">{label}</span>
+      <Icon size={15} className="shrink-0" aria-hidden="true" />
+      <span className="truncate sm:hidden">{mobileLabel}</span>
+      <span className="hidden truncate sm:inline">
+        {desktopLabel}
+        {desktopHint && <span className="hidden sm:inline"> {desktopHint}</span>}
+      </span>
       {badge !== undefined && badge > 0 && (
         <span
-          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+          className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold ${
             active ? "bg-on-primary-soft text-on-primary" : "bg-surface-soft text-ink"
           }`}
         >
