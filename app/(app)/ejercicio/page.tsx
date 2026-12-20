@@ -6,11 +6,13 @@ import { EXERCISE_CIRCUIT } from "@/lib/seeds/content";
 import { todayISO, weekStartISO, weekDates } from "@/lib/plan-calendar";
 import { GlassCard, PageHeader, PrimaryButton, TextInput } from "@/components/ui/Glass";
 import { SaveBanner } from "@/components/ui/Archive";
+import { useUndoToast } from "@/components/ui/UndoToast";
 import { usePersist } from "@/lib/use-persist";
 
 export default function EjercicioPage() {
   const { data, addExercise, deleteExercise } = useData();
   const { persist, msg, busy } = usePersist();
+  const { showToast } = useUndoToast();
   const [minutes, setMinutes] = useState("25");
   const [rpe, setRpe] = useState("5");
   const [circuit, setCircuit] = useState(true);
@@ -19,7 +21,10 @@ export default function EjercicioPage() {
 
   const week = weekStartISO();
   const days = weekDates(week);
-  const logs = Array.isArray(data.exercise_logs) ? data.exercise_logs : [];
+  const logs = useMemo(
+    () => (Array.isArray(data.exercise_logs) ? data.exercise_logs : []),
+    [data.exercise_logs]
+  );
   const thisWeek = useMemo(() => logs.filter((e) => days.includes(e.date)), [logs, days]);
   const history = useMemo(
     () => [...logs].sort((a, b) => b.date.localeCompare(a.date)),
@@ -38,7 +43,7 @@ export default function EjercicioPage() {
     <div className="space-y-5">
       <PageHeader
         title="Cuerpo en casa"
-        subtitle="Guarda → se limpia → ves la sesión abajo (Supabase)."
+        subtitle="Registra tu circuito o caminata y sigue tu constancia semanal."
       />
 
       <GlassCard className="space-y-2">
@@ -125,17 +130,30 @@ export default function EjercicioPage() {
           <ul className="space-y-2 max-h-80 overflow-y-auto">
             {history.map((e) => (
               <li key={e.id} className="rounded-xl border border-line bg-sunken px-3 py-2">
-                <div className="flex justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <p className="text-xs text-primary-bright">
                     {e.date} · {e.minutes} min · RPE {e.rpe}
                   </p>
                   <button
                     type="button"
-                    className="text-[10px] text-danger-text underline"
+                    aria-label={`Eliminar sesión del ${e.date}`}
+                    className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-xs font-medium text-danger-text underline hover:bg-danger-soft transition shrink-0"
                     onClick={() => {
-                      if (confirm("¿Borrar?")) {
-                        void persist(() => deleteExercise(e.id), "Sesión borrada.");
-                      }
+                      const deleted = e;
+                      deleteExercise(deleted.id);
+                      showToast({
+                        message: "Sesión eliminada",
+                        onUndo: () => {
+                          addExercise({
+                            date: deleted.date,
+                            minutes: deleted.minutes,
+                            circuit_done: deleted.circuit_done,
+                            walk_only: deleted.walk_only,
+                            rpe: deleted.rpe,
+                            notes: deleted.notes,
+                          });
+                        },
+                      });
                     }}
                   >
                     Borrar

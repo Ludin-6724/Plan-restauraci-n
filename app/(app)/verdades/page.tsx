@@ -5,6 +5,7 @@ import { useData } from "@/lib/data-context";
 import { BLOCK_LABELS, type TruthBlock } from "@/lib/seeds/content";
 import { GlassCard, PageHeader, PrimaryButton, SecondaryButton, TextInput } from "@/components/ui/Glass";
 import { ArchiveItem, ArchiveSection, SaveBanner } from "@/components/ui/Archive";
+import { useUndoToast } from "@/components/ui/UndoToast";
 import { usePersist } from "@/lib/use-persist";
 import { Mic, Square, Sun, Sunset, Moon, Settings2, Play } from "lucide-react";
 
@@ -13,6 +14,7 @@ type Panel = "practicar" | "administrar";
 export default function VerdadesPage() {
   const { data, toggleTruthActive, addCustomTruth, updateTruth, deleteTruth, logTruthSession } = useData();
   const { persist, msg, busy } = usePersist();
+  const { showToast } = useUndoToast();
   const [panel, setPanel] = useState<Panel>("practicar");
   const [mode, setMode] = useState<"list" | "session">("list");
   const [slot, setSlot] = useState<"morning" | "mid" | "night">("morning");
@@ -121,30 +123,47 @@ export default function VerdadesPage() {
         subtitle="Practica las frases activas. Agregar o borrar va en otra pestaña."
       />
 
-      {/* Selector de panel: centrado */}
+      {/* Centered accessible tab selector */}
       <div className="flex justify-center">
-        <div className="inline-flex rounded-2xl border border-line bg-surface-soft/50 p-1 gap-1">
+        <div
+          role="tablist"
+          aria-label="Modo de verdades"
+          className="inline-flex rounded-2xl border border-line bg-surface-soft/50 p-1 gap-1"
+        >
           <button
+            id="verdades-tab-practicar"
             type="button"
+            role="tab"
+            aria-selected={panel === "practicar"}
+            aria-controls="verdades-panel-practicar"
             onClick={() => setPanel("practicar")}
             className={`verdades-tab ${panel === "practicar" ? "verdades-tab--on" : ""}`}
           >
-            <Play size={14} />
+            <Play size={14} aria-hidden="true" />
             Practicar
           </button>
           <button
+            id="verdades-tab-administrar"
             type="button"
+            role="tab"
+            aria-selected={panel === "administrar"}
+            aria-controls="verdades-panel-administrar"
             onClick={() => setPanel("administrar")}
             className={`verdades-tab ${panel === "administrar" ? "verdades-tab--on" : ""}`}
           >
-            <Settings2 size={14} />
+            <Settings2 size={14} aria-hidden="true" />
             Administrar
           </button>
         </div>
       </div>
 
       {panel === "practicar" && (
-        <div className="space-y-5">
+        <div
+          id="verdades-panel-practicar"
+          role="tabpanel"
+          aria-labelledby="verdades-tab-practicar"
+          className="space-y-5"
+        >
           <GlassCard className="space-y-4">
             <div className="text-center space-y-1">
               <h2 className="text-base font-semibold text-ink">Elegir sesión</h2>
@@ -232,7 +251,12 @@ export default function VerdadesPage() {
       )}
 
       {panel === "administrar" && (
-        <div className="space-y-5">
+        <div
+          id="verdades-panel-administrar"
+          role="tabpanel"
+          aria-labelledby="verdades-tab-administrar"
+          className="space-y-5"
+        >
           <GlassCard className="space-y-2 !py-3">
             <p className="text-sm text-ink text-center">
               Aquí <strong>agregas, editas, activas o borras</strong> frases. Lo que esté{" "}
@@ -316,7 +340,7 @@ export default function VerdadesPage() {
                       </div>
                     ) : (
                       <div className="flex items-start gap-3">
-                        <label className="flex items-center gap-2 shrink-0 pt-0.5 cursor-pointer">
+                        <label className="flex min-h-11 items-center gap-2 shrink-0 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={t.is_active}
@@ -327,12 +351,12 @@ export default function VerdadesPage() {
                             {t.is_active ? "On" : "Off"}
                           </span>
                         </label>
-                        <div className="flex-1 min-w-0">
+                        <div className="flex-1 min-w-0 pt-2">
                           <p className="text-sm text-ink leading-snug">{t.text}</p>
-                          <div className="flex gap-4 mt-1.5">
+                          <div className="flex flex-wrap gap-2 mt-1">
                             <button
                               type="button"
-                              className="text-xs text-primary-bright underline"
+                              className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium text-primary-bright underline hover:bg-hover transition"
                               onClick={() => {
                                 setEditId(t.id);
                                 setEditText(t.text);
@@ -342,9 +366,16 @@ export default function VerdadesPage() {
                             </button>
                             <button
                               type="button"
-                              className="text-xs text-danger-text underline"
+                              className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium text-danger-text underline hover:bg-danger-soft transition"
                               onClick={() => {
-                                if (confirm("¿Borrar esta verdad?")) deleteTruth(t.id);
+                                const deleted = t;
+                                deleteTruth(deleted.id);
+                                showToast({
+                                  message: "Verdad eliminada",
+                                  onUndo: () => {
+                                    addCustomTruth(deleted.text, deleted.block);
+                                  },
+                                });
                               }}
                             >
                               Borrar

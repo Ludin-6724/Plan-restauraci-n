@@ -17,8 +17,8 @@ import {
 import type { ItemStatus, MorningRitualEntry } from "@/lib/types";
 import { defaultMorningRitualConfig } from "@/lib/storage";
 import { GlassCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
-import { ArchiveItem, ArchiveSection, SaveBanner } from "@/components/ui/Archive";
-import { usePersist } from "@/lib/use-persist";
+import { ArchiveItem, ArchiveSection } from "@/components/ui/Archive";
+import { useUndoToast } from "@/components/ui/UndoToast";
 import { isAutoRoutineKey } from "@/lib/routine-sync";
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { syncCustomRoutineItemNow, syncRoutineStatusNow } from "@/lib/supabase/cloud";
@@ -77,7 +77,7 @@ function RutinaPageContent() {
     addCustomRoutineItem,
     deleteCustomRoutineItem,
   } = useData();
-  const { persist, msg, busy } = usePersist();
+  const { showToast } = useUndoToast();
   const [activePartnerCount, setActivePartnerCount] = useState(0);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [verifications, setVerifications] = useState<IncomingVerificationSummary>({
@@ -227,6 +227,10 @@ function RutinaPageContent() {
     (key: string) => {
       const custom = customByKey.get(key);
       if (!custom) return;
+      const previousEntry = byKey.get(custom.key);
+      const previousStatus = previousEntry?.status;
+      const previousNotes = previousEntry?.notes ?? "";
+
       deleteCustomRoutineItem(custom.id);
       void syncCustomRoutineItemNow({
         itemKey: custom.key,
@@ -236,8 +240,38 @@ function RutinaPageContent() {
         shareWithPartner: false,
         isActive: false,
       });
+
+      showToast({
+        message: "Hábito eliminado",
+        onUndo: () => {
+          const restored = addCustomRoutineItem({
+            block: custom.block,
+            label: custom.label,
+            description: custom.description,
+            shareWithPartner: custom.shareWithPartner,
+          });
+          if (previousStatus && previousStatus !== "pending") {
+            setRoutineStatus(date, restored.key, previousStatus, previousNotes);
+            void syncRoutineStatusNow(
+              date,
+              restored.key,
+              restored.block,
+              previousStatus,
+              previousNotes
+            );
+          }
+          void syncCustomRoutineItemNow({
+            itemKey: restored.key,
+            block: restored.block,
+            label: restored.label,
+            description: restored.description,
+            shareWithPartner: restored.shareWithPartner,
+            isActive: true,
+          });
+        },
+      });
     },
-    [customByKey, deleteCustomRoutineItem]
+    [addCustomRoutineItem, byKey, customByKey, date, deleteCustomRoutineItem, setRoutineStatus, showToast]
   );
 
   const pillarsDone = MORNING_PILLAR_KEYS.filter((k) => {
@@ -316,12 +350,20 @@ function RutinaPageContent() {
         }
       />
 
-      {/* 4 focused tabs: zero endless vertical scrolling */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl border border-line bg-surface-raised p-1">
+      {/* 4 focused tabs: accessible tablist */}
+      <div
+        role="tablist"
+        aria-label="Secciones de rutina"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl border border-line bg-surface-raised p-1"
+      >
         <button
+          id="rutina-tab-pillars"
           type="button"
+          role="tab"
+          aria-selected={tab === "pillars"}
+          aria-controls="rutina-panel-pillars"
           onClick={() => setTab("pillars")}
-          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
+          className={`flex min-h-11 items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
             tab === "pillars"
               ? "bg-primary/22 text-ink border border-primary/45"
               : "text-muted hover:text-ink"
@@ -333,9 +375,13 @@ function RutinaPageContent() {
         </button>
 
         <button
+          id="rutina-tab-habits"
           type="button"
+          role="tab"
+          aria-selected={tab === "habits"}
+          aria-controls="rutina-panel-habits"
           onClick={() => setTab("habits")}
-          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
+          className={`flex min-h-11 items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
             tab === "habits"
               ? "bg-primary/22 text-ink border border-primary/45"
               : "text-muted hover:text-ink"
@@ -349,9 +395,13 @@ function RutinaPageContent() {
         </button>
 
         <button
+          id="rutina-tab-sanctuary"
           type="button"
+          role="tab"
+          aria-selected={tab === "sanctuary"}
+          aria-controls="rutina-panel-sanctuary"
           onClick={() => setTab("sanctuary")}
-          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
+          className={`flex min-h-11 items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
             tab === "sanctuary"
               ? "bg-primary/22 text-ink border border-primary/45"
               : "text-muted hover:text-ink"
@@ -362,9 +412,13 @@ function RutinaPageContent() {
         </button>
 
         <button
+          id="rutina-tab-shared"
           type="button"
+          role="tab"
+          aria-selected={tab === "shared"}
+          aria-controls="rutina-panel-shared"
           onClick={() => setTab("shared")}
-          className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
+          className={`flex min-h-11 items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition ${
             tab === "shared"
               ? "bg-primary/22 text-ink border border-primary/45"
               : "text-muted hover:text-ink"
@@ -380,27 +434,34 @@ function RutinaPageContent() {
         </button>
       </div>
 
-      {/* TAB 1: 5 PILARES DEL RITUAL MATUTINO */}
+      {/* Tab 1: 5 morning ritual pillars */}
       {tab === "pillars" && (
-        <MorningRitualPanel
-          date={date}
-          entry={todayMorningEntry}
-          config={morningConfig}
-          allRoutines={data.routines}
-          allRituals={data.morning_rituals ?? []}
-          routineStatusByKey={byKey}
-          verifications={verifications}
-          initialPillar={initialPillar}
-          onSaveEntry={handleSaveMorningEntry}
-          onUpdateConfig={updateMorningRitualConfig}
-          onSetPillarStatus={handleSetPillarStatus}
-          onOpenAccompaniment={() => setTab("shared")}
-        />
+        <div id="rutina-panel-pillars" role="tabpanel" aria-labelledby="rutina-tab-pillars">
+          <MorningRitualPanel
+            date={date}
+            entry={todayMorningEntry}
+            config={morningConfig}
+            allRoutines={data.routines}
+            allRituals={data.morning_rituals ?? []}
+            routineStatusByKey={byKey}
+            verifications={verifications}
+            initialPillar={initialPillar}
+            onSaveEntry={handleSaveMorningEntry}
+            onUpdateConfig={updateMorningRitualConfig}
+            onSetPillarStatus={handleSetPillarStatus}
+            onOpenAccompaniment={() => setTab("shared")}
+          />
+        </div>
       )}
 
-      {/* TAB 2: HÁBITOS DEL DÍA (ANCLAS DE BOSQUE + HÁBITOS PROPIOS) + ARCHIVO */}
+      {/* Tab 2: optional & custom habits + archive */}
       {tab === "habits" && (
-        <div className="space-y-4">
+        <div
+          id="rutina-panel-habits"
+          role="tabpanel"
+          aria-labelledby="rutina-tab-habits"
+          className="space-y-4"
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
             <p className="text-xs text-muted">
               <strong>Hábitos opcionales / complementarios:</strong> tu compromiso central son los 5 Pilares. Estos son opcionales (Palabra, verdades, lecturas, diario y cuerpo también se marcan solos).
@@ -481,7 +542,7 @@ function RutinaPageContent() {
                                 )
                               }
                               title="Marcar avance parcial"
-                              className={`px-2 py-1.5 rounded-lg text-[11px] border transition ${
+                              className={`inline-flex min-h-11 items-center justify-center px-3 py-1.5 rounded-lg text-xs border transition ${
                                 isPartial
                                   ? "border-warning bg-warning/18 text-ink"
                                   : "border-line text-subtle hover:text-ink"
@@ -496,7 +557,7 @@ function RutinaPageContent() {
                             onClick={() =>
                               setItemStatusNow(item.key, isDone ? "pending" : "done")
                             }
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 ${
+                            className={`inline-flex min-h-11 items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 ${
                               isDone
                                 ? "border-primary-bright bg-primary/24 text-ink"
                                 : "border-primary/45 bg-primary/12 text-ink hover:bg-primary/22"
@@ -511,9 +572,10 @@ function RutinaPageContent() {
                               type="button"
                               onClick={() => handleDeleteHabit(item.key)}
                               title="Quitar hábito personalizado"
-                              className="p-1.5 rounded-lg border border-line text-subtle hover:text-danger-text transition"
+                              aria-label={`Eliminar hábito ${item.label}`}
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line text-subtle hover:text-danger-text hover:bg-danger-soft transition"
                             >
-                              <Trash2 size={13} />
+                              <Trash2 size={15} aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -525,15 +587,9 @@ function RutinaPageContent() {
             );
           })}
 
-          <PrimaryButton
-            disabled={busy}
-            onClick={() =>
-              void persist(() => undefined, "Rutina de hoy confirmada y archivada en la nube.")
-            }
-          >
-            {busy ? "Guardando…" : "Confirmar y archivar rutina de hoy"}
-          </PrimaryButton>
-          <SaveBanner msg={msg} busy={busy} />
+          <p className="text-xs text-subtle px-0.5">
+            Guardado automático: cada cambio se registra al instante en tu historial del día.
+          </p>
 
           <ArchiveSection title="Archivo de rutinas (por día)" count={dayArchive.length}>
             {dayArchive.map((d) => (
@@ -549,22 +605,26 @@ function RutinaPageContent() {
         </div>
       )}
 
-      {/* TAB 3: ENTORNO, CARTA DEL YO FUTURO Y COMPROMISO DE 30 DÍAS */}
+      {/* Tab 3: environment & commitment */}
       {tab === "sanctuary" && (
-        <MorningSanctuaryCard
-          date={date}
-          entry={todayMorningEntry}
-          config={morningConfig}
-          defaultOpen
-          onSaveEntry={handleSaveMorningEntry}
-          onUpdateConfig={updateMorningRitualConfig}
-          onOpenAccompaniment={() => setTab("shared")}
-        />
+        <div id="rutina-panel-sanctuary" role="tabpanel" aria-labelledby="rutina-tab-sanctuary">
+          <MorningSanctuaryCard
+            date={date}
+            entry={todayMorningEntry}
+            config={morningConfig}
+            defaultOpen
+            onSaveEntry={handleSaveMorningEntry}
+            onUpdateConfig={updateMorningRitualConfig}
+            onOpenAccompaniment={() => setTab("shared")}
+          />
+        </div>
       )}
 
-      {/* TAB 4: ACOMPAÑAMIENTO / ACCOUNTABILITY PARTNER */}
+      {/* Tab 4: accompaniment partner */}
       {tab === "shared" && (
-        <OwnerAccompanimentView onActiveCountChange={setActivePartnerCount} />
+        <div id="rutina-panel-shared" role="tabpanel" aria-labelledby="rutina-tab-shared">
+          <OwnerAccompanimentView onActiveCountChange={setActivePartnerCount} />
+        </div>
       )}
 
       <AddHabitModal

@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
-import { GlassCard, PageHeader, PrimaryButton, SecondaryButton, TextArea } from "@/components/ui/Glass";
+import { GlassCard, PageHeader, PrimaryButton, TextArea } from "@/components/ui/Glass";
 import { SaveBanner } from "@/components/ui/Archive";
 import { usePersist } from "@/lib/use-persist";
 
@@ -11,85 +11,123 @@ export default function DiarioPage() {
   const { data, saveJournal } = useData();
   const { persist, msg, busy } = usePersist();
   const date = todayISO();
-  const existing = data.journal_entries.find((j) => j.date === date);
+  const existing = useMemo(
+    () => data.journal_entries.find((j) => j.date === date),
+    [data.journal_entries, date]
+  );
 
-  const [gracias, setGracias] = useState("");
-  const [verdad, setVerdad] = useState("");
-  const [manana, setManana] = useState("");
-  const [weekly, setWeekly] = useState("");
+  const [gracias, setGracias] = useState(() => existing?.gracias ?? "");
+  const [verdad, setVerdad] = useState(() => existing?.verdad ?? "");
+  const [manana, setManana] = useState(() => existing?.manana_hare ?? "");
+  const [weekly, setWeekly] = useState(() => existing?.weekly_notes ?? "");
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+
+  const syncedSnapshotRef = useRef<string | null>(
+    existing
+      ? `${existing.id}:${existing.gracias}:${existing.verdad}:${existing.manana_hare}:${existing.weekly_notes}`
+      : null
+  );
+
+  // Sync today's entry into the form when cloud/local hydration arrives without clobbering user edits
+  useEffect(() => {
+    if (!existing || hasUnsavedEdits) return;
+    const nextSnapshot = `${existing.id}:${existing.gracias}:${existing.verdad}:${existing.manana_hare}:${existing.weekly_notes}`;
+    if (syncedSnapshotRef.current === nextSnapshot) return;
+    syncedSnapshotRef.current = nextSnapshot;
+    setGracias(existing.gracias ?? "");
+    setVerdad(existing.verdad ?? "");
+    setManana(existing.manana_hare ?? "");
+    setWeekly(existing.weekly_notes ?? "");
+  }, [existing, hasUnsavedEdits]);
 
   const history = useMemo(
     () => [...(data.journal_entries ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
     [data.journal_entries]
   );
 
-  const clearForm = () => {
-    setGracias("");
-    setVerdad("");
-    setManana("");
-    setWeekly("");
-  };
-
-  const loadToday = () => {
-    const e = data.journal_entries.find((j) => j.date === date);
-    if (!e) return;
-    setGracias(e.gracias ?? "");
-    setVerdad(e.verdad ?? "");
-    setManana(e.manana_hare ?? "");
-    setWeekly(e.weekly_notes ?? "");
+  const handleSave = () => {
+    void persist(
+      () => {
+        saveJournal({
+          date,
+          gracias: gracias.trim(),
+          verdad: verdad.trim(),
+          manana_hare: manana.trim(),
+          weekly_notes: weekly.trim(),
+        });
+      },
+      existing ? "Entrada de hoy actualizada." : "Entrada de hoy guardada.",
+      {
+        clear: () => {
+          setHasUnsavedEdits(false);
+        },
+      }
+    );
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Diario de 3 líneas"
-        subtitle="Guarda → se limpia el cuadro → lo ves abajo en el archivo (Supabase)."
+        subtitle="Tres notas breves para cerrar el día con gratitud, verdad y enfoque."
       />
 
       <GlassCard className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-ink">Entrada de hoy ({date})</h2>
+          {existing && (
+            <span className="tag tag--ok !normal-case !tracking-normal">
+              {hasUnsavedEdits ? "Cambios sin guardar" : "Guardada hoy"}
+            </span>
+          )}
+        </div>
+
         <TextArea
           label="1. Gracias a Dios por…"
           value={gracias}
-          onChange={setGracias}
+          onChange={(v) => {
+            setGracias(v);
+            setHasUnsavedEdits(true);
+          }}
           rows={2}
           placeholder="Una cosa real"
         />
         <TextArea
           label="2. Hoy mi mente creyó… / elegí la verdad de…"
           value={verdad}
-          onChange={setVerdad}
+          onChange={(v) => {
+            setVerdad(v);
+            setHasUnsavedEdits(true);
+          }}
           rows={2}
         />
         <TextArea
           label="3. Mañana haré solo…"
           value={manana}
-          onChange={setManana}
+          onChange={(v) => {
+            setManana(v);
+            setHasUnsavedEdits(true);
+          }}
           rows={2}
           placeholder="Una cosa pequeña"
         />
-        <TextArea label="Opcional semanal" value={weekly} onChange={setWeekly} rows={2} />
-        <div className="flex flex-wrap gap-2">
-          <PrimaryButton
-            disabled={busy}
-            onClick={() =>
-              void persist(
-                () => {
-                  saveJournal({
-                    date,
-                    gracias: gracias.trim(),
-                    verdad: verdad.trim(),
-                    manana_hare: manana.trim(),
-                    weekly_notes: weekly.trim(),
-                  });
-                },
-                "Diario guardado. Formulario limpio.",
-                { clear: clearForm }
-              )
-            }
-          >
-            {busy ? "Guardando…" : "Guardar y limpiar"}
+        <TextArea
+          label="Opcional semanal"
+          value={weekly}
+          onChange={(v) => {
+            setWeekly(v);
+            setHasUnsavedEdits(true);
+          }}
+          rows={2}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <PrimaryButton disabled={busy} onClick={handleSave}>
+            {busy
+              ? "Guardando…"
+              : existing
+                ? "Guardar cambios de hoy"
+                : "Guardar entrada de hoy"}
           </PrimaryButton>
-          {existing && <SecondaryButton onClick={loadToday}>Cargar lo de hoy</SecondaryButton>}
         </div>
         <SaveBanner msg={msg} busy={busy} />
       </GlassCard>
