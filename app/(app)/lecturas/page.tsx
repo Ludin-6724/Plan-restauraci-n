@@ -3,12 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
-import { GlassCard, PageHeader, PrimaryButton, SecondaryButton, TextArea, TextInput } from "@/components/ui/Glass";
+import {
+  GlassCard,
+  PageHeader,
+  PrimaryButton,
+  SecondaryButton,
+  TextArea,
+  TextInput,
+} from "@/components/ui/Glass";
 import { SaveBanner } from "@/components/ui/Archive";
+import { useUndoToast } from "@/components/ui/UndoToast";
 import { usePersist } from "@/lib/use-persist";
+import type { AppData, Book, BookNote, ReadingLog } from "@/lib/types";
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
-import { BookOpen, Plus, Trash2, Pencil, StickyNote } from "lucide-react";
+import { BookOpen, Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
 
 export default function LecturasPage() {
   const {
@@ -20,8 +29,10 @@ export default function LecturasPage() {
     deleteBookNote,
     addReadingLog,
     deleteReadingLog,
+    importJson,
   } = useData();
   const { persist, msg, busy } = usePersist();
+  const { showToast } = useUndoToast();
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -33,18 +44,27 @@ export default function LecturasPage() {
   const [progress, setProgress] = useState("");
   const [avanceNote, setAvanceNote] = useState("");
   const notesListRef = useRef<HTMLDivElement>(null);
+  const latestDataRef = useRef<AppData>(data);
+
+  useEffect(() => {
+    latestDataRef.current = data;
+  }, [data]);
 
   const books = useMemo(
     () => [...(data.books || [])].sort((a, b) => a.sort_order - b.sort_order),
     [data.books]
   );
 
-  // Auto-seleccionar primer libro
-  useEffect(() => {
-    if (!selectedId && books[0]) setSelectedId(books[0].id);
+  // Derive active book without synchronous setState in an effect
+  const selected = useMemo(() => {
+    if (!books.length) return null;
+    if (selectedId) {
+      const match = books.find((b) => b.id === selectedId);
+      if (match) return match;
+    }
+    return books[0];
   }, [books, selectedId]);
 
-  const selected = books.find((b) => b.id === selectedId) ?? null;
   const activeId = selected?.id ?? null;
 
   const allBookNotes = useMemo(
@@ -68,6 +88,79 @@ export default function LecturasPage() {
   const bookTitle = (bookId: string) =>
     books.find((b) => b.id === bookId)?.title || "Libro";
 
+  const handleDeleteBook = (bookToDelete: Book) => {
+    const relatedNotes = (data.book_notes || []).filter((n) => n.book_id === bookToDelete.id);
+    const relatedLogs = (data.reading_logs || []).filter((l) => l.book_id === bookToDelete.id);
+
+    void persist(() => {
+      deleteBook(bookToDelete.id);
+      setSelectedId(null);
+      setEditMeta(false);
+    }, "Libro eliminado.");
+
+    showToast({
+      message: `Libro «${bookToDelete.title}» eliminado.`,
+      onUndo: () => {
+        const current = latestDataRef.current;
+        const restored: AppData = {
+          ...current,
+          books: [
+            ...(current.books || []).filter((b) => b.id !== bookToDelete.id),
+            bookToDelete,
+          ],
+          book_notes: [
+            ...relatedNotes,
+            ...(current.book_notes || []).filter((n) => n.book_id !== bookToDelete.id),
+          ],
+          reading_logs: [
+            ...relatedLogs,
+            ...(current.reading_logs || []).filter((l) => l.book_id !== bookToDelete.id),
+          ],
+        };
+        importJson(JSON.stringify(restored));
+        setSelectedId(bookToDelete.id);
+      },
+    });
+  };
+
+  const handleDeleteBookNote = (noteToDelete: BookNote) => {
+    void persist(() => deleteBookNote(noteToDelete.id), "Nota eliminada.");
+
+    showToast({
+      message: "Nota eliminada.",
+      onUndo: () => {
+        const current = latestDataRef.current;
+        const restored: AppData = {
+          ...current,
+          book_notes: [
+            noteToDelete,
+            ...(current.book_notes || []).filter((n) => n.id !== noteToDelete.id),
+          ],
+        };
+        importJson(JSON.stringify(restored));
+      },
+    });
+  };
+
+  const handleDeleteReadingLog = (logToDelete: ReadingLog) => {
+    deleteReadingLog(logToDelete.id);
+
+    showToast({
+      message: "Avance eliminado.",
+      onUndo: () => {
+        const current = latestDataRef.current;
+        const restored: AppData = {
+          ...current,
+          reading_logs: [
+            logToDelete,
+            ...(current.reading_logs || []).filter((l) => l.id !== logToDelete.id),
+          ],
+        };
+        importJson(JSON.stringify(restored));
+      },
+    });
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -75,10 +168,10 @@ export default function LecturasPage() {
         subtitle="Escribe una nota, guárdala y la ves al instante aquí y en Archivo → Mente."
       />
 
-      {/* ——— Nuevo libro ——— */}
+      {/* New book form */}
       <GlassCard className="space-y-3">
         <div className="flex items-center gap-2 text-ink">
-          <Plus size={18} className="text-primary-bright" />
+          <Plus size={18} className="text-primary-bright" aria-hidden="true" />
           <h2 className="text-sm font-semibold">Nuevo libro</h2>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
@@ -101,7 +194,7 @@ export default function LecturasPage() {
         </PrimaryButton>
       </GlassCard>
 
-      {/* ——— Selector ——— */}
+      {/* Book selector */}
       {books.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
           {books.map((b) => {
@@ -116,15 +209,20 @@ export default function LecturasPage() {
                   setEditMeta(false);
                   setNoteDraft("");
                 }}
-                className={`shrink-0 max-w-[210px] text-left px-3 py-2 rounded-xl border transition ${
+                aria-pressed={active}
+                className={`shrink-0 max-w-[210px] min-h-11 text-left px-3 py-2 rounded-xl border transition ${
                   active
                     ? "choice-chip--active border-primary bg-primary text-on-primary"
                     : "bg-surface-soft border-line text-muted hover:border-line-strong"
                 }`}
               >
                 <p className="text-sm font-medium truncate flex items-center gap-1.5">
-                  <BookOpen size={14} className={active ? "text-on-primary" : "text-subtle"} />
-                  {b.title}
+                  <BookOpen
+                    size={14}
+                    aria-hidden="true"
+                    className={active ? "text-on-primary shrink-0" : "text-subtle shrink-0"}
+                  />
+                  <span className="truncate">{b.title}</span>
                 </p>
                 <p className={`text-[10px] mt-0.5 ${active ? "text-on-primary opacity-85" : "text-subtle"}`}>
                   {n} nota{n === 1 ? "" : "s"}
@@ -136,7 +234,7 @@ export default function LecturasPage() {
         </div>
       )}
 
-      {/* ——— Libro activo: escribir + ver notas ——— */}
+      {/* Active book: compose and view notes */}
       {selected && (
         <GlassCard className="space-y-4">
           {editMeta ? (
@@ -160,44 +258,41 @@ export default function LecturasPage() {
             </div>
           ) : (
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-xl font-semibold text-ink">{selected.title}</h2>
                 {selected.author && <p className="text-sm text-muted">{selected.author}</p>}
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 shrink-0">
                 <button
                   type="button"
-                  className="p-2 rounded-lg border border-line text-muted"
+                  title="Editar libro"
+                  aria-label={`Editar libro ${selected.title}`}
+                  className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border border-line text-muted hover:bg-hover hover:text-ink transition"
                   onClick={() => {
                     setEditMeta(true);
                     setEditTitle(selected.title);
                     setEditAuthor(selected.author);
                   }}
                 >
-                  <Pencil size={16} />
+                  <Pencil size={16} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
-                  className="p-2 rounded-lg border border-danger-line text-danger-text"
-                  onClick={() => {
-                    if (confirm(`¿Borrar «${selected.title}» y sus notas?`)) {
-                      void persist(() => {
-                        deleteBook(selected.id);
-                        setSelectedId(null);
-                      }, "Libro eliminado.");
-                    }
-                  }}
+                  title="Eliminar libro"
+                  aria-label={`Eliminar libro ${selected.title}`}
+                  className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border border-danger-line text-danger-text hover:bg-danger-soft transition"
+                  onClick={() => handleDeleteBook(selected)}
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
             </div>
           )}
 
-          {/* Escribir nota */}
+          {/* Compose note */}
           <div className="rounded-xl border border-primary/30 bg-surface-soft p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <StickyNote size={16} className="text-primary-bright" />
+              <StickyNote size={16} className="text-primary-bright" aria-hidden="true" />
               <h3 className="text-sm font-semibold text-ink">Escribir nota</h3>
             </div>
             <TextArea
@@ -236,7 +331,7 @@ export default function LecturasPage() {
             <SaveBanner msg={msg} busy={busy} />
           </div>
 
-          {/* VER NOTAS DE ESTE LIBRO — siempre visible */}
+          {/* Notes for active book */}
           <div ref={notesListRef} className="space-y-3">
             <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
               <h3 className="text-base font-semibold text-ink">
@@ -262,12 +357,9 @@ export default function LecturasPage() {
                       <p className="text-xs text-primary-bright">{formatNoteDate(n.created_at)}</p>
                       <button
                         type="button"
-                        className="text-xs text-danger-text underline"
-                        onClick={() => {
-                          if (confirm("¿Borrar esta nota?")) {
-                            void persist(() => deleteBookNote(n.id), "Nota borrada.");
-                          }
-                        }}
+                        aria-label="Borrar nota"
+                        className="inline-flex items-center justify-center min-h-11 px-3 -mr-2 rounded-lg text-xs font-medium text-danger-text hover:bg-danger-soft transition"
+                        onClick={() => handleDeleteBookNote(n)}
                       >
                         Borrar
                       </button>
@@ -283,7 +375,7 @@ export default function LecturasPage() {
         </GlassCard>
       )}
 
-      {/* ——— TODAS LAS NOTAS (todos los libros) — siempre en Lecturas ——— */}
+      {/* All reading notes across books */}
       <GlassCard className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">Todas las notas de lectura</h2>
@@ -314,7 +406,7 @@ export default function LecturasPage() {
                   </div>
                   <button
                     type="button"
-                    className="text-[10px] text-subtle underline hover:text-primary-bright"
+                    className="inline-flex items-center justify-center min-h-11 px-2.5 -mr-2 rounded-lg text-xs text-subtle underline hover:text-primary-bright transition"
                     onClick={() => setSelectedId(n.book_id)}
                   >
                     Ver libro
@@ -329,7 +421,7 @@ export default function LecturasPage() {
         )}
       </GlassCard>
 
-      {/* Avance opcional */}
+      {/* Optional reading progress */}
       {selected && (
         <GlassCard className="space-y-3">
           <h2 className="text-sm font-semibold text-ink">Avance de páginas (opcional)</h2>
@@ -368,15 +460,19 @@ export default function LecturasPage() {
           {avanceLogs.length > 0 && (
             <ul className="text-sm space-y-2 border-t border-line pt-3">
               {avanceLogs.map((l) => (
-                <li key={l.id} className="text-muted">
-                  <span className="text-subtle text-xs">{l.date}</span> · {l.progress_label || "Avance"}
-                  {l.notes ? ` — ${l.notes}` : ""}
+                <li key={l.id} className="flex items-center justify-between gap-2 text-muted">
+                  <span className="min-w-0">
+                    <span className="text-subtle text-xs">{l.date}</span> ·{" "}
+                    {l.progress_label || "Avance"}
+                    {l.notes ? ` — ${l.notes}` : ""}
+                  </span>
                   <button
                     type="button"
-                    className="ml-2 text-[10px] text-danger-text underline"
-                    onClick={() => deleteReadingLog(l.id)}
+                    aria-label="Borrar avance"
+                    className="inline-flex items-center justify-center min-h-11 px-3 -mr-2 shrink-0 rounded-lg text-xs font-medium text-danger-text hover:bg-danger-soft transition"
+                    onClick={() => handleDeleteReadingLog(l)}
                   >
-                    borrar
+                    Borrar
                   </button>
                 </li>
               ))}

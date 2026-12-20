@@ -13,10 +13,51 @@ import {
   Quote,
 } from "lucide-react";
 
-/** Editor de notas con formato ligero (markdown simple) + vista previa. */
+/** Lightweight markdown notes editor with live preview. */
+
+type ToolAction =
+  | { kind: "prefix"; prefix: string }
+  | { kind: "wrap"; mark: string; hint: string }
+  | { kind: "block"; block: string };
+
+type ToolbarItem = {
+  id: string;
+  title: string;
+  icon: "h2" | "h3" | "bold" | "italic" | "list" | "quote" | "hr";
+  action: ToolAction;
+};
+
+const TOOLBAR_ITEMS: ToolbarItem[] = [
+  { id: "h2", title: "Subtítulo", icon: "h2", action: { kind: "prefix", prefix: "## " } },
+  { id: "h3", title: "Encabezado menor", icon: "h3", action: { kind: "prefix", prefix: "### " } },
+  { id: "bold", title: "Negrita", icon: "bold", action: { kind: "wrap", mark: "**", hint: "negrita" } },
+  { id: "italic", title: "Cursiva", icon: "italic", action: { kind: "wrap", mark: "*", hint: "cursiva" } },
+  { id: "list", title: "Viñetas", icon: "list", action: { kind: "prefix", prefix: "- " } },
+  { id: "quote", title: "Cita", icon: "quote", action: { kind: "prefix", prefix: "> " } },
+  { id: "hr", title: "Separador", icon: "hr", action: { kind: "block", block: "\n---\n" } },
+];
+
+function renderToolIcon(icon: ToolbarItem["icon"]): ReactNode {
+  switch (icon) {
+    case "h2":
+      return <Heading2 size={16} aria-hidden="true" />;
+    case "h3":
+      return <Heading3 size={16} aria-hidden="true" />;
+    case "bold":
+      return <Bold size={16} aria-hidden="true" />;
+    case "italic":
+      return <Italic size={16} aria-hidden="true" />;
+    case "list":
+      return <List size={16} aria-hidden="true" />;
+    case "quote":
+      return <Quote size={16} aria-hidden="true" />;
+    case "hr":
+      return <Minus size={16} aria-hidden="true" />;
+  }
+}
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  // Negrita **...** y cursiva *...*
+  // Bold **...** and italic *...*
   const parts: ReactNode[] = [];
   const re = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
   let last = 0;
@@ -125,12 +166,29 @@ export function NotesEditor({
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const [preview, setPreview] = useState(false);
 
-  /** Inserta sintaxis en la posición del cursor y devuelve el foco al textarea. */
-  const apply = (fn: (sel: { start: number; end: number; text: string }) => { next: string; caret: number }) => {
+  /** Applies markdown formatting at the current cursor position and restores focus. */
+  const handleToolClick = (action: ToolAction) => {
     const ta = taRef.current;
     if (!ta) return;
     const { selectionStart: start, selectionEnd: end } = ta;
-    const { next, caret } = fn({ start, end, text: value });
+    let next = value;
+    let caret = start;
+
+    if (action.kind === "prefix") {
+      const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+      next = value.slice(0, lineStart) + action.prefix + value.slice(lineStart);
+      caret = start + action.prefix.length;
+    } else if (action.kind === "wrap") {
+      const selected = value.slice(start, end) || action.hint;
+      next = value.slice(0, start) + action.mark + selected + action.mark + value.slice(end);
+      caret = start + action.mark.length + selected.length + action.mark.length;
+    } else {
+      const needsNl = start > 0 && value[start - 1] !== "\n";
+      const inserted = (needsNl ? "\n" : "") + action.block;
+      next = value.slice(0, start) + inserted + value.slice(start);
+      caret = start + inserted.length;
+    }
+
     onChange(next);
     requestAnimationFrame(() => {
       ta.focus();
@@ -138,65 +196,37 @@ export function NotesEditor({
     });
   };
 
-  const prefixLine = (prefix: string) =>
-    apply(({ start, text }) => {
-      const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-      const next = text.slice(0, lineStart) + prefix + text.slice(lineStart);
-      return { next, caret: start + prefix.length };
-    });
-
-  const wrap = (mark: string, hint: string) =>
-    apply(({ start, end, text }) => {
-      const selected = text.slice(start, end) || hint;
-      const next = text.slice(0, start) + mark + selected + mark + text.slice(end);
-      return { next, caret: start + mark.length + selected.length + mark.length };
-    });
-
-  const insertBlock = (block: string) =>
-    apply(({ start, text }) => {
-      const needsNl = start > 0 && text[start - 1] !== "\n";
-      const ins = (needsNl ? "\n" : "") + block;
-      const next = text.slice(0, start) + ins + text.slice(start);
-      return { next, caret: start + ins.length };
-    });
-
-  const tools: { title: string; icon: ReactNode; action: () => void }[] = [
-    { title: "Subtítulo", icon: <Heading2 size={15} />, action: () => prefixLine("## ") },
-    { title: "Encabezado menor", icon: <Heading3 size={15} />, action: () => prefixLine("### ") },
-    { title: "Negrita", icon: <Bold size={15} />, action: () => wrap("**", "negrita") },
-    { title: "Cursiva", icon: <Italic size={15} />, action: () => wrap("*", "cursiva") },
-    { title: "Viñetas", icon: <List size={15} />, action: () => prefixLine("- ") },
-    { title: "Cita", icon: <Quote size={15} />, action: () => prefixLine("> ") },
-    { title: "Separador", icon: <Minus size={15} />, action: () => insertBlock("\n---\n") },
-  ];
-
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {tools.map((t) => (
+        {TOOLBAR_ITEMS.map((item) => (
           <button
-            key={t.title}
+            key={item.id}
             type="button"
-            title={t.title}
-            aria-label={t.title}
-            onClick={t.action}
+            title={item.title}
+            aria-label={item.title}
+            onClick={() => handleToolClick(item.action)}
             disabled={preview}
-            className="seg-btn p-2 rounded-lg border border-line bg-surface-soft text-ink hover:bg-hover transition disabled:opacity-40"
+            className="seg-btn inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border border-line bg-surface-soft text-ink hover:bg-hover transition disabled:opacity-40"
           >
-            {t.icon}
+            {renderToolIcon(item.icon)}
           </button>
         ))}
         <button
           type="button"
           onClick={() => setPreview((v) => !v)}
-          className={`seg-btn ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition ${
+          className={`seg-btn ml-auto inline-flex items-center justify-center gap-1.5 min-h-11 px-3.5 rounded-lg border text-xs font-medium transition ${
             preview
               ? "border-primary bg-primary text-on-primary"
               : "border-line bg-surface-soft text-ink hover:bg-hover"
           }`}
           aria-pressed={preview}
         >
-          {preview ? <Pencil size={13} /> : <Eye size={13} />}
+          {preview ? (
+            <Pencil size={14} aria-hidden="true" />
+          ) : (
+            <Eye size={14} aria-hidden="true" />
+          )}
           {preview ? "Editar" : "Vista previa"}
         </button>
       </div>
