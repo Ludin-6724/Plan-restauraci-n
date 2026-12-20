@@ -1628,6 +1628,83 @@ a {
   background: var(--hl-pink);
 }
 
+/* Live notes editor (Tiptap) and read-only notes rendering share the same prose rhythm. */
+.notes-prose {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.notes-prose.ProseMirror {
+  white-space: pre-wrap;
+  cursor: text;
+}
+.notes-prose.ProseMirror:focus-visible {
+  border-color: var(--primary-bright);
+  box-shadow: 0 0 0 3px var(--acc-12);
+}
+.notes-prose > * + * {
+  margin-top: 0.45rem;
+}
+.notes-prose h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin-top: 1rem;
+  line-height: 1.35;
+}
+.notes-prose h3 {
+  font-size: 1rem;
+  font-weight: 650;
+  margin-top: 0.8rem;
+  line-height: 1.4;
+}
+.notes-prose h2:first-child,
+.notes-prose h3:first-child {
+  margin-top: 0;
+}
+.notes-prose strong {
+  font-weight: 650;
+}
+.notes-prose ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.notes-prose ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+}
+.notes-prose li + li {
+  margin-top: 0.2rem;
+}
+.notes-prose li p {
+  margin: 0;
+}
+.notes-prose blockquote {
+  border-left: 3px solid var(--primary-bright);
+  padding-left: 0.8rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+.notes-prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0.9rem 0;
+}
+.notes-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--text-subtle);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.notes-prose kbd,
+.text-subtle kbd {
+  font-family: inherit;
+  padding: 0 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+}
+
 /* ═══════════════════════════════════════════════════════════
    FLAT STYLE (Papel / Grafito): Notion / Antigravity feel.
    Solid surfaces, hairline borders, no glass, no forest.

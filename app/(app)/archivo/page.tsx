@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useData } from "@/lib/data-context";
-import { PASSAGES } from "@/lib/seeds/content";
 import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
 import { ArchiveItem, ArchiveSection, SaveBanner } from "@/components/ui/Archive";
 import { usePersist } from "@/lib/use-persist";
+import { StudyArchiveSection } from "@/features/palabra/components/StudyArchiveSection";
+import { scriptureLogTitle } from "@/features/palabra/utils/scripture-log-title";
 import { format, parseISO, addDays } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -181,11 +182,12 @@ export default function ArchivoPage() {
                 <ArchiveItem
                   key={h.id}
                   date={h.date}
-                  title={PASSAGES.find((p) => p.key === h.passage_key)?.title || h.passage_key}
+                  title={scriptureLogTitle(h.passage_key)}
                   body={h.highlight_phrase || "—"}
                 />
               ))}
           </ArchiveSection>
+          <StudyArchiveSection />
           <ArchiveSection title="Sesiones de verdades" count={counts.verdades}>
             {[...(data.truth_sessions ?? [])]
               .sort((a, b) => b.date.localeCompare(a.date))
