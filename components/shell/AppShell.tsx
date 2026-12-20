@@ -23,21 +23,46 @@ function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { data, ready, user, cloudStatus } = useData();
+  const { data, ready, user, cloudStatus, forceSync } = useData();
   const supabaseConfigured = isSupabaseConfigured();
   const [authError, setAuthError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const pathname = usePathname();
-  // Estudio bíblico y trading usan ancho amplio; calendario usa toda la pantalla disponible
+  // Bible study and trading use wide layout; calendar uses full viewport width
   const fullWidth = pathname?.startsWith("/calendario") ?? false;
   const wide = (pathname?.startsWith("/palabra") || pathname?.startsWith("/trading")) ?? false;
 
+  const handleRetrySync = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await forceSync();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-muted relative z-10">
+      <div
+        className="min-h-screen flex items-center justify-center px-4 relative z-10"
+        role="status"
+        aria-live="polite"
+        aria-label="Cargando tu espacio"
+      >
         <Suspense fallback={null}>
           <AuthErrorFromUrl onError={setAuthError} />
         </Suspense>
-        Cargando el bosque…
+        <div className="w-full max-w-md space-y-4">
+          <div className="h-7 w-40 rounded-lg bg-surface-soft animate-pulse" />
+          <div className="rounded-2xl border border-line bg-surface-1 p-5 space-y-3">
+            <div className="h-4 w-2/3 rounded bg-surface-soft animate-pulse" />
+            <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
+            <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
+            <div className="h-10 w-5/6 rounded-xl bg-surface-soft animate-pulse" />
+          </div>
+          <p className="text-center text-xs text-subtle">Preparando tu día…</p>
+        </div>
       </div>
     );
   }
@@ -72,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }`}
         >
           <header className="app-topbar relative z-[45] flex items-center justify-between gap-2 mb-3">
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-subtle min-w-0 truncate">
+            <div className="inline-flex items-center gap-1.5 text-xs text-subtle min-w-0">
               <span
                 aria-hidden="true"
                 className={`h-1.5 w-1.5 rounded-full shrink-0 ${
@@ -86,12 +111,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               />
               <span className="truncate">
-                {cloudStatus === "syncing" && "Sincronizando…"}
-                {cloudStatus === "saved" && "En la nube"}
-                {cloudStatus === "error" && "Error de nube"}
-                {cloudStatus === "offline" && "Local"}
+                {cloudStatus === "syncing" && "Guardando…"}
+                {cloudStatus === "saved" && "Guardado"}
+                {cloudStatus === "error" && "No se pudo guardar"}
+                {cloudStatus === "offline" && "Sin conexión · guardado local"}
               </span>
-            </span>
+              {cloudStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={handleRetrySync}
+                  disabled={retrying}
+                  className="ml-1 shrink-0 rounded-md border border-danger-line bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger-text hover:brightness-105 disabled:opacity-50"
+                >
+                  {retrying ? "Reintentando…" : "Reintentar"}
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <ForestAudio />
               <NotificationBell scope="app" />
