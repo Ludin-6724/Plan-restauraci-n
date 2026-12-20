@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, RotateCcw } from "lucide-react";
+import { Mic, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import { AgentModalHost } from "./agent-modal-host";
@@ -15,8 +15,10 @@ import { HummingbirdMascot } from "./hummingbird-mascot";
 const POSITION_STORAGE_KEY = "bosque:ai-mascot-pos:v1";
 const MASCOT_SIZE = 60;
 const EDGE_MARGIN = 14;
+const DESKTOP_BREAKPOINT_PX = 1024;
+const DESKTOP_SIDEBAR_WIDTH_PX = 224;
 const DESKTOP_BOTTOM_MARGIN = 22;
-const MOBILE_BOTTOM_MARGIN = 92; // Keeps clear of mobile bottom navigation bar
+const FALLBACK_MOBILE_BOTTOM_MARGIN = 106; // Keeps clear of mobile bottom navigation bar + safe-area
 const DRAG_THRESHOLD_PX = 6;
 
 interface NormalizedPos {
@@ -24,15 +26,39 @@ interface NormalizedPos {
   ry: number;
 }
 
+let cachedMobileBottomClearance: number | null = null;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function getMobileBottomClearance(): number {
+  if (cachedMobileBottomClearance !== null) {
+    return cachedMobileBottomClearance;
+  }
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;height:calc(var(--mobile-nav-height, 4.5rem) + 18px);";
+  document.body.appendChild(probe);
+  const measured = Math.ceil(probe.getBoundingClientRect().height);
+  probe.remove();
+  cachedMobileBottomClearance = Math.max(
+    FALLBACK_MOBILE_BOTTOM_MARGIN,
+    measured > 0 ? measured : FALLBACK_MOBILE_BOTTOM_MARGIN
+  );
+  return cachedMobileBottomClearance;
 }
 
 function getViewportBounds() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const bottomMargin = vw < 768 ? MOBILE_BOTTOM_MARGIN : DESKTOP_BOTTOM_MARGIN;
-  const minX = EDGE_MARGIN;
+  const isDesktop = vw >= DESKTOP_BREAKPOINT_PX;
+  const sidebarOpen =
+    isDesktop && document.documentElement.classList.contains("sidebar-open");
+  const bottomMargin = isDesktop
+    ? DESKTOP_BOTTOM_MARGIN
+    : getMobileBottomClearance();
+  const minX = sidebarOpen ? DESKTOP_SIDEBAR_WIDTH_PX + EDGE_MARGIN : EDGE_MARGIN;
   const maxX = Math.max(minX, vw - MASCOT_SIZE - EDGE_MARGIN);
   const minY = EDGE_MARGIN;
   const maxY = Math.max(minY, vh - MASCOT_SIZE - bottomMargin);
@@ -70,10 +96,10 @@ function saveNormalizedPos(pos: NormalizedPos) {
 }
 
 function normalizedToPixels(norm: NormalizedPos): { x: number; y: number; facing: "left" | "right" } {
-  const { vw, minX, maxX, minY, maxY } = getViewportBounds();
+  const { minX, maxX, minY, maxY } = getViewportBounds();
   const x = Math.round(minX + norm.rx * (maxX - minX));
   const y = Math.round(minY + norm.ry * (maxY - minY));
-  const facing = x + MASCOT_SIZE / 2 >= vw / 2 ? "left" : "right";
+  const facing = x >= (minX + maxX) / 2 ? "left" : "right";
   return { x, y, facing };
 }
 
@@ -97,6 +123,8 @@ export function AiAgentShellLauncher() {
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
   const [hasMessages, setHasMessages] = useState(false);
+  const [hasUndoableReceipts, setHasUndoableReceipts] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [sessionSpend, setSessionSpend] = useState({ usd: 0, reqs: 0, tokens: 0 });
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
@@ -106,6 +134,7 @@ export function AiAgentShellLauncher() {
   const normPosRef = useRef<NormalizedPos>({ rx: 1, ry: 1 });
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snapTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dragRef = useRef<{
     pointerId: number | null;
@@ -125,15 +154,31 @@ export function AiAgentShellLauncher() {
     moved: false,
   });
 
-  const applyMascotTransform = useCallback((x: number, y: number, facing?: "left" | "right") => {
-    const el = mascotRef.current;
-    if (!el) return;
-    posRef.current = { x, y };
-    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-    if (facing) {
-      el.dataset.facing = facing;
-    }
-  }, []);
+  const applyMascotTransform = useCallback(
+    (x: number, y: number, facing?: "left" | "right", animate = false) => {
+      const el = mascotRef.current;
+      if (!el) return;
+      if (snapTransitionTimerRef.current) {
+        clearTimeout(snapTransitionTimerRef.current);
+        snapTransitionTimerRef.current = null;
+      }
+      if (animate) {
+        el.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        snapTransitionTimerRef.current = setTimeout(() => {
+          if (mascotRef.current) mascotRef.current.style.transition = "";
+          snapTransitionTimerRef.current = null;
+        }, 240);
+      } else {
+        el.style.transition = "";
+      }
+      posRef.current = { x, y };
+      el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      if (facing) {
+        el.dataset.facing = facing;
+      }
+    },
+    []
+  );
 
   const openChat = useCallback(() => {
     setHasOpened(true);
@@ -147,7 +192,31 @@ export function AiAgentShellLauncher() {
   }, []);
 
   const handleClose = useCallback(() => {
+    setConfirmReset(false);
     setIsOpen(false);
+  }, []);
+
+  const isResetConfirmVisible =
+    confirmReset && hasMessages && hasUndoableReceipts && isOpen;
+
+  // Auto-disarm 2-step reset confirmation after timeout
+  useEffect(() => {
+    if (!isResetConfirmVisible) return;
+    const timer = window.setTimeout(() => setConfirmReset(false), 4500);
+    return () => window.clearTimeout(timer);
+  }, [isResetConfirmVisible]);
+
+  const handleRequestReset = useCallback(() => {
+    if (hasUndoableReceipts) {
+      setConfirmReset(true);
+      return;
+    }
+    assistantApiRef.current?.resetThread();
+  }, [hasUndoableReceipts]);
+
+  const handleConfirmReset = useCallback(() => {
+    setConfirmReset(false);
+    assistantApiRef.current?.resetThread();
   }, []);
 
   const handleUsageReported = useCallback((usage: AiRequestUsageMeta) => {
@@ -171,15 +240,37 @@ export function AiAgentShellLauncher() {
     el.dataset.ready = "true";
 
     const handleResize = () => {
+      cachedMobileBottomClearance = null;
       const next = normalizedToPixels(normPosRef.current);
       applyMascotTransform(next.x, next.y, next.facing);
     };
 
+    let lastSidebarOpen = document.documentElement.classList.contains("sidebar-open");
+    const handleSidebarToggle = () => {
+      const nextSidebarOpen = document.documentElement.classList.contains("sidebar-open");
+      if (nextSidebarOpen === lastSidebarOpen) return;
+      lastSidebarOpen = nextSidebarOpen;
+      const next = normalizedToPixels(normPosRef.current);
+      applyMascotTransform(next.x, next.y, next.facing, true);
+    };
+
+    const observer = new MutationObserver(handleSidebarToggle);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
     window.addEventListener("resize", handleResize);
+    window.addEventListener("orientationchange", handleResize);
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", handleResize);
+      window.removeEventListener("orientationchange", handleResize);
       if (suppressClickTimerRef.current) {
         clearTimeout(suppressClickTimerRef.current);
+      }
+      if (snapTransitionTimerRef.current) {
+        clearTimeout(snapTransitionTimerRef.current);
       }
     };
   }, [applyMascotTransform]);
@@ -214,6 +305,14 @@ export function AiAgentShellLauncher() {
     const target = e.target as HTMLElement;
     // Allow satellite mic button to trigger immediately without starting a drag
     if (target.closest("[data-mascot-voice]")) return;
+
+    if (snapTransitionTimerRef.current) {
+      clearTimeout(snapTransitionTimerRef.current);
+      snapTransitionTimerRef.current = null;
+    }
+    if (mascotRef.current) {
+      mascotRef.current.style.transition = "";
+    }
 
     suppressClickRef.current = false;
     if (suppressClickTimerRef.current) {
@@ -285,12 +384,15 @@ export function AiAgentShellLauncher() {
         suppressClickTimerRef.current = null;
       }, 140);
 
-      const { vw } = getViewportBounds();
+      const { minX, maxX, minY, maxY } = getViewportBounds();
       const { x, y } = posRef.current;
-      const inwardFacing = x + MASCOT_SIZE / 2 >= vw / 2 ? "left" : "right";
-      applyMascotTransform(Math.round(x), Math.round(y), inwardFacing);
+      const snapRight = x >= (minX + maxX) / 2;
+      const snappedX = snapRight ? maxX : minX;
+      const snappedY = clamp(Math.round(y), minY, maxY);
+      const inwardFacing = snapRight ? "left" : "right";
+      applyMascotTransform(snappedX, snappedY, inwardFacing, true);
 
-      const norm = pixelsToNormalized(x, y);
+      const norm = pixelsToNormalized(snappedX, snappedY);
       normPosRef.current = norm;
       saveNormalizedPos(norm);
     }
@@ -347,11 +449,11 @@ export function AiAgentShellLauncher() {
           <HummingbirdMascot
             size={58}
             animated
-            className="drop-shadow-[0_6px_12px_rgba(4,28,18,0.45)]"
+            className="drop-shadow-md"
           />
         </button>
 
-        {/* Satellite 1-Tap Voice Dictation Button */}
+        {/* Satellite 1-Tap Voice Dictation Button (>= 44px touch target) */}
         <button
           type="button"
           data-mascot-voice
@@ -362,9 +464,11 @@ export function AiAgentShellLauncher() {
           }}
           aria-label="Dictar al Colibrí por voz"
           title="Hablar ahora"
-          className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line bg-surface-raised text-muted shadow-md transition hover:scale-105 hover:border-primary hover:bg-primary hover:text-on-primary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="group/mic absolute -bottom-3 -right-3 flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <Mic size={13} aria-hidden="true" />
+          <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-raised text-muted shadow-md transition group-hover/mic:scale-105 group-hover/mic:border-primary group-hover/mic:bg-primary group-hover/mic:text-on-primary group-active/mic:scale-95">
+            <Mic size={14} aria-hidden="true" />
+          </span>
         </button>
       </div>
 
@@ -374,7 +478,7 @@ export function AiAgentShellLauncher() {
         hasOpened={hasOpened}
         onClose={handleClose}
         title="Colibrí"
-        subtitle="Tickets IBKR · Recordatorios · Actividades"
+        subtitle="Rutinas · Recordatorios · Trading"
         headerActions={
           <>
             <ColibriSpendPill
@@ -382,18 +486,39 @@ export function AiAgentShellLauncher() {
               sessionDeltaRequests={sessionSpend.reqs}
               sessionDeltaTokens={sessionSpend.tokens}
               lastUsage={lastUsage}
+              onNavigate={handleClose}
             />
-            {hasMessages && (
-              <button
-                type="button"
-                onClick={() => assistantApiRef.current?.resetThread()}
-                aria-label="Nueva conversación"
-                title="Nueva charla"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
-              >
-                <RotateCcw size={14} aria-hidden="true" />
-              </button>
-            )}
+            {hasMessages &&
+              (isResetConfirmVisible ? (
+                <div className="inline-flex items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={handleConfirmReset}
+                    aria-label="Confirmar nueva conversación"
+                    className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-warning transition hover:bg-surface-raised"
+                  >
+                    ¿Limpiar?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    aria-label="Cancelar nueva conversación"
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:text-ink"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRequestReset}
+                  aria-label="Nueva conversación"
+                  title="Nueva conversación"
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+                >
+                  <SquarePen size={14} aria-hidden="true" />
+                </button>
+              ))}
           </>
         }
       >
@@ -406,6 +531,7 @@ export function AiAgentShellLauncher() {
             apiRef={assistantApiRef}
             onUsageReported={handleUsageReported}
             onHasMessagesChange={setHasMessages}
+            onHasUndoableReceiptsChange={setHasUndoableReceipts}
           />
         )}
       </AgentModalHost>

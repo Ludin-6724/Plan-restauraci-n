@@ -27,12 +27,15 @@ export function AgentModalHost({
   hasOpened,
   onClose,
   title = "Asistente Bosque",
-  subtitle = "Tickets IBKR, recordatorios y actividades",
+  subtitle = "Rutinas, recordatorios y tickets de trading",
   headerActions,
   children,
 }: AgentModalHostProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ignoreNextCancelRef = useRef(false);
+  const ignoreCancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDismissingRef = useRef(false);
   const suppressHandleClickRef = useRef(false);
 
@@ -132,6 +135,8 @@ export function AgentModalHost({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    let focusRaf: number | null = null;
+
     if (isOpen) {
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
@@ -140,15 +145,64 @@ export function AgentModalHost({
       isDismissingRef.current = false;
       clearDialogDragStyles();
       if (!dialog.open) dialog.showModal();
+
+      // Immediately move focus off the drag-handle/close buttons onto the heading,
+      // then focus the chat composer textarea on desktop (>= 1024px) once mounted.
+      headingRef.current?.focus({ preventScroll: true });
+      focusRaf = window.requestAnimationFrame(() => {
+        if (!dialog.open) return;
+        if (window.innerWidth >= 1024) {
+          const composer = dialog.querySelector<HTMLTextAreaElement>(
+            "[data-chat-composer], textarea"
+          );
+          if (composer) {
+            composer.focus({ preventScroll: true });
+            return;
+          }
+        }
+        headingRef.current?.focus({ preventScroll: true });
+      });
     } else if (dialog.open && !isDismissingRef.current) {
       dialog.close();
       clearDialogDragStyles();
     }
+
+    return () => {
+      if (focusRaf !== null) window.cancelAnimationFrame(focusRaf);
+    };
   }, [clearDialogDragStyles, isOpen]);
+
+  // Guard Escape when an inner popover or nested native <dialog> (e.g. lightbox) is open.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onWindowKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const dialog = dialogRef.current;
+      if (!dialog || !dialog.open) return;
+      const hasActiveInnerLayer = Boolean(
+        dialog.querySelector("dialog[open], [data-inner-popover-open='true']")
+      );
+      if (e.defaultPrevented || hasActiveInnerLayer) {
+        ignoreNextCancelRef.current = true;
+        if (ignoreCancelTimerRef.current) {
+          clearTimeout(ignoreCancelTimerRef.current);
+        }
+        ignoreCancelTimerRef.current = setTimeout(() => {
+          ignoreNextCancelRef.current = false;
+          ignoreCancelTimerRef.current = null;
+        }, 150);
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDownCapture, true);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDownCapture, true);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (ignoreCancelTimerRef.current) clearTimeout(ignoreCancelTimerRef.current);
     };
   }, []);
 
@@ -264,10 +318,22 @@ export function AgentModalHost({
       ref={dialogRef}
       aria-label={title}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const hasActiveInnerLayer = Boolean(
+          dialogRef.current?.querySelector(
+            "dialog[open], [data-inner-popover-open='true']"
+          )
+        );
+        if (e.defaultPrevented || ignoreNextCancelRef.current || hasActiveInnerLayer) {
+          e.preventDefault();
+          ignoreNextCancelRef.current = false;
+          return;
+        }
         e.preventDefault();
         closeImmediately();
       }}
-      onClose={() => {
+      onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
         isDismissingRef.current = false;
         clearDialogDragStyles();
         onClose();
@@ -311,7 +377,11 @@ export function AgentModalHost({
               <HummingbirdMascot size={28} animated={false} facing="right" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold tracking-tight text-ink truncate">
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-sm sm:text-base font-bold tracking-tight text-ink truncate focus:outline-none"
+              >
                 {title}
               </h2>
               <p className="text-[11px] text-subtle truncate">{subtitle}</p>

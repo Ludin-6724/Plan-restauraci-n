@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
-  ChevronDown,
-  ChevronUp,
   Coins,
   Cpu,
+  ExternalLink,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -30,31 +30,26 @@ interface ColibriSpendPillProps {
   sessionDeltaRequests?: number;
   sessionDeltaTokens?: number;
   lastUsage?: AiRequestUsageMeta | null;
+  /** Optional callback fired when navigating away (e.g. to close a host modal). */
+  onNavigate?: () => void;
 }
 
 /**
- * Compact zero-token live spend indicator mounted inside Colibrí's header.
- * - Shows cumulative 30d / today spend with a subtle budget ring.
+ * Compact read-only live spend indicator mounted inside Colibrí's header.
+ * - Shows cumulative 30d / today spend with a subtle budget status icon.
  * - Updates optimistically on every turn without issuing extra API requests.
- * - Clicking opens an interactive popover with feature breakdown + inline budget settings.
+ * - Clicking opens a read-only summary popover with a link to `/ajustes` for budget settings.
  */
 export function ColibriSpendPill({
   sessionDeltaUsd = 0,
   sessionDeltaRequests = 0,
   sessionDeltaTokens = 0,
   lastUsage = null,
+  onNavigate,
 }: ColibriSpendPillProps) {
   const [data, setData] = useState<AiUsageDashboardData | null>(null);
   const [visible, setVisible] = useState(false);
   const [open, setOpen] = useState(false);
-  const [showConfig, setShowConfig] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const [budgetInput, setBudgetInput] = useState("100");
-  const [startDateInput, setStartDateInput] = useState("");
-  const [rateInput, setRateInput] = useState("1");
-  const [currencyInput, setCurrencyInput] = useState("USD");
 
   const [baselineDelta, setBaselineDelta] = useState({ usd: 0, reqs: 0, tokens: 0 });
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -75,12 +70,6 @@ export function ColibriSpendPill({
         reqs: sessionDeltaRequests,
         tokens: sessionDeltaTokens,
       });
-      setBudgetInput(
-        payload.data.budgetUsd !== null ? String(payload.data.budgetUsd) : ""
-      );
-      setStartDateInput(payload.data.budgetStartDate);
-      setRateInput(String(payload.data.usdToLocalRate));
-      setCurrencyInput(payload.data.localCurrencyCode);
     } catch {
       /* ignore network hiccups */
     }
@@ -99,12 +88,6 @@ export function ColibriSpendPill({
         if (!mounted || !payload.visible || !payload.data) return;
         setVisible(true);
         setData(payload.data);
-        setBudgetInput(
-          payload.data.budgetUsd !== null ? String(payload.data.budgetUsd) : ""
-        );
-        setStartDateInput(payload.data.budgetStartDate);
-        setRateInput(String(payload.data.usdToLocalRate));
-        setCurrencyInput(payload.data.localCurrencyCode);
       } catch {
         /* stay hidden */
       }
@@ -114,7 +97,7 @@ export function ColibriSpendPill({
     };
   }, []);
 
-  // Close popover on outside click or Escape
+  // Close popover on outside click or Escape without closing an outer host dialog
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -123,13 +106,17 @@ export function ColibriSpendPill({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
@@ -175,48 +162,6 @@ export function ColibriSpendPill({
     }
   };
 
-  const handleSaveBudget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const budgetNum = budgetInput.trim() === "" ? null : Number(budgetInput);
-      const rateNum = Number(rateInput) || 1;
-      const res = await fetch("/api/ai/usage", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          aiCreditBudgetUsd:
-            budgetNum !== null && Number.isFinite(budgetNum) ? budgetNum : null,
-          aiCreditBudgetStartDate: startDateInput || data.budgetStartDate,
-          aiUsdToLocalRate: rateNum > 0 ? rateNum : 1,
-          aiLocalCurrencyCode: currencyInput.trim() || "USD",
-          aiBillingProjectLabel: data.billingProjectLabel,
-        }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        data?: AiUsageDashboardData;
-        error?: string;
-      };
-      if (!res.ok || !payload.data) {
-        setFeedback(payload.error || "No se pudo guardar.");
-        return;
-      }
-      setData(payload.data);
-      setBaselineDelta({
-        usd: sessionDeltaUsd,
-        reqs: sessionDeltaRequests,
-        tokens: sessionDeltaTokens,
-      });
-      setShowConfig(false);
-      setFeedback("Presupuesto actualizado.");
-    } catch {
-      setFeedback("Error de red al guardar.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -237,6 +182,14 @@ export function ColibriSpendPill({
         <div
           role="dialog"
           aria-label="Resumen de gasto IA"
+          data-inner-popover-open="true"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+            }
+          }}
           className="absolute right-0 top-10 z-50 w-[min(calc(100vw-1.5rem),21.5rem)] rounded-2xl border border-line bg-canvas p-3.5 shadow-2xl space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
@@ -372,83 +325,22 @@ export function ColibriSpendPill({
             </div>
           )}
 
-          {feedback && (
-            <p className="text-[11px] text-primary-bright">{feedback}</p>
-          )}
-
-          {/* Inline Quick Budget Config */}
+          {/* Read-only link to full budget & currency settings in /ajustes */}
           <div className="border-t border-line/70 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowConfig((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-bright hover:underline"
+            <Link
+              href="/ajustes"
+              onClick={() => {
+                setOpen(false);
+                onNavigate?.();
+              }}
+              className="inline-flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs font-semibold text-primary-bright transition hover:bg-surface-soft"
             >
-              <SlidersHorizontal size={11} />
-              Configurar saldo / moneda
-              {showConfig ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
-
-            {showConfig && (
-              <form onSubmit={handleSaveBudget} className="mt-2 grid grid-cols-2 gap-2">
-                <label className="space-y-0.5">
-                  <span className="text-[10px] text-subtle">Saldo USD</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={budgetInput}
-                    onChange={(e) => setBudgetInput(e.target.value)}
-                    className="input-field !py-1 !px-2 text-[11px] font-mono"
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="text-[10px] text-subtle">Desde</span>
-                  <input
-                    type="date"
-                    value={startDateInput}
-                    onChange={(e) => setStartDateInput(e.target.value)}
-                    className="input-field !py-1 !px-2 text-[11px] font-mono"
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="text-[10px] text-subtle">Moneda (USD/GTQ)</span>
-                  <input
-                    type="text"
-                    maxLength={8}
-                    value={currencyInput}
-                    onChange={(e) => setCurrencyInput(e.target.value)}
-                    className="input-field !py-1 !px-2 text-[11px] font-mono"
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="text-[10px] text-subtle">Cambio / 1 USD</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={rateInput}
-                    onChange={(e) => setRateInput(e.target.value)}
-                    className="input-field !py-1 !px-2 text-[11px] font-mono"
-                  />
-                </label>
-                <div className="col-span-2 flex justify-end gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowConfig(false)}
-                    className="btn-secondary !py-1 !px-2.5 text-[11px]"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="btn-primary !py-1 !px-3 text-[11px]"
-                  >
-                    {saving ? "Guardando…" : "Guardar"}
-                  </button>
-                </div>
-              </form>
-            )}
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal size={12} aria-hidden="true" />
+                Ajustar presupuesto y moneda en Ajustes
+              </span>
+              <ExternalLink size={12} aria-hidden="true" />
+            </Link>
           </div>
         </div>
       )}

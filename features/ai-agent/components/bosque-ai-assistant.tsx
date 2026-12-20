@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Layers,
   RotateCcw,
+  Square,
   Undo2,
   X,
 } from "lucide-react";
@@ -57,11 +58,20 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const STARTER_PROMPTS = [
-  "¿Qué reuniones tengo hoy y esta semana?",
-  "Agenda una reunión mañana a las 10am de empresa",
-  "¿Cómo voy con mis pilares y actividades hoy?",
-  "¿Qué tickets tengo guardados o abiertos?",
+  "¿Cómo voy con mis rutinas y hábitos hoy?",
+  "Agenda un recordatorio mañana a las 10:00",
+  "¿Qué reuniones y recordatorios tengo esta semana?",
+  "¿Qué tickets de trading tengo abiertos?",
 ] as const;
+
+function isColibriDebugEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("bosque-colibri-debug") === "1";
+  } catch {
+    return false;
+  }
+}
 
 const IMAGE_CONTEXT_CHIPS = [
   "Registrar compra + alertas",
@@ -88,6 +98,8 @@ export interface BosqueAiAssistantProps {
   onUsageReported?: (usage: AiRequestUsageMeta) => void;
   /** Notifies host header when thread transitions between empty and populated. */
   onHasMessagesChange?: (hasMessages: boolean) => void;
+  /** Notifies host header whether active undoable receipts exist in the thread. */
+  onHasUndoableReceiptsChange?: (hasUndoableReceipts: boolean) => void;
 }
 
 function makeId(): string {
@@ -211,10 +223,13 @@ export function BosqueAiAssistant({
   onVoiceErrorCode,
   onUsageReported,
   onHasMessagesChange,
+  onHasUndoableReceiptsChange,
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const userAbortedRef = useRef(false);
+  const lightboxDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const [messages, setMessages] = useState<PersistedChatMessage[]>(() =>
     loadPersistedColibriThread()
@@ -242,7 +257,21 @@ export function BosqueAiAssistant({
   useEffect(() => {
     savePersistedColibriThread(messages);
     onHasMessagesChange?.(messages.length > 0);
-  }, [messages, onHasMessagesChange]);
+    onHasUndoableReceiptsChange?.(
+      messages.some((m) => m.kind === "receipt" && !m.undone)
+    );
+  }, [messages, onHasMessagesChange, onHasUndoableReceiptsChange]);
+
+  // Keep native top-layer lightbox <dialog> synced with lightboxImageUrl
+  useEffect(() => {
+    const dialog = lightboxDialogRef.current;
+    if (!dialog) return;
+    if (lightboxImageUrl) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [lightboxImageUrl]);
 
   // Staged progress label while waiting for Gemini (1.3s stage transition)
   useEffect(() => {
@@ -458,6 +487,18 @@ export function BosqueAiAssistant({
         if (payload.domainRefresh) {
           await notifyDomainUpdated(payload.domainRefresh);
         }
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: makeId(),
+            kind: "error",
+            text:
+              err instanceof Error
+                ? err.message
+                : "Error de red al deshacer la operación.",
+          },
+        ]);
       } finally {
         setUndoingId(null);
       }
@@ -486,6 +527,22 @@ export function BosqueAiAssistant({
           : m
       )
     );
+  }, []);
+
+  const handleRestoreDraft = useCallback((draftMsgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === draftMsgId && m.kind === "draft"
+          ? { ...m, dismissed: false }
+          : m
+      )
+    );
+    setActiveDraftMsgId(draftMsgId);
+  }, []);
+
+  const handleStopAnalyzing = useCallback(() => {
+    userAbortedRef.current = true;
+    abortRef.current?.abort();
   }, []);
 
   const handleOpenManual = useCallback(
@@ -611,6 +668,7 @@ export function BosqueAiAssistant({
         },
       ]);
 
+      userAbortedRef.current = false;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -818,21 +876,25 @@ export function BosqueAiAssistant({
             kind: "assistant",
             text:
               env.assistant_reply ||
-              "¿Qué deseas revisar o registrar en tus tickets o actividades?",
+              "¿Qué deseas revisar o registrar en tus rutinas, calendario o tickets de trading?",
           },
         ]);
       } catch (err) {
         const isAbort = err instanceof DOMException && err.name === "AbortError";
+        const stoppedByUser = isAbort && userAbortedRef.current;
+        userAbortedRef.current = false;
         setMessages((prev) => [
           ...prev,
           {
             id: makeId(),
             kind: "error",
-            text: isAbort
-              ? "La solicitud tardó más de 18 segundos. Puedes reintentar o usar la vista manual."
-              : err instanceof Error
-                ? err.message
-                : "No se pudo conectar con el asistente.",
+            text: stoppedByUser
+              ? "Solicitud detenida. Puedes reintentar cuando quieras."
+              : isAbort
+                ? "La solicitud tardó demasiado. Puedes reintentar o usar la vista manual."
+                : err instanceof Error
+                  ? err.message
+                  : "No se pudo conectar con el asistente.",
             retryText: effectiveMessage,
             retryImageDataUrl: imageToSend,
           },
@@ -1014,7 +1076,24 @@ export function BosqueAiAssistant({
       }
 
       if (msg.kind === "draft") {
-        if (msg.dismissed || msg.confirmed) return null;
+        if (msg.confirmed) return null;
+        if (msg.dismissed) {
+          return (
+            <div key={msg.id} className="colibri-msg-in pl-7">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-line/80 bg-surface-soft/50 px-3 py-2 text-xs text-muted">
+                <span>Borrador descartado</span>
+                <button
+                  type="button"
+                  onClick={() => handleRestoreDraft(msg.id)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-xs font-semibold text-primary-bright transition hover:border-primary"
+                >
+                  <Undo2 size={12} aria-hidden="true" />
+                  Restaurar
+                </button>
+              </div>
+            </div>
+          );
+        }
         const mapped = buildBosqueActionDraft(msg.operation, catalogs, catalogs.today);
         return (
           <div key={msg.id} className="colibri-msg-in pl-7">
@@ -1114,7 +1193,10 @@ export function BosqueAiAssistant({
       // Error bubble with 1-tap retry
       return (
         <div key={msg.id} className="colibri-msg-in pl-7">
-          <div className="rounded-2xl border border-danger-line bg-danger-soft p-3 text-xs text-danger-text space-y-2">
+          <div
+            role="alert"
+            className="rounded-2xl border border-danger-line bg-danger-soft p-3 text-xs text-danger-text space-y-2"
+          >
             <p>{msg.text}</p>
             {msg.retryText && (
               <button
@@ -1139,6 +1221,7 @@ export function BosqueAiAssistant({
     handleDiscardDraft,
     handleOpenManual,
     handlePatchDraft,
+    handleRestoreDraft,
     handleUndoReceipt,
     messages,
     resolvedActiveDraftId,
@@ -1182,7 +1265,7 @@ export function BosqueAiAssistant({
       ? "Leyendo captura de IBKR…"
       : "Preparando borrador y alertas…"
     : analyzingStage === 0
-      ? "Consultando tus tickets y actividades…"
+      ? "Consultando tus rutinas, agenda y tickets…"
       : "Preparando respuesta…";
 
   return (
@@ -1190,6 +1273,9 @@ export function BosqueAiAssistant({
       {/* Scrollable Chat Thread (`data-sheet-scroll` enables pull-down-to-close at scrollTop=0) */}
       <div
         ref={scrollRef}
+        role="log"
+        aria-live="polite"
+        aria-label="Conversación con Colibrí"
         data-sheet-scroll
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3"
@@ -1201,11 +1287,11 @@ export function BosqueAiAssistant({
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-ink">
-                ¿Qué revisamos o registramos hoy?
+                ¿Qué organizamos o registramos hoy?
               </p>
               <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-                Consulta tickets de IBKR, recordatorios, tu gasto real de IA o actividades del
-                día; pega una captura o dicta por voz.
+                Registra rutinas y hábitos, organiza recordatorios en tu calendario o revisa tus
+                tickets de trading. Escribe, dicta por voz o pega una captura.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
@@ -1214,7 +1300,7 @@ export function BosqueAiAssistant({
                   key={prompt}
                   type="button"
                   onClick={() => void sendMessage(prompt)}
-                  className="rounded-full border border-line bg-surface-raised px-3 py-1.5 text-[11px] font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left"
+                  className="rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left"
                 >
                   {prompt}
                 </button>
@@ -1230,7 +1316,7 @@ export function BosqueAiAssistant({
           <div
             role="status"
             aria-live="polite"
-            className="colibri-msg-in flex items-center gap-2"
+            className="colibri-msg-in flex flex-wrap items-center gap-2"
           >
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-surface-raised">
               <HummingbirdMascot size={24} animated flying facing="right" />
@@ -1243,6 +1329,15 @@ export function BosqueAiAssistant({
                 <span />
               </span>
             </div>
+            <button
+              type="button"
+              onClick={handleStopAnalyzing}
+              aria-label="Detener respuesta"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-xs font-semibold text-muted transition hover:border-danger-line hover:text-danger-text"
+            >
+              <Square size={11} className="fill-current" aria-hidden="true" />
+              <span>Detener</span>
+            </button>
           </div>
         )}
       </div>
@@ -1260,8 +1355,8 @@ export function BosqueAiAssistant({
         </button>
       )}
 
-      {/* Multi-Draft Queue Bar (up to 5 selectable chips with Spanish labels + Confirmar todos) */}
-      {openDraftMessages.length > 0 && (
+      {/* Multi-Draft Queue Bar (shown only when 2+ active drafts are open) */}
+      {openDraftMessages.length >= 2 && (
         <div className="border-t border-line bg-surface-raised/85 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-subtle">
@@ -1360,7 +1455,7 @@ export function BosqueAiAssistant({
           voiceError={voiceError}
         />
 
-        {lastUsage && (
+        {lastUsage && isColibriDebugEnabled() && (
           <p className="text-[10px] font-mono text-subtle flex items-center justify-between gap-2 px-1 tabular-nums">
             <span className="truncate">
               {lastUsage.model}
@@ -1376,32 +1471,47 @@ export function BosqueAiAssistant({
         )}
       </div>
 
-      {/* Fullscreen Image Preview Lightbox */}
-      {lightboxImageUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Vista previa de captura"
-          onClick={() => setLightboxImageUrl(null)}
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-scrim p-4 backdrop-blur-xs"
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxImageUrl(null)}
-            aria-label="Cerrar vista previa"
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-ink shadow-md hover:bg-surface-soft"
-          >
-            <X size={16} />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={lightboxImageUrl}
-            alt="Captura IBKR ampliada"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[88dvh] max-w-full rounded-xl border border-line-strong object-contain shadow-2xl"
-          />
-        </div>
-      )}
+      {/* Fullscreen Image Preview Lightbox (native top-layer <dialog>) */}
+      <dialog
+        ref={lightboxDialogRef}
+        aria-label="Vista previa de captura"
+        onCancel={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setLightboxImageUrl(null);
+        }}
+        onClose={(e) => {
+          e.stopPropagation();
+          setLightboxImageUrl(null);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget) {
+            setLightboxImageUrl(null);
+          }
+        }}
+        className="fixed inset-0 m-0 h-dvh w-screen max-h-none max-w-none items-center justify-center border-0 bg-scrim p-4 backdrop-blur-xs backdrop:bg-transparent open:flex [&:not([open])]:hidden"
+      >
+        {lightboxImageUrl && (
+          <>
+            <button
+              type="button"
+              onClick={() => setLightboxImageUrl(null)}
+              aria-label="Cerrar vista previa"
+              className="fixed right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-line-strong bg-surface-raised text-ink shadow-md hover:bg-surface-soft"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImageUrl}
+              alt="Captura IBKR ampliada"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[90dvh] max-w-[94vw] rounded-xl border border-line-strong object-contain shadow-2xl"
+            />
+          </>
+        )}
+      </dialog>
     </div>
   );
 }

@@ -123,6 +123,7 @@ export function ChatComposer({
 
         <textarea
           ref={textareaRef}
+          data-chat-composer
           rows={1}
           value={value}
           onChange={(e) => onChange(e.target.value)}

@@ -131,11 +131,11 @@ export function DraftCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full border border-primary/40 bg-primary/14 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-bright">
+            <span className="rounded-full border border-primary/40 bg-primary/14 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-primary-bright">
               {draft.badgeLabel}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                 draft.isReadyToConfirm
                   ? "bg-success-soft text-success"
                   : "bg-warning-soft text-warning"
@@ -144,8 +144,8 @@ export function DraftCard({
               {draft.isReadyToConfirm ? "Listo para confirmar" : "Faltan datos"}
             </span>
           </div>
-          <p className="mt-1 text-xs sm:text-sm font-semibold text-ink">{draft.title}</p>
-          <p className="text-[11px] text-subtle">{draft.subtitle}</p>
+          <p className="mt-1 text-sm font-semibold text-ink">{draft.title}</p>
+          <p className="text-xs text-subtle">{draft.subtitle}</p>
         </div>
 
         <button
@@ -153,9 +153,9 @@ export function DraftCard({
           onClick={onDiscard}
           disabled={executing}
           aria-label="Descartar borrador"
-          className="rounded-lg p-1 text-subtle hover:text-danger-text transition"
+          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-subtle hover:bg-hover hover:text-danger-text transition"
         >
-          <Trash2 size={14} />
+          <Trash2 size={16} aria-hidden="true" />
         </button>
       </div>
 
@@ -163,7 +163,7 @@ export function DraftCard({
       {draft.detailRows.length > 0 && (
         <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-line/80 bg-surface-soft/45 p-2.5 sm:grid-cols-2">
           {draft.detailRows.map((row, idx) => (
-            <div key={`${row.label}-${idx}`} className="text-[11px]">
+            <div key={`${row.label}-${idx}`} className="text-xs">
               <span className="text-subtle">{row.label}: </span>
               <span className="font-medium text-ink">{row.value}</span>
             </div>
@@ -175,7 +175,7 @@ export function DraftCard({
       {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <label className="block space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               Stop técnico en {op.trade_create_data.symbol || "acción"} ($) *
             </span>
             <input
@@ -197,11 +197,11 @@ export function DraftCard({
                 });
               }}
               placeholder="Ej. 245.00"
-              className="input-field !py-1.5 text-xs tabular-nums"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
               Target venta opción ($)
             </span>
             <input
@@ -223,7 +223,7 @@ export function DraftCard({
                 });
               }}
               placeholder="Opcional (+50% auto)"
-              className="input-field !py-1.5 text-xs tabular-nums"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </label>
         </div>
@@ -232,7 +232,7 @@ export function DraftCard({
       {op.operation_type === "TRADE_HEALTH_CHECK" && op.trade_health_data && (
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <label className="block space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               Precio actual opción ($) *
             </span>
             <input
@@ -254,11 +254,11 @@ export function DraftCard({
                 });
               }}
               placeholder="Ej. 5.10"
-              className="input-field !py-1.5 text-xs tabular-nums"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
               Precio acción (opcional)
             </span>
             <input
@@ -280,7 +280,7 @@ export function DraftCard({
                 });
               }}
               placeholder="Ej. 262.40"
-              className="input-field !py-1.5 text-xs tabular-nums"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </label>
         </div>
@@ -305,7 +305,7 @@ export function DraftCard({
                       },
                     })
                   }
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
                     active
                       ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
@@ -332,9 +332,9 @@ export function DraftCard({
                   key={preset.label}
                   type="button"
                   onClick={() => handleApplyReminderPreset(preset.hours)}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-[10px] font-medium text-ink hover:border-primary"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-surface-soft px-3.5 py-1.5 text-xs font-medium text-ink hover:border-primary transition"
                 >
-                  <Clock size={10} />
+                  <Clock size={12} aria-hidden="true" />
                   {preset.label}
                 </button>
               ))}
@@ -355,7 +355,7 @@ export function DraftCard({
                   },
                 });
               }}
-              className="input-field !py-1.5 text-xs font-mono tabular-nums"
+              className="input-field min-h-10 !py-2 text-xs font-mono tabular-nums"
             />
           </div>
         )}
@@ -363,7 +363,7 @@ export function DraftCard({
       {/* 1-Tap Direct Hour Picker when user ALREADY gave the date (e.g. "lunes 22 de diciembre") */}
       {isCalendarMissingOnlyTime && op.calendar_event_data?.local_date && (
         <div className="space-y-2 rounded-xl border border-primary/40 bg-surface-soft/55 p-2.5">
-          <p className="text-[11px] font-medium text-ink">
+          <p className="text-xs font-medium text-ink">
             Toca una hora para agendar al instante (o dímela por voz/chat):
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -382,9 +382,9 @@ export function DraftCard({
                   if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
                   else onPatchDraft(nextOp);
                 }}
-                className="inline-flex items-center gap-1 rounded-full border border-primary/45 bg-primary/14 px-2.5 py-1 text-[11px] font-mono font-semibold text-ink hover:bg-primary hover:text-on-primary transition"
+                className="inline-flex min-h-10 items-center gap-1 rounded-full border border-primary/45 bg-primary/14 px-3.5 py-1.5 text-xs font-mono font-semibold text-ink hover:bg-primary hover:text-on-primary transition"
               >
-                <Clock size={10} />
+                <Clock size={12} aria-hidden="true" />
                 {hhmm}
               </button>
             ))}
@@ -401,18 +401,18 @@ export function DraftCard({
                 if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
                 else onPatchDraft(nextOp);
               }}
-              className="rounded-full border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink hover:border-primary/50 transition"
+              className="min-h-10 rounded-full border border-line bg-surface-raised px-3.5 py-1.5 text-xs font-medium text-muted hover:text-ink hover:border-primary/50 transition"
             >
               Todo el día
             </button>
           </div>
-          <div className="flex items-center gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             <input
               type="time"
               aria-label="Otra hora"
               value={customTime}
               onChange={(e) => setCustomTime(e.target.value)}
-              className="input-field !py-1 !px-2 text-xs font-mono tabular-nums w-28"
+              className="input-field min-h-10 !py-2 !px-2.5 text-xs font-mono tabular-nums w-32"
             />
             <button
               type="button"
@@ -427,7 +427,7 @@ export function DraftCard({
                 if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
                 else onPatchDraft(nextOp);
               }}
-              className="rounded-lg border border-primary/50 bg-primary px-2.5 py-1 text-[11px] font-semibold text-on-primary hover:opacity-95 transition"
+              className="min-h-10 rounded-lg border border-primary/50 bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary hover:opacity-95 transition"
             >
               Agendar a las {customTime}
             </button>
@@ -444,16 +444,16 @@ export function DraftCard({
             <button
               type="button"
               onClick={() => setShowCalendarDetails((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-bright hover:underline"
+              className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-primary-bright hover:underline"
             >
-              {showCalendarDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              {showCalendarDetails ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               <span>{showCalendarDetails ? "Ocultar ajustes" : "Ajustar fecha, categoría o aviso"}</span>
             </button>
             {(showCalendarDetails || !draft.isReadyToConfirm) && (
-          <div className="space-y-2 rounded-xl border border-primary/30 bg-surface-soft/50 p-2.5">
+          <div className="space-y-2.5 rounded-xl border border-primary/30 bg-surface-soft/50 p-2.5">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
                   Fecha y hora inicio
                 </span>
                 <input
@@ -475,14 +475,14 @@ export function DraftCard({
                       },
                     });
                   }}
-                  className="input-field !py-1.5 text-xs font-mono tabular-nums"
+                  className="input-field min-h-10 !py-2 text-xs font-mono tabular-nums"
                 />
               </label>
               <div className="space-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
                   Duración
                 </span>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {[30, 60, 90, 120].map((mins) => {
                     const active = (op.calendar_event_data?.duration_minutes ?? 60) === mins;
                     return (
@@ -504,7 +504,7 @@ export function DraftCard({
                             },
                           });
                         }}
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                           active
                             ? "border-primary bg-primary text-on-primary"
                             : "border-line bg-surface-raised text-muted hover:text-ink"
@@ -518,10 +518,10 @@ export function DraftCard({
               </div>
             </div>
             <div className="space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
                 Categoría
               </span>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {CALENDAR_CATEGORIES.map((cat) => {
                   const active = (op.calendar_event_data?.category ?? "empresa") === cat;
                   const meta = CALENDAR_CATEGORY_META[cat];
@@ -538,14 +538,14 @@ export function DraftCard({
                           },
                         })
                       }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                         active
                           ? "border-primary bg-primary text-on-primary"
                           : "border-line bg-surface-raised text-muted hover:text-ink"
                       }`}
                     >
                       <span
-                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        className="h-2 w-2 rounded-full shrink-0"
                         style={{ backgroundColor: active ? "var(--on-primary)" : meta.dotColor }}
                       />
                       {meta.shortLabel}
@@ -555,10 +555,10 @@ export function DraftCard({
               </div>
             </div>
             <div className="space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
                 Recordatorio push
               </span>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {CALENDAR_REMINDER_PRESETS.filter((p) => p.value !== 0).map((preset) => {
                   const current = op.calendar_event_data?.reminder_disabled
                     ? null
@@ -583,7 +583,7 @@ export function DraftCard({
                           },
                         })
                       }
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                      className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                         active
                           ? "border-primary bg-primary text-on-primary"
                           : "border-line bg-surface-raised text-muted hover:text-ink"
@@ -612,7 +612,7 @@ export function DraftCard({
                   exercise_data: { ...op.exercise_data!, minutes: mins },
                 })
               }
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium tabular-nums transition ${
                 op.exercise_data?.minutes === mins
                   ? "border-primary bg-primary text-on-primary"
                   : "border-line bg-surface-soft text-muted hover:text-ink"
@@ -633,10 +633,10 @@ export function DraftCard({
                 },
               })
             }
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
               op.exercise_data.circuit_done
                 ? "border-primary bg-primary text-on-primary"
-                : "border-line bg-surface-soft text-muted"
+                : "border-line bg-surface-soft text-muted hover:text-ink"
             }`}
           >
             Circuito
@@ -653,10 +653,10 @@ export function DraftCard({
                 },
               })
             }
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
               op.exercise_data.walk_only
                 ? "border-primary bg-primary text-on-primary"
-                : "border-line bg-surface-soft text-muted"
+                : "border-line bg-surface-soft text-muted hover:text-ink"
             }`}
           >
             Solo caminata
@@ -678,7 +678,7 @@ export function DraftCard({
                     work_session_data: { ...op.work_session_data!, minutes: mins },
                   })
                 }
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-medium tabular-nums ${
+                className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium tabular-nums transition ${
                   op.work_session_data?.minutes === mins
                     ? "border-primary bg-primary text-on-primary"
                     : "border-line bg-surface-soft text-muted hover:text-ink"
@@ -691,11 +691,11 @@ export function DraftCard({
         )}
 
       {op.operation_type === "PANIC_LOG" && op.panic_log_data && (
-        <div className="space-y-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
             Intensidad inicial (1–10)
           </span>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
               const active = op.panic_log_data?.intensity_before === lvl;
               return (
@@ -711,7 +711,7 @@ export function DraftCard({
                       },
                     })
                   }
-                  className={`h-7 w-7 rounded-lg border text-[11px] font-mono font-semibold tabular-nums transition ${
+                  className={`min-h-10 min-w-10 rounded-lg border text-xs font-mono font-semibold tabular-nums transition ${
                     active
                       ? lvl >= 7
                         ? "border-danger-solid bg-danger-solid text-on-solid"
@@ -733,9 +733,9 @@ export function DraftCard({
           {draft.warnings.map((w, idx) => (
             <div
               key={idx}
-              className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] text-warning flex items-start gap-1.5"
+              className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-2 text-xs text-warning flex items-start gap-1.5"
             >
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{w}</span>
             </div>
           ))}
@@ -744,26 +744,26 @@ export function DraftCard({
 
       {/* Missing data guidance */}
       {!draft.isReadyToConfirm && draft.followUpQuestion && (
-        <p className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1.5 text-xs text-ink">
+        <p className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-2 text-xs text-ink">
           {draft.followUpQuestion}
         </p>
       )}
 
       {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line/70">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-line/70">
         <button
           type="button"
           onClick={() => onOpenManual(draft.manualHref)}
-          className="inline-flex items-center gap-1 text-[11px] text-subtle hover:text-ink"
+          className="inline-flex min-h-10 items-center gap-1.5 text-xs text-subtle hover:text-ink"
         >
-          Abrir vista manual <ExternalLink size={11} />
+          Abrir vista manual <ExternalLink size={12} aria-hidden="true" />
         </button>
 
         <button
           type="button"
           disabled={!draft.isReadyToConfirm || executing}
           onClick={onConfirm}
-          className="btn-primary !py-1.5 !px-3.5 text-xs font-semibold"
+          className="btn-primary min-h-11 !py-2 !px-4 text-xs font-semibold"
         >
           {executing ? (
             <>
