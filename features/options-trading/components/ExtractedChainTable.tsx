@@ -76,35 +76,35 @@ export function ExtractedChainTable({
                   <tr key={k} className="hover:bg-surface-soft/30">
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        cBadge ? "bg-emerald-500/12 font-semibold text-ink" : "text-muted"
+                        cBadge ? "bg-success-soft font-semibold text-ink" : "text-muted"
                       }`}
                     >
                       {c ? c.bid.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        cBadge ? "bg-emerald-500/12 font-semibold text-ink" : "text-muted"
+                        cBadge ? "bg-success-soft font-semibold text-ink" : "text-muted"
                       }`}
                     >
                       {c ? c.ask.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        cBadge ? "bg-emerald-500/12 font-bold text-ink" : "text-ink"
+                        cBadge ? "bg-success-soft font-bold text-ink" : "text-ink"
                       }`}
                     >
                       {c ? c.midPrice.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        cBadge ? "bg-emerald-500/12 text-ink" : "text-muted"
+                        cBadge ? "bg-success-soft text-ink" : "text-muted"
                       }`}
                     >
                       {c ? c.delta.toFixed(3) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        cBadge ? "bg-emerald-500/12 text-ink" : "text-muted"
+                        cBadge ? "bg-success-soft text-ink" : "text-muted"
                       }`}
                     >
                       {c ? c.theta.toFixed(3) : "—"}
@@ -112,47 +112,47 @@ export function ExtractedChainTable({
                     <td className="px-3 py-1.5 text-center font-bold bg-surface-soft/50 text-ink">
                       {k}
                       {cBadge && (
-                        <span className="ml-1 rounded bg-emerald-600 px-1 py-0.2 text-[9px] text-white">
+                        <span className="ml-1 rounded bg-success-solid px-1 py-0.2 text-[9px] text-on-solid">
                           C·{cBadge}
                         </span>
                       )}
                       {pBadge && (
-                        <span className="ml-1 rounded bg-rose-600 px-1 py-0.2 text-[9px] text-white">
+                        <span className="ml-1 rounded bg-danger-solid px-1 py-0.2 text-[9px] text-on-solid">
                           P·{pBadge}
                         </span>
                       )}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        pBadge ? "bg-rose-500/12 font-semibold text-ink" : "text-muted"
+                        pBadge ? "bg-danger-soft font-semibold text-ink" : "text-muted"
                       }`}
                     >
                       {p ? p.bid.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        pBadge ? "bg-rose-500/12 font-semibold text-ink" : "text-muted"
+                        pBadge ? "bg-danger-soft font-semibold text-ink" : "text-muted"
                       }`}
                     >
                       {p ? p.ask.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        pBadge ? "bg-rose-500/12 font-bold text-ink" : "text-ink"
+                        pBadge ? "bg-danger-soft font-bold text-ink" : "text-ink"
                       }`}
                     >
                       {p ? p.midPrice.toFixed(2) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        pBadge ? "bg-rose-500/12 text-ink" : "text-muted"
+                        pBadge ? "bg-danger-soft text-ink" : "text-muted"
                       }`}
                     >
                       {p ? p.delta.toFixed(3) : "—"}
                     </td>
                     <td
                       className={`px-2 py-1.5 text-right ${
-                        pBadge ? "bg-rose-500/12 text-ink" : "text-muted"
+                        pBadge ? "bg-danger-soft text-ink" : "text-muted"
                       }`}
                     >
                       {p ? p.theta.toFixed(3) : "—"}

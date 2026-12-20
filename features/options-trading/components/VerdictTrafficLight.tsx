@@ -45,23 +45,23 @@ interface VerdictTrafficLightProps {
 const VERDICT_META = {
   GREEN: {
     label: "VERDE · APROBADO",
-    border: "border-emerald-600/50",
-    bg: "bg-emerald-600/[0.08]",
-    badge: "bg-emerald-600 text-white",
+    border: "border-success-line",
+    bg: "bg-success-soft",
+    badge: "bg-success-solid text-on-solid",
     Icon: CheckCircle2,
   },
   AMBER: {
     label: "ÁMBAR · VERTICAL SPREAD O MÁS DTE",
-    border: "border-amber-500/60",
-    bg: "bg-amber-500/[0.09]",
-    badge: "bg-amber-600 text-white",
+    border: "border-warning-line",
+    bg: "bg-warning-soft",
+    badge: "bg-warning-solid text-on-solid",
     Icon: AlertTriangle,
   },
   RED: {
     label: "ROJO · BLOQUEADO (NO ABRIR COMPRA SIMPLE)",
-    border: "border-rose-600/60",
-    bg: "bg-rose-600/[0.09]",
-    badge: "bg-rose-600 text-white",
+    border: "border-danger-line",
+    bg: "bg-danger-soft",
+    badge: "bg-danger-solid text-on-solid",
     Icon: OctagonAlert,
   },
 } as const;
@@ -214,7 +214,7 @@ export function VerdictTrafficLight({
                   <span
                     key={w.code}
                     title={w.detail}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1 text-[11px] font-medium text-warning"
                   >
                     <AlertTriangle size={12} />
                     {w.title}
@@ -241,7 +241,7 @@ export function VerdictTrafficLight({
               >
                 {copied ? (
                   <>
-                    <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
+                    <Check size={13} className="text-success" />
                     ¡Copiado ${activeMidPrice.toFixed(2)}!
                   </>
                 ) : (

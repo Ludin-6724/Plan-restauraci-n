@@ -62,11 +62,11 @@ export function JournalAndDiscardedTab({
     <div className="space-y-4">
       {/* Compact 4-KPI Discipline Strip */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <div className="rounded-2xl border border-emerald-600/35 bg-emerald-600/[0.06] p-3.5">
+        <div className="rounded-2xl border border-success-line bg-success-soft p-3.5">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
             Dinero ahorrado (Filtro)
           </p>
-          <p className="mt-1 font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400">
+          <p className="mt-1 font-mono text-xl font-bold text-success">
             ${stats.totalMoneySavedUsd.toFixed(0)}
           </p>
           <p className="text-[10px] text-subtle">
@@ -81,8 +81,8 @@ export function JournalAndDiscardedTab({
           <p
             className={`mt-1 font-mono text-xl font-bold ${
               stats.netRealizedPnlUsd >= 0
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-700 dark:text-rose-400"
+                ? "text-success"
+                : "text-danger-text"
             }`}
           >
             {stats.netRealizedPnlUsd >= 0 ? "+" : ""}${stats.netRealizedPnlUsd.toFixed(0)}
@@ -157,10 +157,10 @@ export function JournalAndDiscardedTab({
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           t.status === "DISCARDED"
-                            ? "border border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-300"
+                            ? "border border-warning-line bg-warning-soft text-warning"
                             : (t.realized_pnl_usd ?? 0) >= 0
-                              ? "border border-emerald-600/45 bg-emerald-600/12 text-emerald-700 dark:text-emerald-300"
-                              : "border border-rose-600/45 bg-rose-600/12 text-rose-700 dark:text-rose-300"
+                              ? "border border-success-line bg-success-soft text-success"
+                              : "border border-danger-line bg-danger-soft text-danger-text"
                         }`}
                       >
                         {t.status === "DISCARDED"
@@ -207,7 +207,7 @@ export function JournalAndDiscardedTab({
                       </button>
                     )}
                     {t.status === "DISCARDED" && t.discard_audited_at && (
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-600/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 font-mono text-xs font-semibold text-success">
                         <ShieldCheck size={13} />
                         Ahorro: ${(t.discard_money_saved_usd ?? 0).toFixed(0)}
                       </span>

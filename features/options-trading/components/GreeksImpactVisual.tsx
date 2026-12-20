@@ -26,11 +26,11 @@ interface ForceBarProps {
 }
 
 const BAR_COLOR: Record<ForceBarProps["tone"], string> = {
-  push: "bg-emerald-600 dark:bg-emerald-400",
-  ok: "bg-emerald-600 dark:bg-emerald-400",
-  warn: "bg-amber-500 dark:bg-amber-400",
-  danger: "bg-rose-600 dark:bg-rose-400",
-  neutral: "bg-slate-500 dark:bg-slate-400",
+  push: "bg-success",
+  ok: "bg-success",
+  warn: "bg-warning",
+  danger: "bg-danger",
+  neutral: "bg-subtle",
 };
 
 function ForceBar({ label, valueLabel, pct, tone, markers, subtext }: ForceBarProps) {
@@ -137,7 +137,7 @@ export function GreeksImpactVisual({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* Push forces */}
           <div className="space-y-3 rounded-xl border border-line/70 bg-surface-soft/35 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-success">
               Empuje direccional
             </p>
             <ForceBar
@@ -162,7 +162,7 @@ export function GreeksImpactVisual({
 
           {/* Drag forces */}
           <div className="space-y-3 rounded-xl border border-line/70 bg-surface-soft/35 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-danger-text">
               Freno temporal y fricción
             </p>
             <ForceBar
@@ -230,8 +230,8 @@ export function GreeksImpactVisual({
             <div
               className={`absolute top-0 h-full rounded-full ${
                 direction === "BULLISH"
-                  ? "bg-emerald-600/75 dark:bg-emerald-400/75"
-                  : "bg-rose-600/75 dark:bg-rose-400/75"
+                  ? "bg-success/75"
+                  : "bg-danger/75"
               }`}
               style={{ left: `${segLeft}%`, width: `${segWidth}%` }}
             />
@@ -242,8 +242,8 @@ export function GreeksImpactVisual({
                 className="absolute -top-2 flex flex-col items-center -translate-x-1/2"
                 style={{ left: `${invPos}%` }}
               >
-                <span className="h-6 w-1 rounded-full bg-rose-600 dark:bg-rose-400" />
-                <span className="mt-1 whitespace-nowrap rounded bg-rose-600/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                <span className="h-6 w-1 rounded-full bg-danger" />
+                <span className="mt-1 whitespace-nowrap rounded bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-danger-text">
                   Stop ${invalidationPrice!.toFixed(2)}
                 </span>
               </div>
@@ -276,7 +276,7 @@ export function GreeksImpactVisual({
             >
               <span
                 className={`h-5 w-5 rounded-full border-2 border-surface-raised ${
-                  direction === "BULLISH" ? "bg-emerald-600" : "bg-rose-600"
+                  direction === "BULLISH" ? "bg-success" : "bg-danger"
                 }`}
               />
               <span className="mt-1 whitespace-nowrap font-mono text-[10px] font-semibold text-ink">

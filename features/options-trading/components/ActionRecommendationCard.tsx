@@ -97,8 +97,8 @@ export function ActionRecommendationCard({
 
       {verdict === "GREEN" && optimalContract ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-emerald-600/40 bg-emerald-600/[0.07] p-3.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <div className="rounded-xl border border-success-line bg-success-soft p-3.5 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-success">
               <CheckCircle2 size={14} />
               Camino Simple (1 sola opción — Recomendado)
             </div>
@@ -119,7 +119,7 @@ export function ActionRecommendationCard({
 
           <div className="rounded-xl border border-line bg-surface-soft/45 p-3.5 space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-              <Layers size={14} className="text-amber-600 dark:text-amber-400" />
+              <Layers size={14} className="text-warning" />
               Alternativa conservadora:{" "}
               <ConceptTooltip concept="VERTICAL_SPREAD">Vertical Spread</ConceptTooltip>
             </div>
@@ -196,9 +196,9 @@ export function ActionRecommendationCard({
           </div>
 
           {/* Path 2: Step-by-step Vertical Spread in TWS */}
-          <div className="rounded-xl border border-amber-500/50 bg-amber-500/[0.07] p-3.5 space-y-2">
+          <div className="rounded-xl border border-warning-line bg-warning-soft p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-amber-900 dark:text-amber-300">
+              <p className="text-xs font-bold text-warning">
                 Camino 2 · <ConceptTooltip concept="VERTICAL_SPREAD">Vertical Spread</ConceptTooltip>{" "}
                 (2 patas en TWS)
               </p>
@@ -206,7 +206,7 @@ export function ActionRecommendationCard({
                 <button
                   type="button"
                   onClick={onSelectSpread}
-                  className="rounded-lg border border-amber-600/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-500/25"
+                  className="rounded-lg border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning hover:bg-warning/20"
                 >
                   Usar este Spread
                 </button>

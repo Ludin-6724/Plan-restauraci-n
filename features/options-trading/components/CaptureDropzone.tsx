@@ -136,7 +136,7 @@ export function CaptureDropzone({
               onClick={() => onDirectionChange("BULLISH")}
               className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                 direction === "BULLISH"
-                  ? "border-emerald-600/70 bg-emerald-600/12 text-emerald-700 dark:text-emerald-300"
+                  ? "border-success-line bg-success-soft text-success"
                   : "border-line bg-surface-soft/50 text-muted hover:text-ink"
               }`}
             >
@@ -148,7 +148,7 @@ export function CaptureDropzone({
               onClick={() => onDirectionChange("BEARISH")}
               className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                 direction === "BEARISH"
-                  ? "border-rose-600/70 bg-rose-600/12 text-rose-700 dark:text-rose-300"
+                  ? "border-danger-line bg-danger-soft text-danger-text"
                   : "border-line bg-surface-soft/50 text-muted hover:text-ink"
               }`}
             >
@@ -295,7 +295,7 @@ export function CaptureDropzone({
       </div>
 
       {(localError || error) && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200">
+        <div className="rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-danger-text">
           {localError || error}
         </div>
       )}

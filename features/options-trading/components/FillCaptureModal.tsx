@@ -179,7 +179,7 @@ export function FillCaptureModal({
       role="dialog"
       aria-modal="true"
       aria-label="Subir captura de compra"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-scrim backdrop-blur-sm p-3 sm:p-4"
     >
       <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-canvas shadow-2xl p-4 sm:p-5 space-y-4">
         {/* Header */}
@@ -272,7 +272,7 @@ export function FillCaptureModal({
             </div>
 
             {scanError && (
-              <div className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
+              <div className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-text flex items-start gap-2">
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                 <span>{scanError}</span>
               </div>
@@ -307,7 +307,7 @@ export function FillCaptureModal({
                   <img
                     src={previewUrl}
                     alt="Captura de compra IBKR"
-                    className="w-full max-h-40 object-contain rounded-lg border border-line bg-black/20"
+                    className="w-full max-h-40 object-contain rounded-lg border border-line bg-sunken"
                   />
                 )}
 
@@ -318,8 +318,8 @@ export function FillCaptureModal({
                         key={w.code}
                         className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
                           w.severity === "RED"
-                            ? "border-rose-500/50 bg-rose-500/10 text-rose-800 dark:text-rose-200"
-                            : "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                            ? "border-danger-line bg-danger-soft text-danger-text"
+                            : "border-warning-line bg-warning-soft text-warning"
                         }`}
                       >
                         <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -349,9 +349,9 @@ export function FillCaptureModal({
                   <span
                     className={`block text-[10px] font-mono ${
                       liveSlippagePct > 3
-                        ? "text-amber-700 dark:text-amber-300"
+                        ? "text-warning"
                         : liveSlippagePct <= 0
-                          ? "text-emerald-700 dark:text-emerald-400"
+                          ? "text-success"
                           : "text-subtle"
                     }`}
                   >
@@ -404,7 +404,7 @@ export function FillCaptureModal({
                   className="input-field !py-1.5 text-xs font-mono"
                 />
                 {invalidationWrongSide && (
-                  <span className="text-[10px] text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <span className="text-[10px] text-danger-text flex items-center gap-1">
                     <ShieldAlert size={11} />
                     {trade.direction === "BULLISH"
                       ? `Debe ser menor a $${trade.underlying_price_at_entry.toFixed(2)}`
@@ -427,10 +427,10 @@ export function FillCaptureModal({
 
             {/* Recalculated Targets Strip */}
             {liveTarget45 !== null && (
-              <div className="rounded-xl border border-emerald-600/35 bg-emerald-600/[0.07] px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-xl border border-success-line bg-success-soft px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
                 <span className="text-ink">
                   Nuevo Profit Taker (+45%) sobre fill real:{" "}
-                  <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                  <strong className="font-mono text-success">
                     ${liveTarget45.toFixed(2)}
                   </strong>
                 </span>

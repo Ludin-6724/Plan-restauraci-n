@@ -149,7 +149,7 @@ export function DisciplineGatePanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {canOpen ? (
-            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 size={16} className="text-success" />
           ) : (
             <Lock size={16} className="text-subtle" />
           )}
@@ -191,7 +191,7 @@ export function DisciplineGatePanel({
             <div className="grid grid-cols-3 gap-2 text-center">
               <div>
                 <p className="text-[10px] uppercase text-subtle">Máx. contratos</p>
-                <p className="font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400">
+                <p className="font-mono text-xl font-bold text-success">
                   {sizing.recommendedContracts}
                 </p>
               </div>
@@ -214,7 +214,7 @@ export function DisciplineGatePanel({
             </div>
           ) : (
             <div className="flex items-start gap-2 text-xs text-muted">
-              <ShieldAlert size={15} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warning" />
               <span>
                 {sizing?.validationError ||
                   `Define el nivel técnico de ${symbol} donde tu tesis muere para calcular contratos máximos permitidos.`}
@@ -281,7 +281,7 @@ export function DisciplineGatePanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <p className="text-[11px] text-subtle max-w-md">
           {openDisabledReason ? (
-            <span className="text-amber-700 dark:text-amber-300">{openDisabledReason}</span>
+            <span className="text-warning">{openDisabledReason}</span>
           ) : (
             <span>
               Listo: {effectiveContracts} cts · Riesgo est. ~$
@@ -332,7 +332,7 @@ export function DisciplineGatePanel({
                 createFillReminder: true,
               })
             }
-            className="btn-secondary !py-2.5 !px-3.5 text-xs font-semibold border-amber-500/45"
+            className="btn-secondary !py-2.5 !px-3.5 text-xs font-semibold border-warning-line"
           >
             <BookmarkPlus size={14} />
             GUARDAR TICKET

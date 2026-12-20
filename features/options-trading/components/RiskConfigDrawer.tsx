@@ -58,7 +58,7 @@ export function RiskConfigDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-scrim p-4 backdrop-blur-xs">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-lg rounded-2xl border border-line bg-surface-raised p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"

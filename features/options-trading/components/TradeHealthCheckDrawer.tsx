@@ -36,21 +36,21 @@ interface TradeHealthCheckDrawerProps {
 
 const SEVERITY_STYLES = {
   GREEN: {
-    border: "border-emerald-600/45",
-    bg: "bg-emerald-600/[0.08]",
-    badge: "bg-emerald-600 text-white",
+    border: "border-success-line",
+    bg: "bg-success-soft",
+    badge: "bg-success-solid text-on-solid",
     Icon: CheckCircle2,
   },
   AMBER: {
-    border: "border-amber-500/55",
-    bg: "bg-amber-500/[0.09]",
-    badge: "bg-amber-600 text-white",
+    border: "border-warning-line",
+    bg: "bg-warning-soft",
+    badge: "bg-warning-solid text-on-solid",
     Icon: AlertTriangle,
   },
   RED: {
-    border: "border-rose-600/55",
-    bg: "bg-rose-600/[0.09]",
-    badge: "bg-rose-600 text-white",
+    border: "border-danger-line",
+    bg: "bg-danger-soft",
+    badge: "bg-danger-solid text-on-solid",
     Icon: OctagonAlert,
   },
 } as const;
@@ -287,7 +287,7 @@ export function TradeHealthCheckDrawer({
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200">
+        <div className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-text">
           {error}
         </div>
       )}
@@ -311,8 +311,8 @@ export function TradeHealthCheckDrawer({
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                   health.isStillProfitableForward
-                    ? "border-emerald-600/40 bg-emerald-600/15 text-emerald-800 dark:text-emerald-200"
-                    : "border-rose-500/40 bg-rose-500/15 text-rose-800 dark:text-rose-200"
+                    ? "border-success-line bg-success-soft text-success"
+                    : "border-danger-line bg-danger-soft text-danger-text"
                 }`}
               >
                 Ventaja desde hoy: {health.isStillProfitableForward ? "SÍ SIGUE RENTABLE" : "NO COMPENSA MANTENER"}
@@ -326,8 +326,8 @@ export function TradeHealthCheckDrawer({
                 <p
                   className={`font-mono text-sm font-bold tabular-nums ${
                     m.unrealizedPnlUsd >= 0
-                      ? "text-emerald-700 dark:text-emerald-400"
-                      : "text-rose-700 dark:text-rose-400"
+                      ? "text-success"
+                      : "text-danger-text"
                   }`}
                 >
                   {m.unrealizedPnlUsd >= 0 ? "+" : ""}${m.unrealizedPnlUsd.toFixed(0)} (
@@ -407,7 +407,7 @@ export function TradeHealthCheckDrawer({
               </div>
 
               {aiAdvice?.disciplineWarning && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-rose-800 dark:text-rose-200">
+                <div className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-[11px] font-medium text-danger-text">
                   {aiAdvice.disciplineWarning}
                 </div>
               )}
@@ -419,7 +419,7 @@ export function TradeHealthCheckDrawer({
                 <button
                   type="button"
                   onClick={onQuickTakePartial}
-                  className="rounded-lg border border-emerald-600/50 bg-emerald-600/15 px-3 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-600/25"
+                  className="rounded-lg border border-success-line bg-success-soft px-3 py-1 text-[11px] font-semibold text-success hover:bg-success/25"
                 >
                   Registrar parcial 50% ahora
                 </button>
@@ -431,7 +431,7 @@ export function TradeHealthCheckDrawer({
                   <button
                     type="button"
                     onClick={onQuickCloseTrade}
-                    className="rounded-lg border border-rose-600/50 bg-rose-600/15 px-3 py-1 text-[11px] font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-600/25"
+                    className="rounded-lg border border-danger-line bg-danger-soft px-3 py-1 text-[11px] font-semibold text-danger-text hover:bg-danger-text/25"
                   >
                     Cerrar trade ahora
                   </button>
@@ -467,8 +467,8 @@ export function TradeHealthCheckDrawer({
                       <span
                         className={
                           h.unrealized_pnl_usd >= 0
-                            ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-rose-700 dark:text-rose-400"
+                            ? "text-success"
+                            : "text-danger-text"
                         }
                       >
                         {h.unrealized_pnl_usd >= 0 ? "+" : ""}${h.unrealized_pnl_usd.toFixed(0)} (

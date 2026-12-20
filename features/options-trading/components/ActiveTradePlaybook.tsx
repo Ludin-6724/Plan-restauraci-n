@@ -103,17 +103,17 @@ export function ActiveTradePlaybook({
     <div
       className={`rounded-2xl border p-3.5 space-y-3 transition ${
         highlighted
-          ? "border-emerald-600/60 bg-emerald-600/[0.06]"
+          ? "border-success-line bg-success-soft"
           : "border-line bg-surface-soft/35"
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
-          <ShieldCheck size={14} className="text-emerald-600 dark:text-emerald-400" />
+          <ShieldCheck size={14} className="text-success" />
           Plan de ejecución vivo · Disciplina en TWS
         </span>
         {highlighted && (
-          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+          <span className="rounded-full bg-success-solid px-2 py-0.5 text-[10px] font-bold text-on-solid">
             Trade recién abierto
           </span>
         )}
@@ -121,8 +121,8 @@ export function ActiveTradePlaybook({
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* QUÉ SÍ HACER (Checkable Checklist) */}
-        <div className="rounded-xl border border-emerald-600/35 bg-surface-raised/90 p-3 space-y-2.5">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+        <div className="rounded-xl border border-success-line bg-surface-raised/90 p-3 space-y-2.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-success">
             Qué SÍ hacer ahora
           </p>
 
@@ -132,7 +132,7 @@ export function ActiveTradePlaybook({
               type="button"
               onClick={() => toggle("partialOrderPlaced")}
               aria-label="Marcar orden límite +45% colocada"
-              className="mt-0.5 shrink-0 text-emerald-700 dark:text-emerald-400"
+              className="mt-0.5 shrink-0 text-success"
             >
               {partialDone ? <CheckSquare size={15} /> : <Square size={15} />}
             </button>
@@ -145,7 +145,7 @@ export function ActiveTradePlaybook({
                       {halfContracts} de {trade.contracts_opened} contratos
                     </strong>{" "}
                     en{" "}
-                    <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                    <strong className="font-mono text-success">
                       ${target45Price.toFixed(2)} (+45%)
                     </strong>
                     .
@@ -153,7 +153,7 @@ export function ActiveTradePlaybook({
                 ) : (
                   <>
                     Deja puesta desde ya en TWS la <strong>orden Límite de venta</strong> en{" "}
-                    <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                    <strong className="font-mono text-success">
                       ${target45Price.toFixed(2)} (+45%)
                     </strong>{" "}
                     (o sube stop a entrada al +30%).
@@ -167,7 +167,7 @@ export function ActiveTradePlaybook({
               >
                 {copiedTarget ? (
                   <>
-                    <Check size={10} className="text-emerald-600" /> Copiado ${target45Price.toFixed(2)}
+                    <Check size={10} className="text-success" /> Copiado ${target45Price.toFixed(2)}
                   </>
                 ) : (
                   <>
@@ -184,14 +184,14 @@ export function ActiveTradePlaybook({
             onClick={() => toggle("watchingInvalidation")}
             className="flex w-full items-start gap-2 text-left text-xs"
           >
-            <span className="mt-0.5 shrink-0 text-emerald-700 dark:text-emerald-400">
+            <span className="mt-0.5 shrink-0 text-success">
               {checks.watchingInvalidation ? <CheckSquare size={15} /> : <Square size={15} />}
             </span>
             <span
               className={`text-ink leading-snug ${checks.watchingInvalidation ? "line-through opacity-70" : ""}`}
             >
               Vigila únicamente el nivel de invalidación en <strong>{trade.symbol}</strong> (
-              <strong className="font-mono text-rose-700 dark:text-rose-300">
+              <strong className="font-mono text-danger-text">
                 ${trade.invalidation_underlying_price?.toFixed(2) ?? "—"}
               </strong>
               ): si la acción lo toca, cierra el contrato de inmediato.
@@ -204,7 +204,7 @@ export function ActiveTradePlaybook({
             onClick={() => toggle("antiThetaNoted")}
             className="flex w-full items-start gap-2 text-left text-xs"
           >
-            <span className="mt-0.5 shrink-0 text-emerald-700 dark:text-emerald-400">
+            <span className="mt-0.5 shrink-0 text-success">
               {checks.antiThetaNoted ? <CheckSquare size={15} /> : <Square size={15} />}
             </span>
             <span
@@ -221,14 +221,14 @@ export function ActiveTradePlaybook({
         </div>
 
         {/* QUÉ NO HACER (Always-visible Red Rules) */}
-        <div className="rounded-xl border border-rose-600/45 bg-rose-600/[0.07] p-3 space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+        <div className="rounded-xl border border-danger-line bg-danger-soft p-3 space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-danger-text flex items-center gap-1.5">
             <Ban size={13} />
             Qué NO hacer (Reglas inquebrantables)
           </p>
           <ul className="space-y-2 text-xs text-ink leading-snug">
             <li className="flex items-start gap-2">
-              <span className="mt-0.5 font-mono text-[10px] font-bold text-rose-700 dark:text-rose-300">
+              <span className="mt-0.5 font-mono text-[10px] font-bold text-danger-text">
                 ✕
               </span>
               <span>
@@ -237,7 +237,7 @@ export function ActiveTradePlaybook({
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="mt-0.5 font-mono text-[10px] font-bold text-rose-700 dark:text-rose-300">
+              <span className="mt-0.5 font-mono text-[10px] font-bold text-danger-text">
                 ✕
               </span>
               <span>
@@ -249,7 +249,7 @@ export function ActiveTradePlaybook({
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="mt-0.5 font-mono text-[10px] font-bold text-rose-700 dark:text-rose-300">
+              <span className="mt-0.5 font-mono text-[10px] font-bold text-danger-text">
                 ✕
               </span>
               <span>

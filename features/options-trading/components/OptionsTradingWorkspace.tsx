@@ -112,11 +112,11 @@ export function OptionsTradingWorkspace({
 
       {/* Sober 24h COOL_OFF Banner */}
       {isCoolOff && ws.circuitBreaker && (
-        <div className="rounded-2xl border border-rose-600/50 bg-rose-600/[0.08] px-4 py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-2xl border border-danger-line bg-danger-soft px-4 py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
-            <ShieldAlert size={18} className="mt-0.5 shrink-0 text-rose-600 dark:text-rose-400" />
+            <ShieldAlert size={18} className="mt-0.5 shrink-0 text-danger-text" />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+              <p className="text-xs font-bold uppercase tracking-wider text-danger-text">
                 MODO COOL-OFF (24H) · SOLO ESTUDIO Y DESCARTE
               </p>
               <p className="text-xs text-ink mt-0.5">
@@ -125,7 +125,7 @@ export function OptionsTradingWorkspace({
               </p>
             </div>
           </div>
-          <div className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-rose-600/40 bg-surface-raised px-3 py-1.5 font-mono text-sm font-bold text-rose-700 dark:text-rose-300 tabular-nums">
+          <div className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-danger-line bg-surface-raised px-3 py-1.5 font-mono text-sm font-bold text-danger-text tabular-nums">
             <Clock size={14} />
             {formatCountdown(coolOffUntil, nowMs)}
           </div>
@@ -134,7 +134,7 @@ export function OptionsTradingWorkspace({
 
       {/* Bosque Emotional Panic Guard */}
       {highPanicToday && (
-        <div className="rounded-2xl border border-amber-500/45 bg-amber-500/[0.08] px-4 py-2.5 text-xs text-ink flex items-center justify-between gap-2">
+        <div className="rounded-2xl border border-warning-line bg-warning-soft px-4 py-2.5 text-xs text-ink flex items-center justify-between gap-2">
           <span>
             Hoy registraste pánico ≥ {panicThreshold}.{" "}
             {panicBlocked
@@ -149,10 +149,10 @@ export function OptionsTradingWorkspace({
         <div
           className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 ${
             ws.actionBanner.tone === "error"
-              ? "border-rose-600/45 bg-rose-600/10 text-rose-700 dark:text-rose-200"
+              ? "border-danger-line bg-danger-soft text-danger-text"
               : ws.actionBanner.tone === "warn"
-                ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-                : "border-emerald-600/45 bg-emerald-600/10 text-emerald-800 dark:text-emerald-200"
+                ? "border-warning-line bg-warning-soft text-warning"
+                : "border-success-line bg-success-soft text-success"
           }`}
         >
           <span>{ws.actionBanner.text}</span>
@@ -167,7 +167,7 @@ export function OptionsTradingWorkspace({
       )}
 
       {ws.loadError && (
-        <div className="rounded-xl border border-rose-600/40 bg-rose-600/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200">
+        <div className="rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-danger-text">
           {ws.loadError}
         </div>
       )}
@@ -319,17 +319,16 @@ function TabButton({
       onClick={onClick}
       className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold transition ${
         active
-          ? "bg-primary text-white shadow-xs"
+          ? "bg-primary text-on-primary shadow-xs"
           : "text-muted hover:bg-surface-soft/70 hover:text-ink"
       }`}
-      style={active ? { color: "var(--on-primary)" } : undefined}
     >
       <Icon size={15} className="shrink-0" />
       <span className="truncate">{label}</span>
       {badge !== undefined && badge > 0 && (
         <span
           className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-            active ? "bg-white/20 text-white" : "bg-surface-soft text-ink"
+            active ? "bg-on-primary-soft text-on-primary" : "bg-surface-soft text-ink"
           }`}
         >
           {badge}

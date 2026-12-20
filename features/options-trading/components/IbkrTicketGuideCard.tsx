@@ -41,7 +41,7 @@ export function IbkrTicketGuideCard({
     <section
       className={`rounded-2xl border p-4 space-y-3.5 ${
         ticket.isBlocked
-          ? "border-rose-500/40 bg-surface-raised/60 opacity-90"
+          ? "border-danger-line bg-surface-raised/60 opacity-90"
           : "border-line bg-surface-raised/95"
       }`}
     >
@@ -49,7 +49,7 @@ export function IbkrTicketGuideCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {ticket.isBlocked ? (
-            <Lock size={16} className="text-rose-600 dark:text-rose-400" />
+            <Lock size={16} className="text-danger-text" />
           ) : (
             <ReceiptText size={16} className="text-primary-bright" />
           )}
@@ -84,7 +84,7 @@ export function IbkrTicketGuideCard({
             >
               {copiedField === "all" ? (
                 <>
-                  <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
+                  <Check size={13} className="text-success" />
                   ¡Ticket copiado!
                 </>
               ) : (
@@ -100,10 +100,10 @@ export function IbkrTicketGuideCard({
 
       {/* Prominent Delayed Data Warning Banner */}
       {ticket.isDelayedData && (
-        <div className="rounded-xl border border-amber-500/60 bg-amber-500/[0.11] px-3.5 py-2.5 flex items-start gap-2.5">
-          <Clock size={16} className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" />
+        <div className="rounded-xl border border-warning-line bg-warning-soft px-3.5 py-2.5 flex items-start gap-2.5">
+          <Clock size={16} className="mt-0.5 shrink-0 text-warning" />
           <div className="text-xs leading-snug">
-            <p className="font-bold text-amber-900 dark:text-amber-200">
+            <p className="font-bold text-warning">
               Delayed Data detectado (cotizaciones con ~15 min de retraso)
             </p>
             <p className="text-ink mt-0.5">
@@ -117,8 +117,8 @@ export function IbkrTicketGuideCard({
 
       {/* Blocked State Note */}
       {ticket.isBlocked ? (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/[0.07] px-3.5 py-2.5 text-xs text-ink flex items-start gap-2">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-rose-600 dark:text-rose-400" />
+        <div className="rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-ink flex items-start gap-2">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger-text" />
           <span>
             El ticket de compra simple está bloqueado por filtro <strong>ROJO</strong>. Usa arriba
             el botón <strong>Pegar 2.ª captura</strong> con un vencimiento más largo (o cambia a{" "}
@@ -196,16 +196,16 @@ export function IbkrTicketGuideCard({
             </p>
 
             {/* Profit Taker ON */}
-            <div className="rounded-lg border border-emerald-600/40 bg-emerald-600/[0.07] p-2.5 space-y-1">
+            <div className="rounded-lg border border-success-line bg-success-soft p-2.5 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-success">
                   <ShieldCheck size={14} />
                   Profit Taker: ACTIVADO (ON)
                 </span>
                 <button
                   type="button"
                   onClick={() => void copyValue("pt", ticket.profitTaker.price.toFixed(2))}
-                  className="inline-flex items-center gap-1 rounded-md border border-emerald-600/40 bg-surface-raised px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
+                  className="inline-flex items-center gap-1 rounded-md border border-success-line bg-surface-raised px-2 py-0.5 font-mono text-[11px] font-bold text-success hover:border-success"
                 >
                   {copiedField === "pt" ? <Check size={11} /> : <Copy size={11} />}
                   Limit ${ticket.profitTaker.price.toFixed(2)} (+{ticket.profitTaker.gainPct}%)
@@ -215,9 +215,9 @@ export function IbkrTicketGuideCard({
             </div>
 
             {/* Stop Loss OFF — Underlying Alert */}
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/[0.06] p-2.5 space-y-1">
+            <div className="rounded-lg border border-danger-line bg-danger-soft p-2.5 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-danger-text">
                   <ShieldOff size={14} />
                   {ticket.stopLoss.ruleLabel}
                 </span>
@@ -227,7 +227,7 @@ export function IbkrTicketGuideCard({
                     onClick={() =>
                       void copyValue("stop", ticket.stopLoss.underlyingAlertPrice!.toFixed(2))
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-surface-raised px-2 py-0.5 font-mono text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                    className="inline-flex items-center gap-1 rounded-md border border-danger-line bg-surface-raised px-2 py-0.5 font-mono text-[11px] font-bold text-danger-text hover:border-danger"
                   >
                     {copiedField === "stop" ? <Check size={11} /> : <Copy size={11} />}
                     Alerta {ticket.stopLoss.underlyingSymbol} $
@@ -260,12 +260,12 @@ function TicketField({
       <p className="text-[10px] uppercase tracking-wider text-subtle">{label}</p>
       <p
         className={`mt-0.5 text-sm font-bold ${
-          highlight === "emerald" ? "text-emerald-700 dark:text-emerald-300" : "text-ink"
+          highlight === "emerald" ? "text-success" : "text-ink"
         }`}
       >
         {value}
       </p>
-      {sub && <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">{sub}</p>}
+      {sub && <p className="text-[10px] font-medium text-danger-text">{sub}</p>}
     </div>
   );
 }

@@ -68,13 +68,13 @@ export function SavedTicketCard({
   return (
     <article
       className={`glass-card space-y-3 border ${
-        highlighted ? "border-primary/70 ring-1 ring-primary/35" : "border-amber-500/40"
+        highlighted ? "border-primary/70 ring-1 ring-primary/35" : "border-warning-line"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft border border-warning-line px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warning">
               <Bookmark size={10} />
               Ticket Guardado
             </span>
@@ -99,11 +99,11 @@ export function SavedTicketCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-2 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2 py-1 font-mono text-[11px] font-semibold text-success">
             <Target size={12} />
             PT ${profitTaker45.toFixed(2)}
           </span>
-          <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+          <span className="inline-flex items-center gap-1 rounded-lg border border-danger-line bg-danger-soft px-2 py-1 font-mono text-[11px] font-semibold text-danger-text">
             <ShieldAlert size={12} />
             Stop{" "}
             {trade.invalidation_underlying_price
@@ -139,7 +139,7 @@ export function SavedTicketCard({
           >
             {copied ? (
               <>
-                <Check size={12} className="text-emerald-600" /> Copiado
+                <Check size={12} className="text-success" /> Copiado
               </>
             ) : (
               <>
@@ -162,7 +162,7 @@ export function SavedTicketCard({
           type="button"
           disabled={submitting}
           onClick={() => void onDiscardPlanned(trade.id)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-subtle hover:text-rose-600 dark:hover:text-rose-400 transition"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-subtle hover:text-danger-text transition"
         >
           <Trash2 size={12} />
           Descartar

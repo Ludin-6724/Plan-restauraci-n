@@ -11,9 +11,9 @@ interface SecondCaptureComparisonBarProps {
 }
 
 const VERDICT_BADGE: Record<TrafficVerdict, { label: string; cls: string }> = {
-  GREEN: { label: "VERDE", cls: "bg-emerald-600 text-white" },
-  AMBER: { label: "ÁMBAR", cls: "bg-amber-600 text-white" },
-  RED: { label: "ROJO", cls: "bg-rose-600 text-white" },
+  GREEN: { label: "VERDE", cls: "bg-success-solid text-on-solid" },
+  AMBER: { label: "ÁMBAR", cls: "bg-warning-solid text-on-solid" },
+  RED: { label: "ROJO", cls: "bg-danger-solid text-on-solid" },
 };
 
 function formatSigned(val: number | null, suffix: string, digits = 2): string {
@@ -33,23 +33,23 @@ export function SecondCaptureComparisonBar({
   const tone =
     comparison.overallStatus === "improved"
       ? {
-          border: "border-emerald-600/50",
-          bg: "bg-emerald-600/[0.07]",
+          border: "border-success-line",
+          bg: "bg-success-soft",
           Icon: CheckCircle2,
-          iconCls: "text-emerald-600 dark:text-emerald-400",
+          iconCls: "text-success",
         }
       : comparison.overallStatus === "worse"
         ? {
-            border: "border-rose-600/50",
-            bg: "bg-rose-600/[0.07]",
+            border: "border-danger-line",
+            bg: "bg-danger-soft",
             Icon: AlertTriangle,
-            iconCls: "text-rose-600 dark:text-rose-400",
+            iconCls: "text-danger-text",
           }
         : {
-            border: "border-amber-500/50",
-            bg: "bg-amber-500/[0.07]",
+            border: "border-warning-line",
+            bg: "bg-warning-soft",
             Icon: MinusCircle,
-            iconCls: "text-amber-600 dark:text-amber-400",
+            iconCls: "text-warning",
           };
 
   const StatusIcon = tone.Icon;
@@ -185,9 +185,9 @@ function DeltaTile({
       <p
         className={`font-mono text-[10px] font-semibold tabular-nums ${
           favorable === true
-            ? "text-emerald-700 dark:text-emerald-400"
+            ? "text-success"
             : favorable === false
-              ? "text-amber-700 dark:text-amber-400"
+              ? "text-warning"
               : "text-subtle"
         }`}
       >

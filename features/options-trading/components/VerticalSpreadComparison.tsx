@@ -24,7 +24,7 @@ export function VerticalSpreadComparison({
   if (!spread) {
     if (verdict !== "AMBER") return null;
     return (
-      <div className="rounded-2xl border border-amber-500/40 bg-amber-500/8 p-4 text-xs text-ink">
+      <div className="rounded-2xl border border-warning-line bg-warning-soft p-4 text-xs text-ink">
         <p className="font-semibold">Vertical Spread no disponible en esta captura</p>
         <p className="mt-1 text-muted">{unavailableReason}</p>
       </div>
@@ -41,19 +41,19 @@ export function VerticalSpreadComparison({
     <div
       className={`rounded-2xl border p-4 space-y-3.5 ${
         verdict === "AMBER"
-          ? "border-amber-500/55 bg-amber-500/[0.06]"
+          ? "border-warning-line bg-warning-soft"
           : "border-line bg-surface-raised/85"
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ArrowRightLeft size={16} className="text-amber-600 dark:text-amber-400" />
+          <ArrowRightLeft size={16} className="text-warning" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
             Compra Simple vs. <ConceptTooltip concept="VERTICAL_SPREAD">Vertical Spread</ConceptTooltip> ({spreadLabel})
           </h3>
         </div>
         {verdict === "AMBER" && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2.5 py-0.5 text-[10px] font-semibold text-warning">
             <ShieldCheck size={12} /> Recomendado para neutralizar IV/Theta
           </span>
         )}
@@ -63,24 +63,24 @@ export function VerticalSpreadComparison({
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-surface-raised p-3">
           <p className="text-[10px] uppercase tracking-wider text-subtle">Ahorro de capital</p>
-          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">
+          <p className="mt-0.5 font-mono text-lg font-bold text-success">
             -{spread.costReductionPct.toFixed(1)}%
           </p>
           <div className="mt-1.5 h-1.5 w-full rounded-full bg-surface-soft">
             <div
-              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+              className="h-full rounded-full bg-success"
               style={{ width: `${Math.min(100, Math.max(4, spread.costReductionPct))}%` }}
             />
           </div>
         </div>
         <div className="rounded-xl border border-line bg-surface-raised p-3">
           <p className="text-[10px] uppercase tracking-wider text-subtle">Reducción Theta diario</p>
-          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-700 dark:text-emerald-400">
+          <p className="mt-0.5 font-mono text-lg font-bold text-success">
             -{spread.thetaReductionPct.toFixed(1)}%
           </p>
           <div className="mt-1.5 h-1.5 w-full rounded-full bg-surface-soft">
             <div
-              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+              className="h-full rounded-full bg-success"
               style={{ width: `${Math.min(100, Math.max(4, spread.thetaReductionPct))}%` }}
             />
           </div>
@@ -117,7 +117,7 @@ export function VerticalSpreadComparison({
             <span className="text-subtle">Costo neto:</span>
             <span className="text-right font-semibold text-ink">${singleCostUsd.toFixed(0)}</span>
             <span className="text-subtle">Theta diario:</span>
-            <span className="text-right text-rose-700 dark:text-rose-300">
+            <span className="text-right text-danger-text">
               ${(single.theta * 100).toFixed(1)}/d
             </span>
             <span className="text-subtle">Vega neto:</span>
@@ -134,8 +134,8 @@ export function VerticalSpreadComparison({
           onClick={() => onSelectMode("SPREAD")}
           className={`rounded-xl border p-3.5 text-left transition ${
             selectedMode === "SPREAD"
-              ? "border-amber-600 bg-amber-500/12"
-              : "border-line bg-surface-raised/80 hover:border-amber-500/50"
+              ? "border-warning bg-warning-soft"
+              : "border-line bg-surface-raised/80 hover:border-warning-line"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -143,16 +143,16 @@ export function VerticalSpreadComparison({
               Vertical Spread · +{spread.longLeg.strike} / -{spread.shortLeg.strike}
             </span>
             {selectedMode === "SPREAD" && (
-              <CheckCircle2 size={15} className="text-amber-600 dark:text-amber-400" />
+              <CheckCircle2 size={15} className="text-warning" />
             )}
           </div>
           <div className="mt-2.5 grid grid-cols-2 gap-y-1.5 text-xs font-mono">
             <span className="text-subtle">Débito neto (Límite):</span>
-            <span className="text-right font-semibold text-emerald-700 dark:text-emerald-400">
+            <span className="text-right font-semibold text-success">
               ${spread.netDebitPerShare.toFixed(2)} (${spread.netDebitUsd.toFixed(0)})
             </span>
             <span className="text-subtle">Theta neto:</span>
-            <span className="text-right text-emerald-700 dark:text-emerald-400">
+            <span className="text-right text-success">
               ${(spread.netTheta * 100).toFixed(1)}/d
             </span>
             <span className="text-subtle">Vega neto:</span>
@@ -168,7 +168,7 @@ export function VerticalSpreadComparison({
       </div>
 
       {spread.narrowChainWarning && (
-        <p className="text-[11px] text-amber-800 dark:text-amber-300">{spread.narrowChainWarning}</p>
+        <p className="text-[11px] text-warning">{spread.narrowChainWarning}</p>
       )}
     </div>
   );
