@@ -286,7 +286,7 @@ export async function runAgentIntentRouter<
 
   const primaryModel = getGeminiModel();
   const timeoutMs = input.timeoutMs ?? PER_CALL_TIMEOUT_MS;
-  const maxOutputTokens = input.maxOutputTokens ?? (input.image ? 1200 : 850);
+  const maxOutputTokens = input.maxOutputTokens ?? (input.image ? 1400 : 1100);
   const startedAtMs = performance.now();
 
   let modelUsed = primaryModel;
