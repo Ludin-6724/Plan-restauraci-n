@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Loader2,
@@ -25,6 +28,7 @@ interface DraftCardProps {
   isActive: boolean;
   executing: boolean;
   onPatchDraft: (nextOp: BosqueOperation) => void;
+  onPatchAndConfirm?: (nextOp: BosqueOperation) => void;
   onConfirm: () => void;
   onDiscard: () => void;
   onOpenManual: (href: string) => void;
@@ -49,16 +53,60 @@ function isoToLocalDatetimeInput(iso?: string | null): string {
   return local.toISOString().slice(0, 16);
 }
 
+const QUICK_HOUR_PRESETS = ["09:00", "10:00", "11:00", "14:00", "16:00", "18:00"] as const;
+
+function buildLocalCalendarPatch(
+  op: BosqueOperation,
+  localDate: string,
+  localTime: string | null,
+  allDay: boolean
+): BosqueOperation {
+  const prev = op.calendar_event_data!;
+  const [y, m, d] = localDate.split("-").map(Number);
+  const dur = prev.duration_minutes ?? (prev.is_reminder ? 30 : 60);
+  let startsAtIso: string | null = null;
+  let endsAtIso: string | null = null;
+  if (allDay) {
+    startsAtIso = new Date(y!, m! - 1, d!, 0, 0, 0, 0).toISOString();
+    endsAtIso = new Date(y!, m! - 1, d!, 23, 59, 0, 0).toISOString();
+  } else if (localTime) {
+    const [hh, mm] = localTime.split(":").map(Number);
+    const startDt = new Date(y!, m! - 1, d!, hh!, mm!, 0, 0);
+    startsAtIso = startDt.toISOString();
+    endsAtIso = new Date(startDt.getTime() + dur * 60_000).toISOString();
+  }
+  return {
+    ...op,
+    date: localDate,
+    calendar_event_data: {
+      ...prev,
+      local_date: localDate,
+      local_time: allDay ? null : localTime,
+      all_day: allDay,
+      starts_at_iso: startsAtIso,
+      ends_at_iso: endsAtIso,
+    },
+  };
+}
+
 export function DraftCard({
   draft,
   isActive,
   executing,
   onPatchDraft,
+  onPatchAndConfirm,
   onConfirm,
   onDiscard,
   onOpenManual,
 }: DraftCardProps) {
   const op = draft.operation;
+  const [showCalendarDetails, setShowCalendarDetails] = useState(false);
+  const [customTime, setCustomTime] = useState("10:00");
+  const isCalendarMissingOnlyTime =
+    op.operation_type === "CALENDAR_EVENT" &&
+    Boolean(op.calendar_event_data?.local_date) &&
+    draft.missingFields.includes("local_time") &&
+    !draft.missingFields.includes("local_date");
 
   const handleApplyReminderPreset = (hoursAhead: number) => {
     if (!op.trade_reminder_data) return;
@@ -312,10 +360,96 @@ export function DraftCard({
           </div>
         )}
 
+      {/* 1-Tap Direct Hour Picker when user ALREADY gave the date (e.g. "lunes 22 de diciembre") */}
+      {isCalendarMissingOnlyTime && op.calendar_event_data?.local_date && (
+        <div className="space-y-2 rounded-xl border border-primary/40 bg-surface-soft/55 p-2.5">
+          <p className="text-[11px] font-medium text-ink">
+            Toca una hora para agendar al instante (o dímela por voz/chat):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_HOUR_PRESETS.map((hhmm) => (
+              <button
+                key={hhmm}
+                type="button"
+                disabled={executing}
+                onClick={() => {
+                  const nextOp = buildLocalCalendarPatch(
+                    op,
+                    op.calendar_event_data!.local_date!,
+                    hhmm,
+                    false
+                  );
+                  if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
+                  else onPatchDraft(nextOp);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-primary/45 bg-primary/14 px-2.5 py-1 text-[11px] font-mono font-semibold text-ink hover:bg-primary hover:text-white transition"
+              >
+                <Clock size={10} />
+                {hhmm}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={executing}
+              onClick={() => {
+                const nextOp = buildLocalCalendarPatch(
+                  op,
+                  op.calendar_event_data!.local_date!,
+                  null,
+                  true
+                );
+                if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
+                else onPatchDraft(nextOp);
+              }}
+              className="rounded-full border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink hover:border-primary/50 transition"
+            >
+              Todo el día
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <input
+              type="time"
+              aria-label="Otra hora"
+              value={customTime}
+              onChange={(e) => setCustomTime(e.target.value)}
+              className="input-field !py-1 !px-2 text-xs font-mono tabular-nums w-28"
+            />
+            <button
+              type="button"
+              disabled={executing || !customTime}
+              onClick={() => {
+                const nextOp = buildLocalCalendarPatch(
+                  op,
+                  op.calendar_event_data!.local_date!,
+                  customTime,
+                  false
+                );
+                if (onPatchAndConfirm) onPatchAndConfirm(nextOp);
+                else onPatchDraft(nextOp);
+              }}
+              className="rounded-lg border border-primary/50 bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 transition"
+            >
+              Agendar a las {customTime}
+            </button>
+          </div>
+        </div>
+      )}
+
       {op.operation_type === "CALENDAR_EVENT" &&
         op.calendar_event_data &&
+        !isCalendarMissingOnlyTime &&
         op.calendar_event_data.sub_action !== "CANCEL" &&
         op.calendar_event_data.sub_action !== "COMPLETE" && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowCalendarDetails((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-bright hover:underline"
+            >
+              {showCalendarDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              <span>{showCalendarDetails ? "Ocultar ajustes" : "Ajustar fecha, categoría o aviso"}</span>
+            </button>
+            {(showCalendarDetails || !draft.isReadyToConfirm) && (
           <div className="space-y-2 rounded-xl border border-primary/30 bg-surface-soft/50 p-2.5">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="block space-y-1">
@@ -461,6 +595,8 @@ export function DraftCard({
                 })}
               </div>
             </div>
+          </div>
+            )}
           </div>
         )}
 

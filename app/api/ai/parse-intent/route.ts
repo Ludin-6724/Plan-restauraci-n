@@ -16,6 +16,14 @@ import {
   runAgentIntentRouter,
 } from "@/features/ai-agent/services/agent-router";
 import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrator";
+import {
+  executeBosqueOperation,
+  type ExecutionReceiptResult,
+} from "@/features/ai-agent/services/operation-executor";
+import {
+  buildBosqueActionDraft,
+  isAutoExecutableOperation,
+} from "@/features/ai-agent/utils/map-to-domain";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
 
@@ -126,10 +134,59 @@ export async function POST(request: Request) {
       history,
       draftQueue,
       activeDraftIndex,
-      normalizeOperation: (op) => normalizeBosqueOperation(op, today),
+      normalizeOperation: (op) =>
+        normalizeBosqueOperation(op, today, {
+          rawMessage: message,
+          nowIso: now.toISOString(),
+          clientTimezoneOffsetMin,
+          knownTradeSymbols: hydrated.catalogs.trades.map((t) => t.symbol),
+        }),
       defaultConversationFallback:
         "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
     });
+
+    // Direct single-round-trip auto-execution for conflict-free, ready calendar & reminder ops
+    const autoExecutedReceipts: ExecutionReceiptResult[] = [];
+    const remainingOperations: typeof result.data.operations = [];
+    const canAutoExecAction =
+      result.data.conversation_action === "CREATE_OPERATIONS" ||
+      result.data.conversation_action === "UPDATE_DRAFT" ||
+      result.data.conversation_action === "REPLACE_DRAFT";
+
+    if (canAutoExecAction && result.data.operations.length > 0) {
+      for (const op of result.data.operations) {
+        const mapped = buildBosqueActionDraft(op, hydrated.catalogs, today);
+        if (isAutoExecutableOperation(op, mapped)) {
+          try {
+            const receipt = await executeBosqueOperation({
+              userId: user.id,
+              operation: op,
+              catalogs: hydrated.catalogs,
+              clientTimezoneOffsetMin,
+            });
+            autoExecutedReceipts.push(receipt);
+            metric("ai_agent.auto_execute.completed", 1, {
+              outcome: "success",
+              operation_type: op.operation_type,
+            });
+            continue;
+          } catch {
+            metric("ai_agent.auto_execute.completed", 1, {
+              outcome: "fallback_to_draft",
+              operation_type: op.operation_type,
+            });
+          }
+        }
+        remainingOperations.push(op);
+      }
+    } else {
+      remainingOperations.push(...result.data.operations);
+    }
+
+    const finalEnvelope = {
+      ...result.data,
+      operations: remainingOperations,
+    };
 
     const uid = user.id;
     after(async () => {
@@ -153,7 +210,8 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json({
-      envelope: result.data,
+      envelope: finalEnvelope,
+      autoExecutedReceipts,
       catalogs: hydrated.catalogs,
       usage: result.usage,
     });

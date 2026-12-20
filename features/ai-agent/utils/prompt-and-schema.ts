@@ -22,6 +22,11 @@ import {
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "./context-scope";
 import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
+import {
+  buildLocalCalendarReferenceLine,
+  extractSpanishDateTimeFallback,
+  localDateTimeToUtcIso,
+} from "./spanish-datetime-parser";
 
 /**
  * 100% STATIC PREFIX FOR GEMINI PROMPT EFFICIENCY.
@@ -41,10 +46,10 @@ SOBRE (conversation_action):
 OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omite/deja null los demás):
 - "TRADE_CREATE": Captura de IBKR (Cartera/Órdenes/Trade Log/Portafolio) o compra dictada de una opción NUEVA sin ticket PLANNED coincidente. Extrae en trade_create_data: symbol (MAYÚS), option_type ("CALL"|"PUT"), strike, expiration_date ("YYYY-MM-DD"), contracts, entry_fill_price (precio medio ejecutado), limit_price, target_exit_price (orden Sell Limit "0 ejecutada" -> target, NO cierre), current_option_price (último/Last/Mark), underlying_price, invalidation_underlying_price (stop técnico en subyacente), commission_usd, horizon, is_paper_trade (si dice "Negociación simulada"/"Paper"), thesis_notes, custom_reminder_iso/title. Si falta invalidation_underlying_price, devuelve todos los datos extraídos con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase por el stop técnico.
 - "TRADE_HEALTH_CHECK": Revisar rentabilidad/qué hacer de un trade OPEN dado un precio actual o captura de cotización (trade_health_data: trade_ref, current_option_price, current_underlying_price, user_note).
-- "TRADE_REMINDER": Gestionar recordatorios de trading en trade_reminder_data:
-  * sub_action="CREATE": nuevo recordatorio (trade_ref, scheduled_for_iso UTC exacto usando CURRENT_TIME_UTC + CLIENT_TZ_OFFSET_MIN_FROM_UTC; "ET"/"NY"=America/New_York, title, body).
+- "TRADE_REMINDER": EXCLUSIVAMENTE para alertas ligadas a un ticket/trade de opciones (ticker explícito como AAPL/NVDA/SPY o mención de trade/ticket). NUNCA uses TRADE_REMINDER para recordatorios personales o de empresa sin ticker; esos SIEMPRE van en CALENDAR_EVENT.
+  * sub_action="CREATE": nuevo recordatorio de trade (trade_ref, local_date "YYYY-MM-DD" y local_time "HH:MM" 24h usando LOCAL_CALENDAR_REF; scheduled_for_iso opcional, title, body).
   * sub_action="CANCEL": cancelar una alerta PENDING existente (alert_ref con ID o título/símbolo, trade_ref).
-  * sub_action="RESCHEDULE": mover una alerta PENDING a nueva fecha/hora (alert_ref, trade_ref, scheduled_for_iso).
+  * sub_action="RESCHEDULE": mover una alerta PENDING a nueva fecha/hora (alert_ref, trade_ref, local_date, local_time).
 - "TRADE_UPDATE": Ciclo de vida de ticket/trade en trade_update_data: CONFIRM_FILL (PLANNED->OPEN con fill, contracts_opened, stop), TAKE_PARTIAL (50% + breakeven), CLOSE (exit_price/realized_pnl_usd, close_reason, lesson_notes), DISCARD_PLANNED, UPDATE_PLANNED. Disciplina: NUNCA recomiendes promediar a la baja ni alejar stops.
 - "ROUTINE_LOG": SET_STATUS (item_ref del catálogo, status done|partial|skipped|pending, notes) o ADD_CUSTOM_HABIT (new_habit_label, new_habit_block).
 - "EXERCISE_LOG": Ejercicio/caminata (minutes, circuit_done, walk_only, rpe 1..10, notes).
@@ -52,9 +57,16 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 - "JOURNAL_NOTE": Diario 3 líneas (gracias, verdad, manana_hare, weekly_notes).
 - "PANIC_LOG": Registrar episodio de ansiedad/pánico en panic_log_data (intensity_before 1..10 obligatorio, intensity_after 1..10, trigger, helped, notes, protocol_completed).
 - "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content) o LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep).
-- "CALENDAR_EVENT": Calendario personal y de empresa (reuniones, citas, llamadas, compromisos, bloques de enfoque) en calendar_event_data:
-  * sub_action="CREATE": agendar evento nuevo (title obligatorio; starts_at_iso UTC exacto usando TODAY + NOW_UTC + TZ_OFFSET_MIN; ends_at_iso o duration_minutes default 60; all_day si es fecha sin hora como cumpleaños o entrega; category en empresa|personal|salud|espiritual|finanzas|enfoque inferida por contexto; location/link opcional; notes opcional; reminder_minutes_before default 15 para eventos con hora salvo que pida otro tiempo como 30, 60 o 1440). Si falta fecha u hora (y no es all_day), devuelve state="MISSING_DATA", missing_fields=["starts_at_iso"] y pregunta breve en 1 frase.
-  * sub_action="RESCHEDULE": mover evento existente de UPCOMING_CALENDAR_EVENTS (event_ref por ID corto o título, starts_at_iso nuevo, ends_at_iso/duration_minutes opcional).
+- "CALENDAR_EVENT": Calendario personal, de empresa Y TODOS los recordatorios generales sin ticker ("recuérdame este domingo a las 2 pm pagar la luz", "avísame mañana llamar a Juan", "agenda reunión con Danilo el martes a las 10am") en calendar_event_data:
+  * sub_action="CREATE":
+    - title obligatorio (conciso y limpio, ej. "Reunión con Danilo" o "Pagar la luz").
+    - SIEMPRE rellena local_date ("YYYY-MM-DD") leyendo LOCAL_CALENDAR_REF y local_time ("HH:MM" formato 24h, ej. "14:00" para "2 pm"). NUNCA conviertas manualmente a UTC ni borres local_date si solo falta la hora.
+    - Si es un recordatorio directo ("recuérdame...", "avísame..."): marca is_reminder=true, duration_minutes=30, reminder_minutes_before=0 (aviso a la hora exacta).
+    - Si es una reunión/cita/bloque con hora: is_reminder=false, duration_minutes=60 (salvo que indique otra), reminder_minutes_before=15 (salvo que indique 30, 60 o 1440).
+    - Si dio FECHA SIN HORA en un hito (cumpleaños, pago, entrega, vencimiento, o dice "todo el día"): all_day=true y state="READY".
+    - Si dio FECHA SIN HORA en una reunión/cita/llamada: CONSERVA local_date, deja local_time=null, all_day=false, state="MISSING_DATA", missing_fields=["local_time"] y pregunta solo por la hora.
+    - category en empresa|personal|salud|espiritual|finanzas|enfoque inferida por contexto.
+  * sub_action="RESCHEDULE": mover evento existente de UPCOMING_CALENDAR_EVENTS (event_ref por ID corto o título, local_date y local_time nuevos).
   * sub_action="UPDATE": editar título, categoría, ubicación, notas o reminder_minutes_before de un evento existente (event_ref).
   * sub_action="CANCEL": cancelar evento existente (event_ref).
   * sub_action="COMPLETE": marcar evento como completado (event_ref).
@@ -116,6 +128,8 @@ const operationResponseSchema: Schema = {
         sub_action: { type: Type.STRING, enum: [...TRADE_REMINDER_SUB_ACTIONS] },
         trade_ref: { type: Type.STRING, nullable: true },
         alert_ref: { type: Type.STRING, nullable: true },
+        local_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD local" },
+        local_time: { type: Type.STRING, nullable: true, description: "HH:MM 24h local" },
         scheduled_for_iso: { type: Type.STRING, nullable: true },
         title: { type: Type.STRING, nullable: true },
         body: { type: Type.STRING, nullable: true },
@@ -218,10 +232,13 @@ const operationResponseSchema: Schema = {
         sub_action: { type: Type.STRING, enum: [...CALENDAR_EVENT_SUB_ACTIONS] },
         event_ref: { type: Type.STRING, nullable: true },
         title: { type: Type.STRING, nullable: true },
+        local_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD local" },
+        local_time: { type: Type.STRING, nullable: true, description: "HH:MM 24h local" },
         starts_at_iso: { type: Type.STRING, nullable: true },
         ends_at_iso: { type: Type.STRING, nullable: true },
         duration_minutes: { type: Type.INTEGER, nullable: true },
         all_day: { type: Type.BOOLEAN, nullable: true },
+        is_reminder: { type: Type.BOOLEAN, nullable: true },
         category: { type: Type.STRING, enum: [...CALENDAR_AGENT_CATEGORIES], nullable: true },
         location: { type: Type.STRING, nullable: true },
         notes: { type: Type.STRING, nullable: true },
@@ -253,10 +270,41 @@ export const BOSQUE_AGENT_RESPONSE_SCHEMA: Schema = {
  * Server-side defensive business-rule normalizer: strips incompatible sub-objects,
  * normalizes dates/tickers, and guarantees structural invariants regardless of LLM output.
  */
+export interface NormalizeOperationContext {
+  rawMessage?: string;
+  nowIso?: string;
+  clientTimezoneOffsetMin?: number;
+  knownTradeSymbols?: string[];
+}
+
+function sanitizeLocalDate(v: string | null | undefined): string | null {
+  if (!v) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(v.trim());
+  return m ? m[1]! : null;
+}
+
+function sanitizeLocalTime(v: string | null | undefined): string | null {
+  if (!v) return null;
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)/.exec(v.trim());
+  if (!m) return null;
+  return `${String(Number(m[1])).padStart(2, "0")}:${m[2]}`;
+}
+
 export function normalizeBosqueOperation(
   op: BosqueOperation,
-  fallbackToday: string
+  fallbackToday: string,
+  ctx?: NormalizeOperationContext
 ): BosqueOperation {
+  const tzOffset = ctx?.clientTimezoneOffsetMin ?? 360;
+  const nowIso = ctx?.nowIso ?? new Date().toISOString();
+  const fallbackDt = ctx?.rawMessage
+    ? extractSpanishDateTimeFallback({
+        rawText: ctx.rawMessage,
+        todayIso: fallbackToday,
+        nowIso,
+        clientTimezoneOffsetMin: tzOffset,
+      })
+    : null;
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(op.date) ? op.date : fallbackToday;
 
   const base: BosqueOperation = {
@@ -322,18 +370,83 @@ export function normalizeBosqueOperation(
           }
         : null;
       break;
-    case "TRADE_REMINDER":
-      base.trade_reminder_data = op.trade_reminder_data
+    case "TRADE_REMINDER": {
+      const raw = op.trade_reminder_data;
+      const sub = raw?.sub_action ?? "CREATE";
+      const tradeRef = raw?.trade_ref?.trim() || null;
+      const rawMsgHasTradeSymbol = Boolean(
+        fallbackDt?.hasTradingSignal ||
+          (tradeRef &&
+            (ctx?.knownTradeSymbols ?? []).some((sym) =>
+              tradeRef.toUpperCase().includes(sym.toUpperCase())
+            ))
+      );
+
+      // Auto-rescue: general personal/business reminder mistakenly emitted as TRADE_REMINDER -> CALENDAR_EVENT
+      if (raw && sub === "CREATE" && !rawMsgHasTradeSymbol && (!tradeRef || fallbackDt?.isReminderIntent)) {
+        const localDate =
+          sanitizeLocalDate(raw.local_date) ??
+          fallbackDt?.localDate ??
+          null;
+        const localTime =
+          sanitizeLocalTime(raw.local_time) ??
+          fallbackDt?.localTime ??
+          null;
+        const computedStart =
+          localDate && localTime
+            ? localDateTimeToUtcIso(localDate, localTime, tzOffset)
+            : raw.scheduled_for_iso?.trim() || null;
+        const computedEnd = computedStart
+          ? new Date(Date.parse(computedStart) + 30 * 60_000).toISOString()
+          : null;
+
+        base.operation_type = "CALENDAR_EVENT";
+        base.date = localDate ?? validDate;
+        base.calendar_event_data = {
+          sub_action: "CREATE",
+          event_ref: null,
+          title: raw.title?.trim() || raw.body?.trim() || op.human_summary.trim(),
+          local_date: localDate,
+          local_time: localTime,
+          starts_at_iso: computedStart,
+          ends_at_iso: computedEnd,
+          duration_minutes: 30,
+          all_day: false,
+          is_reminder: true,
+          category: "personal",
+          location: null,
+          notes: raw.body?.trim() || null,
+          reminder_minutes_before: 0,
+          reminder_disabled: false,
+        };
+        break;
+      }
+
+      const remLocalDate =
+        sanitizeLocalDate(raw?.local_date) ??
+        (sub === "CREATE" || sub === "RESCHEDULE" ? fallbackDt?.localDate ?? null : null);
+      const remLocalTime =
+        sanitizeLocalTime(raw?.local_time) ??
+        (sub === "CREATE" || sub === "RESCHEDULE" ? fallbackDt?.localTime ?? null : null);
+      const remIso =
+        remLocalDate && remLocalTime
+          ? localDateTimeToUtcIso(remLocalDate, remLocalTime, tzOffset)
+          : raw?.scheduled_for_iso?.trim() || null;
+
+      base.trade_reminder_data = raw
         ? {
-            sub_action: op.trade_reminder_data.sub_action ?? "CREATE",
-            trade_ref: op.trade_reminder_data.trade_ref?.trim() || null,
-            alert_ref: op.trade_reminder_data.alert_ref?.trim() || null,
-            scheduled_for_iso: op.trade_reminder_data.scheduled_for_iso?.trim() || null,
-            title: op.trade_reminder_data.title?.trim() || null,
-            body: op.trade_reminder_data.body?.trim() || null,
+            sub_action: sub,
+            trade_ref: tradeRef,
+            alert_ref: raw.alert_ref?.trim() || null,
+            local_date: remLocalDate,
+            local_time: remLocalTime,
+            scheduled_for_iso: remIso,
+            title: raw.title?.trim() || null,
+            body: raw.body?.trim() || null,
           }
         : null;
       break;
+    }
     case "TRADE_UPDATE":
       base.trade_update_data = op.trade_update_data
         ? {
@@ -429,35 +542,101 @@ export function normalizeBosqueOperation(
           }
         : null;
       break;
-    case "CALENDAR_EVENT":
-      base.calendar_event_data = op.calendar_event_data
-        ? {
-            sub_action: op.calendar_event_data.sub_action ?? "CREATE",
-            event_ref: op.calendar_event_data.event_ref?.trim() || null,
-            title: op.calendar_event_data.title?.trim() || null,
-            starts_at_iso: op.calendar_event_data.starts_at_iso?.trim() || null,
-            ends_at_iso: op.calendar_event_data.ends_at_iso?.trim() || null,
-            duration_minutes:
-              op.calendar_event_data.duration_minutes !== null &&
-              op.calendar_event_data.duration_minutes !== undefined
-                ? Math.max(5, Math.min(1440, Math.round(op.calendar_event_data.duration_minutes)))
-                : null,
-            all_day: Boolean(op.calendar_event_data.all_day),
-            category: op.calendar_event_data.category ?? null,
-            location: op.calendar_event_data.location?.trim() || null,
-            notes: op.calendar_event_data.notes?.trim() || null,
-            reminder_minutes_before:
-              op.calendar_event_data.reminder_minutes_before !== null &&
-              op.calendar_event_data.reminder_minutes_before !== undefined
-                ? Math.max(
-                    0,
-                    Math.min(10080, Math.round(op.calendar_event_data.reminder_minutes_before))
-                  )
-                : null,
-            reminder_disabled: Boolean(op.calendar_event_data.reminder_disabled),
-          }
+    case "CALENDAR_EVENT": {
+      const raw = op.calendar_event_data;
+      if (!raw) {
+        base.calendar_event_data = null;
+        break;
+      }
+      const sub = raw.sub_action ?? "CREATE";
+      const needsSchedule = sub === "CREATE" || sub === "RESCHEDULE";
+      const isReminder = Boolean(raw.is_reminder || (sub === "CREATE" && fallbackDt?.isReminderIntent));
+
+      // Extract local_date / local_time from LLM fields, existing ISO, or deterministic Spanish fallback
+      const isoLocal = raw.starts_at_iso
+        ? formatIsoWithClientOffset(raw.starts_at_iso, tzOffset)
         : null;
+      let localDate =
+        sanitizeLocalDate(raw.local_date) ??
+        (needsSchedule ? fallbackDt?.localDate ?? null : null) ??
+        isoLocal?.date ??
+        null;
+      let localTime =
+        sanitizeLocalTime(raw.local_time) ??
+        (needsSchedule ? fallbackDt?.localTime ?? null : null) ??
+        (!raw.all_day && isoLocal?.time ? isoLocal.time : null);
+
+      // If the user explicitly wrote a calendar date/time in rawMessage, prefer fallback when LLM omitted it
+      if (needsSchedule && fallbackDt?.localDate && !sanitizeLocalDate(raw.local_date)) {
+        localDate = fallbackDt.localDate;
+      }
+      if (needsSchedule && fallbackDt?.localTime && !sanitizeLocalTime(raw.local_time)) {
+        localTime = fallbackDt.localTime;
+      }
+
+      const allDay = Boolean(raw.all_day || (sub === "CREATE" && !localTime && fallbackDt?.allDayHint));
+      const durationMinutes =
+        raw.duration_minutes !== null && raw.duration_minutes !== undefined
+          ? Math.max(5, Math.min(1440, Math.round(raw.duration_minutes)))
+          : isReminder
+            ? 30
+            : allDay
+              ? 1440
+              : 60;
+
+      // Deterministic server-side Local -> UTC synthesis (never trust LLM UTC math when local_date + local_time exist)
+      let startsAtIso: string | null = raw.starts_at_iso?.trim() || null;
+      let endsAtIso: string | null = raw.ends_at_iso?.trim() || null;
+      if (localDate && allDay) {
+        startsAtIso = localDateTimeToUtcIso(localDate, "00:00", tzOffset);
+        endsAtIso = localDateTimeToUtcIso(localDate, "23:59", tzOffset);
+      } else if (localDate && localTime) {
+        startsAtIso = localDateTimeToUtcIso(localDate, localTime, tzOffset);
+        if (startsAtIso) {
+          const startMs = Date.parse(startsAtIso);
+          const explicitEndMs = endsAtIso ? Date.parse(endsAtIso) : Number.NaN;
+          if (Number.isNaN(explicitEndMs) || explicitEndMs <= startMs) {
+            endsAtIso = new Date(startMs + durationMinutes * 60_000).toISOString();
+          }
+        }
+      } else if (needsSchedule) {
+        // Never leave a half-baked or hallucinated ISO when time is genuinely missing
+        startsAtIso = null;
+        endsAtIso = null;
+      }
+
+      const reminderMinutes =
+        raw.reminder_disabled
+          ? null
+          : raw.reminder_minutes_before !== null && raw.reminder_minutes_before !== undefined
+            ? Math.max(0, Math.min(10080, Math.round(raw.reminder_minutes_before)))
+            : isReminder
+              ? 0
+              : null;
+
+      if (localDate) {
+        base.date = localDate;
+      }
+
+      base.calendar_event_data = {
+        sub_action: sub,
+        event_ref: raw.event_ref?.trim() || null,
+        title: raw.title?.trim() || null,
+        local_date: localDate,
+        local_time: allDay ? null : localTime,
+        starts_at_iso: startsAtIso,
+        ends_at_iso: endsAtIso,
+        duration_minutes: durationMinutes,
+        all_day: allDay,
+        is_reminder: isReminder,
+        category: raw.category ?? (isReminder ? "personal" : null),
+        location: raw.location?.trim() || null,
+        notes: raw.notes?.trim() || null,
+        reminder_minutes_before: reminderMinutes,
+        reminder_disabled: Boolean(raw.reminder_disabled),
+      };
       break;
+    }
   }
 
   return base;
@@ -490,10 +669,15 @@ export function buildBosqueDynamicContextLines(params: {
   const includeCalendar = scope ? scope.calendar : true;
   const compact = Boolean(scope?.compactOverview);
 
-  // Round UTC timestamp to minute so dynamic tail stays concise
+  // Precomputed 14-day local weekday lookup table so Gemini never computes weekdays or UTC math mentally
   const roundedUtc = `${params.nowIso.slice(0, 16)}Z`;
   const lines: string[] = [
-    `TODAY=${catalogs.today} | NOW_UTC=${roundedUtc} | TZ_OFFSET_MIN=${params.clientTimezoneOffsetMin} (positive=west of UTC)`,
+    buildLocalCalendarReferenceLine({
+      todayIso: catalogs.today,
+      nowIso: params.nowIso,
+      clientTimezoneOffsetMin: params.clientTimezoneOffsetMin,
+    }),
+    `TODAY=${catalogs.today} | NOW_UTC=${roundedUtc}`,
   ];
 
   if (params.aiSpendSummaryLine) {

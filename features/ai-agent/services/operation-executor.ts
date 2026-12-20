@@ -24,6 +24,33 @@ import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
 } from "@/features/calendar/types";
+import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
+
+function formatCalendarReceiptTime(iso: string, offsetMin: number): string {
+  const local = formatIsoWithClientOffset(iso, offsetMin);
+  if (!local) return iso;
+  const [y, m, d] = local.date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!, 12, 0, 0));
+  const dayPart = new Intl.DateTimeFormat("es-MX", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  }).format(dt);
+  return `${dayPart}, ${local.time}`;
+}
+
+function formatCalendarReceiptDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return ymd;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  }).format(dt);
+}
 
 export interface ExecutionReceiptResult {
   ok: true;
@@ -54,8 +81,10 @@ export async function executeBosqueOperation(params: {
   userId: string;
   operation: BosqueOperation;
   catalogs: AgentContextCatalogs;
+  clientTimezoneOffsetMin?: number;
 }): Promise<ExecutionReceiptResult> {
   const { userId, operation, catalogs } = params;
+  const tzOffset = params.clientTimezoneOffsetMin ?? 360;
   const mapped = buildBosqueActionDraft(operation, catalogs, catalogs.today);
   if (!mapped.isReadyToConfirm) {
     throw new DisciplineGateError(
@@ -800,18 +829,11 @@ export async function executeBosqueOperation(params: {
     case "CALENDAR_EVENT": {
       const d = operation.calendar_event_data!;
       const sub = d.sub_action ?? "CREATE";
-      const fmt = new Intl.DateTimeFormat("es-MX", {
-        weekday: "short",
-        month: "short",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-
       if (sub === "CREATE") {
         const allDay = Boolean(d.all_day);
+        const isReminder = Boolean(d.is_reminder);
         const startMs = Date.parse(d.starts_at_iso!);
-        const durationMins = d.duration_minutes ?? (allDay ? 1440 : 60);
+        const durationMins = d.duration_minutes ?? (allDay ? 1440 : isReminder ? 30 : 60);
         const endsAtIso =
           d.ends_at_iso && !Number.isNaN(Date.parse(d.ends_at_iso)) && Date.parse(d.ends_at_iso) >= startMs
             ? new Date(d.ends_at_iso).toISOString()
@@ -822,7 +844,9 @@ export async function executeBosqueOperation(params: {
             ? d.reminder_minutes_before
             : allDay
               ? null
-              : 15;
+              : isReminder
+                ? 0
+                : 15;
 
         const created = await createCalendarEvent({
           userId,
@@ -831,7 +855,7 @@ export async function executeBosqueOperation(params: {
             startsAtIso: new Date(startMs).toISOString(),
             endsAtIso,
             allDay,
-            category: d.category ?? "empresa",
+            category: d.category ?? (isReminder ? "personal" : "empresa"),
             location: d.location ?? "",
             notes: d.notes ?? "",
             reminderMinutesBefore: reminderMins,
@@ -842,8 +866,10 @@ export async function executeBosqueOperation(params: {
         const catLabel = CALENDAR_CATEGORY_META[created.category].label;
         return {
           ok: true,
-          receiptTitle: `Evento agendado · ${created.title}`,
-          receiptDetail: `${catLabel} · ${created.all_day ? created.starts_at.slice(0, 10) + " (Todo el día)" : fmt.format(new Date(created.starts_at))}`,
+          receiptTitle: isReminder
+            ? `Recordatorio agendado · ${created.title}`
+            : `Evento agendado · ${created.title}`,
+          receiptDetail: `${catLabel} · ${created.all_day ? formatCalendarReceiptDate(d.local_date || created.starts_at.slice(0, 10)) + " (Todo el día)" : formatCalendarReceiptTime(created.starts_at, tzOffset)}`,
           detailLines: [
             `Recordatorio: ${formatReminderLabel(created.reminder_minutes_before)}`,
             ...(created.location ? [`Lugar / Link: ${created.location}`] : []),
@@ -854,7 +880,7 @@ export async function executeBosqueOperation(params: {
             eventId: created.id,
           },
           domainRefresh: "calendar",
-          domainHref: `/calendario?date=${created.starts_at.slice(0, 10)}&event=${created.id}`,
+          domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(created.starts_at, tzOffset)?.date || created.starts_at.slice(0, 10)}&event=${created.id}`,
         };
       }
 
@@ -927,10 +953,10 @@ export async function executeBosqueOperation(params: {
             ? "Cancelado y recordatorio desactivado"
             : sub === "COMPLETE"
               ? "Marcado como completado en tu agenda"
-              : `${CALENDAR_CATEGORY_META[updated.category].label} · ${updated.all_day ? updated.starts_at.slice(0, 10) : fmt.format(new Date(updated.starts_at))}`,
+              : `${CALENDAR_CATEGORY_META[updated.category].label} · ${updated.all_day ? formatCalendarReceiptDate(d.local_date || updated.starts_at.slice(0, 10)) : formatCalendarReceiptTime(updated.starts_at, tzOffset)}`,
         detailLines: [
           ...(sub === "RESCHEDULE"
-            ? [`Nuevo horario: ${fmt.format(new Date(updated.starts_at))} · Recordatorio: ${formatReminderLabel(updated.reminder_minutes_before)}`]
+            ? [`Nuevo horario: ${formatCalendarReceiptTime(updated.starts_at, tzOffset)} · Recordatorio: ${formatReminderLabel(updated.reminder_minutes_before)}`]
             : []),
           ...(updated.location ? [`Lugar / Link: ${updated.location}`] : []),
         ],
@@ -940,7 +966,7 @@ export async function executeBosqueOperation(params: {
           previousPatch,
         },
         domainRefresh: "calendar",
-        domainHref: `/calendario?date=${updated.starts_at.slice(0, 10)}&event=${updated.id}`,
+        domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(updated.starts_at, tzOffset)?.date || updated.starts_at.slice(0, 10)}&event=${updated.id}`,
       };
     }
   }

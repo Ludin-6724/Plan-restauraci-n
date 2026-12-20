@@ -271,6 +271,17 @@ function formatShortDateTimeEs(iso: string): string {
   }).format(d);
 }
 
+function formatShortLocalDateEs(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return ymd;
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  return new Intl.DateTimeFormat("es-MX", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  }).format(dt);
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -973,30 +984,43 @@ export function buildBosqueActionDraft(
       const events = catalogs.calendarEvents ?? [];
 
       if (sub === "CREATE") {
-        badgeLabel = "Agendar Evento";
+        const isReminder = Boolean(d?.is_reminder);
+        badgeLabel = isReminder ? "Recordatorio" : "Agendar Evento";
         const cleanTitle = d?.title?.trim() || null;
         const allDay = Boolean(d?.all_day);
+        const hasLocalDate = Boolean(d?.local_date && /^\d{4}-\d{2}-\d{2}$/.test(d.local_date));
         const startValid = Boolean(d?.starts_at_iso && !Number.isNaN(Date.parse(d.starts_at_iso)));
-        const category = d?.category ?? "empresa";
+        const category = d?.category ?? (isReminder ? "personal" : "empresa");
         const catMeta = CALENDAR_CATEGORY_META[category];
 
         if (!cleanTitle) {
           missingFields.add("title");
-          fallbackQuestion = fallbackQuestion || "¿Qué título le pongo a este evento o reunión?";
+          fallbackQuestion = fallbackQuestion || "¿Qué título le pongo a este evento o recordatorio?";
         } else {
           missingFields.delete("title");
         }
 
         if (!startValid) {
-          missingFields.add("starts_at_iso");
-          fallbackQuestion =
-            fallbackQuestion ||
-            `¿Para qué fecha y hora deseas agendar "${cleanTitle || "este evento"}"?`;
+          missingFields.delete("starts_at_iso");
+          if (hasLocalDate && !allDay) {
+            missingFields.delete("local_date");
+            missingFields.add("local_time");
+            fallbackQuestion =
+              `¿A qué hora el ${formatShortLocalDateEs(d!.local_date!)} agendamos "${cleanTitle || "este evento"}"?`;
+          } else {
+            missingFields.add("local_date");
+            if (!allDay) missingFields.add("local_time");
+            fallbackQuestion =
+              fallbackQuestion ||
+              `¿Para qué fecha y hora deseas agendar "${cleanTitle || "este evento"}"?`;
+          }
         } else {
           missingFields.delete("starts_at_iso");
+          missingFields.delete("local_date");
+          missingFields.delete("local_time");
         }
 
-        const durationMins = d?.duration_minutes ?? (allDay ? 1440 : 60);
+        const durationMins = d?.duration_minutes ?? (allDay ? 1440 : isReminder ? 30 : 60);
         let computedEndIso: string | null = null;
         if (startValid && d?.starts_at_iso) {
           const startMs = Date.parse(d.starts_at_iso);
@@ -1025,23 +1049,31 @@ export function buildBosqueActionDraft(
             ? d.reminder_minutes_before
             : allDay
               ? null
-              : 15;
+              : isReminder
+                ? 0
+                : 15;
 
-        title = cleanTitle || "Nuevo evento en calendario";
+        title = cleanTitle || (isReminder ? "Nuevo recordatorio" : "Nuevo evento en calendario");
         subtitle = startValid && d?.starts_at_iso
-          ? `${catMeta.label} · ${allDay ? d.starts_at_iso.slice(0, 10) + " (Todo el día)" : formatShortDateTimeEs(d.starts_at_iso)}`
-          : `${catMeta.label} · Fecha/hora pendiente`;
+          ? `${catMeta.label} · ${allDay ? formatShortLocalDateEs(d.local_date || d.starts_at_iso.slice(0, 10)) + " (Todo el día)" : formatShortDateTimeEs(d.starts_at_iso)}`
+          : hasLocalDate
+            ? `${catMeta.label} · ${formatShortLocalDateEs(d!.local_date!)} · Falta hora`
+            : `${catMeta.label} · Fecha/hora pendiente`;
 
         detailRows.push({ label: "Categoría", value: catMeta.label });
         if (startValid && d?.starts_at_iso) {
           detailRows.push({
             label: "Inicio",
-            value: allDay ? `${d.starts_at_iso.slice(0, 10)} · Todo el día` : formatShortDateTimeEs(d.starts_at_iso),
+            value: allDay
+              ? `${formatShortLocalDateEs(d.local_date || d.starts_at_iso.slice(0, 10))} · Todo el día`
+              : formatShortDateTimeEs(d.starts_at_iso),
           });
           if (!allDay && computedEndIso) {
             const dur = Math.max(5, Math.round((Date.parse(computedEndIso) - Date.parse(d.starts_at_iso)) / 60_000));
             detailRows.push({ label: "Duración", value: dur >= 60 && dur % 60 === 0 ? `${dur / 60} h` : `${dur} min` });
           }
+        } else if (hasLocalDate) {
+          detailRows.push({ label: "Fecha", value: formatShortLocalDateEs(d!.local_date!) });
         }
         detailRows.push({ label: "Recordatorio", value: formatReminderLabel(effectiveReminder) });
         if (d?.location) detailRows.push({ label: "Lugar / Link", value: d.location });
@@ -1157,4 +1189,32 @@ export function buildBosqueActionDraft(
     followUpQuestion: isReadyToConfirm ? null : fallbackQuestion,
     manualHref,
   };
+}
+
+/**
+ * Returns true when an operation is safe to auto-execute on the server in a
+ * single round-trip (backed by 1-click Undo) instead of forcing manual form confirmation:
+ * - CALENDAR_EVENT (CREATE / RESCHEDULE / UPDATE / COMPLETE) with zero conflicts
+ * - TRADE_REMINDER (CREATE) with resolved trade and valid schedule
+ * Never auto-executes financial trade mutations, cancellations, low-confidence guesses, or conflicts.
+ */
+export function isAutoExecutableOperation(
+  op: BosqueOperation,
+  mapped: MappedBosqueDraft
+): boolean {
+  if (op.confidence === "LOW") return false;
+  if (!mapped.isReadyToConfirm) return false;
+  if (mapped.warnings.length > 0) return false;
+
+  if (op.operation_type === "CALENDAR_EVENT") {
+    const sub = op.calendar_event_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "RESCHEDULE" || sub === "UPDATE" || sub === "COMPLETE";
+  }
+
+  if (op.operation_type === "TRADE_REMINDER") {
+    const sub = op.trade_reminder_data?.sub_action ?? "CREATE";
+    return sub === "CREATE";
+  }
+
+  return false;
 }

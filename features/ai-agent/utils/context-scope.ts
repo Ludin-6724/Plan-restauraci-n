@@ -12,7 +12,7 @@ export interface AgentContextScope {
 }
 
 const TRADING_RE =
-  /\b(ticket|tickets|trade|trades|trading|opcion|opciones|ibkr|tws|call|calls|put|puts|strike|stop|invalidation|invalidacion|parcial|recordatorio|recordatorios|alerta|alertas|rentable|rentabilidad|vencimiento|vence|dte|prima|capital|riesgo|pnl|compra|compre|comprar|vendi|vender|cerre|cerrar|descartar|aapl|appl|apple|nvda|tsla|spy|qqq|msft|meta|amzn|amd|googl|nflx|paper|breakeven|theta|delta|gamma|subyacente|cartera|ordenes)\b/;
+  /\b(ticket|tickets|trade|trades|trading|opcion|opciones|ibkr|tws|call|calls|put|puts|strike|stop|invalidation|invalidacion|parcial|alerta|alertas|rentable|rentabilidad|vencimiento|vence|dte|prima|capital|riesgo|pnl|compra|compre|comprar|vendi|vender|cerre|cerrar|descartar|aapl|appl|apple|nvda|tsla|spy|qqq|msft|meta|amzn|amd|googl|nflx|paper|breakeven|theta|delta|gamma|subyacente|cartera|ordenes)\b/;
 
 const ROUTINES_RE =
   /\b(rutina|rutinas|habito|habitos|pilar|pilares|manana|tarde|noche|agua|luz|oracion|palabra|biblia|sueno|dormir|marca|marcar|marcame|hecho|completado|completada|parcial|omitido|pendiente|bloque|bloques)\b/;
@@ -24,7 +24,7 @@ const REFLECTION_RE =
   /\b(diario|gracias|verdad|manana hare|semanal|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|anota|anotar|nota|notas)\b/;
 
 const CALENDAR_RE =
-  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordar|aviso|avisame)\b/;
+  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame|pagar|impuestos|nomina|cumpleanos)\b/;
 
 const SPEND_RE =
   /\b(gastado|gasto|gastos|gaste|costo|costos|token|tokens|credito|creditos|presupuesto|cache|consumo|cuanto llevo|cuanto he gastado|cuanto cuesta|gemini|api|saldo|dolares|quetzales|factura)\b/;

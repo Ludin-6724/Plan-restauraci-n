@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       userId: user.id,
       operation: parsed.data.operation,
       catalogs: hydrated.catalogs,
+      clientTimezoneOffsetMin: parsed.data.clientTimezoneOffsetMin,
     });
 
     if (receipt.advisorUsage) {

@@ -5,7 +5,7 @@ import {
   type BosqueOperation,
 } from "../../types/bosque-operations";
 import { normalizeBosqueOperation } from "../prompt-and-schema";
-import { buildBosqueActionDraft } from "../map-to-domain";
+import { buildBosqueActionDraft, isAutoExecutableOperation } from "../map-to-domain";
 
 const CATALOGS: AgentContextCatalogs = {
   today: "2026-12-18",
@@ -378,7 +378,7 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     });
     const missingDraft = buildBosqueActionDraft(missingDateOp, CATALOGS);
     expect(missingDraft.isReadyToConfirm).toBe(false);
-    expect(missingDraft.missingFields).toContain("starts_at_iso");
+    expect(missingDraft.missingFields).toContain("local_date");
 
     const rescheduleOp = bosqueOperationSchema.parse({
       operation_type: "CALENDAR_EVENT",
@@ -394,5 +394,59 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     const resDraft = buildBosqueActionDraft(rescheduleOp, CATALOGS);
     expect(resDraft.isReadyToConfirm).toBe(true);
     expect(resDraft.resolvedCalendarEvent?.id).toBe("66666666-6666-4666-8666-666666666666");
+  });
+
+  it("rescues non-trade personal reminders to CALENDAR_EVENT, preserves local_date, and enables auto-exec when conflict-free", () => {
+    const rawMistakenTradeReminder = bosqueOperationSchema.parse({
+      operation_type: "TRADE_REMINDER",
+      confidence: "HIGH",
+      human_summary: "Recordar pagar la luz",
+      date: "2026-12-19",
+      trade_reminder_data: {
+        sub_action: "CREATE",
+        trade_ref: null,
+        title: "Pagar la luz",
+      },
+    });
+    const rescued = normalizeBosqueOperation(rawMistakenTradeReminder, "2026-12-19", {
+      rawMessage: "Recuérdame este domingo a las 2 pm pagar la luz",
+      nowIso: "2026-12-20T04:20:00.000Z",
+      clientTimezoneOffsetMin: 360,
+      knownTradeSymbols: ["AAPL", "NVDA"],
+    });
+    expect(rescued.operation_type).toBe("CALENDAR_EVENT");
+    expect(rescued.calendar_event_data?.local_date).toBe("2026-12-20");
+    expect(rescued.calendar_event_data?.local_time).toBe("14:00");
+    expect(rescued.calendar_event_data?.starts_at_iso).toBe("2026-12-20T20:00:00.000Z");
+    expect(rescued.calendar_event_data?.reminder_minutes_before).toBe(0);
+    const rescuedDraft = buildBosqueActionDraft(rescued, CATALOGS);
+    expect(rescuedDraft.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(rescued, rescuedDraft)).toBe(true);
+
+    // Date-only meeting preserves local_date and asks ONLY for local_time
+    const dateOnlyMeeting = normalizeBosqueOperation(
+      bosqueOperationSchema.parse({
+        operation_type: "CALENDAR_EVENT",
+        confidence: "HIGH",
+        human_summary: "Reunión con Danilo",
+        date: "2026-12-19",
+        calendar_event_data: {
+          sub_action: "CREATE",
+          title: "Reunión con Danilo",
+          starts_at_iso: null,
+        },
+      }),
+      "2026-12-19",
+      {
+        rawMessage: "agenda un evento llamado reunión con Danilo lunes 22 de diciembre de este año",
+        nowIso: "2026-12-20T04:20:00.000Z",
+        clientTimezoneOffsetMin: 360,
+      }
+    );
+    expect(dateOnlyMeeting.calendar_event_data?.local_date).toBe("2026-12-22");
+    const dateOnlyDraft = buildBosqueActionDraft(dateOnlyMeeting, CATALOGS);
+    expect(dateOnlyDraft.isReadyToConfirm).toBe(false);
+    expect(dateOnlyDraft.missingFields).toEqual(["local_time"]);
+    expect(isAutoExecutableOperation(dateOnlyMeeting, dateOnlyDraft)).toBe(false);
   });
 });

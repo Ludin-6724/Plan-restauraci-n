@@ -28,6 +28,18 @@ describe("interpretLocalFollowUp (safe <5ms local fast-path)", () => {
     });
     expect(panicPatch.action).toBe("patch");
     expect(panicPatch.patch?.intensityBefore).toBe(7);
+
+    const calTime = interpretLocalFollowUp("a las 3pm", {
+      activeOperationType: "CALENDAR_EVENT",
+    });
+    expect(calTime.action).toBe("confirm");
+    expect(calTime.patch?.localTime).toBe("15:00");
+
+    const calAllDay = interpretLocalFollowUp("todo el día", {
+      activeOperationType: "CALENDAR_EVENT",
+    });
+    expect(calAllDay.action).toBe("confirm");
+    expect(calAllDay.patch?.allDay).toBe(true);
   });
 
   it("NEVER intercepts negations, corrections, questions, domain verbs, pivots, or long phrases", () => {

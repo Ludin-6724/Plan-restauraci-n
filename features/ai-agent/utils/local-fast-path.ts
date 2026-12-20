@@ -1,4 +1,5 @@
 import type { BosqueOperationType } from "../types/bosque-operations";
+import { parseDirectTimeReply } from "./spanish-datetime-parser";
 
 export type LocalFollowUpAction = "confirm" | "modify" | "cancel" | "patch";
 
@@ -8,6 +9,8 @@ export interface BosqueLocalPatch {
   minutes?: number;
   intensityBefore?: number;
   routineStatus?: "done" | "partial" | "skipped" | "pending";
+  localTime?: string;
+  allDay?: boolean;
 }
 
 export interface LocalFastPathResult<TPatch = BosqueLocalPatch> {
@@ -114,6 +117,17 @@ function extractBosqueDefaultPatch(
     }
   }
 
+  // Direct time or all-day reply on active CALENDAR_EVENT draft (e.g. "a las 3pm", "14:30", "todo el día")
+  if (activeOperationType === "CALENDAR_EVENT") {
+    const timeReply = parseDirectTimeReply(rawTranscript);
+    if (timeReply) {
+      return {
+        patch: timeReply.allDay ? { allDay: true } : { localTime: timeReply.localTime },
+        notes: [timeReply.label],
+      };
+    }
+  }
+
   // Direct intensity 1..10 reply on active PANIC_LOG
   if (activeOperationType === "PANIC_LOG") {
     const m = /^(?:nivel\s+|intensidad\s+)?(\d{1,2})(?:\s*\/\s*10)?$/i.exec(normalizedText);
@@ -206,10 +220,18 @@ export function interpretLocalFollowUp<TPatch = BosqueLocalPatch>(
   }
 
   if (hasPatch) {
+    const p = extracted?.patch as BosqueLocalPatch | undefined;
+    const autoConfirm =
+      options?.activeOperationType === "CALENDAR_EVENT" &&
+      Boolean(p?.localTime || p?.allDay);
     return {
-      action: "patch",
+      action: autoConfirm ? "confirm" : "patch",
       patch: extracted?.patch,
-      summary: notes.length > 0 ? `Actualizado: ${notes.join(", ")}.` : "Actualizado.",
+      summary: autoConfirm
+        ? `Agendando (${notes.join(", ")})…`
+        : notes.length > 0
+          ? `Actualizado: ${notes.join(", ")}.`
+          : "Actualizado.",
     };
   }
 

@@ -155,6 +155,39 @@ function applyLocalPatchToOperation(
       routine_data: { ...op.routine_data, status: patch.routineStatus },
     };
   }
+  if (
+    (patch.localTime || patch.allDay) &&
+    op.operation_type === "CALENDAR_EVENT" &&
+    op.calendar_event_data
+  ) {
+    const prev = op.calendar_event_data;
+    const localDate = prev.local_date || op.date || todayISO();
+    const [y, m, d] = localDate.split("-").map(Number);
+    const dur = prev.duration_minutes ?? (prev.is_reminder ? 30 : 60);
+    let startsAtIso = prev.starts_at_iso;
+    let endsAtIso = prev.ends_at_iso;
+    if (patch.allDay) {
+      startsAtIso = new Date(y!, m! - 1, d!, 0, 0, 0, 0).toISOString();
+      endsAtIso = new Date(y!, m! - 1, d!, 23, 59, 0, 0).toISOString();
+    } else if (patch.localTime) {
+      const [hh, mm] = patch.localTime.split(":").map(Number);
+      const startDt = new Date(y!, m! - 1, d!, hh!, mm!, 0, 0);
+      startsAtIso = startDt.toISOString();
+      endsAtIso = new Date(startDt.getTime() + dur * 60_000).toISOString();
+    }
+    return {
+      ...op,
+      date: localDate,
+      calendar_event_data: {
+        ...prev,
+        local_date: localDate,
+        local_time: patch.allDay ? null : patch.localTime ?? prev.local_time,
+        all_day: Boolean(patch.allDay),
+        starts_at_iso: startsAtIso,
+        ends_at_iso: endsAtIso,
+      },
+    };
+  }
   return op;
 }
 
@@ -612,6 +645,14 @@ export function BosqueAiAssistant({
         const payload = (await res.json().catch(() => ({}))) as {
           error?: string;
           envelope?: BosqueAgentEnvelope;
+          autoExecutedReceipts?: Array<{
+            receiptTitle: string;
+            receiptDetail: string;
+            detailLines: string[];
+            undoTarget: ReceiptUndoTarget;
+            domainRefresh: "trading" | "activities" | "calendar";
+            domainHref: string;
+          }>;
           catalogs?: AgentContextCatalogs;
           usage?: AiRequestUsageMeta;
         };
@@ -629,6 +670,7 @@ export function BosqueAiAssistant({
         }
 
         const env = payload.envelope;
+        const autoReceipts = payload.autoExecutedReceipts ?? [];
 
         if (env.conversation_action === "DISCARD_DRAFT") {
           const targetIdx =
@@ -647,6 +689,43 @@ export function BosqueAiAssistant({
               text: env.assistant_reply || "Borrador descartado.",
             },
           ]);
+          return;
+        }
+
+        if (
+          (env.conversation_action === "UPDATE_DRAFT" ||
+            env.conversation_action === "REPLACE_DRAFT") &&
+          autoReceipts.length > 0 &&
+          openDraftMessages.length > 0
+        ) {
+          const targetIdx =
+            env.target_draft_index !== null &&
+            env.target_draft_index >= 0 &&
+            env.target_draft_index < openDraftMessages.length
+              ? env.target_draft_index
+              : openDraftMessages.length - 1;
+          const targetDraft = openDraftMessages[targetIdx]!;
+          const receiptMsgs: PersistedChatMessage[] = autoReceipts.map((r) => ({
+            id: makeId(),
+            kind: "receipt",
+            title: r.receiptTitle,
+            detail: r.receiptDetail,
+            detailLines: r.detailLines,
+            undoTarget: r.undoTarget,
+            domainHref: r.domainHref,
+          }));
+          setMessages((prev) => [
+            ...prev.map((m) =>
+              m.id === targetDraft.id && m.kind === "draft"
+                ? { ...m, confirmed: true }
+                : m
+            ),
+            ...receiptMsgs,
+          ]);
+          const refreshed = new Set(autoReceipts.map((r) => r.domainRefresh));
+          for (const d of refreshed) {
+            await notifyDomainUpdated(d);
+          }
           return;
         }
 
@@ -685,17 +764,29 @@ export function BosqueAiAssistant({
 
         if (
           env.conversation_action === "CREATE_OPERATIONS" &&
-          env.operations.length > 0
+          (env.operations.length > 0 || autoReceipts.length > 0)
         ) {
+          const receiptMsgs: PersistedChatMessage[] = autoReceipts.map((r) => ({
+            id: makeId(),
+            kind: "receipt",
+            title: r.receiptTitle,
+            detail: r.receiptDetail,
+            detailLines: r.detailLines,
+            undoTarget: r.undoTarget,
+            domainHref: r.domainHref,
+          }));
           const createdDraftMsgs: PersistedChatMessage[] = env.operations.map((op) => ({
             id: makeId(),
             kind: "draft",
             operation: op,
           }));
-          const lastCreatedId = createdDraftMsgs[createdDraftMsgs.length - 1]!.id;
+          const lastCreatedId =
+            createdDraftMsgs.length > 0
+              ? createdDraftMsgs[createdDraftMsgs.length - 1]!.id
+              : null;
           setMessages((prev) => [
             ...prev,
-            ...(env.assistant_reply
+            ...(env.assistant_reply && autoReceipts.length === 0
               ? [
                   {
                     id: makeId(),
@@ -704,9 +795,18 @@ export function BosqueAiAssistant({
                   },
                 ]
               : []),
+            ...receiptMsgs,
             ...createdDraftMsgs,
           ]);
-          setActiveDraftMsgId(lastCreatedId);
+          if (lastCreatedId) {
+            setActiveDraftMsgId(lastCreatedId);
+          }
+          if (autoReceipts.length > 0) {
+            const refreshed = new Set(autoReceipts.map((r) => r.domainRefresh));
+            for (const d of refreshed) {
+              await notifyDomainUpdated(d);
+            }
+          }
           return;
         }
 
@@ -749,6 +849,7 @@ export function BosqueAiAssistant({
       handleDiscardDraft,
       handleOpenManual,
       handlePatchDraft,
+      notifyDomainUpdated,
       onUsageReported,
       openDraftMessages,
       pendingImageDataUrl,
@@ -925,6 +1026,10 @@ export function BosqueAiAssistant({
               isActive={msg.id === resolvedActiveDraftId}
               executing={executingId === msg.id || batchConfirming}
               onPatchDraft={(nextOp) => handlePatchDraft(msg.id, nextOp)}
+              onPatchAndConfirm={(nextOp) => {
+                handlePatchDraft(msg.id, nextOp);
+                void handleConfirmDraft(msg.id, nextOp);
+              }}
               onConfirm={() => void handleConfirmDraft(msg.id)}
               onDiscard={() => handleDiscardDraft(msg.id)}
               onOpenManual={handleOpenManual}
