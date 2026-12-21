@@ -44,14 +44,18 @@ function lastNDates(n: number, end = todayISO()): string[] {
   return out;
 }
 
-/** Scores diarios para los últimos `days` días (reusa cache o calcula). */
-export function scoresForLastDays(data: AppData, days = 14): DailyScore[] {
-  const dates = lastNDates(days);
+/** Scores diarios para los últimos `days` días (reusa cache histórico, pero SIEMPRE recalcula hoy en vivo). */
+export function scoresForLastDays(
+  data: AppData,
+  days = 14,
+  endDate: string = todayISO()
+): DailyScore[] {
+  const dates = lastNDates(days, endDate);
   const cached = new Map((data.daily_scores ?? []).map((s) => [s.date, s]));
   let prev: number | null = null;
   const out: DailyScore[] = [];
   for (const date of dates) {
-    const hit = cached.get(date);
+    const hit = date === endDate ? undefined : cached.get(date);
     if (hit) {
       out.push(hit);
       prev = hit.score;

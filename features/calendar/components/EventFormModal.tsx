@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Bell, CalendarDays, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bell, CalendarDays, Repeat, Trash2, X } from "lucide-react";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
 import {
   CALENDAR_CATEGORIES,
@@ -15,6 +15,7 @@ import {
   combineLocalDateAndTimeToIso,
   detectEventConflicts,
   toLocalDateKey,
+  type RecurrenceFrequency,
 } from "../utils/calendar-math";
 import type {
   CalendarCreatePayload,
@@ -30,7 +31,7 @@ interface EventFormModalProps {
   onClose: () => void;
   onCreate: (payload: CalendarCreatePayload) => Promise<unknown>;
   onUpdate: (eventId: string, patch: CalendarUpdatePayload) => Promise<unknown>;
-  onDelete: (eventId: string) => Promise<unknown>;
+  onDelete: (eventId: string, scope?: "single" | "series") => Promise<unknown>;
 }
 
 function localTimeHHMM(iso: string): string {
@@ -75,6 +76,8 @@ export function EventFormModal({
   );
   const [location, setLocation] = useState(() => editingEvent?.location ?? "");
   const [notes, setNotes] = useState(() => editingEvent?.notes ?? "");
+  const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>("NONE");
+  const [recurrenceCount, setRecurrenceCount] = useState(8);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -157,6 +160,15 @@ export function EventFormModal({
           location: location.trim(),
           notes: notes.trim(),
           reminder_minutes_before: reminderMinutes,
+          ...(recurrenceFreq !== "NONE"
+            ? {
+                recurrence: {
+                  freq: recurrenceFreq,
+                  count: recurrenceCount,
+                  tzOffsetMin: new Date().getTimezoneOffset(),
+                },
+              }
+            : {}),
         });
       }
       onClose();
@@ -165,7 +177,7 @@ export function EventFormModal({
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (scope: "single" | "series" = "single") => {
     if (!editingEvent) return;
     if (!confirmDelete) {
       setConfirmDelete(true);
@@ -173,7 +185,7 @@ export function EventFormModal({
     }
     setFormError(null);
     try {
-      await onDelete(editingEvent.id);
+      await onDelete(editingEvent.id, scope);
       onClose();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "No se pudo eliminar el evento.");
@@ -374,6 +386,54 @@ export function EventFormModal({
             </div>
           </div>
 
+          {!editingEvent && (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted flex items-center gap-1.5">
+                <Repeat size={12} className="text-primary-bright" />
+                Repetición
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { value: "NONE", label: "Una vez" },
+                    { value: "DAILY", label: "Diario" },
+                    { value: "WEEKDAYS", label: "Lun–Vie" },
+                    { value: "WEEKLY", label: "Semanal" },
+                    { value: "MONTHLY", label: "Mensual" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRecurrenceFreq(opt.value)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                      recurrenceFreq === opt.value
+                        ? "border-primary bg-primary text-on-primary"
+                        : "border-line bg-surface-soft/50 text-muted hover:text-ink"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {recurrenceFreq !== "NONE" && (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-muted ml-1">
+                    <span>Veces:</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={26}
+                      value={recurrenceCount}
+                      onChange={(e) =>
+                        setRecurrenceCount(Math.max(2, Math.min(26, Number(e.target.value) || 2)))
+                      }
+                      className="input-field !py-0.5 !px-2 !w-14 text-xs font-mono tabular-nums"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-muted">Lugar o link de reunión</span>
             <input
@@ -406,19 +466,31 @@ export function EventFormModal({
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/70">
             {editingEvent ? (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleDelete}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  confirmDelete
-                    ? "border-danger-solid bg-danger-solid text-on-solid"
-                    : "border-danger-line text-danger-text hover:bg-danger-soft"
-                }`}
-              >
-                <Trash2 size={13} />
-                <span>{confirmDelete ? "Confirmar eliminar" : "Eliminar"}</span>
-              </button>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDelete("single")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                    confirmDelete
+                      ? "border-danger-solid bg-danger-solid text-on-solid"
+                      : "border-danger-line text-danger-text hover:bg-danger-soft"
+                  }`}
+                >
+                  <Trash2 size={13} />
+                  <span>{confirmDelete ? "Confirmar eliminar" : "Eliminar"}</span>
+                </button>
+                {confirmDelete && editingEvent.recurrence_group_id && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleDelete("series")}
+                    className="inline-flex items-center gap-1 rounded-xl border border-danger-solid bg-danger-soft px-2.5 py-2 text-xs font-medium text-danger-text hover:bg-danger-solid hover:text-on-solid transition"
+                  >
+                    Eliminar toda la serie
+                  </button>
+                )}
+              </div>
             ) : (
               <span />
             )}

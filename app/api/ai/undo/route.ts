@@ -108,9 +108,74 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     eventId: z.string().uuid(),
   }),
   z.object({
+    kind: z.literal("CALENDAR_SERIES_CREATED"),
+    eventIds: z.array(z.string().uuid()),
+    recurrenceGroupId: z.string().uuid(),
+  }),
+  z.object({
     kind: z.literal("CALENDAR_EVENT_RESTORE"),
     eventId: z.string().uuid(),
     previousPatch: z.record(z.string(), z.unknown()),
+  }),
+  z.object({
+    kind: z.literal("BOOK_CREATED"),
+    bookId: z.string().uuid(),
+    noteId: z.string().uuid().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal("SERMON_IDEA"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("SCRIPTURE_LOG"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        passage_key: z.string(),
+        done: z.boolean(),
+        highlight_phrase: z.string(),
+      })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal("TRUTH_SESSION"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("CUSTOM_TRUTH"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("PARTNER_INTERACTION"),
+    interactionId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("PUSH_PREFS_RESTORE"),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        timezone: z.string(),
+        morning_enabled: z.boolean(),
+        morning_time: z.string(),
+        night_enabled: z.boolean(),
+        night_time: z.string(),
+        partner_rescue_enabled: z.boolean(),
+        partner_rescue_time: z.string(),
+      })
+      .nullable(),
+  }),
+  z.object({
+    kind: z.literal("MEMORY_FACT_RESTORE"),
+    factId: z.string().uuid(),
+    factKey: z.string().min(1),
+    existed: z.boolean(),
+    previousRow: z
+      .object({
+        category: z.string(),
+        content: z.string(),
+      })
+      .nullable(),
   }),
 ]);
 

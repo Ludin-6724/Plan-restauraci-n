@@ -39,88 +39,150 @@ export type PersistedChatMessage =
       retryImageDataUrl?: string | null;
     };
 
-const STORAGE_KEY = "bosque:colibri-thread:v1";
+const LEGACY_STORAGE_KEY = "bosque:colibri-thread:v1";
 const MAX_STORED_MESSAGES = 30;
-const THREAD_TTL_MS = 24 * 60 * 60 * 1000;
+const THREAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface StoredThreadEnvelope {
-  v: 1;
+  v: 2;
   updatedAt: number;
   messages: PersistedChatMessage[];
 }
 
-export function loadPersistedColibriThread(): PersistedChatMessage[] {
-  if (typeof window === "undefined") return [];
+function storageKeyForUser(userId?: string | null): string {
+  return `bosque:colibri-thread:v2:${userId || "anon"}`;
+}
+
+export function sanitizeColibriMessages(
+  messages: PersistedChatMessage[]
+): PersistedChatMessage[] {
+  return messages.slice(-MAX_STORED_MESSAGES).map((msg) => {
+    if (msg.kind === "user") {
+      return {
+        id: msg.id,
+        kind: "user",
+        text: msg.text,
+        hadImage: Boolean(msg.hadImage || msg.imagePreviewUrl),
+      };
+    }
+    if (msg.kind === "error") {
+      return {
+        id: msg.id,
+        kind: "error",
+        text: msg.text,
+        retryText: msg.retryText,
+      };
+    }
+    return msg;
+  });
+}
+
+export function loadPersistedColibriThread(
+  userId?: string | null
+): { messages: PersistedChatMessage[]; updatedAt: number } {
+  if (typeof window === "undefined") return { messages: [], updatedAt: 0 };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    // Clear legacy un-scoped key so shared browsers never leak threads across accounts
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const key = storageKeyForUser(userId);
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { messages: [], updatedAt: 0 };
     const parsed = JSON.parse(raw) as Partial<StoredThreadEnvelope>;
     if (
-      parsed.v !== 1 ||
+      parsed.v !== 2 ||
       typeof parsed.updatedAt !== "number" ||
       !Array.isArray(parsed.messages)
     ) {
-      return [];
+      return { messages: [], updatedAt: 0 };
     }
     if (Date.now() - parsed.updatedAt > THREAD_TTL_MS) {
-      window.localStorage.removeItem(STORAGE_KEY);
-      return [];
+      window.localStorage.removeItem(key);
+      return { messages: [], updatedAt: 0 };
     }
-    return parsed.messages.slice(-MAX_STORED_MESSAGES);
+    return {
+      messages: parsed.messages.slice(-MAX_STORED_MESSAGES),
+      updatedAt: parsed.updatedAt,
+    };
   } catch {
-    return [];
+    return { messages: [], updatedAt: 0 };
   }
 }
 
 /**
- * Persists recent Colibrí messages without heavy base64 data URLs so
- * refreshing or app-switching on Android keeps your active conversation intact.
+ * Persists recent Colibrí messages user-scoped without heavy base64 data URLs
+ * as an instant local cache alongside Supabase cross-device sync.
  */
-export function savePersistedColibriThread(messages: PersistedChatMessage[]): void {
+export function savePersistedColibriThread(
+  messages: PersistedChatMessage[],
+  userId?: string | null
+): void {
   if (typeof window === "undefined") return;
   try {
+    const key = storageKeyForUser(userId);
     if (messages.length === 0) {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(key);
       return;
     }
-    const sanitized: PersistedChatMessage[] = messages
-      .slice(-MAX_STORED_MESSAGES)
-      .map((msg) => {
-        if (msg.kind === "user") {
-          return {
-            id: msg.id,
-            kind: "user",
-            text: msg.text,
-            hadImage: Boolean(msg.hadImage || msg.imagePreviewUrl),
-          };
-        }
-        if (msg.kind === "error") {
-          return {
-            id: msg.id,
-            kind: "error",
-            text: msg.text,
-            retryText: msg.retryText,
-          };
-        }
-        return msg;
-      });
-
     const payload: StoredThreadEnvelope = {
-      v: 1,
+      v: 2,
       updatedAt: Date.now(),
-      messages: sanitized,
+      messages: sanitizeColibriMessages(messages),
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(key, JSON.stringify(payload));
   } catch {
     /* ignore storage quota / privacy mode restrictions */
   }
 }
 
-export function clearPersistedColibriThread(): void {
+export function clearPersistedColibriThread(userId?: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    window.localStorage.removeItem(storageKeyForUser(userId));
   } catch {
     /* ignore */
+  }
+}
+
+export async function fetchCloudColibriThread(): Promise<{
+  messages: PersistedChatMessage[];
+  updatedAt: number;
+} | null> {
+  try {
+    const res = await fetch("/api/ai/thread", { cache: "no-store" });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      messages?: PersistedChatMessage[];
+      updatedAt?: string | null;
+    };
+    const updatedMs = json.updatedAt ? Date.parse(json.updatedAt) : 0;
+    return {
+      messages: Array.isArray(json.messages) ? json.messages.slice(-MAX_STORED_MESSAGES) : [],
+      updatedAt: Number.isNaN(updatedMs) ? 0 : updatedMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCloudColibriThread(
+  messages: PersistedChatMessage[]
+): Promise<void> {
+  try {
+    await fetch("/api/ai/thread", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: sanitizeColibriMessages(messages) }),
+    });
+  } catch {
+    /* non-blocking cross-device sync */
+  }
+}
+
+export async function clearCloudColibriThread(): Promise<void> {
+  try {
+    await fetch("/api/ai/thread", { method: "DELETE" });
+  } catch {
+    /* non-blocking */
   }
 }

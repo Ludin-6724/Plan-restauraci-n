@@ -47,9 +47,12 @@ import { applyDerivedSync } from "./derived-sync";
 import { markScriptureStudiedIn } from "@/features/palabra/utils/study-progress";
 import { applyPackToData, type ContentPackId } from "./packs";
 import {
+  deleteBookCascadeNow,
+  deleteModuleRowNow,
   pullAuthoritativeActivities,
   pullCloudData,
   pushCloudData,
+  syncCustomRoutineItemNow,
 } from "./supabase/cloud";
 import { getUser, onAuthChange } from "./supabase/auth";
 import type { User } from "@supabase/supabase-js";
@@ -539,12 +542,25 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       },
 
       deleteCustomRoutineItem: (id) => {
+        const target = (dataRef.current?.custom_routine_items ?? []).find(
+          (item) => item.id === id
+        );
         commit((prev) => ({
           ...prev,
           custom_routine_items: (prev.custom_routine_items ?? []).filter(
             (item) => item.id !== id
           ),
         }));
+        if (target) {
+          void syncCustomRoutineItemNow({
+            itemKey: target.key,
+            block: target.block,
+            label: target.label,
+            description: target.description,
+            shareWithPartner: target.shareWithPartner,
+            isActive: false,
+          });
+        }
       },
 
       toggleTruthActive: (id) => {
@@ -583,6 +599,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           truths: prev.truths.filter((t) => t.id !== id),
         }));
+        void deleteModuleRowNow("truths", id);
       },
 
       deletePanicEpisode: (id) => {
@@ -590,6 +607,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           panic_episodes: prev.panic_episodes.filter((e) => e.id !== id),
         }));
+        void deleteModuleRowNow("panic_episodes", id);
       },
 
       deleteExercise: (id) => {
@@ -597,6 +615,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           exercise_logs: prev.exercise_logs.filter((e) => e.id !== id),
         }));
+        void deleteModuleRowNow("exercise_logs", id);
       },
 
       deleteTradingEntry: (id) => {
@@ -604,6 +623,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           trading_entries: prev.trading_entries.filter((e) => e.id !== id),
         }));
+        void deleteModuleRowNow("trading_entries", id);
       },
 
       addBook: (title, author = "") => {
@@ -637,6 +657,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           book_notes: (prev.book_notes || []).filter((n) => n.book_id !== id),
           reading_logs: (prev.reading_logs || []).filter((l) => l.book_id !== id),
         }));
+        void deleteBookCascadeNow(id);
       },
 
       addBookNote: (bookId, content) => {
@@ -657,6 +678,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           book_notes: (prev.book_notes || []).filter((n) => n.id !== id),
         }));
+        void deleteModuleRowNow("book_notes", id);
       },
 
       saveStudyNote: (bookKey, chapter, content) => {
@@ -758,6 +780,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           sermon_ideas: (prev.sermon_ideas || []).filter((i) => i.id !== id),
         }));
+        void deleteModuleRowNow("sermon_ideas", id);
       },
 
       restoreSermonIdea: (idea) => {
@@ -780,6 +803,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           reading_logs: (prev.reading_logs || []).filter((l) => l.id !== id),
         }));
+        void deleteModuleRowNow("reading_logs", id);
       },
 
       logTruthSession: (slot, truthIds, reps) => {

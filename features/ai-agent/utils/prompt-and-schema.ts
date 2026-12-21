@@ -9,6 +9,10 @@ import {
   BOSQUE_OPERATION_TYPES,
   CALENDAR_AGENT_CATEGORIES,
   CALENDAR_EVENT_SUB_ACTIONS,
+  CALENDAR_RECURRENCE_FREQS,
+  MEMORY_FACT_CATEGORIES,
+  MEMORY_SAVE_SUB_ACTIONS,
+  PARTNER_ACTION_SUB_ACTIONS,
   ROUTINE_BLOCKS,
   ROUTINE_STATUSES,
   ROUTINE_SUB_ACTIONS,
@@ -16,6 +20,10 @@ import {
   TRADE_OPTION_TYPES,
   TRADE_REMINDER_SUB_ACTIONS,
   TRADE_UPDATE_SUB_ACTIONS,
+  TRUTH_BLOCKS,
+  TRUTH_LOG_SUB_ACTIONS,
+  TRUTH_SLOTS,
+  WORD_CAPTURE_SUB_ACTIONS,
   WORK_SUB_ACTIONS,
   type AgentContextCatalogs,
   type BosqueOperation,
@@ -56,13 +64,14 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 - "WORK_SESSION": LOG_SESSION (minutes, deliverable, notes) o SET_WEEKLY_GOAL (deliverable, weekly_done).
 - "JOURNAL_NOTE": Diario 3 líneas (gracias, verdad, manana_hare, weekly_notes).
 - "PANIC_LOG": Registrar episodio de ansiedad/pánico en panic_log_data (intensity_before 1..10 obligatorio, intensity_after 1..10, trigger, helped, notes, protocol_completed).
-- "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content) o LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep).
-- "CALENDAR_EVENT": Calendario personal, de empresa Y TODOS los recordatorios generales sin ticker ("recuérdame este domingo a las 2 pm pagar la luz", "avísame mañana llamar a Juan", "agenda reunión con Danilo el martes a las 10am") en calendar_event_data:
+- "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content), LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep), o CREATE_BOOK (book_title obligatorio, book_author opcional, content opcional para nota inicial).
+- "CALENDAR_EVENT": Calendario personal, de empresa Y TODOS los recordatorios generales sin ticker ("recuérdame este domingo a las 2 pm pagar la luz", "avísame mañana llamar a Juan", "agenda reunión con Danilo el martes a las 10am", "todos los lunes a las 9am revisión semanal") en calendar_event_data:
   * sub_action="CREATE":
     - title obligatorio (conciso y limpio, ej. "Reunión con Danilo" o "Pagar la luz").
     - SIEMPRE rellena local_date ("YYYY-MM-DD") leyendo LOCAL_CALENDAR_REF y local_time ("HH:MM" formato 24h, ej. "14:00" para "2 pm"). NUNCA conviertas manualmente a UTC ni borres local_date si solo falta la hora.
     - Si es un recordatorio directo ("recuérdame...", "avísame..."): marca is_reminder=true, duration_minutes=30, reminder_minutes_before=0 (aviso a la hora exacta).
     - Si es una reunión/cita/bloque con hora: is_reminder=false, duration_minutes=60 (salvo que indique otra), reminder_minutes_before=15 (salvo que indique 30, 60 o 1440).
+    - Si pide recurrencia ("todos los días", "todos los lunes", "entre semana", "cada mes"): establece recurrence_freq en DAILY|WEEKLY|WEEKDAYS|MONTHLY y recurrence_count (2..26, por defecto 8).
     - Si dio FECHA SIN HORA en un hito (cumpleaños, pago, entrega, vencimiento, o dice "todo el día"): all_day=true y state="READY".
     - Si dio FECHA SIN HORA en una reunión/cita/llamada: CONSERVA local_date, deja local_time=null, all_day=false, state="MISSING_DATA", missing_fields=["local_time"] y pregunta solo por la hora.
     - category en empresa|personal|salud|espiritual|finanzas|enfoque inferida por contexto.
@@ -71,8 +80,19 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
   * sub_action="CANCEL": cancelar evento existente (event_ref).
   * sub_action="COMPLETE": marcar evento como completado (event_ref).
   * Para preguntas de agenda ("¿qué reuniones tengo hoy/mañana?", "¿tengo libre el jueves?"), usa conversation_action="CONVERSATION" leyendo UPCOMING_CALENDAR_EVENTS.
+- "WORD_CAPTURE": Módulo /palabra en word_capture_data:
+  * sub_action="CREATE_SERMON_IDEA": capturar una idea o bosquejo de prédica (title obligatorio, passage_ref como "Romanos 8:28", book_key slug en minúsculas sin tildes como "romanos", chapter, verse_start, verse_end, content en markdown).
+  * sub_action="LOG_SCRIPTURE": registrar la lectura bíblica de hoy (passage_ref, content = frase destacada opcional).
+- "TRUTH_LOG": Módulo /verdades en truth_log_data:
+  * sub_action="LOG_SESSION": registrar sesión completada de verdades (slot: "morning"|"mid"|"night").
+  * sub_action="ADD_TRUTH": agregar una nueva afirmación/verdad (truth_text obligatorio, block en "A"|"B"|"C"|"D", default "A").
+- "PARTNER_ACTION": Acompañamiento de rutina en partner_action_data usando ACCOUNTABILITY_PARTNERS:
+  * sub_action="SEND_CHEER" (ánimo con body/emoji), "SEND_NUDGE" (empujón amable con item_key opcional y body), o "VERIFY_PILLAR" (dar OK ✓ a un pilar del acompañante con item_key).
+- "PUSH_PREFS_UPDATE": Ajustar horarios de notificaciones diarias en push_prefs_data (morning_enabled, morning_time "HH:MM", night_enabled, night_time "HH:MM", partner_rescue_enabled, partner_rescue_time "HH:MM").
+- "MEMORY_SAVE": Guardar o borrar un dato personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." sobre personas/preferencias/contexto ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|routine|business|general, fact_key (slug corto único), content.
 
-MULTIMODAL: Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
 CONCISIÓN: assistant_reply breve, directo y útil. Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
 `.trim();
 
@@ -221,6 +241,8 @@ const operationResponseSchema: Schema = {
       properties: {
         sub_action: { type: Type.STRING, enum: [...BOOK_NOTE_SUB_ACTIONS] },
         book_ref: { type: Type.STRING, nullable: true },
+        book_title: { type: Type.STRING, nullable: true },
+        book_author: { type: Type.STRING, nullable: true },
         content: { type: Type.STRING, nullable: true },
         progress_label: { type: Type.STRING, nullable: true },
         filter_keep: { type: Type.BOOLEAN, nullable: true },
@@ -255,6 +277,65 @@ const operationResponseSchema: Schema = {
         notes: { type: Type.STRING, nullable: true },
         reminder_minutes_before: { type: Type.INTEGER, nullable: true },
         reminder_disabled: { type: Type.BOOLEAN, nullable: true },
+        recurrence_freq: { type: Type.STRING, enum: [...CALENDAR_RECURRENCE_FREQS], nullable: true },
+        recurrence_count: { type: Type.INTEGER, nullable: true },
+      },
+    },
+    word_capture_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...WORD_CAPTURE_SUB_ACTIONS] },
+        title: { type: Type.STRING, nullable: true },
+        book_key: { type: Type.STRING, nullable: true },
+        chapter: { type: Type.INTEGER, nullable: true },
+        verse_start: { type: Type.INTEGER, nullable: true },
+        verse_end: { type: Type.INTEGER, nullable: true },
+        passage_ref: { type: Type.STRING, nullable: true },
+        content: { type: Type.STRING, nullable: true },
+      },
+    },
+    truth_log_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...TRUTH_LOG_SUB_ACTIONS] },
+        slot: { type: Type.STRING, enum: [...TRUTH_SLOTS], nullable: true },
+        truth_text: { type: Type.STRING, nullable: true },
+        block: { type: Type.STRING, enum: [...TRUTH_BLOCKS], nullable: true },
+      },
+    },
+    partner_action_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...PARTNER_ACTION_SUB_ACTIONS] },
+        partner_ref: { type: Type.STRING, nullable: true },
+        item_key: { type: Type.STRING, nullable: true },
+        body: { type: Type.STRING, nullable: true },
+        emoji: { type: Type.STRING, nullable: true },
+      },
+    },
+    push_prefs_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        morning_enabled: { type: Type.BOOLEAN, nullable: true },
+        morning_time: { type: Type.STRING, nullable: true, description: "HH:MM" },
+        night_enabled: { type: Type.BOOLEAN, nullable: true },
+        night_time: { type: Type.STRING, nullable: true, description: "HH:MM" },
+        partner_rescue_enabled: { type: Type.BOOLEAN, nullable: true },
+        partner_rescue_time: { type: Type.STRING, nullable: true, description: "HH:MM" },
+      },
+    },
+    memory_save_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...MEMORY_SAVE_SUB_ACTIONS] },
+        category: { type: Type.STRING, enum: [...MEMORY_FACT_CATEGORIES], nullable: true },
+        fact_key: { type: Type.STRING, nullable: true },
+        content: { type: Type.STRING, nullable: true },
       },
     },
   },
@@ -338,6 +419,11 @@ export function normalizeBosqueOperation(
     panic_log_data: null,
     book_note_data: null,
     calendar_event_data: null,
+    word_capture_data: null,
+    truth_log_data: null,
+    partner_action_data: null,
+    push_prefs_data: null,
+    memory_save_data: null,
   };
 
   switch (op.operation_type) {
@@ -429,6 +515,8 @@ export function normalizeBosqueOperation(
           notes: raw.body?.trim() || null,
           reminder_minutes_before: 0,
           reminder_disabled: false,
+          recurrence_freq: null,
+          recurrence_count: null,
         };
         break;
       }
@@ -543,6 +631,8 @@ export function normalizeBosqueOperation(
         ? {
             sub_action: op.book_note_data.sub_action ?? "ADD_NOTE",
             book_ref: op.book_note_data.book_ref?.trim() || null,
+            book_title: op.book_note_data.book_title?.trim() || null,
+            book_author: op.book_note_data.book_author?.trim() || null,
             content: op.book_note_data.content?.trim() || null,
             progress_label: op.book_note_data.progress_label?.trim() || null,
             filter_keep:
@@ -629,6 +719,43 @@ export function normalizeBosqueOperation(
         base.date = localDate;
       }
 
+      const rawRecurrence = raw.recurrence_freq ?? null;
+      let inferredFreq = rawRecurrence && rawRecurrence !== "NONE" ? rawRecurrence : null;
+      let inferredCount =
+        raw.recurrence_count !== null && raw.recurrence_count !== undefined
+          ? Math.max(2, Math.min(26, Math.round(raw.recurrence_count)))
+          : null;
+      if (sub === "CREATE" && ctx?.rawMessage) {
+        const normMsg = ctx.rawMessage
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        if (!inferredFreq) {
+          if (/\b(todos los dias|cada dia|diariamente)\b/.test(normMsg)) {
+            inferredFreq = "DAILY";
+          } else if (/\b(entre semana|lunes a viernes)\b/.test(normMsg)) {
+            inferredFreq = "WEEKDAYS";
+          } else if (
+            /\b((todos los|cada) (lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)|cada semana|semanalmente)\b/.test(
+              normMsg
+            )
+          ) {
+            inferredFreq = "WEEKLY";
+          } else if (/\b(cada mes|mensualmente|todos los meses)\b/.test(normMsg)) {
+            inferredFreq = "MONTHLY";
+          }
+        }
+        if (inferredFreq && inferredCount === null) {
+          const countMatch = /\b(?:por|durante)\s+(\d{1,2})\s+(?:dias?|semanas?|meses?|veces?)\b|\b(\d{1,2})\s+veces\b/.exec(
+            normMsg
+          );
+          const parsedCount = Number(countMatch?.[1] ?? countMatch?.[2]);
+          if (Number.isFinite(parsedCount) && parsedCount >= 2) {
+            inferredCount = Math.max(2, Math.min(26, Math.round(parsedCount)));
+          }
+        }
+      }
+
       base.calendar_event_data = {
         sub_action: sub,
         event_ref: raw.event_ref?.trim() || null,
@@ -645,9 +772,77 @@ export function normalizeBosqueOperation(
         notes: raw.notes?.trim() || null,
         reminder_minutes_before: reminderMinutes,
         reminder_disabled: Boolean(raw.reminder_disabled),
+        recurrence_freq: inferredFreq,
+        recurrence_count: inferredCount,
       };
       break;
     }
+    case "WORD_CAPTURE":
+      base.word_capture_data = op.word_capture_data
+        ? {
+            sub_action: op.word_capture_data.sub_action ?? "CREATE_SERMON_IDEA",
+            title: op.word_capture_data.title?.trim() || null,
+            book_key: op.word_capture_data.book_key?.trim().toLowerCase() || null,
+            chapter: op.word_capture_data.chapter ?? null,
+            verse_start: op.word_capture_data.verse_start ?? null,
+            verse_end: op.word_capture_data.verse_end ?? null,
+            passage_ref: op.word_capture_data.passage_ref?.trim() || null,
+            content: op.word_capture_data.content?.trim() || null,
+          }
+        : null;
+      break;
+    case "TRUTH_LOG":
+      base.truth_log_data = op.truth_log_data
+        ? {
+            sub_action: op.truth_log_data.sub_action ?? "LOG_SESSION",
+            slot: op.truth_log_data.slot ?? null,
+            truth_text: op.truth_log_data.truth_text?.trim() || null,
+            block: op.truth_log_data.block ?? "A",
+          }
+        : null;
+      break;
+    case "PARTNER_ACTION":
+      base.partner_action_data = op.partner_action_data
+        ? {
+            sub_action: op.partner_action_data.sub_action ?? "SEND_CHEER",
+            partner_ref: op.partner_action_data.partner_ref?.trim() || null,
+            item_key: op.partner_action_data.item_key?.trim() || null,
+            body: op.partner_action_data.body?.trim() || null,
+            emoji: op.partner_action_data.emoji?.trim() || null,
+          }
+        : null;
+      break;
+    case "PUSH_PREFS_UPDATE":
+      base.push_prefs_data = op.push_prefs_data
+        ? {
+            morning_enabled: op.push_prefs_data.morning_enabled ?? null,
+            morning_time: sanitizeLocalTime(op.push_prefs_data.morning_time),
+            night_enabled: op.push_prefs_data.night_enabled ?? null,
+            night_time: sanitizeLocalTime(op.push_prefs_data.night_time),
+            partner_rescue_enabled: op.push_prefs_data.partner_rescue_enabled ?? null,
+            partner_rescue_time: sanitizeLocalTime(op.push_prefs_data.partner_rescue_time),
+          }
+        : null;
+      break;
+    case "MEMORY_SAVE":
+      base.memory_save_data = op.memory_save_data
+        ? {
+            sub_action: op.memory_save_data.sub_action ?? "SAVE",
+            category: op.memory_save_data.category ?? "general",
+            fact_key: op.memory_save_data.fact_key
+              ? op.memory_save_data.fact_key
+                  .trim()
+                  .toLowerCase()
+                  .normalize("NFD")
+                  .replace(/[\u0300-\u036f]/g, "")
+                  .replace(/[^a-z0-9_-]+/g, "_")
+                  .replace(/^_|_$/g, "")
+                  .slice(0, 64) || null
+              : null,
+            content: op.memory_save_data.content?.trim().slice(0, 280) || null,
+          }
+        : null;
+      break;
   }
 
   return base;
@@ -664,13 +859,19 @@ export function buildBosqueDynamicContextLines(params: {
   scope?: AgentContextScope;
   aiSpendSummaryLine?: string | null;
   tradingExposureLine?: string | null;
+  progressSummaryLine?: string | null;
+  morningRitualSummaryLine?: string | null;
+  todayTruthSlotsLine?: string | null;
   recentCheckinsLines: string[];
   recentExerciseLines: string[];
   recentWorkLines: string[];
   weeklyGoalLine: string | null;
   recentJournalLines: string[];
   recentPanicLines?: string[];
+  recentBookNotesLines?: string[];
   activeBookTitles: string[];
+  sermonIdeaLines?: string[];
+  scriptureLines?: string[];
 }): string[] {
   const { catalogs, scope } = params;
   const includeTrading = scope ? scope.trading : true;
@@ -678,9 +879,11 @@ export function buildBosqueDynamicContextLines(params: {
   const includeActivity = scope ? scope.activity : true;
   const includeReflection = scope ? scope.reflection : true;
   const includeCalendar = scope ? scope.calendar : true;
+  const includePalabra = scope ? scope.palabra : true;
+  const includePartner = scope ? scope.partner : false;
+  const includeSettings = scope ? scope.settings : false;
   const compact = Boolean(scope?.compactOverview);
 
-  // Precomputed 14-day local weekday lookup table so Gemini never computes weekdays or UTC math mentally
   const roundedUtc = `${params.nowIso.slice(0, 16)}Z`;
   const lines: string[] = [
     buildLocalCalendarReferenceLine({
@@ -690,6 +893,21 @@ export function buildBosqueDynamicContextLines(params: {
     }),
     `TODAY=${catalogs.today} | NOW_UTC=${roundedUtc}`,
   ];
+
+  if (catalogs.memoryFacts && catalogs.memoryFacts.length > 0) {
+    lines.push(
+      `USER_MEMORY_FACTS:\n${catalogs.memoryFacts
+        .map((m) => `- [${m.category}:${m.factKey}] ${m.content}`)
+        .join("\n")}`
+    );
+  }
+
+  if (params.progressSummaryLine) {
+    lines.push(params.progressSummaryLine);
+  }
+  if (params.morningRitualSummaryLine) {
+    lines.push(params.morningRitualSummaryLine);
+  }
 
   if (params.aiSpendSummaryLine) {
     lines.push(params.aiSpendSummaryLine);
@@ -802,6 +1020,42 @@ export function buildBosqueDynamicContextLines(params: {
     if (params.activeBookTitles.length > 0) {
       lines.push(`ACTIVE_BOOKS: ${params.activeBookTitles.join(" | ")}`);
     }
+    if (params.recentBookNotesLines && params.recentBookNotesLines.length > 0) {
+      lines.push(`RECENT_BOOK_NOTES:\n${params.recentBookNotesLines.join("\n")}`);
+    }
+    if (params.todayTruthSlotsLine) {
+      lines.push(params.todayTruthSlotsLine);
+    }
+  }
+
+  if (includePalabra) {
+    if (params.sermonIdeaLines && params.sermonIdeaLines.length > 0) {
+      lines.push(`SERMON_IDEAS:\n${params.sermonIdeaLines.join("\n")}`);
+    }
+    if (params.scriptureLines && params.scriptureLines.length > 0) {
+      lines.push(`RECENT_SCRIPTURE:\n${params.scriptureLines.join("\n")}`);
+    }
+  }
+
+  if (includePartner) {
+    const partnerList = catalogs.partners ?? [];
+    lines.push(
+      partnerList.length > 0
+        ? `ACCOUNTABILITY_PARTNERS:\n${partnerList
+            .map(
+              (p) =>
+                `- [${p.partnershipId.slice(0, 8)}] ${p.partnerName} (role=${p.role}, today_pillars=${p.partnerPillarsDoneToday}/5)`
+            )
+            .join("\n")}`
+        : "ACCOUNTABILITY_PARTNERS: none"
+    );
+  }
+
+  if (includeSettings && catalogs.pushPrefs) {
+    const pp = catalogs.pushPrefs;
+    lines.push(
+      `PUSH_PREFERENCES: tz=${pp.timezone} | morning=${pp.morningEnabled ? pp.morningTime : "off"} | night=${pp.nightEnabled ? pp.nightTime : "off"} | partner_rescue=${pp.partnerRescueEnabled ? pp.partnerRescueTime : "off"}`
+    );
   }
 
   if (includeCalendar) {

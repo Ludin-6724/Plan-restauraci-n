@@ -153,8 +153,67 @@ export type ReceiptUndoTarget =
       recordId: string;
     }
   | {
+      kind: "BOOK_CREATED";
+      bookId: string;
+      noteId?: string | null;
+    }
+  | {
+      kind: "SERMON_IDEA";
+      recordId: string;
+    }
+  | {
+      kind: "SCRIPTURE_LOG";
+      date: string;
+      existed: boolean;
+      previousRow: {
+        passage_key: string;
+        done: boolean;
+        highlight_phrase: string;
+      } | null;
+    }
+  | {
+      kind: "TRUTH_SESSION";
+      recordId: string;
+    }
+  | {
+      kind: "CUSTOM_TRUTH";
+      recordId: string;
+    }
+  | {
+      kind: "PARTNER_INTERACTION";
+      interactionId: string;
+    }
+  | {
+      kind: "PUSH_PREFS_RESTORE";
+      existed: boolean;
+      previousRow: {
+        timezone: string;
+        morning_enabled: boolean;
+        morning_time: string;
+        night_enabled: boolean;
+        night_time: string;
+        partner_rescue_enabled: boolean;
+        partner_rescue_time: string;
+      } | null;
+    }
+  | {
+      kind: "MEMORY_FACT_RESTORE";
+      factId: string;
+      factKey: string;
+      existed: boolean;
+      previousRow: {
+        category: string;
+        content: string;
+      } | null;
+    }
+  | {
       kind: "CALENDAR_EVENT_CREATED";
       eventId: string;
+    }
+  | {
+      kind: "CALENDAR_SERIES_CREATED";
+      eventIds: string[];
+      recurrenceGroupId: string;
     }
   | {
       kind: "CALENDAR_EVENT_RESTORE";

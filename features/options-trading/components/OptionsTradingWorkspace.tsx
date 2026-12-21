@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
-import { todayISO } from "@/lib/plan-calendar";
+import { todayISO, toLocalISODate } from "@/lib/plan-calendar";
 import type { TradeDirection, TradeHorizon } from "../types";
 import { useOptionsWorkspace } from "../hooks/useOptionsWorkspace";
 import { CaptureDropzone } from "./CaptureDropzone";
@@ -62,9 +62,20 @@ export function OptionsTradingWorkspace({
     return () => window.clearInterval(id);
   }, [isCoolOff, coolOffUntil]);
 
-  // Preserve Bosque's emotional panic guard
+  // Preserve Bosque's emotional panic guard using local date (not UTC prefix)
   const panicThreshold = data.profile.settings.panic_skip_trade_threshold;
-  const todayPanic = data.panic_episodes.find((e) => e.started_at.startsWith(todayISO()));
+  const todayLocal = todayISO();
+  const todayPanicEpisodes = data.panic_episodes.filter((e) => {
+    const dt = new Date(e.started_at);
+    return !Number.isNaN(dt.getTime())
+      ? toLocalISODate(dt) === todayLocal
+      : e.started_at.startsWith(todayLocal);
+  });
+  const todayPanic = todayPanicEpisodes.reduce<typeof todayPanicEpisodes[number] | undefined>(
+    (highest, ep) =>
+      !highest || ep.intensity_before > highest.intensity_before ? ep : highest,
+    undefined
+  );
   const highPanicToday = Boolean(todayPanic && todayPanic.intensity_before >= panicThreshold);
   const panicBlocked = Boolean(highPanicToday && ws.config?.panic_lock_enabled);
 

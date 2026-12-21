@@ -29,6 +29,7 @@ import { notifyPartnersPillarsCompleted } from "@/features/notifications/push-cl
 import { MorningCompassCard } from "@/features/morning-ritual/components/MorningCompassCard";
 import { AddHabitModal } from "@/features/morning-ritual/components/AddHabitModal";
 import { CalendarQuickCard } from "@/features/calendar/components/CalendarQuickCard";
+import { syncMorningActionToCalendar } from "@/features/calendar/hooks/use-calendar-events";
 import { SoftwareQuickCard } from "@/features/software/components/SoftwareQuickCard";
 import {
   ArrowRight,
@@ -96,9 +97,7 @@ export default function DashboardPage() {
     avg7 != null && avgPrev7 != null && prev7.some((s) => s.score > 0) ? avg7 - avgPrev7 : null;
 
   const todayScore =
-    data.daily_scores?.find((s) => s.date === today) ??
-    last7[last7.length - 1] ??
-    computeDailyScore(data, today, null);
+    last7[last7.length - 1] ?? computeDailyScore(data, today, null);
 
   const scoringAreas = pillarStatus(todayScore);
   const scoringAreasDone = scoringAreas.filter((p) => p.done).length;
@@ -375,12 +374,17 @@ export default function DashboardPage() {
           allPillarsDone={essentialsDoneCount === 5}
           compact
           onToggleAction={(actionId) => {
+            const nextActions = todayMorningEntry.p4_actions.map((a) =>
+              a.id === actionId ? { ...a, completed: !a.completed } : a
+            );
             saveMorningRitual({
               ...todayMorningEntry,
-              p4_actions: todayMorningEntry.p4_actions.map((a) =>
-                a.id === actionId ? { ...a, completed: !a.completed } : a
-              ),
+              p4_actions: nextActions,
             });
+            const toggled = nextActions.find((a) => a.id === actionId);
+            if (toggled && toggled.action.trim() && /^\d{2}:\d{2}$/.test(toggled.time.trim())) {
+              void syncMorningActionToCalendar({ date: today, action: toggled });
+            }
           }}
         />
       )}

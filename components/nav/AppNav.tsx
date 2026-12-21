@@ -338,6 +338,7 @@ export function AppNav() {
   // Warm secondary routes during browser idle time
   useEffect(() => {
     const rest = [
+      "/calendario",
       "/palabra",
       "/ejercicio",
       "/software",

@@ -6,6 +6,11 @@ import type {
   CalendarEvent,
   CalendarEventStatus,
 } from "../types";
+import {
+  combineLocalDateAndTimeToIso,
+  type RecurrenceFrequency,
+} from "../utils/calendar-math";
+import type { MorningActionCommitment } from "@/lib/types";
 
 export interface CalendarCreatePayload {
   title: string;
@@ -16,6 +21,13 @@ export interface CalendarCreatePayload {
   location: string;
   notes: string;
   reminder_minutes_before: number | null;
+  status?: CalendarEventStatus;
+  source_ref?: string | null;
+  recurrence?: {
+    freq: RecurrenceFrequency;
+    count?: number;
+    tzOffsetMin?: number;
+  };
 }
 
 export interface CalendarUpdatePayload {
@@ -42,6 +54,57 @@ export function openColibriAssistant(options?: { voice?: boolean }) {
 export function notifyCalendarUpdated() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("bosque:calendar-updated"));
+}
+
+/**
+ * Mirrors a timed Pillar 4 Morning Ritual commitment into `public.calendar_events`
+ * with a stable `source_ref` (`p4:<date>:<actionId>`) so it triggers Web Push at its exact hour.
+ */
+export async function syncMorningActionToCalendar(params: {
+  date: string;
+  action: MorningActionCommitment;
+}): Promise<{ ok: boolean; error?: string }> {
+  const title = params.action.action.trim();
+  const time = params.action.time.trim();
+  if (!title || !/^\d{2}:\d{2}$/.test(time)) {
+    return { ok: false, error: "Agrega descripción y hora exacta (HH:MM)." };
+  }
+
+  const startsAtIso = combineLocalDateAndTimeToIso(params.date, time);
+  const endsAtIso = new Date(Date.parse(startsAtIso) + 30 * 60_000).toISOString();
+  const categoryByMorning: Record<MorningActionCommitment["category"], CalendarCategory> = {
+    salud: "salud",
+    relaciones: "personal",
+    carrera: "empresa",
+    otro: "enfoque",
+  };
+
+  try {
+    const res = await fetch("/api/calendar/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        starts_at: startsAtIso,
+        ends_at: endsAtIso,
+        all_day: false,
+        category: categoryByMorning[params.action.category] ?? "enfoque",
+        location: "",
+        notes: "Compromiso del Pilar 4 · Ritual matutino",
+        reminder_minutes_before: 0,
+        status: params.action.completed ? "COMPLETED" : "CONFIRMED",
+        source_ref: `p4:${params.date}:${params.action.id}`,
+      }),
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: payload.error || "No se pudo agendar en Calendario." };
+    }
+    notifyCalendarUpdated();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Error de red al enviar al calendario." };
+  }
 }
 
 async function fetchCalendarEventsRange(params: {
@@ -186,21 +249,25 @@ export function useCalendarEvents(params: {
     []
   );
 
-  const deleteEvent = useCallback(async (eventId: string): Promise<void> => {
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/calendar/events/${eventId}`, {
-        method: "DELETE",
-      });
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        throw new Error(payload.error || "No se pudo eliminar el evento.");
+  const deleteEvent = useCallback(
+    async (eventId: string, scope: "single" | "series" = "single"): Promise<void> => {
+      setSaving(true);
+      try {
+        const qs = scope === "series" ? "?scope=series" : "";
+        const res = await fetch(`/api/calendar/events/${eventId}${qs}`, {
+          method: "DELETE",
+        });
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          throw new Error(payload.error || "No se pudo eliminar el evento.");
+        }
+        notifyCalendarUpdated();
+      } finally {
+        setSaving(false);
       }
-      notifyCalendarUpdated();
-    } finally {
-      setSaving(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   return {
     events,

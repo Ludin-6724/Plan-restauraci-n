@@ -43,6 +43,16 @@ const CATALOGS: AgentContextCatalogs = {
       reminderMinutesBefore: 15,
     },
   ],
+  partners: [
+    {
+      partnershipId: "77777777-7777-4777-8777-777777777777",
+      partnerUserId: "88888888-8888-4888-8888-888888888888",
+      partnerName: "Carlos",
+      role: "owner",
+      token: "tok-carlos",
+      partnerPillarsDoneToday: 3,
+    },
+  ],
   trades: [
     {
       id: "11111111-1111-4111-8111-111111111111",
@@ -448,5 +458,130 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(dateOnlyDraft.isReadyToConfirm).toBe(false);
     expect(dateOnlyDraft.missingFields).toEqual(["local_time"]);
     expect(isAutoExecutableOperation(dateOnlyMeeting, dateOnlyDraft)).toBe(false);
+  });
+
+  it("maps WORD_CAPTURE, TRUTH_LOG, PARTNER_ACTION, PUSH_PREFS_UPDATE, MEMORY_SAVE, and CREATE_BOOK with proper auto-exec gating", () => {
+    const sermonOp = bosqueOperationSchema.parse({
+      operation_type: "WORD_CAPTURE",
+      confidence: "HIGH",
+      human_summary: "Guardar idea de prédica",
+      date: "2026-12-20",
+      word_capture_data: {
+        sub_action: "CREATE_SERMON_IDEA",
+        title: "La gracia que sostiene",
+        book_key: "romanos",
+        chapter: 8,
+        content: "Nada nos separa del amor de Cristo.",
+      },
+    });
+    const sermonDraft = buildBosqueActionDraft(sermonOp, CATALOGS);
+    expect(sermonDraft.isReadyToConfirm).toBe(true);
+    expect(sermonDraft.manualHref).toBe("/palabra");
+    expect(isAutoExecutableOperation(sermonOp, sermonDraft)).toBe(true);
+
+    const truthOp = bosqueOperationSchema.parse({
+      operation_type: "TRUTH_LOG",
+      confidence: "HIGH",
+      human_summary: "Registrar sesión de verdades",
+      date: "2026-12-20",
+      truth_log_data: {
+        sub_action: "LOG_SESSION",
+        slot: "morning",
+      },
+    });
+    const truthDraft = buildBosqueActionDraft(truthOp, CATALOGS);
+    expect(truthDraft.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(truthOp, truthDraft)).toBe(true);
+
+    const partnerOp = bosqueOperationSchema.parse({
+      operation_type: "PARTNER_ACTION",
+      confidence: "HIGH",
+      human_summary: "Enviar ánimo a Carlos",
+      date: "2026-12-20",
+      partner_action_data: {
+        sub_action: "SEND_CHEER",
+        partner_ref: "Carlos",
+        body: "¡Vamos firme hoy!",
+      },
+    });
+    const partnerDraft = buildBosqueActionDraft(partnerOp, CATALOGS);
+    expect(partnerDraft.isReadyToConfirm).toBe(true);
+    expect(partnerDraft.resolvedPartner?.partnerName).toBe("Carlos");
+    expect(isAutoExecutableOperation(partnerOp, partnerDraft)).toBe(false);
+
+    const pushOp = bosqueOperationSchema.parse({
+      operation_type: "PUSH_PREFS_UPDATE",
+      confidence: "HIGH",
+      human_summary: "Mover recordatorio matutino a 07:00",
+      date: "2026-12-20",
+      push_prefs_data: {
+        morning_time: "07:00",
+      },
+    });
+    const pushDraft = buildBosqueActionDraft(pushOp, CATALOGS);
+    expect(pushDraft.isReadyToConfirm).toBe(true);
+    expect(pushDraft.manualHref).toBe("/ajustes#notificaciones");
+    expect(isAutoExecutableOperation(pushOp, pushDraft)).toBe(true);
+
+    const memOp = normalizeBosqueOperation(
+      bosqueOperationSchema.parse({
+        operation_type: "MEMORY_SAVE",
+        confidence: "HIGH",
+        human_summary: "Recordar preferencia",
+        date: "2026-12-20",
+        memory_save_data: {
+          sub_action: "SAVE",
+          category: "preference",
+          fact_key: "Horario Preferido!",
+          content: "Prefiero trabajar profundo entre 8:00 y 11:00",
+        },
+      }),
+      "2026-12-20"
+    );
+    expect(memOp.memory_save_data?.fact_key).toBe("horario_preferido");
+    const memDraft = buildBosqueActionDraft(memOp, CATALOGS);
+    expect(memDraft.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(memOp, memDraft)).toBe(true);
+
+    const createBookOp = bosqueOperationSchema.parse({
+      operation_type: "BOOK_NOTE",
+      confidence: "HIGH",
+      human_summary: "Agregar libro Psicología del Dinero",
+      date: "2026-12-20",
+      book_note_data: {
+        sub_action: "CREATE_BOOK",
+        book_title: "La Psicología del Dinero",
+        book_author: "Morgan Housel",
+        content: "La riqueza es lo que no se ve.",
+      },
+    });
+    const createBookDraft = buildBosqueActionDraft(createBookOp, CATALOGS);
+    expect(createBookDraft.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(createBookOp, createBookDraft)).toBe(true);
+  });
+
+  it("extracts Spanish recurrence frequency and count during CALENDAR_EVENT normalization", () => {
+    const normalized = normalizeBosqueOperation(
+      bosqueOperationSchema.parse({
+        operation_type: "CALENDAR_EVENT",
+        confidence: "HIGH",
+        human_summary: "Reunión semanal",
+        date: "2026-12-21",
+        calendar_event_data: {
+          sub_action: "CREATE",
+          title: "Standup",
+          starts_at_iso: "2026-12-21T15:00:00.000Z",
+          duration_minutes: 30,
+        },
+      }),
+      "2026-12-20",
+      {
+        rawMessage: "Agenda standup cada lunes a las 9am por 4 semanas",
+        nowIso: "2026-12-20T14:00:00.000Z",
+        clientTimezoneOffsetMin: 360,
+      }
+    );
+    expect(normalized.calendar_event_data?.recurrence_freq).toBe("WEEKLY");
+    expect(normalized.calendar_event_data?.recurrence_count).toBe(4);
   });
 });

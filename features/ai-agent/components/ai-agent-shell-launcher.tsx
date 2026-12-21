@@ -408,7 +408,7 @@ export function AiAgentShellLauncher() {
 
   return (
     <>
-      {/* Draggable Floating Hummingbird Mascot (Desktop + Mobile) */}
+      {/* Draggable Floating Hummingbird Mascot (Desktop only — mobile uses the dedicated bottom-nav Colibrí tab) */}
       <div
         ref={mascotRef}
         data-facing="left"
@@ -417,7 +417,7 @@ export function AiAgentShellLauncher() {
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className="hummingbird-mascot-dock group fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none will-change-transform"
+        className="hummingbird-mascot-dock group hidden lg:block fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none will-change-transform"
       >
         {/* Subtle floating label tooltip on desktop hover */}
         <div

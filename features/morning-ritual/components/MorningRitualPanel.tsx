@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarPlus,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -24,6 +25,7 @@ import {
   Zap,
 } from "lucide-react";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
+import { syncMorningActionToCalendar } from "@/features/calendar/hooks/use-calendar-events";
 import { MorningCompassCard } from "./MorningCompassCard";
 import type {
   ItemStatus,
@@ -254,6 +256,20 @@ export function MorningRitualPanel({
   ) => {
     const next = current.p4_actions.map((a, i) => (i === idx ? { ...a, ...patch } : a));
     patchEntry({ p4_actions: next });
+    if (patch.completed !== undefined) {
+      const target = next[idx];
+      if (target && target.action.trim() && /^\d{2}:\d{2}$/.test(target.time.trim())) {
+        void syncMorningActionToCalendar({ date, action: target });
+      }
+    }
+  };
+
+  const [calendarSyncedIds, setCalendarSyncedIds] = useState<Record<string, "busy" | "ok" | "err">>({});
+
+  const handleSendActionToCalendar = async (act: MorningRitualEntry["p4_actions"][number]) => {
+    setCalendarSyncedIds((prev) => ({ ...prev, [act.id]: "busy" }));
+    const res = await syncMorningActionToCalendar({ date, action: act });
+    setCalendarSyncedIds((prev) => ({ ...prev, [act.id]: res.ok ? "ok" : "err" }));
   };
 
   const futureLetterExcerpt = useMemo(() => {
@@ -839,18 +855,40 @@ export function MorningRitualPanel({
                         </label>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => updateAction(idx, { completed: !act.completed })}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
-                          act.completed
-                            ? "border-primary-bright bg-primary/22 text-ink"
-                            : "border-line text-muted hover:text-ink"
-                        }`}
-                      >
-                        <Check size={11} />
-                        {act.completed ? "Ejecutada" : "Marcar hecha"}
-                      </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {act.action.trim() && /^\d{2}:\d{2}$/.test(act.time.trim()) && (
+                          <button
+                            type="button"
+                            disabled={calendarSyncedIds[act.id] === "busy"}
+                            onClick={() => void handleSendActionToCalendar(act)}
+                            title="Agendar en Calendario con recordatorio Push a esta hora"
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                              calendarSyncedIds[act.id] === "ok"
+                                ? "border-primary/50 bg-primary/14 text-primary-bright"
+                                : "border-line text-muted hover:border-primary/50 hover:text-ink"
+                            }`}
+                          >
+                            <CalendarPlus size={11} />
+                            {calendarSyncedIds[act.id] === "busy"
+                              ? "Enviando…"
+                              : calendarSyncedIds[act.id] === "ok"
+                                ? "En Calendario ✓"
+                                : "Recordar (Push)"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => updateAction(idx, { completed: !act.completed })}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                            act.completed
+                              ? "border-primary-bright bg-primary/22 text-ink"
+                              : "border-line text-muted hover:text-ink"
+                          }`}
+                        >
+                          <Check size={11} />
+                          {act.completed ? "Ejecutada" : "Marcar hecha"}
+                        </button>
+                      </div>
                     </div>
 
                     <input

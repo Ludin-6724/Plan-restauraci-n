@@ -33,6 +33,7 @@ interface MonthAgendaViewProps {
   onCreateForDate: (ymd: string) => void;
   onEditEvent: (ev: CalendarEvent) => void;
   onToggleComplete: (ev: CalendarEvent) => void;
+  onSnoozeEvent?: (ev: CalendarEvent, mode: "15m" | "60m" | "tomorrow_9am") => void;
   onAskColibriVoice: () => void;
 }
 
@@ -53,6 +54,7 @@ export function MonthAgendaView({
   onCreateForDate,
   onEditEvent,
   onToggleComplete,
+  onSnoozeEvent,
   onAskColibriVoice,
 }: MonthAgendaViewProps) {
   const today = todayISO();
@@ -299,6 +301,7 @@ export function MonthAgendaView({
         onCreateForDate={onCreateForDate}
         onEditEvent={onEditEvent}
         onToggleComplete={onToggleComplete}
+        onSnoozeEvent={onSnoozeEvent}
         onAskColibriVoice={onAskColibriVoice}
       />
 
@@ -318,6 +321,7 @@ export function MonthAgendaView({
           onEditEvent(ev);
         }}
         onToggleComplete={onToggleComplete}
+        onSnoozeEvent={onSnoozeEvent}
         onAskColibriVoice={() => {
           setDesktopDrawerOpen(false);
           onAskColibriVoice();

@@ -21,7 +21,10 @@ import {
   type CalendarCategory,
   type CalendarEvent,
 } from "../types";
-import { groupEventsByLocalDay } from "../utils/calendar-math";
+import {
+  computeSnoozeInterval,
+  groupEventsByLocalDay,
+} from "../utils/calendar-math";
 import {
   openColibriAssistant,
   useCalendarEvents,
@@ -131,6 +134,33 @@ export function CalendarWorkspace() {
       );
     } catch {
       showToast("No se pudo actualizar el estado del evento.");
+    }
+  };
+
+  const handleSnoozeEvent = async (
+    ev: CalendarEvent,
+    mode: "15m" | "60m" | "tomorrow_9am"
+  ) => {
+    const next = computeSnoozeInterval({
+      currentStartsAtIso: ev.starts_at,
+      currentEndsAtIso: ev.ends_at,
+      mode,
+    });
+    const labels = {
+      "15m": "+15 min",
+      "60m": "+1 hora",
+      tomorrow_9am: "mañana 09:00",
+    } as const;
+    try {
+      await updateEvent(ev.id, {
+        starts_at: next.startsAtIso,
+        ends_at: next.endsAtIso,
+        status: "CONFIRMED",
+        reminder_minutes_before: ev.reminder_minutes_before ?? 0,
+      });
+      showToast(`Pospuesto (${labels[mode]}): ${ev.title}`);
+    } catch {
+      showToast("No se pudo posponer el recordatorio.");
     }
   };
 
@@ -291,6 +321,7 @@ export function CalendarWorkspace() {
           onCreateForDate={handleOpenCreate}
           onEditEvent={handleOpenEdit}
           onToggleComplete={handleToggleComplete}
+          onSnoozeEvent={handleSnoozeEvent}
           onAskColibriVoice={() => openColibriAssistant({ voice: true })}
         />
       ) : viewMode === "week" ? (
@@ -304,6 +335,7 @@ export function CalendarWorkspace() {
           onCreateForDate={handleOpenCreate}
           onEditEvent={handleOpenEdit}
           onToggleComplete={handleToggleComplete}
+          onSnoozeEvent={handleSnoozeEvent}
           onAskColibriVoice={() => openColibriAssistant({ voice: true })}
         />
       ) : (
@@ -339,9 +371,13 @@ export function CalendarWorkspace() {
             const updated = await updateEvent(eventId, patch);
             showToast(`Cambios guardados: ${updated.title}`);
           }}
-          onDelete={async (eventId) => {
-            await deleteEvent(eventId);
-            showToast("Evento eliminado del calendario.");
+          onDelete={async (eventId, scope) => {
+            await deleteEvent(eventId, scope);
+            showToast(
+              scope === "series"
+                ? "Serie recurrente eliminada del calendario."
+                : "Evento eliminado del calendario."
+            );
           }}
         />
       )}

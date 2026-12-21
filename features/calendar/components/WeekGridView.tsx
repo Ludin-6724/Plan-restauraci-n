@@ -25,6 +25,7 @@ interface WeekGridViewProps {
   onCreateForDate: (ymd: string) => void;
   onEditEvent: (ev: CalendarEvent) => void;
   onToggleComplete: (ev: CalendarEvent) => void;
+  onSnoozeEvent?: (ev: CalendarEvent, mode: "15m" | "60m" | "tomorrow_9am") => void;
   onAskColibriVoice: () => void;
 }
 
@@ -38,6 +39,7 @@ export function WeekGridView({
   onCreateForDate,
   onEditEvent,
   onToggleComplete,
+  onSnoozeEvent,
   onAskColibriVoice,
 }: WeekGridViewProps) {
   const today = todayISO();
@@ -284,6 +286,7 @@ export function WeekGridView({
         onCreateForDate={onCreateForDate}
         onEditEvent={onEditEvent}
         onToggleComplete={onToggleComplete}
+        onSnoozeEvent={onSnoozeEvent}
         onAskColibriVoice={onAskColibriVoice}
       />
     </div>

@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { useRouter } from "next/navigation";
+import { useData } from "@/lib/data-context";
 import {
   buildBosqueCanonicalUrl,
   isColibriHost,
@@ -44,8 +45,11 @@ import {
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
 import { compressImageForVision } from "../utils/image-compressor";
 import {
+  clearCloudColibriThread,
   clearPersistedColibriThread,
+  fetchCloudColibriThread,
   loadPersistedColibriThread,
+  saveCloudColibriThread,
   savePersistedColibriThread,
   type PersistedChatMessage,
 } from "../utils/thread-storage";
@@ -61,12 +65,31 @@ const CLIENT_TIMEOUT_MS = 18_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
-const STARTER_PROMPTS = [
-  "¿Cómo voy con mis rutinas y hábitos hoy?",
-  "Agenda un recordatorio mañana a las 10:00",
-  "¿Qué reuniones y recordatorios tengo esta semana?",
-  "¿Qué tickets de trading tengo abiertos?",
-] as const;
+function getTimeAwareStarterPrompts(): string[] {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 11) {
+    return [
+      "☀️ Arranque del día: agenda, pilares y meta semanal",
+      "Agenda un recordatorio en media hora",
+      "¿Cómo voy con mi puntaje y racha?",
+      "¿Qué tickets de trading tengo abiertos?",
+    ];
+  }
+  if (hour >= 19 || hour < 5) {
+    return [
+      "🌙 Cierre del día: diario de 3 líneas y santuario",
+      "¿Qué me falta hoy para subir mi puntaje?",
+      "¿Qué reuniones tengo mañana?",
+      "Anota una idea de prédica",
+    ];
+  }
+  return [
+    "⚡ Resumen de mi agenda y pendientes hoy",
+    "Agenda un recordatorio en media hora",
+    "¿Cómo voy con mi puntaje y rutinas hoy?",
+    "¿Qué tickets de trading tengo abiertos?",
+  ];
+}
 
 function isColibriDebugEnabled(): boolean {
   if (typeof window === "undefined") return false;
@@ -78,9 +101,11 @@ function isColibriDebugEnabled(): boolean {
 }
 
 const IMAGE_CONTEXT_CHIPS = [
-  "Registrar compra + alertas",
+  "Agendar en calendario",
+  "Guardar cita de libro",
+  "Capturar idea",
+  "Registrar trade IBKR",
   "Revisar rentabilidad",
-  "Solo analizar esta captura",
 ] as const;
 
 export interface BosqueAiAssistantHandle {
@@ -230,13 +255,19 @@ export function BosqueAiAssistant({
   onHasUndoableReceiptsChange,
 }: BosqueAiAssistantProps) {
   const router = useRouter();
+  const { user } = useData();
+  const userId = user?.id ?? null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const userAbortedRef = useRef(false);
   const lightboxDialogRef = useRef<HTMLDialogElement | null>(null);
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const localEditedRef = useRef(false);
+  const skipNextCloudSaveRef = useRef(true);
+  const cloudSaveTimerRef = useRef<number | null>(null);
 
   const [messages, setMessages] = useState<PersistedChatMessage[]>(() =>
-    loadPersistedColibriThread()
+    loadPersistedColibriThread(userId).messages
   );
   const [catalogs, setCatalogs] = useState<AgentContextCatalogs>(() => ({
     ...EMPTY_CATALOGS,
@@ -257,14 +288,70 @@ export function BosqueAiAssistant({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
-  // Persist thread cleanly on message mutations & notify host header
+  // Hydrate cross-device thread from Supabase when user session is ready
   useEffect(() => {
-    savePersistedColibriThread(messages);
+    if (!userId || hydratedUserIdRef.current === userId) return;
+    hydratedUserIdRef.current = userId;
+    let cancelled = false;
+    const local = loadPersistedColibriThread(userId);
+
+    void (async () => {
+      const cloud = await fetchCloudColibriThread();
+      if (cancelled || localEditedRef.current) return;
+
+      if (
+        cloud &&
+        cloud.messages.length > 0 &&
+        (cloud.updatedAt > local.updatedAt || local.messages.length === 0)
+      ) {
+        skipNextCloudSaveRef.current = true;
+        savePersistedColibriThread(cloud.messages, userId);
+        setMessages(cloud.messages);
+      } else if (local.messages.length > 0) {
+        skipNextCloudSaveRef.current = true;
+        setMessages((prev) => (prev.length > 0 ? prev : local.messages));
+        if (cloud && (cloud.messages.length === 0 || local.updatedAt > cloud.updatedAt)) {
+          void saveCloudColibriThread(local.messages);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  // Persist thread cleanly on message mutations (local cache + debounced cloud sync) & notify host header
+  useEffect(() => {
+    if (userId) {
+      savePersistedColibriThread(messages, userId);
+    }
     onHasMessagesChange?.(messages.length > 0);
     onHasUndoableReceiptsChange?.(
       messages.some((m) => m.kind === "receipt" && !m.undone)
     );
-  }, [messages, onHasMessagesChange, onHasUndoableReceiptsChange]);
+
+    if (!userId) return;
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    if (cloudSaveTimerRef.current) {
+      window.clearTimeout(cloudSaveTimerRef.current);
+    }
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      cloudSaveTimerRef.current = null;
+      void saveCloudColibriThread(messages);
+    }, 800);
+
+    return () => {
+      if (cloudSaveTimerRef.current) {
+        window.clearTimeout(cloudSaveTimerRef.current);
+        cloudSaveTimerRef.current = null;
+      }
+    };
+  }, [messages, userId, onHasMessagesChange, onHasUndoableReceiptsChange]);
 
   // Keep native top-layer lightbox <dialog> synced with lightboxImageUrl
   useEffect(() => {
@@ -601,9 +688,10 @@ export function BosqueAiAssistant({
           ? explicitImageDataUrl
           : pendingImageDataUrl;
       if (!text && !imageToSend) return;
+      localEditedRef.current = true;
       const effectiveMessage =
         text ||
-        "Lee esta captura de IBKR: si es una orden ejecutada o compra nueva, prepara el registro del trade con sus alertas; si es una cotización de un trade abierto, revisa su rentabilidad.";
+        "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (captura IBKR para trading, invitación/cita/vuelo para calendario, página o cita para libro, o pasaje/bosquejo para idea de prédica).";
 
       setVoiceError(null);
       setInputText("");
@@ -969,14 +1057,21 @@ export function BosqueAiAssistant({
   const handleResetThread = useCallback(() => {
     abortRef.current?.abort();
     speech.stopListening(true);
-    clearPersistedColibriThread();
+    localEditedRef.current = true;
+    skipNextCloudSaveRef.current = true;
+    if (cloudSaveTimerRef.current) {
+      window.clearTimeout(cloudSaveTimerRef.current);
+      cloudSaveTimerRef.current = null;
+    }
+    clearPersistedColibriThread(userId);
+    void clearCloudColibriThread();
     setMessages([]);
     setActiveDraftMsgId(null);
     setPendingImageDataUrl(null);
     setPendingImageInfo(null);
     setVoiceError(null);
     setLastUsage(null);
-  }, [speech]);
+  }, [speech, userId]);
 
   useImperativeHandle(
     apiRef,
@@ -1069,7 +1164,7 @@ export function BosqueAiAssistant({
                 </button>
               ) : msg.hadImage ? (
                 <span className="inline-flex items-center gap-1 rounded-md bg-on-primary-soft px-2 py-0.5 text-[10px]">
-                  <ImageIcon size={11} /> Captura IBKR adjunta
+                  <ImageIcon size={11} /> Imagen adjunta
                 </span>
               ) : null}
               <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
@@ -1279,11 +1374,13 @@ export function BosqueAiAssistant({
 
   const analyzingText = analyzingHasImage
     ? analyzingStage === 0
-      ? "Leyendo captura de IBKR…"
-      : "Preparando borrador y alertas…"
+      ? "Analizando imagen…"
+      : "Clasificando y preparando acción…"
     : analyzingStage === 0
-      ? "Consultando tus rutinas, agenda y tickets…"
+      ? "Consultando tu Bosque (agenda, rutinas, metas)…"
       : "Preparando respuesta…";
+
+  const starterPrompts = useMemo(() => getTimeAwareStarterPrompts(), []);
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
@@ -1312,7 +1409,7 @@ export function BosqueAiAssistant({
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-              {STARTER_PROMPTS.map((prompt) => (
+              {starterPrompts.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
@@ -1522,7 +1619,7 @@ export function BosqueAiAssistant({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={lightboxImageUrl}
-              alt="Captura IBKR ampliada"
+              alt="Imagen adjunta ampliada"
               onClick={(e) => e.stopPropagation()}
               className="max-h-[90dvh] max-w-[94vw] rounded-xl border border-line-strong object-contain shadow-2xl"
             />

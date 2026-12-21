@@ -1,7 +1,33 @@
 import type { AppData, DailyScore } from "./types";
 import { allRoutineItemsFor, purposeForWeekday } from "./seeds/content";
-import { weekdayIndex } from "./plan-calendar";
+import { toLocalISODate, weekdayIndex } from "./plan-calendar";
 import { purposeLabelFor, tradingEnabledFor } from "./purpose";
+
+/**
+ * Returns the score of the most recent recorded day strictly before `date`,
+ * regardless of whether `scores` is ascending or unsorted.
+ */
+export function findPreviousDayScore(
+  scores: DailyScore[] | undefined,
+  date: string
+): number | null {
+  if (!scores || scores.length === 0) return null;
+  let latest: DailyScore | null = null;
+  for (const entry of scores) {
+    if (entry.date < date && (!latest || entry.date > latest.date)) {
+      latest = entry;
+    }
+  }
+  return latest ? latest.score : null;
+}
+
+function isoMatchesLocalDate(iso: string | undefined, targetDate: string): boolean {
+  if (!iso) return false;
+  if (iso.slice(0, 10) === targetDate) return true;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return toLocalISODate(parsed) === targetDate;
+}
 
 const WEIGHTS = {
   rutina: 35,
@@ -53,12 +79,15 @@ export function computeDailyScore(data: AppData, date: string, prevScore?: numbe
   if (scripture) reasons_up.push("Leíste y marcaste la Palabra");
   else reasons_down.push("No marcaste la lectura de la Palabra");
 
-  // Lecturas
+  // Lecturas (reading_logs, book_notes, or legacy reading notes)
   const hasReadingLog = (data.reading_logs ?? []).some((l) => l.date === date);
-  const hasLegacyNote = (data.reading ?? []).some(
-    (r) => r.notes && r.updated_at && r.updated_at.slice(0, 10) === date
+  const hasBookNote = (data.book_notes ?? []).some((n) =>
+    isoMatchesLocalDate(n.created_at, date)
   );
-  breakdown.lecturas = hasReadingLog || hasLegacyNote ? 1 : 0;
+  const hasLegacyNote = (data.reading ?? []).some(
+    (r) => Boolean(r.notes) && isoMatchesLocalDate(r.updated_at, date)
+  );
+  breakdown.lecturas = hasReadingLog || hasBookNote || hasLegacyNote ? 1 : 0;
   if (breakdown.lecturas) reasons_up.push("Anotaste avance de lectura");
   else reasons_down.push("No registraste lectura de libros hoy");
 
@@ -129,6 +158,10 @@ export function recomputeAllScores(data: AppData, days = 30): DailyScore[] {
   data.trading_entries.forEach((t) => dates.add(t.date));
   data.journal_entries.forEach((j) => dates.add(j.date));
   (data.reading_logs ?? []).forEach((l) => dates.add(l.date));
+  (data.book_notes ?? []).forEach((n) => {
+    const dt = new Date(n.created_at);
+    if (!Number.isNaN(dt.getTime())) dates.add(toLocalISODate(dt));
+  });
 
   // always include today
   const today = new Date();

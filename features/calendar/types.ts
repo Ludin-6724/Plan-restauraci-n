@@ -46,6 +46,7 @@ export interface CalendarEvent {
   reminded_at: string | null;
   recurrence_group_id: string | null;
   source: CalendarEventSource;
+  source_ref?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -58,8 +59,10 @@ export interface CreateCalendarEventInput {
   category?: CalendarCategory;
   location?: string;
   notes?: string;
+  status?: CalendarEventStatus;
   reminderMinutesBefore?: number | null;
   source?: CalendarEventSource;
+  sourceRef?: string | null;
   recurrenceGroupId?: string | null;
 }
 

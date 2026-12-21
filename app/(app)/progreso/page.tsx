@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useData } from "@/lib/data-context";
-import { todayISO, toLocalISODate } from "@/lib/plan-calendar";
-import { computeDailyScore } from "@/lib/scoring";
+import { todayISO } from "@/lib/plan-calendar";
+import { scoresForLastDays } from "@/lib/home-insights";
 import { GlassCard, PageHeader } from "@/components/ui/Glass";
 
 type ScoreLevel = {
@@ -55,22 +55,7 @@ const BREAKDOWN_LABELS: Record<string, string> = {
 export default function ProgresoPage() {
   const { data } = useData();
   const today = todayISO();
-  const scores = useMemo(() => {
-    if (data.daily_scores?.length) return data.daily_scores.slice(-30);
-    // Compute fallback local dates matching todayISO() to avoid UTC off-by-one shifts
-    const days: string[] = [];
-    const now = new Date();
-    for (let i = 29; i >= 0; i--) {
-      const localDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      days.push(toLocalISODate(localDay));
-    }
-    let prev: number | null = null;
-    return days.map((date) => {
-      const s = computeDailyScore(data, date, prev);
-      prev = s.score;
-      return s;
-    });
-  }, [data]);
+  const scores = useMemo(() => scoresForLastDays(data, 30, today), [data, today]);
 
   const [selected, setSelected] = useState(today);
   const current = scores.find((s) => s.date === selected) || scores[scores.length - 1];

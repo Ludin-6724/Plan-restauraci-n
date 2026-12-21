@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Bell,
+  CalendarClock,
   CheckCheck,
   CheckCircle2,
   Handshake,
@@ -17,7 +18,7 @@ import {
 import { useData } from "@/lib/data-context";
 import { tryCreateClient } from "@/lib/supabase/client";
 import { MORNING_PILLAR_KEYS, ROUTINE_ITEMS } from "@/lib/seeds/content";
-import { todayISO } from "@/lib/plan-calendar";
+import { todayISO, toLocalISODate } from "@/lib/plan-calendar";
 
 type NotificationCategory =
   | "verify"
@@ -26,7 +27,8 @@ type NotificationCategory =
   | "comment"
   | "accepted"
   | "reminder"
-  | "trading";
+  | "trading"
+  | "calendar";
 
 interface AppNotificationItem {
   id: string;
@@ -121,7 +123,8 @@ export function NotificationBell({
     const sb = tryCreateClient();
     if (!sb) return;
 
-    const [invRes, intRes, tradingRes] = await Promise.all([
+    const calendarCutoffIso = new Date(Date.now() - 72 * 60 * 60_000).toISOString();
+    const [invRes, intRes, tradingRes, calendarRes] = await Promise.all([
       sb
         .from("routine_invitations")
         .select(
@@ -143,6 +146,17 @@ export function NotificationBell({
             .eq("user_id", user.id)
             .eq("status", "SENT")
             .order("sent_at", { ascending: false })
+            .limit(15)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+      scope === "app"
+        ? sb
+            .from("calendar_events")
+            .select("id, title, starts_at, all_day, location, reminded_at, reminder_status")
+            .eq("user_id", user.id)
+            .eq("status", "CONFIRMED")
+            .eq("reminder_status", "SENT")
+            .gte("reminded_at", calendarCutoffIso)
+            .order("reminded_at", { ascending: false })
             .limit(15)
         : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     ]);
@@ -238,6 +252,28 @@ export function NotificationBell({
           createdAt: String(row.sent_at || row.created_at || new Date().toISOString()),
         });
       }
+
+      for (const ev of calendarRes.data ?? []) {
+        const startDate = new Date(String(ev.starts_at));
+        const dateKey = Number.isNaN(startDate.getTime())
+          ? todayISO()
+          : toLocalISODate(startDate);
+        const timeStr = Boolean(ev.all_day) || Number.isNaN(startDate.getTime())
+          ? "Todo el día"
+          : new Intl.DateTimeFormat("es-MX", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(startDate);
+        const loc = String(ev.location ?? "").trim();
+        list.push({
+          id: `cal:${String(ev.id)}`,
+          category: "calendar",
+          title: `📅 ${String(ev.title ?? "Recordatorio")}`,
+          body: loc ? `${timeStr} · ${loc}` : `Agenda · ${timeStr}`,
+          href: `/calendario?date=${encodeURIComponent(dateKey)}&event=${encodeURIComponent(String(ev.id))}`,
+          createdAt: String(ev.reminded_at || ev.starts_at || new Date().toISOString()),
+        });
+      }
     }
 
     list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -289,6 +325,18 @@ export function NotificationBell({
           event: "UPDATE",
           schema: "public",
           table: "options_alerts",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          if (active) void fetchNotifications();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "calendar_events",
           filter: `user_id=eq.${user.id}`,
         },
         () => {
@@ -558,6 +606,8 @@ function CategoryIcon({ category }: { category: NotificationCategory }) {
       return <Handshake size={16} className="text-primary-bright" />;
     case "trading":
       return <TrendingUp size={16} className="text-warning" />;
+    case "calendar":
+      return <CalendarClock size={16} className="text-primary-bright" />;
     default:
       return <Sunrise size={16} className="text-primary-bright" />;
   }

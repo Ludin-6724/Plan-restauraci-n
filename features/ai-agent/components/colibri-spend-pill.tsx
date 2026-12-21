@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  buildBosqueCanonicalUrl,
+  isColibriHost,
+} from "@/lib/pwa/host-manifest";
+import {
   Coins,
   Cpu,
   ExternalLink,
@@ -327,20 +331,39 @@ export function ColibriSpendPill({
 
           {/* Read-only link to full budget & currency settings in /ajustes */}
           <div className="border-t border-line/70 pt-2">
-            <Link
-              href="/ajustes"
-              onClick={() => {
-                setOpen(false);
-                onNavigate?.();
-              }}
-              className="inline-flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs font-semibold text-primary-bright transition hover:bg-surface-soft"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <SlidersHorizontal size={12} aria-hidden="true" />
-                Ajustar presupuesto y moneda en Ajustes
-              </span>
-              <ExternalLink size={12} aria-hidden="true" />
-            </Link>
+            {typeof window !== "undefined" && isColibriHost(window.location.host) ? (
+              <a
+                href={buildBosqueCanonicalUrl("/ajustes")}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate?.();
+                }}
+                className="inline-flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs font-semibold text-primary-bright transition hover:bg-surface-soft"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  Ajustar presupuesto y moneda en Bosque
+                </span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            ) : (
+              <Link
+                href="/ajustes"
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate?.();
+                }}
+                className="inline-flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-xs font-semibold text-primary-bright transition hover:bg-surface-soft"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <SlidersHorizontal size={12} aria-hidden="true" />
+                  Ajustar presupuesto y moneda en Ajustes
+                </span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </div>
       )}

@@ -8,6 +8,8 @@ import {
 } from "@/features/calendar/types";
 import {
   deleteCalendarEvent,
+  deleteCalendarSeries,
+  getCalendarEventById,
   updateCalendarEvent,
 } from "@/features/calendar/services/calendar-repository";
 
@@ -97,7 +99,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const startedAt = performance.now();
@@ -120,7 +122,21 @@ export async function DELETE(
       return NextResponse.json({ error: "ID de evento inválido." }, { status: 400 });
     }
 
-    await deleteCalendarEvent({ userId: user.id, eventId: id });
+    const { searchParams } = new URL(request.url);
+    const scope = searchParams.get("scope");
+    if (scope === "series") {
+      const existing = await getCalendarEventById({ userId: user.id, eventId: id });
+      if (existing?.recurrence_group_id) {
+        await deleteCalendarSeries({
+          userId: user.id,
+          recurrenceGroupId: existing.recurrence_group_id,
+        });
+      } else {
+        await deleteCalendarEvent({ userId: user.id, eventId: id });
+      }
+    } else {
+      await deleteCalendarEvent({ userId: user.id, eventId: id });
+    }
 
     outcome = "success";
     metric("calendar.events.mutated", 1, { action: "delete", outcome: "success" });

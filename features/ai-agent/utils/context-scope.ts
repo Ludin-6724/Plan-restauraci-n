@@ -7,6 +7,10 @@ export interface AgentContextScope {
   activity: boolean;
   reflection: boolean;
   calendar: boolean;
+  palabra: boolean;
+  partner: boolean;
+  settings: boolean;
+  progress: boolean;
   spend: boolean;
   compactOverview: boolean;
 }
@@ -15,22 +19,34 @@ const TRADING_RE =
   /\b(ticket|tickets|trade|trades|trading|opcion|opciones|ibkr|tws|call|calls|put|puts|strike|stop|invalidation|invalidacion|parcial|alerta|alertas|rentable|rentabilidad|vencimiento|vence|dte|prima|capital|riesgo|pnl|compra|compre|comprar|vendi|vender|cerre|cerrar|descartar|aapl|appl|apple|nvda|tsla|spy|qqq|msft|meta|amzn|amd|googl|nflx|paper|breakeven|theta|delta|gamma|subyacente|cartera|ordenes)\b/;
 
 const ROUTINES_RE =
-  /\b(rutina|rutinas|habito|habitos|pilar|pilares|manana|tarde|noche|agua|luz|oracion|palabra|biblia|sueno|dormir|marca|marcar|marcame|hecho|completado|completada|parcial|omitido|pendiente|bloque|bloques)\b/;
+  /\b(rutina|rutinas|habito|habitos|pilar|pilares|manana|tarde|noche|agua|luz|oracion|sueno|dormir|marca|marcar|marcame|hecho|completado|completada|parcial|omitido|pendiente|bloque|bloques|santuario|ritual|cierre del dia|arranque)\b/;
 
 const ACTIVITY_RE =
   /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|software|codigo|programar|programacion|proyecto|sesion|sesiones|meta semanal|entregable|trabajo|proposito|minutos|hora|horas)\b/;
 
 const REFLECTION_RE =
-  /\b(diario|gracias|verdad|manana hare|semanal|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|anota|anotar|nota|notas)\b/;
+  /\b(diario|gracias|verdad|verdades|afirmacion|afirmaciones|manana hare|semanal|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|anota|anotar|nota|notas|cita de libro|cierre)\b/;
 
 const CALENDAR_RE =
-  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame|pagar|impuestos|nomina|cumpleanos)\b/;
+  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamada|llamadas|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame|pagar|impuestos|nomina|todos los|cada semana|diario|recurrente)\b/;
+
+const PALABRA_RE =
+  /\b(palabra|biblia|biblico|predica|predicas|sermon|sermones|bosquejo|versiculo|versiculos|pasaje|pasajes|escritura|devocional|mateo|marcos|lucas|juan|hechos|romanos|corintios|galatas|efesios|filipenses|colosenses|tesalonicenses|timoteo|tito|filemon|hebreos|santiago|pedro|judas|apocalipsis|salmo|salmos|proverbios)\b/;
+
+const PARTNER_RE =
+  /\b(acompanante|acompanamiento|pareja|companero|companera|animo|animale|animar|nudge|empujon|visto bueno|ok a|verificar rutina|como va mi acompanante)\b/;
+
+const SETTINGS_RE =
+  /\b(notificacion|notificaciones|push|recordatorio matutino|santuario nocturno|horario de aviso|hora del recordatorio|cambiar hora de|desactivar recordatorio|activar recordatorio)\b/;
+
+const PROGRESS_RE =
+  /\b(puntaje|puntos|score|racha|fase|hitos|progreso|avance|tablero|estadisticas|como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|arranque del dia|cierre del dia|brief)\b/;
 
 const SPEND_RE =
   /\b(gastado|gasto|gastos|gaste|costo|costos|token|tokens|credito|creditos|presupuesto|cache|consumo|cuanto llevo|cuanto he gastado|cuanto cuesta|gemini|api|saldo|dolares|quetzales|factura)\b/;
 
 const OVERVIEW_RE =
-  /\b(como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|hoy|esta semana)\b/;
+  /\b(como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|hoy|esta semana|arranque|brief|cierre)\b/;
 
 function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentContextScope> {
   switch (opType) {
@@ -47,19 +63,24 @@ function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentConte
     case "JOURNAL_NOTE":
     case "PANIC_LOG":
     case "BOOK_NOTE":
+    case "TRUTH_LOG":
       return { reflection: true };
     case "CALENDAR_EVENT":
       return { calendar: true };
+    case "WORD_CAPTURE":
+      return { palabra: true };
+    case "PARTNER_ACTION":
+      return { partner: true, routines: true };
+    case "PUSH_PREFS_UPDATE":
+      return { settings: true };
+    case "MEMORY_SAVE":
+      return {};
   }
 }
 
 /**
  * Deterministic <1ms intent scope classifier used to hydrate ONLY the Supabase
  * tables and dynamic prompt lines relevant to the current turn.
- *
- * Cuts unnecessary DB queries and trims 40-55% of uncached dynamic input tokens
- * on focused commands while falling back to a compact all-domain overview on
- * broad questions ("¿Cómo voy hoy?", "Resumen").
  */
 export function resolveContextScope(input: {
   message: string;
@@ -73,13 +94,13 @@ export function resolveContextScope(input: {
     activity: false,
     reflection: false,
     calendar: false,
+    palabra: false,
+    partner: false,
+    settings: false,
+    progress: false,
     spend: false,
     compactOverview: false,
   };
-
-  if (input.hasImage) {
-    scope.trading = true;
-  }
 
   for (const opType of input.draftQueueTypes ?? []) {
     const patch = scopeFromOperationType(opType);
@@ -88,36 +109,54 @@ export function resolveContextScope(input: {
     if (patch.activity) scope.activity = true;
     if (patch.reflection) scope.reflection = true;
     if (patch.calendar) scope.calendar = true;
+    if (patch.palabra) scope.palabra = true;
+    if (patch.partner) scope.partner = true;
+    if (patch.settings) scope.settings = true;
   }
 
   const combined = normalizeVoiceText(
     `${input.message} ${input.recentHistoryText ?? ""}`
   );
+  const normMsg = normalizeVoiceText(input.message);
 
   if (TRADING_RE.test(combined)) scope.trading = true;
   if (ROUTINES_RE.test(combined)) scope.routines = true;
   if (ACTIVITY_RE.test(combined)) scope.activity = true;
   if (REFLECTION_RE.test(combined)) scope.reflection = true;
   if (CALENDAR_RE.test(combined)) scope.calendar = true;
+  if (PALABRA_RE.test(combined)) scope.palabra = true;
+  if (PARTNER_RE.test(combined)) scope.partner = true;
+  if (SETTINGS_RE.test(combined)) scope.settings = true;
+  if (PROGRESS_RE.test(combined)) scope.progress = true;
   if (SPEND_RE.test(combined)) scope.spend = true;
 
-  const matchedAnyDomain =
-    scope.trading || scope.routines || scope.activity || scope.reflection || scope.calendar;
-
-  if (OVERVIEW_RE.test(normalizeVoiceText(input.message)) && !matchedAnyDomain) {
-    scope.trading = true;
-    scope.routines = true;
-    scope.activity = true;
-    scope.reflection = true;
-    scope.calendar = true;
-    scope.compactOverview = true;
-    return scope;
+  // Universal multimodal capture: when an image is shared without explicit domain keywords,
+  // hydrate compact trading + calendar + reflection + palabra catalogs instead of assuming IBKR only
+  if (input.hasImage) {
+    const explicitDomain =
+      scope.trading || scope.calendar || scope.reflection || scope.palabra;
+    if (!explicitDomain) {
+      scope.trading = true;
+      scope.calendar = true;
+      scope.reflection = true;
+      scope.palabra = true;
+      scope.compactOverview = true;
+    }
   }
 
-  // If the user explicitly asked for a broad daily summary alongside a single cue like "hoy"
+  const matchedAnyDomain =
+    scope.trading ||
+    scope.routines ||
+    scope.activity ||
+    scope.reflection ||
+    scope.calendar ||
+    scope.palabra ||
+    scope.partner ||
+    scope.settings;
+
   if (
-    /\b(como voy hoy|resumen del dia|resumen de hoy|que tengo pendiente|que me falta hoy)\b/.test(
-      normalizeVoiceText(input.message)
+    /\b(como voy hoy|resumen del dia|resumen de hoy|que tengo pendiente|que me falta hoy|arranque del dia|cierre del dia|brief de hoy|brief del dia)\b/.test(
+      normMsg
     )
   ) {
     scope.trading = true;
@@ -125,26 +164,41 @@ export function resolveContextScope(input: {
     scope.activity = true;
     scope.reflection = true;
     scope.calendar = true;
+    scope.palabra = true;
+    scope.progress = true;
     scope.compactOverview = true;
     return scope;
   }
 
-  // Pure AI spend question does not need all 11 unrelated tables
-  if (scope.spend && !matchedAnyDomain) {
-    // Also hydrate trading if asking "cuánto llevo gastado" generally so we can report AI spend + open capital
-    if (/\b(gastado|gaste|llevo)\b/.test(normalizeVoiceText(input.message))) {
+  if (OVERVIEW_RE.test(normMsg) && !matchedAnyDomain) {
+    scope.trading = true;
+    scope.routines = true;
+    scope.activity = true;
+    scope.reflection = true;
+    scope.calendar = true;
+    scope.palabra = true;
+    scope.progress = true;
+    scope.compactOverview = true;
+    return scope;
+  }
+
+  // Pure AI spend question does not need all unrelated tables
+  if (scope.spend && !matchedAnyDomain && !scope.progress) {
+    if (/\b(gastado|gaste|llevo)\b/.test(normMsg)) {
       scope.trading = true;
     }
     return scope;
   }
 
   // Fallback for open-ended/ambiguous messages -> compact multi-domain overview
-  if (!matchedAnyDomain) {
+  if (!matchedAnyDomain && !scope.progress) {
     scope.trading = true;
     scope.routines = true;
     scope.activity = true;
     scope.reflection = true;
     scope.calendar = true;
+    scope.palabra = true;
+    scope.progress = true;
     scope.compactOverview = true;
   }
 
@@ -159,6 +213,10 @@ export function scopeForSingleOperation(opType: BosqueOperationType): AgentConte
     activity: Boolean(patch.activity),
     reflection: Boolean(patch.reflection),
     calendar: Boolean(patch.calendar),
+    palabra: Boolean(patch.palabra),
+    partner: Boolean(patch.partner),
+    settings: Boolean(patch.settings),
+    progress: false,
     spend: false,
     compactOverview: false,
   };

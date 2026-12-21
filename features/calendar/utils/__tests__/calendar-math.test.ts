@@ -3,7 +3,9 @@ import {
   buildMonthGridDays,
   buildWeekDays,
   computeReminderFields,
+  computeSnoozeInterval,
   detectEventConflicts,
+  expandRecurringIntervals,
   formatIsoWithClientOffset,
   groupEventsByLocalDay,
   normalizeSafeUrl,
@@ -142,5 +144,75 @@ describe("calendar-math", () => {
     );
     expect(normalizeSafeUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeSafeUrl("Oficina central, piso 3")).toBeNull();
+  });
+
+  it("expands DAILY, WEEKLY, WEEKDAYS, and MONTHLY recurrence intervals and caps at 26", () => {
+    const weekly = expandRecurringIntervals({
+      startsAtIso: "2026-12-21T15:00:00.000Z", // Mon 09:00 UTC-6
+      endsAtIso: "2026-12-21T16:00:00.000Z",
+      freq: "WEEKLY",
+      count: 4,
+      clientTimezoneOffsetMin: 360,
+    });
+    expect(weekly).toHaveLength(4);
+    expect(weekly[0]!.startsAtIso).toBe("2026-12-21T15:00:00.000Z");
+    expect(weekly[1]!.startsAtIso).toBe("2026-12-28T15:00:00.000Z");
+    expect(weekly[3]!.endsAtIso).toBe("2027-01-11T16:00:00.000Z");
+
+    // Starting Friday -> WEEKDAYS skips Saturday & Sunday
+    const weekdays = expandRecurringIntervals({
+      startsAtIso: "2026-12-25T15:00:00.000Z", // Fri 09:00 UTC-6
+      endsAtIso: "2026-12-25T15:30:00.000Z",
+      freq: "WEEKDAYS",
+      count: 3,
+      clientTimezoneOffsetMin: 360,
+    });
+    expect(weekdays.map((i) => i.startsAtIso)).toEqual([
+      "2026-12-25T15:00:00.000Z", // Fri
+      "2026-12-28T15:00:00.000Z", // Mon
+      "2026-12-29T15:00:00.000Z", // Tue
+    ]);
+
+    const capped = expandRecurringIntervals({
+      startsAtIso: "2026-12-21T15:00:00.000Z",
+      endsAtIso: "2026-12-21T15:30:00.000Z",
+      freq: "DAILY",
+      count: 99,
+      clientTimezoneOffsetMin: 360,
+    });
+    expect(capped).toHaveLength(26);
+  });
+
+  it("computes snooze intervals for +15m, +1h, and tomorrow 09:00 preserving duration", () => {
+    const nowMs = Date.parse("2026-12-20T15:00:00.000Z");
+    const snooze15 = computeSnoozeInterval({
+      currentStartsAtIso: "2026-12-20T14:00:00.000Z",
+      currentEndsAtIso: "2026-12-20T14:45:00.000Z", // 45 min duration
+      mode: "15m",
+      nowMs,
+    });
+    expect(snooze15.startsAtIso).toBe("2026-12-20T15:15:00.000Z");
+    expect(snooze15.endsAtIso).toBe("2026-12-20T16:00:00.000Z");
+
+    const snooze60 = computeSnoozeInterval({
+      currentStartsAtIso: "2026-12-20T14:00:00.000Z",
+      currentEndsAtIso: "2026-12-20T14:30:00.000Z",
+      mode: "60m",
+      nowMs,
+    });
+    expect(snooze60.startsAtIso).toBe("2026-12-20T16:00:00.000Z");
+    expect(snooze60.endsAtIso).toBe("2026-12-20T16:30:00.000Z");
+
+    const snoozeTomorrow = computeSnoozeInterval({
+      currentStartsAtIso: "2026-12-20T14:00:00.000Z",
+      currentEndsAtIso: "2026-12-20T15:00:00.000Z",
+      mode: "tomorrow_9am",
+      nowMs,
+    });
+    const startDt = new Date(snoozeTomorrow.startsAtIso);
+    const endDt = new Date(snoozeTomorrow.endsAtIso);
+    expect(startDt.getHours()).toBe(9);
+    expect(startDt.getMinutes()).toBe(0);
+    expect(endDt.getTime() - startDt.getTime()).toBe(60 * 60_000);
   });
 });

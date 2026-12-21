@@ -10,6 +10,7 @@ import { ThemePicker } from "@/components/theme/ThemePicker";
 import { getPack } from "@/lib/packs";
 import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
+import { ColibriMemoryPanel } from "@/features/ai-agent/components/colibri-memory-panel";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
@@ -102,6 +103,10 @@ export default function AjustesPage() {
 
       <div id="notificaciones">
         <PushToggleCard />
+      </div>
+
+      <div id="memoria">
+        <ColibriMemoryPanel />
       </div>
 
       <GlassCard className="space-y-3">

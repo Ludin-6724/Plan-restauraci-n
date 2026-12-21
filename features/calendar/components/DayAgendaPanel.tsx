@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import {
+  AlarmClockPlus,
   Bell,
   Check,
   ExternalLink,
@@ -33,6 +34,7 @@ interface DayAgendaContentProps {
   onCreateForDate: (ymd: string) => void;
   onEditEvent: (ev: CalendarEvent) => void;
   onToggleComplete: (ev: CalendarEvent) => void;
+  onSnoozeEvent?: (ev: CalendarEvent, mode: "15m" | "60m" | "tomorrow_9am") => void;
   onAskColibriVoice: () => void;
   onCloseDrawer?: () => void;
 }
@@ -44,6 +46,7 @@ export function DayAgendaContent({
   onCreateForDate,
   onEditEvent,
   onToggleComplete,
+  onSnoozeEvent,
   onAskColibriVoice,
   onCloseDrawer,
 }: DayAgendaContentProps) {
@@ -256,6 +259,31 @@ export function DayAgendaContent({
                   <p className="text-xs text-muted leading-relaxed whitespace-pre-line border-t border-line/60 pt-1.5">
                     {ev.notes}
                   </p>
+                )}
+
+                {!isDone && !ev.all_day && onSnoozeEvent && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/50">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-subtle">
+                      <AlarmClockPlus size={11} className="text-primary-bright" />
+                      Posponer:
+                    </span>
+                    {(
+                      [
+                        { mode: "15m", label: "+15 min" },
+                        { mode: "60m", label: "+1 h" },
+                        { mode: "tomorrow_9am", label: "Mañana 9:00" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        onClick={() => onSnoozeEvent(ev, opt.mode)}
+                        className="rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-medium text-muted hover:border-primary/50 hover:text-ink transition"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </article>
             );

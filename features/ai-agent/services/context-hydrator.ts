@@ -1,7 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ROUTINE_ITEMS } from "@/lib/seeds/content";
+import { MORNING_PILLAR_KEYS, ROUTINE_ITEMS } from "@/lib/seeds/content";
 import { getCircuitBreakerStatus } from "@/features/options-trading/services/circuit-breaker";
 import { getOrInitRiskConfig } from "@/features/options-trading/services/trading-repository";
+import { computeDailyScore, findPreviousDayScore } from "@/lib/scoring";
+import { phaseForDay, phaseLabel, planDayNumber } from "@/lib/plan-calendar";
+import type { AppData } from "@/lib/types";
 import type {
   AgentContextCatalogs,
   AgentRoutineBlock,
@@ -10,12 +13,18 @@ import type {
   HydratedAlertItem,
   HydratedBookItem,
   HydratedCalendarEventItem,
+  HydratedMemoryFactItem,
+  HydratedPartnerItem,
+  HydratedPushPrefs,
   HydratedRoutineItem,
   HydratedTradeItem,
+  MemoryFactCategory,
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "../utils/context-scope";
 import { buildBosqueDynamicContextLines } from "../utils/prompt-and-schema";
 import { getCompactAiSpendSummary } from "./usage-service";
+
+const PILLAR_SET = new Set<string>(MORNING_PILLAR_KEYS);
 
 function subtractDaysIso(dateIso: string, days: number): string {
   const [y, m, d] = dateIso.split("-").map(Number);
@@ -43,14 +52,17 @@ const FULL_SCOPE: AgentContextScope = {
   activity: true,
   reflection: true,
   calendar: true,
+  palabra: true,
+  partner: true,
+  settings: true,
+  progress: true,
   spend: false,
   compactOverview: false,
 };
 
 /**
  * Intent-scoped parallel `Promise.all` server hydration of real user records.
- * Queries ONLY the domains required by `scope` (saving DB latency and 40-55% of
- * uncached dynamic prompt tokens), strictly scoped by `userId`.
+ * Queries ONLY the domains required by `scope`, strictly scoped by `userId`.
  */
 export async function hydrateAgentContext(params: {
   userId: string;
@@ -68,6 +80,8 @@ export async function hydrateAgentContext(params: {
   const nowMs = Date.parse(params.nowIso) || Date.now();
   const calendarFromIso = new Date(nowMs - 36 * 60 * 60_000).toISOString();
   const calendarToIso = new Date(nowMs + 35 * 86_400_000).toISOString();
+  const needsSnapshot =
+    scope.progress || scope.routines || scope.palabra || scope.reflection;
 
   const [
     tradesRes,
@@ -82,7 +96,15 @@ export async function hydrateAgentContext(params: {
     journalRes,
     panicRes,
     booksRes,
+    bookNotesRes,
     calendarRes,
+    sermonIdeasRes,
+    scriptureRes,
+    truthSessionsRes,
+    partnershipsRes,
+    pushPrefsRes,
+    memoryFactsRes,
+    snapshotRes,
     spendSummary,
   ] = await Promise.all([
     scope.trading
@@ -183,6 +205,14 @@ export async function hydrateAgentContext(params: {
           .order("sort_order", { ascending: true })
           .limit(15)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.reflection && !scope.compactOverview
+      ? admin
+          .from("book_notes")
+          .select("book_id, content, created_at")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(4)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     scope.calendar
       ? admin
           .from("calendar_events")
@@ -196,6 +226,63 @@ export async function hydrateAgentContext(params: {
           .order("starts_at", { ascending: true })
           .limit(scope.compactOverview ? 12 : 40)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.palabra
+      ? admin
+          .from("sermon_ideas")
+          .select("id, title, book_key, chapter, status")
+          .eq("user_id", userId)
+          .order("updated_at", { ascending: false })
+          .limit(scope.compactOverview ? 4 : 10)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.palabra
+      ? admin
+          .from("scripture_logs")
+          .select("date, passage_key, done, highlight_phrase")
+          .eq("user_id", userId)
+          .order("date", { ascending: false })
+          .limit(4)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.reflection
+      ? admin
+          .from("truth_sessions")
+          .select("date, slot, completed")
+          .eq("user_id", userId)
+          .eq("date", today)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.partner
+      ? admin
+          .from("routine_invitations")
+          .select(
+            "id, token, owner_id, owner_display_name, invitee_user_id, invitee_display_name, invitee_email"
+          )
+          .eq("status", "accepted")
+          .is("revoked_at", null)
+          .or(`owner_id.eq.${userId},invitee_user_id.eq.${userId}`)
+          .limit(10)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.settings
+      ? admin
+          .from("push_preferences")
+          .select(
+            "timezone, morning_enabled, morning_time, night_enabled, night_time, partner_rescue_enabled, partner_rescue_time"
+          )
+          .eq("user_id", userId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    // Compact personal memory facts are always hydrated (capped at 20 small rows) for disambiguation
+    admin
+      .from("agent_memory_facts")
+      .select("id, category, fact_key, content")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(20),
+    needsSnapshot
+      ? admin
+          .from("app_snapshots")
+          .select("data")
+          .eq("user_id", userId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
     scope.spend ? getCompactAiSpendSummary(userId) : Promise.resolve(null),
   ]);
 
@@ -203,6 +290,54 @@ export async function hydrateAgentContext(params: {
     scope.trading && riskConfig
       ? await getCircuitBreakerStatus(userId, { config: riskConfig })
       : { isCoolOffActive: false, coolOffReason: "" };
+
+  // Hydrate partner today's pillar count if partner scope is active
+  const partners: HydratedPartnerItem[] = [];
+  if (scope.partner && partnershipsRes.data?.length) {
+    const partnerIds = partnershipsRes.data
+      .map((p) =>
+        String(p.owner_id) === userId ? String(p.invitee_user_id ?? "") : String(p.owner_id ?? "")
+      )
+      .filter(Boolean);
+
+    const { data: partnerRoutines } = partnerIds.length
+      ? await admin
+          .from("daily_routines")
+          .select("user_id, item_key, status")
+          .in("user_id", partnerIds)
+          .eq("date", today)
+      : { data: [] as Array<Record<string, unknown>> };
+
+    const doneByPartner = new Map<string, number>();
+    for (const r of partnerRoutines ?? []) {
+      if (
+        PILLAR_SET.has(String(r.item_key)) &&
+        (r.status === "done" || r.status === "partial")
+      ) {
+        const uid = String(r.user_id);
+        doneByPartner.set(uid, (doneByPartner.get(uid) ?? 0) + 1);
+      }
+    }
+
+    for (const p of partnershipsRes.data) {
+      const isOwner = String(p.owner_id) === userId;
+      const partnerUserId = isOwner
+        ? String(p.invitee_user_id ?? "")
+        : String(p.owner_id ?? "");
+      if (!partnerUserId) continue;
+      const partnerName = isOwner
+        ? String(p.invitee_display_name || String(p.invitee_email ?? "").split("@")[0] || "Acompañante")
+        : String(p.owner_display_name || "Acompañante");
+      partners.push({
+        partnershipId: String(p.id),
+        partnerUserId,
+        partnerName,
+        role: isOwner ? "owner" : "invitee",
+        token: String(p.token),
+        partnerPillarsDoneToday: doneByPartner.get(partnerUserId) ?? 0,
+      });
+    }
+  }
 
   const rawTrades = (tradesRes.data ?? []) as Array<Record<string, unknown>>;
   const activeTrades = rawTrades.filter(
@@ -258,7 +393,6 @@ export async function hydrateAgentContext(params: {
     };
   });
 
-  // Compute open options capital exposure & realized PnL without extra DB queries
   let tradingExposureLine: string | null = null;
   if (scope.trading) {
     const openTrades = trades.filter((t) => t.status === "OPEN");
@@ -334,6 +468,25 @@ export async function hydrateAgentContext(params: {
         : null,
   }));
 
+  const memoryFacts: HydratedMemoryFactItem[] = (memoryFactsRes.data ?? []).map((m) => ({
+    id: String(m.id),
+    category: (m.category as MemoryFactCategory) || "general",
+    factKey: String(m.fact_key),
+    content: String(m.content),
+  }));
+
+  const pushPrefs: HydratedPushPrefs | null = pushPrefsRes.data
+    ? {
+        timezone: String(pushPrefsRes.data.timezone ?? "America/Mexico_City"),
+        morningEnabled: Boolean(pushPrefsRes.data.morning_enabled ?? true),
+        morningTime: String(pushPrefsRes.data.morning_time ?? "06:30"),
+        nightEnabled: Boolean(pushPrefsRes.data.night_enabled ?? true),
+        nightTime: String(pushPrefsRes.data.night_time ?? "21:30"),
+        partnerRescueEnabled: Boolean(pushPrefsRes.data.partner_rescue_enabled ?? true),
+        partnerRescueTime: String(pushPrefsRes.data.partner_rescue_time ?? "11:30"),
+      }
+    : null;
+
   const catalogs: AgentContextCatalogs = {
     today,
     trades,
@@ -341,10 +494,52 @@ export async function hydrateAgentContext(params: {
     routineItems,
     books,
     calendarEvents,
+    partners,
+    memoryFacts,
+    pushPrefs,
     coolOffActive: circuitBreaker.isCoolOffActive,
     coolOffReason: circuitBreaker.coolOffReason,
     maxRiskPerTradeUsd: riskConfig?.max_risk_per_trade_usd ?? 200,
   };
+
+  // Derive live Progress + Morning Ritual summary from snapshot when hydrated
+  const snapshotData = (snapshotRes?.data?.data ?? null) as AppData | null;
+  let progressSummaryLine: string | null = null;
+  let morningRitualSummaryLine: string | null = null;
+  let todayTruthSlotsLine: string | null = null;
+
+  if (snapshotData) {
+    if (scope.progress) {
+      const prevScore = findPreviousDayScore(snapshotData.daily_scores, today);
+      const liveScore = computeDailyScore(snapshotData, today, prevScore);
+      const dayNum = planDayNumber(snapshotData.profile?.plan_start_date || today, today);
+      const phase = phaseForDay(dayNum);
+      const downTop = liveScore.reasons_down.slice(0, 3).join("; ");
+      progressSummaryLine = `PROGRESS_TODAY: score=${liveScore.score}/100 (delta=${liveScore.delta >= 0 ? `+${liveScore.delta}` : liveScore.delta}) | day=${dayNum} (${phaseLabel(phase)}) | missing=${downTop || "ninguno"}`;
+    }
+
+    if (scope.routines || scope.progress) {
+      const todayRitual = (snapshotData.morning_rituals ?? []).find((m) => m.date === today);
+      if (todayRitual) {
+        const actions = (todayRitual.p4_actions ?? [])
+          .filter((a) => a.action.trim())
+          .map((a) => `${a.time || "--:--"} ${a.action} [${a.completed ? "DONE" : "TODO"}]`)
+          .join("; ");
+        morningRitualSummaryLine = `TODAY_MORNING_RITUAL: mode=${todayRitual.mode} | top3="${(todayRitual.p1_top3 || "").slice(0, 90)}" | declaration="${(todayRitual.p5_declaration || "").slice(0, 90)}"${actions ? ` | actions=${actions}` : ""}`;
+      }
+    }
+  }
+
+  if (scope.reflection) {
+    const dbSlots = (truthSessionsRes.data ?? [])
+      .filter((s) => s.completed)
+      .map((s) => String(s.slot));
+    const snapSlots = (snapshotData?.truth_sessions ?? [])
+      .filter((s) => s.date === today && s.completed)
+      .map((s) => s.slot);
+    const mergedSlots = [...new Set([...dbSlots, ...snapSlots])];
+    todayTruthSlotsLine = `TODAY_TRUTH_SESSIONS: ${mergedSlots.length > 0 ? mergedSlots.join(", ") : "none"}`;
+  }
 
   const tradeLabelById = new Map(trades.map((t) => [t.id, `${t.symbol} ${t.strikeLabel}`]));
   const recentCheckinsLines = (checkinsRes.data ?? []).map((c) => {
@@ -376,8 +571,24 @@ export async function hydrateAgentContext(params: {
       `- ${String(p.started_at).slice(0, 16)}: intensidad ${p.intensity_before}${p.intensity_after ? `->${p.intensity_after}` : ""}/10${p.trigger ? ` · detonante: ${p.trigger}` : ""}`
   );
 
+  const bookTitleById = new Map(books.map((b) => [b.id, b.title]));
+  const recentBookNotesLines = (bookNotesRes.data ?? []).map((n) => {
+    const title = bookTitleById.get(String(n.book_id)) ?? "Libro";
+    return `- ${title}: "${String(n.content ?? "").slice(0, 90)}"`;
+  });
+
   const activeBookTitles = books.map((b) =>
     b.author ? `[${b.id.slice(0, 8)}] ${b.title} (${b.author})` : `[${b.id.slice(0, 8)}] ${b.title}`
+  );
+
+  const sermonIdeaLines = (sermonIdeasRes.data ?? []).map(
+    (s) =>
+      `- [${String(s.id).slice(0, 8)}|${s.status}] ${s.title}${s.book_key ? ` (${s.book_key} ${s.chapter})` : ""}`
+  );
+
+  const scriptureLines = (scriptureRes.data ?? []).map(
+    (s) =>
+      `- ${s.date}: ${s.passage_key || "Estudio"} (${s.done ? "leído" : "pendiente"})${s.highlight_phrase ? ` · "${String(s.highlight_phrase).slice(0, 60)}"` : ""}`
   );
 
   const dynamicContextLines = buildBosqueDynamicContextLines({
@@ -387,13 +598,19 @@ export async function hydrateAgentContext(params: {
     scope,
     aiSpendSummaryLine: spendSummary?.promptLine ?? null,
     tradingExposureLine,
+    progressSummaryLine,
+    morningRitualSummaryLine,
+    todayTruthSlotsLine,
     recentCheckinsLines,
     recentExerciseLines,
     recentWorkLines,
     weeklyGoalLine,
     recentJournalLines,
     recentPanicLines,
+    recentBookNotesLines,
     activeBookTitles,
+    sermonIdeaLines,
+    scriptureLines,
   });
 
   return { catalogs, dynamicContextLines };

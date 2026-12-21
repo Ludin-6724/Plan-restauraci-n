@@ -7,14 +7,19 @@ import type {
   ExerciseLog,
   ItemStatus,
   JournalEntry,
+  PanicEpisode,
   ReadingLog,
   RoutineEntry,
+  ScriptureLog,
+  SermonIdea,
   SoftwareSession,
   SoftwareWeekly,
   TradingEntry,
+  Truth,
+  TruthSession,
 } from "@/lib/types";
 import { tryCreateClient } from "./client";
-import { computeDailyScore } from "@/lib/scoring";
+import { computeDailyScore, findPreviousDayScore } from "@/lib/scoring";
 import { todayISO } from "@/lib/plan-calendar";
 import { migrateData } from "@/lib/storage";
 import {
@@ -63,6 +68,12 @@ export async function pullCloudData(): Promise<AppData | null> {
       exRes,
       jourRes,
       routinesRes,
+      panicRes,
+      customItemsRes,
+      sermonRes,
+      scriptureRes,
+      truthSessRes,
+      customTruthsRes,
     ] = await Promise.all([
       sb.from("books").select("*").eq("user_id", userId),
       sb.from("book_notes").select("*").eq("user_id", userId),
@@ -73,6 +84,17 @@ export async function pullCloudData(): Promise<AppData | null> {
       sb.from("exercise_logs").select("*").eq("user_id", userId),
       sb.from("journal_entries").select("*").eq("user_id", userId),
       sb.from("daily_routines").select("*").eq("user_id", userId),
+      sb.from("panic_episodes").select("*").eq("user_id", userId),
+      sb
+        .from("routine_items")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("is_custom", true)
+        .eq("is_active", true),
+      sb.from("sermon_ideas").select("*").eq("user_id", userId),
+      sb.from("scripture_logs").select("*").eq("user_id", userId),
+      sb.from("truth_sessions").select("*").eq("user_id", userId),
+      sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
     ]);
 
     if (booksRes.data?.length) {
@@ -208,6 +230,108 @@ export async function pullCloudData(): Promise<AppData | null> {
       });
       app = { ...app, routines: [...map.values()] };
     }
+
+    if (panicRes.data?.length) {
+      const panic_episodes: PanicEpisode[] = panicRes.data.map((p) => ({
+        id: String(p.id),
+        started_at: String(p.started_at ?? new Date().toISOString()),
+        intensity_before: Number(p.intensity_before ?? 5),
+        intensity_after:
+          p.intensity_after !== null && p.intensity_after !== undefined
+            ? Number(p.intensity_after)
+            : null,
+        trigger: String(p.trigger ?? ""),
+        helped: String(p.helped ?? ""),
+        notes: String(p.notes ?? ""),
+        protocol_completed: Boolean(p.protocol_completed),
+      }));
+      app = {
+        ...app,
+        panic_episodes: mergeById(app.panic_episodes || [], panic_episodes).sort((a, b) =>
+          b.started_at.localeCompare(a.started_at)
+        ),
+      };
+    }
+
+    if (customItemsRes.data?.length) {
+      const remoteCustom = customItemsRes.data.map((c) => ({
+        id: String(c.id),
+        key: String(c.item_key),
+        block: c.block as RoutineBlock,
+        label: String(c.label),
+        description: String(c.description ?? ""),
+        shareWithPartner: Boolean(c.share_with_partner),
+        active: c.is_active !== false,
+      }));
+      const byKey = new Map((app.custom_routine_items ?? []).map((i) => [i.key, i]));
+      for (const item of remoteCustom) {
+        byKey.set(item.key, item);
+      }
+      app = { ...app, custom_routine_items: [...byKey.values()] };
+    }
+
+    if (sermonRes.data?.length) {
+      const ideas: SermonIdea[] = sermonRes.data.map((s) => ({
+        id: String(s.id),
+        title: String(s.title),
+        book_key: String(s.book_key ?? ""),
+        chapter: Number(s.chapter ?? 1),
+        verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
+        verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
+        content: String(s.content ?? ""),
+        status: (s.status as SermonIdea["status"]) || "seed",
+        created_at: String(s.created_at ?? new Date().toISOString()),
+        updated_at: String(s.updated_at ?? new Date().toISOString()),
+      }));
+      app = {
+        ...app,
+        sermon_ideas: mergeById(app.sermon_ideas || [], ideas).sort((a, b) =>
+          b.updated_at.localeCompare(a.updated_at)
+        ),
+      };
+    }
+
+    if (scriptureRes.data?.length) {
+      const map = new Map<string, ScriptureLog>();
+      (app.scripture_logs || []).forEach((s) => map.set(s.date, s));
+      scriptureRes.data.forEach((s) => {
+        map.set(String(s.date), {
+          id: String(s.id),
+          date: String(s.date),
+          passage_key: String(s.passage_key ?? ""),
+          done: Boolean(s.done),
+          highlight_phrase: String(s.highlight_phrase ?? ""),
+        });
+      });
+      app = { ...app, scripture_logs: [...map.values()] };
+    }
+
+    if (truthSessRes.data?.length) {
+      const remoteSessions: TruthSession[] = truthSessRes.data.map((s) => ({
+        id: String(s.id),
+        date: String(s.date),
+        slot: (s.slot as TruthSession["slot"]) || "morning",
+        completed: Boolean(s.completed),
+        reps_total: Number(s.reps_total ?? 0),
+        truth_ids: Array.isArray(s.truth_ids) ? s.truth_ids.map(String) : [],
+      }));
+      app = {
+        ...app,
+        truth_sessions: mergeById(app.truth_sessions || [], remoteSessions),
+      };
+    }
+
+    if (customTruthsRes.data?.length) {
+      const remoteTruths: Truth[] = customTruthsRes.data.map((t) => ({
+        id: String(t.id),
+        text: String(t.text),
+        block: (t.block as Truth["block"]) || "A",
+        is_active: t.is_active !== false,
+        sort_order: Number(t.sort_order ?? 100),
+        is_custom: true,
+      }));
+      app = { ...app, truths: mergeById(app.truths || [], remoteTruths) };
+    }
   } catch (e) {
     console.warn("pull module tables", e);
   }
@@ -228,19 +352,44 @@ export async function pullAuthoritativeActivities(
   if (!auth.session?.user) return null;
   const userId = auth.session.user.id;
 
-  const [routinesRes, customItemsRes, exRes, softSessRes, softWeekRes, jourRes] =
-    await Promise.all([
-      sb.from("daily_routines").select("*").eq("user_id", userId),
-      sb
-        .from("routine_items")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("is_custom", true),
-      sb.from("exercise_logs").select("*").eq("user_id", userId),
-      sb.from("software_sessions").select("*").eq("user_id", userId),
-      sb.from("software_weekly").select("*").eq("user_id", userId),
-      sb.from("journal_entries").select("*").eq("user_id", userId),
-    ]);
+  const [
+    routinesRes,
+    customItemsRes,
+    exRes,
+    softSessRes,
+    softWeekRes,
+    jourRes,
+    panicRes,
+    booksRes,
+    notesRes,
+    readingLogsRes,
+    tradingRes,
+    sermonRes,
+    scriptureRes,
+    truthSessRes,
+    customTruthsRes,
+  ] = await Promise.all([
+    sb.from("daily_routines").select("*").eq("user_id", userId),
+    sb
+      .from("routine_items")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_custom", true)
+      .eq("is_active", true),
+    sb.from("exercise_logs").select("*").eq("user_id", userId),
+    sb.from("software_sessions").select("*").eq("user_id", userId),
+    sb.from("software_weekly").select("*").eq("user_id", userId),
+    sb.from("journal_entries").select("*").eq("user_id", userId),
+    sb.from("panic_episodes").select("*").eq("user_id", userId),
+    sb.from("books").select("*").eq("user_id", userId),
+    sb.from("book_notes").select("*").eq("user_id", userId),
+    sb.from("reading_logs").select("*").eq("user_id", userId),
+    sb.from("trading_entries").select("*").eq("user_id", userId),
+    sb.from("sermon_ideas").select("*").eq("user_id", userId),
+    sb.from("scripture_logs").select("*").eq("user_id", userId),
+    sb.from("truth_sessions").select("*").eq("user_id", userId),
+    sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
+  ]);
 
   let next: AppData = { ...currentApp };
 
@@ -267,7 +416,7 @@ export async function pullAuthoritativeActivities(
         block: c.block as RoutineBlock,
         label: String(c.label),
         description: String(c.description ?? ""),
-        shareWithPartner: false,
+        shareWithPartner: Boolean(c.share_with_partner),
         active: c.is_active !== false,
       })),
     };
@@ -327,6 +476,148 @@ export async function pullAuthoritativeActivities(
     };
   }
 
+  if (panicRes.data) {
+    next = {
+      ...next,
+      panic_episodes: panicRes.data
+        .map((p) => ({
+          id: String(p.id),
+          started_at: String(p.started_at ?? new Date().toISOString()),
+          intensity_before: Number(p.intensity_before ?? 5),
+          intensity_after:
+            p.intensity_after !== null && p.intensity_after !== undefined
+              ? Number(p.intensity_after)
+              : null,
+          trigger: String(p.trigger ?? ""),
+          helped: String(p.helped ?? ""),
+          notes: String(p.notes ?? ""),
+          protocol_completed: Boolean(p.protocol_completed),
+        }))
+        .sort((a, b) => b.started_at.localeCompare(a.started_at)),
+    };
+  }
+
+  if (booksRes.data) {
+    next = {
+      ...next,
+      books: booksRes.data.map((b) => ({
+        id: String(b.id),
+        title: String(b.title),
+        author: String(b.author ?? ""),
+        notes: String(b.notes ?? ""),
+        active: b.active !== false,
+        sort_order: Number(b.sort_order ?? 0),
+      })),
+    };
+  }
+
+  if (notesRes.data) {
+    next = {
+      ...next,
+      book_notes: notesRes.data
+        .map((n) => ({
+          id: String(n.id),
+          book_id: String(n.book_id),
+          content: String(n.content ?? ""),
+          created_at: String(n.created_at ?? new Date().toISOString()),
+        }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    };
+  }
+
+  if (readingLogsRes.data) {
+    next = {
+      ...next,
+      reading_logs: readingLogsRes.data.map((l) => ({
+        id: String(l.id),
+        book_id: String(l.book_id),
+        date: String(l.date),
+        progress_label: String(l.progress_label ?? ""),
+        notes: String(l.notes ?? ""),
+        filter_keep: l.filter_keep ?? null,
+      })),
+    };
+  }
+
+  if (tradingRes.data) {
+    next = {
+      ...next,
+      trading_entries: tradingRes.data.map((t) => ({
+        id: String(t.id),
+        date: String(t.date),
+        thesis: String(t.thesis ?? ""),
+        emotion: Number(t.emotion ?? 0),
+        result: String(t.result ?? ""),
+        lesson: String(t.lesson ?? ""),
+        skipped_reason: String(t.skipped_reason ?? ""),
+      })),
+    };
+  }
+
+  if (sermonRes.data) {
+    const remoteIdeas: SermonIdea[] = sermonRes.data.map((s) => ({
+      id: String(s.id),
+      title: String(s.title),
+      book_key: String(s.book_key ?? ""),
+      chapter: Number(s.chapter ?? 1),
+      verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
+      verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
+      content: String(s.content ?? ""),
+      status: (s.status as SermonIdea["status"]) || "seed",
+      created_at: String(s.created_at ?? new Date().toISOString()),
+      updated_at: String(s.updated_at ?? new Date().toISOString()),
+    }));
+    next = {
+      ...next,
+      sermon_ideas: remoteIdeas.sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+    };
+  }
+
+  if (scriptureRes.data?.length) {
+    const map = new Map<string, ScriptureLog>();
+    (next.scripture_logs ?? []).forEach((s) => map.set(s.date, s));
+    scriptureRes.data.forEach((s) => {
+      map.set(String(s.date), {
+        id: String(s.id),
+        date: String(s.date),
+        passage_key: String(s.passage_key ?? ""),
+        done: Boolean(s.done),
+        highlight_phrase: String(s.highlight_phrase ?? ""),
+      });
+    });
+    next = { ...next, scripture_logs: [...map.values()] };
+  }
+
+  if (truthSessRes.data?.length) {
+    const remoteSessions: TruthSession[] = truthSessRes.data.map((s) => ({
+      id: String(s.id),
+      date: String(s.date),
+      slot: (s.slot as TruthSession["slot"]) || "morning",
+      completed: Boolean(s.completed),
+      reps_total: Number(s.reps_total ?? 0),
+      truth_ids: Array.isArray(s.truth_ids) ? s.truth_ids.map(String) : [],
+    }));
+    next = {
+      ...next,
+      truth_sessions: mergeById(next.truth_sessions ?? [], remoteSessions),
+    };
+  }
+
+  if (customTruthsRes.data?.length) {
+    const remoteTruths: Truth[] = customTruthsRes.data.map((t) => ({
+      id: String(t.id),
+      text: String(t.text),
+      block: (t.block as Truth["block"]) || "A",
+      is_active: t.is_active !== false,
+      sort_order: Number(t.sort_order ?? 100),
+      is_custom: true,
+    }));
+    next = {
+      ...next,
+      truths: mergeById(next.truths ?? [], remoteTruths),
+    };
+  }
+
   return next;
 }
 
@@ -339,8 +630,8 @@ export async function pushCloudData(appData: AppData): Promise<{ ok: boolean; er
   const userId = auth.session.user.id;
 
   const today = todayISO();
-  const prev = appData.daily_scores?.find((s) => s.date < today);
-  const todayScore = computeDailyScore(appData, today, prev?.score ?? null);
+  const prevScore = findPreviousDayScore(appData.daily_scores, today);
+  const todayScore = computeDailyScore(appData, today, prevScore);
   const otherScores = (appData.daily_scores ?? []).filter((s) => s.date !== today);
   const payload: AppData = {
     ...appData,
@@ -479,6 +770,44 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     weekly_notes: j.weekly_notes || "",
   }));
 
+  const panicEpisodes = (app.panic_episodes ?? []).map((p) => ({
+    id: p.id,
+    user_id: userId,
+    started_at: p.started_at || new Date().toISOString(),
+    intensity_before: p.intensity_before,
+    intensity_after: p.intensity_after ?? null,
+    trigger: p.trigger || "",
+    helped: p.helped || "",
+    notes: p.notes || "",
+    protocol_completed: Boolean(p.protocol_completed),
+  }));
+
+  const sermonIdeas = (app.sermon_ideas ?? []).map((s) => ({
+    id: s.id,
+    user_id: userId,
+    title: s.title,
+    book_key: s.book_key || "",
+    chapter: Math.max(1, s.chapter || 1),
+    verse_start: s.verse_start ?? null,
+    verse_end: s.verse_end ?? null,
+    content: s.content || "",
+    status: s.status || "seed",
+    created_at: s.created_at || new Date().toISOString(),
+    updated_at: s.updated_at || new Date().toISOString(),
+  }));
+
+  const scriptureByDate = new Map<string, Record<string, unknown>>();
+  for (const s of app.scripture_logs ?? []) {
+    scriptureByDate.set(s.date, {
+      user_id: userId,
+      date: s.date,
+      passage_key: s.passage_key || "",
+      done: Boolean(s.done),
+      highlight_phrase: s.highlight_phrase || "",
+    });
+  }
+  const scriptureLogs = [...scriptureByDate.values()];
+
   const nowIso = new Date().toISOString();
   const routineDefs = allRoutineItemsFor(app.custom_routine_items).map((item, idx) => ({
     user_id: userId,
@@ -517,6 +846,9 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     upsertRows("trading_entries", trading),
     upsertRows("exercise_logs", exercise),
     upsertRows("journal_entries", journal),
+    upsertRows("panic_episodes", panicEpisodes),
+    upsertRows("sermon_ideas", sermonIdeas),
+    upsertRows("scripture_logs", scriptureLogs, "user_id,date"),
     upsertRows("routine_items", routineDefs, "user_id,item_key"),
     upsertRows("daily_routines", dailyRoutines, "user_id,date,item_key"),
   ];
@@ -598,4 +930,45 @@ export async function syncCustomRoutineItemNow(params: {
     { onConflict: "user_id,item_key" }
   );
   if (error) console.warn("syncCustomRoutineItemNow", error.message);
+}
+
+export type DeletableModuleTable =
+  | "books"
+  | "book_notes"
+  | "reading_logs"
+  | "exercise_logs"
+  | "software_sessions"
+  | "panic_episodes"
+  | "trading_entries"
+  | "sermon_ideas"
+  | "truths";
+
+/** Immediately deletes a single row from a normalized Supabase table so reloads never resurrect it. */
+export async function deleteModuleRowNow(
+  table: DeletableModuleTable,
+  id: string
+): Promise<void> {
+  const sb = tryCreateClient();
+  if (!sb) return;
+  const { data: auth } = await sb.auth.getSession();
+  const userId = auth.session?.user?.id;
+  if (!userId) return;
+
+  const { error } = await sb.from(table).delete().eq("id", id).eq("user_id", userId);
+  if (error) console.warn(`deleteModuleRowNow(${table})`, error.message);
+}
+
+/** Cascades deletion of a book and its dependent notes/logs in Postgres. */
+export async function deleteBookCascadeNow(bookId: string): Promise<void> {
+  const sb = tryCreateClient();
+  if (!sb) return;
+  const { data: auth } = await sb.auth.getSession();
+  const userId = auth.session?.user?.id;
+  if (!userId) return;
+
+  await Promise.all([
+    sb.from("book_notes").delete().eq("book_id", bookId).eq("user_id", userId),
+    sb.from("reading_logs").delete().eq("book_id", bookId).eq("user_id", userId),
+    sb.from("books").delete().eq("id", bookId).eq("user_id", userId),
+  ]);
 }

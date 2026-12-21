@@ -25,6 +25,7 @@ const CALENDAR_EVENT_SELECT = [
   "reminded_at",
   "recurrence_group_id",
   "source",
+  "source_ref",
   "created_at",
   "updated_at",
 ].join(", ");
@@ -50,6 +51,7 @@ function mapRow(row: Record<string, unknown>): CalendarEvent {
     reminded_at: row.reminded_at ? String(row.reminded_at) : null,
     recurrence_group_id: row.recurrence_group_id ? String(row.recurrence_group_id) : null,
     source: (row.source as CalendarEvent["source"]) ?? "MANUAL",
+    source_ref: row.source_ref ? String(row.source_ref) : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -134,10 +136,11 @@ export async function createCalendarEvent(params: {
         : 15
       : input.reminderMinutesBefore;
 
+  const status = input.status ?? "CONFIRMED";
   const reminderFields = computeReminderFields({
     startsAtIso: normalizedStart,
     reminderMinutesBefore: reminderMinutes,
-    status: "CONFIRMED",
+    status,
   });
 
   const admin = createAdminClient();
@@ -152,13 +155,14 @@ export async function createCalendarEvent(params: {
       category: input.category ?? "empresa",
       location: (input.location ?? "").trim().slice(0, 300),
       notes: (input.notes ?? "").trim().slice(0, 2000),
-      status: "CONFIRMED",
+      status,
       reminder_minutes_before: reminderMinutes,
       remind_at: reminderFields.remind_at,
       reminder_status: reminderFields.reminder_status,
       reminded_at: reminderFields.reminded_at,
       recurrence_group_id: input.recurrenceGroupId ?? null,
       source: input.source ?? "MANUAL",
+      source_ref: input.sourceRef ?? null,
     })
     .select(CALENDAR_EVENT_SELECT)
     .single();
@@ -265,4 +269,61 @@ export async function deleteCalendarEvent(params: {
   if (error) {
     throw new Error(`No se pudo eliminar el evento: ${error.message}`);
   }
+}
+
+export async function deleteCalendarSeries(params: {
+  userId: string;
+  recurrenceGroupId: string;
+}): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("calendar_events")
+    .delete()
+    .eq("recurrence_group_id", params.recurrenceGroupId)
+    .eq("user_id", params.userId);
+
+  if (error) {
+    throw new Error(`No se pudo eliminar la serie recurrente: ${error.message}`);
+  }
+}
+
+export async function upsertCalendarEventBySourceRef(params: {
+  userId: string;
+  sourceRef: string;
+  input: CreateCalendarEventInput;
+}): Promise<CalendarEvent> {
+  const admin = createAdminClient();
+  const { data: existing } = await admin
+    .from("calendar_events")
+    .select("id")
+    .eq("user_id", params.userId)
+    .eq("source_ref", params.sourceRef)
+    .maybeSingle();
+
+  if (existing?.id) {
+    const { event } = await updateCalendarEvent({
+      userId: params.userId,
+      eventId: String(existing.id),
+      patch: {
+        title: params.input.title,
+        startsAtIso: params.input.startsAtIso,
+        endsAtIso: params.input.endsAtIso,
+        allDay: params.input.allDay,
+        category: params.input.category,
+        location: params.input.location,
+        notes: params.input.notes,
+        status: params.input.status ?? "CONFIRMED",
+        reminderMinutesBefore: params.input.reminderMinutesBefore,
+      },
+    });
+    return event;
+  }
+
+  return createCalendarEvent({
+    userId: params.userId,
+    input: {
+      ...params.input,
+      sourceRef: params.sourceRef,
+    },
+  });
 }

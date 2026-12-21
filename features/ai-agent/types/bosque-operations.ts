@@ -18,6 +18,11 @@ export const BOSQUE_OPERATION_TYPES = [
   "PANIC_LOG",
   "BOOK_NOTE",
   "CALENDAR_EVENT",
+  "WORD_CAPTURE",
+  "TRUTH_LOG",
+  "PARTNER_ACTION",
+  "PUSH_PREFS_UPDATE",
+  "MEMORY_SAVE",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
 
@@ -33,6 +38,11 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   PANIC_LOG: "Ansiedad",
   BOOK_NOTE: "Lectura",
   CALENDAR_EVENT: "Calendario",
+  WORD_CAPTURE: "Palabra",
+  TRUTH_LOG: "Verdades",
+  PARTNER_ACTION: "Acompañar",
+  PUSH_PREFS_UPDATE: "Notificaciones",
+  MEMORY_SAVE: "Memoria",
 };
 
 export const TRADE_REMINDER_SUB_ACTIONS = [
@@ -63,8 +73,49 @@ export type AgentRoutineBlock = (typeof ROUTINE_BLOCKS)[number];
 export const WORK_SUB_ACTIONS = ["LOG_SESSION", "SET_WEEKLY_GOAL"] as const;
 export type WorkSubAction = (typeof WORK_SUB_ACTIONS)[number];
 
-export const BOOK_NOTE_SUB_ACTIONS = ["ADD_NOTE", "LOG_PROGRESS"] as const;
+export const BOOK_NOTE_SUB_ACTIONS = ["ADD_NOTE", "LOG_PROGRESS", "CREATE_BOOK"] as const;
 export type BookNoteSubAction = (typeof BOOK_NOTE_SUB_ACTIONS)[number];
+
+export const CALENDAR_RECURRENCE_FREQS = [
+  "NONE",
+  "DAILY",
+  "WEEKLY",
+  "WEEKDAYS",
+  "MONTHLY",
+] as const;
+export type CalendarRecurrenceFreq = (typeof CALENDAR_RECURRENCE_FREQS)[number];
+
+export const WORD_CAPTURE_SUB_ACTIONS = ["CREATE_SERMON_IDEA", "LOG_SCRIPTURE"] as const;
+export type WordCaptureSubAction = (typeof WORD_CAPTURE_SUB_ACTIONS)[number];
+
+export const TRUTH_LOG_SUB_ACTIONS = ["LOG_SESSION", "ADD_TRUTH"] as const;
+export type TruthLogSubAction = (typeof TRUTH_LOG_SUB_ACTIONS)[number];
+
+export const TRUTH_SLOTS = ["morning", "mid", "night"] as const;
+export type TruthSlot = (typeof TRUTH_SLOTS)[number];
+
+export const TRUTH_BLOCKS = ["A", "B", "C", "D"] as const;
+export type AgentTruthBlock = (typeof TRUTH_BLOCKS)[number];
+
+export const PARTNER_ACTION_SUB_ACTIONS = [
+  "SEND_CHEER",
+  "SEND_NUDGE",
+  "VERIFY_PILLAR",
+] as const;
+export type PartnerActionSubAction = (typeof PARTNER_ACTION_SUB_ACTIONS)[number];
+
+export const MEMORY_FACT_CATEGORIES = [
+  "person",
+  "preference",
+  "goal",
+  "routine",
+  "business",
+  "general",
+] as const;
+export type MemoryFactCategory = (typeof MEMORY_FACT_CATEGORIES)[number];
+
+export const MEMORY_SAVE_SUB_ACTIONS = ["SAVE", "DELETE"] as const;
+export type MemorySaveSubAction = (typeof MEMORY_SAVE_SUB_ACTIONS)[number];
 
 export const CALENDAR_EVENT_SUB_ACTIONS = [
   "CREATE",
@@ -192,6 +243,8 @@ export const panicLogDataSchema = z.object({
 export const bookNoteDataSchema = z.object({
   sub_action: z.enum(BOOK_NOTE_SUB_ACTIONS).optional().default("ADD_NOTE"),
   book_ref: z.string().nullable().optional().default(null),
+  book_title: z.string().nullable().optional().default(null),
+  book_author: z.string().nullable().optional().default(null),
   content: z.string().nullable().optional().default(null),
   progress_label: z.string().nullable().optional().default(null),
   filter_keep: z.boolean().nullable().optional().default(null),
@@ -213,6 +266,50 @@ export const calendarEventDataSchema = z.object({
   notes: z.string().nullable().optional().default(null),
   reminder_minutes_before: z.number().int().min(0).max(10080).nullable().optional().default(null),
   reminder_disabled: z.boolean().nullable().optional().default(false),
+  recurrence_freq: z.enum(CALENDAR_RECURRENCE_FREQS).nullable().optional().default(null),
+  recurrence_count: z.number().int().min(2).max(26).nullable().optional().default(null),
+});
+
+export const wordCaptureDataSchema = z.object({
+  sub_action: z.enum(WORD_CAPTURE_SUB_ACTIONS).optional().default("CREATE_SERMON_IDEA"),
+  title: z.string().nullable().optional().default(null),
+  book_key: z.string().nullable().optional().default(null),
+  chapter: z.number().int().min(1).max(150).nullable().optional().default(null),
+  verse_start: z.number().int().min(1).max(200).nullable().optional().default(null),
+  verse_end: z.number().int().min(1).max(200).nullable().optional().default(null),
+  passage_ref: z.string().nullable().optional().default(null),
+  content: z.string().nullable().optional().default(null),
+});
+
+export const truthLogDataSchema = z.object({
+  sub_action: z.enum(TRUTH_LOG_SUB_ACTIONS).optional().default("LOG_SESSION"),
+  slot: z.enum(TRUTH_SLOTS).nullable().optional().default(null),
+  truth_text: z.string().nullable().optional().default(null),
+  block: z.enum(TRUTH_BLOCKS).nullable().optional().default(null),
+});
+
+export const partnerActionDataSchema = z.object({
+  sub_action: z.enum(PARTNER_ACTION_SUB_ACTIONS).optional().default("SEND_CHEER"),
+  partner_ref: z.string().nullable().optional().default(null),
+  item_key: z.string().nullable().optional().default(null),
+  body: z.string().nullable().optional().default(null),
+  emoji: z.string().nullable().optional().default(null),
+});
+
+export const pushPrefsDataSchema = z.object({
+  morning_enabled: z.boolean().nullable().optional().default(null),
+  morning_time: z.string().nullable().optional().default(null),
+  night_enabled: z.boolean().nullable().optional().default(null),
+  night_time: z.string().nullable().optional().default(null),
+  partner_rescue_enabled: z.boolean().nullable().optional().default(null),
+  partner_rescue_time: z.string().nullable().optional().default(null),
+});
+
+export const memorySaveDataSchema = z.object({
+  sub_action: z.enum(MEMORY_SAVE_SUB_ACTIONS).optional().default("SAVE"),
+  category: z.enum(MEMORY_FACT_CATEGORIES).nullable().optional().default("general"),
+  fact_key: z.string().nullable().optional().default(null),
+  content: z.string().nullable().optional().default(null),
 });
 
 export const bosqueOperationSchema = z
@@ -236,6 +333,11 @@ export const bosqueOperationSchema = z
     panic_log_data: panicLogDataSchema.nullable().optional().default(null),
     book_note_data: bookNoteDataSchema.nullable().optional().default(null),
     calendar_event_data: calendarEventDataSchema.nullable().optional().default(null),
+    word_capture_data: wordCaptureDataSchema.nullable().optional().default(null),
+    truth_log_data: truthLogDataSchema.nullable().optional().default(null),
+    partner_action_data: partnerActionDataSchema.nullable().optional().default(null),
+    push_prefs_data: pushPrefsDataSchema.nullable().optional().default(null),
+    memory_save_data: memorySaveDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -250,6 +352,11 @@ export const bosqueOperationSchema = z
       PANIC_LOG: "panic_log_data",
       BOOK_NOTE: "book_note_data",
       CALENDAR_EVENT: "calendar_event_data",
+      WORD_CAPTURE: "word_capture_data",
+      TRUTH_LOG: "truth_log_data",
+      PARTNER_ACTION: "partner_action_data",
+      PUSH_PREFS_UPDATE: "push_prefs_data",
+      MEMORY_SAVE: "memory_save_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -330,6 +437,32 @@ export interface HydratedCalendarEventItem {
   reminderMinutesBefore: number | null;
 }
 
+export interface HydratedPartnerItem {
+  partnershipId: string;
+  partnerUserId: string;
+  partnerName: string;
+  role: "owner" | "invitee";
+  token: string;
+  partnerPillarsDoneToday: number;
+}
+
+export interface HydratedMemoryFactItem {
+  id: string;
+  category: MemoryFactCategory;
+  factKey: string;
+  content: string;
+}
+
+export interface HydratedPushPrefs {
+  timezone: string;
+  morningEnabled: boolean;
+  morningTime: string;
+  nightEnabled: boolean;
+  nightTime: string;
+  partnerRescueEnabled: boolean;
+  partnerRescueTime: string;
+}
+
 export interface AgentContextCatalogs {
   today: string;
   trades: HydratedTradeItem[];
@@ -337,6 +470,9 @@ export interface AgentContextCatalogs {
   routineItems: HydratedRoutineItem[];
   books?: HydratedBookItem[];
   calendarEvents?: HydratedCalendarEventItem[];
+  partners?: HydratedPartnerItem[];
+  memoryFacts?: HydratedMemoryFactItem[];
+  pushPrefs?: HydratedPushPrefs | null;
   coolOffActive: boolean;
   coolOffReason: string;
   maxRiskPerTradeUsd: number;

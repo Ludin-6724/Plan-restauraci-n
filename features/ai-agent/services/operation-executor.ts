@@ -24,7 +24,11 @@ import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
 } from "@/features/calendar/types";
-import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
+import {
+  expandRecurringIntervals,
+  formatIsoWithClientOffset,
+} from "@/features/calendar/utils/calendar-math";
+import { sendPushToUser } from "@/lib/push/web-push";
 
 function formatCalendarReceiptTime(iso: string, offsetMin: number): string {
   const local = formatIsoWithClientOffset(iso, offsetMin);
@@ -121,6 +125,20 @@ export async function executeBosqueOperation(params: {
 
       const t = created.trade;
       const strikeLabel = `$${t.long_strike}${t.strategy_type === "LONG_PUT" ? "P" : "C"}`;
+
+      // Mirror into legacy trading_entries so DailyScore, Tablero and Archivo credit today's session
+      await admin
+        .from("trading_entries")
+        .insert({
+          user_id: userId,
+          date: operation.date || catalogs.today,
+          thesis: `${t.symbol} ${strikeLabel} (${t.contracts_opened} cts @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)})`,
+          emotion: 3,
+          result: "Abierto via Colibrí",
+          lesson: d.thesis_notes ?? "",
+          skipped_reason: "",
+        })
+        .then(() => undefined, () => undefined);
       const fmt = new Intl.DateTimeFormat("es-MX", {
         month: "short",
         day: "2-digit",
@@ -405,6 +423,23 @@ export async function executeBosqueOperation(params: {
         : {};
 
       const updated = res.trade;
+      if (d.sub_action === "CONFIRM_FILL" || d.sub_action === "CLOSE") {
+        await admin
+          .from("trading_entries")
+          .insert({
+            user_id: userId,
+            date: operation.date || catalogs.today,
+            thesis: `${updated.symbol} ${trade.strikeLabel} (${d.sub_action === "CLOSE" ? "Cierre" : "Ejecución"})`,
+            emotion: 3,
+            result:
+              d.sub_action === "CLOSE"
+                ? `PnL ${(updated.realized_pnl_usd ?? 0) >= 0 ? "+" : ""}$${(updated.realized_pnl_usd ?? 0).toFixed(2)}`
+                : `${updated.contracts_opened} cts @ $${(updated.entry_fill_price ?? updated.entry_limit_mid).toFixed(2)}`,
+            lesson: d.lesson_notes ?? d.close_reason ?? d.thesis_notes ?? "",
+            skipped_reason: "",
+          })
+          .then(() => undefined, () => undefined);
+      }
       const summaryLine =
         d.sub_action === "CONFIRM_FILL"
           ? `Activado en OPEN: ${updated.contracts_opened} cts @ $${(updated.entry_fill_price ?? updated.entry_limit_mid).toFixed(2)} · Stop $${updated.invalidation_underlying_price?.toFixed(2)}`
@@ -759,9 +794,60 @@ export async function executeBosqueOperation(params: {
 
     case "BOOK_NOTE": {
       const d = operation.book_note_data!;
-      const book = mapped.resolvedBook!;
       const sub = d.sub_action ?? "ADD_NOTE";
       const targetDate = operation.date || catalogs.today;
+
+      if (sub === "CREATE_BOOK") {
+        const newTitle = (d.book_title || d.book_ref || "").trim();
+        const { data: insertedBook, error: bookErr } = await admin
+          .from("books")
+          .insert({
+            user_id: userId,
+            title: newTitle.slice(0, 140),
+            author: (d.book_author ?? "").trim().slice(0, 120),
+            notes: "",
+            active: true,
+            sort_order: (catalogs.books?.length ?? 0) + 1,
+          })
+          .select("id, title, author")
+          .single();
+
+        if (bookErr || !insertedBook) {
+          throw new Error(`No se pudo crear el libro: ${bookErr?.message ?? "error"}`);
+        }
+
+        let createdNoteId: string | null = null;
+        if (d.content?.trim()) {
+          const { data: insertedNote } = await admin
+            .from("book_notes")
+            .insert({
+              user_id: userId,
+              book_id: insertedBook.id,
+              content: d.content.trim(),
+            })
+            .select("id")
+            .single();
+          createdNoteId = insertedNote ? String(insertedNote.id) : null;
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Libro agregado · ${insertedBook.title}`,
+          receiptDetail: insertedBook.author || "Agregado a tu biblioteca",
+          detailLines: [
+            ...(d.content?.trim() ? [`Primera nota: ${d.content.trim()}`] : []),
+          ],
+          undoTarget: {
+            kind: "BOOK_CREATED",
+            bookId: String(insertedBook.id),
+            noteId: createdNoteId,
+          },
+          domainRefresh: "activities",
+          domainHref: "/lecturas",
+        };
+      }
+
+      const book = mapped.resolvedBook!;
 
       if (sub === "LOG_PROGRESS") {
         const { data: inserted, error } = await admin
@@ -848,6 +934,57 @@ export async function executeBosqueOperation(params: {
                 ? 0
                 : 15;
 
+        const recurrenceFreq = d.recurrence_freq ?? "NONE";
+        const cat = d.category ?? (isReminder ? "personal" : "empresa");
+
+        if (recurrenceFreq !== "NONE") {
+          const groupId = randomUUID();
+          const intervals = expandRecurringIntervals({
+            startsAtIso: new Date(startMs).toISOString(),
+            endsAtIso,
+            freq: recurrenceFreq,
+            count: d.recurrence_count,
+            clientTimezoneOffsetMin: tzOffset,
+          });
+          const createdEvents = [];
+          for (const slot of intervals) {
+            const ev = await createCalendarEvent({
+              userId,
+              input: {
+                title: d.title!,
+                startsAtIso: slot.startsAtIso,
+                endsAtIso: slot.endsAtIso,
+                allDay,
+                category: cat,
+                location: d.location ?? "",
+                notes: d.notes ?? "",
+                reminderMinutesBefore: reminderMins,
+                recurrenceGroupId: groupId,
+                source: "AGENT",
+              },
+            });
+            createdEvents.push(ev);
+          }
+          const first = createdEvents[0]!;
+          const catLabel = CALENDAR_CATEGORY_META[first.category].label;
+          return {
+            ok: true,
+            receiptTitle: `Serie agendada (${createdEvents.length}x) · ${first.title}`,
+            receiptDetail: `${catLabel} · desde ${formatCalendarReceiptTime(first.starts_at, tzOffset)}`,
+            detailLines: [
+              `Recordatorio: ${formatReminderLabel(first.reminder_minutes_before)} en cada ocurrencia`,
+              ...(first.location ? [`Lugar / Link: ${first.location}`] : []),
+            ],
+            undoTarget: {
+              kind: "CALENDAR_SERIES_CREATED",
+              eventIds: createdEvents.map((e) => e.id),
+              recurrenceGroupId: groupId,
+            },
+            domainRefresh: "calendar",
+            domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(first.starts_at, tzOffset)?.date || first.starts_at.slice(0, 10)}&event=${first.id}`,
+          };
+        }
+
         const created = await createCalendarEvent({
           userId,
           input: {
@@ -855,7 +992,7 @@ export async function executeBosqueOperation(params: {
             startsAtIso: new Date(startMs).toISOString(),
             endsAtIso,
             allDay,
-            category: d.category ?? (isReminder ? "personal" : "empresa"),
+            category: cat,
             location: d.location ?? "",
             notes: d.notes ?? "",
             reminderMinutesBefore: reminderMins,
@@ -967,6 +1104,389 @@ export async function executeBosqueOperation(params: {
         },
         domainRefresh: "calendar",
         domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(updated.starts_at, tzOffset)?.date || updated.starts_at.slice(0, 10)}&event=${updated.id}`,
+      };
+    }
+
+    case "WORD_CAPTURE": {
+      const d = operation.word_capture_data!;
+      const sub = d.sub_action ?? "CREATE_SERMON_IDEA";
+      const targetDate = operation.date || catalogs.today;
+
+      if (sub === "LOG_SCRIPTURE") {
+        const passageKey = (d.passage_ref || (d.book_key ? `${d.book_key}:${d.chapter ?? 1}` : "estudio")).trim();
+        const { data: existing } = await admin
+          .from("scripture_logs")
+          .select("passage_key, done, highlight_phrase")
+          .eq("user_id", userId)
+          .eq("date", targetDate)
+          .maybeSingle();
+
+        const { error } = await admin.from("scripture_logs").upsert(
+          {
+            user_id: userId,
+            date: targetDate,
+            passage_key: passageKey,
+            done: true,
+            highlight_phrase: d.content ?? String(existing?.highlight_phrase ?? ""),
+          },
+          { onConflict: "user_id,date" }
+        );
+        if (error) {
+          throw new Error(`No se pudo registrar la lectura bíblica: ${error.message}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Palabra registrada · ${passageKey}`,
+          receiptDetail: targetDate,
+          detailLines: d.content ? [`Frase clave: ${d.content}`] : ["Lectura del día marcada como completada."],
+          undoTarget: {
+            kind: "SCRIPTURE_LOG",
+            date: targetDate,
+            existed: Boolean(existing),
+            previousRow: existing
+              ? {
+                  passage_key: String(existing.passage_key ?? ""),
+                  done: Boolean(existing.done),
+                  highlight_phrase: String(existing.highlight_phrase ?? ""),
+                }
+              : null,
+          },
+          domainRefresh: "activities",
+          domainHref: "/palabra",
+        };
+      }
+
+      const { data: inserted, error } = await admin
+        .from("sermon_ideas")
+        .insert({
+          user_id: userId,
+          title: d.title!.trim().slice(0, 180),
+          book_key: (d.book_key ?? "").trim().toLowerCase(),
+          chapter: Math.max(1, d.chapter ?? 1),
+          verse_start: d.verse_start ?? null,
+          verse_end: d.verse_end ?? null,
+          content: d.content ?? "",
+          status: "seed",
+        })
+        .select("id, title")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo guardar la idea de prédica: ${error?.message ?? "error"}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `Idea guardada · ${inserted.title}`,
+        receiptDetail: d.passage_ref || (d.book_key ? `${d.book_key} ${d.chapter ?? 1}` : "Semilla en /palabra"),
+        detailLines: d.content ? [d.content.slice(0, 180)] : [],
+        undoTarget: {
+          kind: "SERMON_IDEA",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+        domainHref: "/palabra?tab=ideas",
+      };
+    }
+
+    case "TRUTH_LOG": {
+      const d = operation.truth_log_data!;
+      const sub = d.sub_action ?? "LOG_SESSION";
+      const targetDate = operation.date || catalogs.today;
+
+      if (sub === "ADD_TRUTH") {
+        const { data: inserted, error } = await admin
+          .from("truths")
+          .insert({
+            user_id: userId,
+            text: d.truth_text!.trim(),
+            block: d.block ?? "A",
+            is_active: true,
+            sort_order: 100,
+            is_custom: true,
+          })
+          .select("id, text, block")
+          .single();
+
+        if (error || !inserted) {
+          throw new Error(`No se pudo guardar la verdad: ${error?.message ?? "error"}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Verdad agregada · Bloque ${inserted.block}`,
+          receiptDetail: String(inserted.text).slice(0, 90),
+          detailLines: [String(inserted.text)],
+          undoTarget: {
+            kind: "CUSTOM_TRUTH",
+            recordId: String(inserted.id),
+          },
+          domainRefresh: "activities",
+          domainHref: "/verdades",
+        };
+      }
+
+      const slot = d.slot ?? "morning";
+      const { data: inserted, error } = await admin
+        .from("truth_sessions")
+        .insert({
+          user_id: userId,
+          date: targetDate,
+          slot,
+          completed: true,
+          reps_total: 1,
+          truth_ids: [],
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo registrar la sesión de verdades: ${error?.message ?? "error"}`);
+      }
+
+      const slotLabel = slot === "morning" ? "Mañana" : slot === "mid" ? "Mediodía" : "Noche";
+      return {
+        ok: true,
+        receiptTitle: `Verdades completadas · ${slotLabel}`,
+        receiptDetail: targetDate,
+        detailLines: ["Sesión registrada y sumada al puntaje del día."],
+        undoTarget: {
+          kind: "TRUTH_SESSION",
+          recordId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+        domainHref: "/verdades",
+      };
+    }
+
+    case "PARTNER_ACTION": {
+      const d = operation.partner_action_data!;
+      const partner = mapped.resolvedPartner!;
+      const sub = d.sub_action ?? "SEND_CHEER";
+      const targetDate = operation.date || catalogs.today;
+      const kind =
+        sub === "SEND_NUDGE" ? "nudge" : sub === "VERIFY_PILLAR" ? "verify" : "cheer";
+      const emoji = d.emoji || (kind === "cheer" ? "👏" : kind === "nudge" ? "💪" : "✅");
+      const bodyText =
+        d.body ||
+        (kind === "cheer"
+          ? "¡Excelente avance en tu rutina hoy!"
+          : kind === "nudge"
+            ? "¡Ánimo para completar tus pilares de hoy!"
+            : "Visto bueno en tu rutina de hoy");
+
+      const { data: inserted, error } = await admin
+        .from("routine_interactions")
+        .insert({
+          partnership_id: partner.partnershipId,
+          author_id: userId,
+          target_user_id: partner.partnerUserId,
+          date: targetDate,
+          item_key: d.item_key ?? null,
+          kind,
+          body: bodyText,
+          emoji,
+        })
+        .select("id")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(`No se pudo enviar la interacción: ${error?.message ?? "error"}`);
+      }
+
+      const pushTitle =
+        kind === "verify"
+          ? "✅ Te dieron OK en tu rutina"
+          : kind === "nudge"
+            ? "💪 Te enviaron un ánimo hoy"
+            : `${emoji} Ánimo en tu rutina`;
+      const pushUrl =
+        partner.role === "owner" ? `/acompanar/${partner.token}` : "/rutina?tab=acompanamiento";
+
+      await sendPushToUser(partner.partnerUserId, {
+        title: pushTitle,
+        body: bodyText,
+        url: pushUrl,
+        tag: `partner-${kind}-${partner.partnershipId}`,
+        urgency: "high",
+        actionLabel: "Ver acompañamiento",
+      }).catch(() => undefined);
+
+      return {
+        ok: true,
+        receiptTitle: `Enviado a ${partner.partnerName}`,
+        receiptDetail: bodyText,
+        detailLines: ["Notificado en vivo en acompañamiento y vía push."],
+        undoTarget: {
+          kind: "PARTNER_INTERACTION",
+          interactionId: String(inserted.id),
+        },
+        domainRefresh: "activities",
+        domainHref: "/rutina?tab=acompanamiento",
+      };
+    }
+
+    case "PUSH_PREFS_UPDATE": {
+      const d = operation.push_prefs_data!;
+      const { data: existing } = await admin
+        .from("push_preferences")
+        .select(
+          "timezone, morning_enabled, morning_time, night_enabled, night_time, partner_rescue_enabled, partner_rescue_time"
+        )
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      const merged = {
+        user_id: userId,
+        timezone: String(existing?.timezone ?? "America/Guatemala"),
+        morning_enabled: d.morning_enabled ?? Boolean(existing?.morning_enabled ?? true),
+        morning_time: d.morning_time ?? String(existing?.morning_time ?? "06:30"),
+        night_enabled: d.night_enabled ?? Boolean(existing?.night_enabled ?? true),
+        night_time: d.night_time ?? String(existing?.night_time ?? "21:30"),
+        partner_rescue_enabled:
+          d.partner_rescue_enabled ?? Boolean(existing?.partner_rescue_enabled ?? true),
+        partner_rescue_time:
+          d.partner_rescue_time ?? String(existing?.partner_rescue_time ?? "11:30"),
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error } = await admin
+        .from("push_preferences")
+        .upsert(merged, { onConflict: "user_id" });
+      if (error) {
+        throw new Error(`No se pudieron actualizar los horarios push: ${error.message}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: "Horarios de notificación actualizados",
+        receiptDetail: `Mañana ${merged.morning_enabled ? merged.morning_time : "off"} · Noche ${merged.night_enabled ? merged.night_time : "off"}`,
+        detailLines: [
+          `Zona horaria: ${merged.timezone}`,
+          `Rescate acompañante: ${merged.partner_rescue_enabled ? merged.partner_rescue_time : "off"}`,
+        ],
+        undoTarget: {
+          kind: "PUSH_PREFS_RESTORE",
+          existed: Boolean(existing),
+          previousRow: existing
+            ? {
+                timezone: String(existing.timezone),
+                morning_enabled: Boolean(existing.morning_enabled),
+                morning_time: String(existing.morning_time),
+                night_enabled: Boolean(existing.night_enabled),
+                night_time: String(existing.night_time),
+                partner_rescue_enabled: Boolean(existing.partner_rescue_enabled),
+                partner_rescue_time: String(existing.partner_rescue_time),
+              }
+            : null,
+        },
+        domainRefresh: "activities",
+        domainHref: "/ajustes#notificaciones",
+      };
+    }
+
+    case "MEMORY_SAVE": {
+      const d = operation.memory_save_data!;
+      const sub = d.sub_action ?? "SAVE";
+      const derivedKey =
+        d.fact_key ||
+        (d.content || "dato")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_|_$/g, "")
+          .slice(0, 48) ||
+        `fact_${randomUUID().slice(0, 6)}`;
+
+      const { data: existing } = await admin
+        .from("agent_memory_facts")
+        .select("id, category, fact_key, content")
+        .eq("user_id", userId)
+        .eq("fact_key", derivedKey)
+        .maybeSingle();
+
+      if (sub === "DELETE") {
+        const targetId =
+          existing?.id ??
+          (catalogs.memoryFacts ?? []).find(
+            (m) =>
+              m.factKey === derivedKey ||
+              (d.content && m.content.toLowerCase().includes(d.content.toLowerCase()))
+          )?.id;
+        if (!targetId) {
+          throw new Error("No encontré ese dato en tu memoria guardada.");
+        }
+        const matchedFact =
+          existing ??
+          (catalogs.memoryFacts ?? []).find((m) => m.id === targetId);
+        await admin
+          .from("agent_memory_facts")
+          .delete()
+          .eq("id", targetId)
+          .eq("user_id", userId);
+
+        return {
+          ok: true,
+          receiptTitle: "Dato olvidado de memoria",
+          receiptDetail: String(matchedFact?.content ?? derivedKey),
+          detailLines: ["Ya no se incluirá en tus futuras conversaciones con Colibrí."],
+          undoTarget: {
+            kind: "MEMORY_FACT_RESTORE",
+            factId: String(targetId),
+            factKey: String(matchedFact && "fact_key" in matchedFact ? matchedFact.fact_key : matchedFact?.factKey ?? derivedKey),
+            existed: true,
+            previousRow: matchedFact
+              ? {
+                  category: String(matchedFact.category),
+                  content: String(matchedFact.content),
+                }
+              : null,
+          },
+          domainRefresh: "activities",
+          domainHref: "/ajustes#memoria",
+        };
+      }
+
+      const { data: saved, error } = await admin
+        .from("agent_memory_facts")
+        .upsert(
+          {
+            user_id: userId,
+            category: d.category ?? "general",
+            fact_key: derivedKey,
+            content: d.content!.trim(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,fact_key" }
+        )
+        .select("id, fact_key, content")
+        .single();
+
+      if (error || !saved) {
+        throw new Error(`No se pudo guardar en memoria: ${error?.message ?? "error"}`);
+      }
+
+      return {
+        ok: true,
+        receiptTitle: "Guardado en memoria de Colibrí",
+        receiptDetail: String(saved.content),
+        detailLines: ["Puedes ver o borrar tus datos guardados en Ajustes."],
+        undoTarget: {
+          kind: "MEMORY_FACT_RESTORE",
+          factId: String(saved.id),
+          factKey: String(saved.fact_key),
+          existed: Boolean(existing),
+          previousRow: existing
+            ? {
+                category: String(existing.category),
+                content: String(existing.content),
+              }
+            : null,
+        },
+        domainRefresh: "activities",
+        domainHref: "/ajustes#memoria",
       };
     }
   }
@@ -1185,6 +1705,17 @@ export async function undoBosqueOperation(params: {
       return { ok: true, domainRefresh: "calendar" };
     }
 
+    case "CALENDAR_SERIES_CREATED": {
+      if (undoTarget.eventIds.length > 0) {
+        await admin
+          .from("calendar_events")
+          .delete()
+          .in("id", undoTarget.eventIds)
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "calendar" };
+    }
+
     case "CALENDAR_EVENT_RESTORE": {
       await admin
         .from("calendar_events")
@@ -1192,6 +1723,89 @@ export async function undoBosqueOperation(params: {
         .eq("id", undoTarget.eventId)
         .eq("user_id", userId);
       return { ok: true, domainRefresh: "calendar" };
+    }
+
+    case "BOOK_CREATED": {
+      if (undoTarget.noteId) {
+        await admin.from("book_notes").delete().eq("id", undoTarget.noteId).eq("user_id", userId);
+      }
+      await admin.from("books").delete().eq("id", undoTarget.bookId).eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "SERMON_IDEA": {
+      await admin.from("sermon_ideas").delete().eq("id", undoTarget.recordId).eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "SCRIPTURE_LOG": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin
+          .from("scripture_logs")
+          .update(undoTarget.previousRow)
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date);
+      } else {
+        await admin
+          .from("scripture_logs")
+          .delete()
+          .eq("user_id", userId)
+          .eq("date", undoTarget.date);
+      }
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "TRUTH_SESSION": {
+      await admin.from("truth_sessions").delete().eq("id", undoTarget.recordId).eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "CUSTOM_TRUTH": {
+      await admin.from("truths").delete().eq("id", undoTarget.recordId).eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "PARTNER_INTERACTION": {
+      await admin
+        .from("routine_interactions")
+        .delete()
+        .eq("id", undoTarget.interactionId)
+        .eq("author_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "PUSH_PREFS_RESTORE": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin
+          .from("push_preferences")
+          .update(undoTarget.previousRow)
+          .eq("user_id", userId);
+      } else {
+        await admin.from("push_preferences").delete().eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "MEMORY_FACT_RESTORE": {
+      if (undoTarget.existed && undoTarget.previousRow) {
+        await admin.from("agent_memory_facts").upsert(
+          {
+            user_id: userId,
+            fact_key: undoTarget.factKey,
+            category: undoTarget.previousRow.category,
+            content: undoTarget.previousRow.content,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,fact_key" }
+        );
+      } else {
+        await admin
+          .from("agent_memory_facts")
+          .delete()
+          .eq("id", undoTarget.factId)
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "activities" };
     }
   }
 }

@@ -46,6 +46,8 @@ export function ColibriStandaloneView() {
   const [dismissedInstallBanner, setDismissedInstallBanner] = useState(false);
   const [showTapToSpeakCta, setShowTapToSpeakCta] = useState(false);
   const [hasMessages, setHasMessages] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const confirmResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sessionSpend, setSessionSpend] = useState({ usd: 0, reqs: 0, tokens: 0 });
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
 
@@ -143,6 +145,30 @@ export function ColibriStandaloneView() {
 
   const handleNoopClose = useCallback(() => {}, []);
 
+  const handleResetThreadClick = useCallback(() => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      if (confirmResetTimerRef.current) clearTimeout(confirmResetTimerRef.current);
+      confirmResetTimerRef.current = setTimeout(() => {
+        setConfirmReset(false);
+        confirmResetTimerRef.current = null;
+      }, 3500);
+      return;
+    }
+    if (confirmResetTimerRef.current) {
+      clearTimeout(confirmResetTimerRef.current);
+      confirmResetTimerRef.current = null;
+    }
+    setConfirmReset(false);
+    assistantApiRef.current?.resetThread();
+  }, [confirmReset]);
+
+  useEffect(() => {
+    return () => {
+      if (confirmResetTimerRef.current) clearTimeout(confirmResetTimerRef.current);
+    };
+  }, []);
+
   const handleUsageReported = useCallback((usage: AiRequestUsageMeta) => {
     setLastUsage(usage);
     setSessionSpend((prev) => ({
@@ -201,12 +227,17 @@ export function ColibriStandaloneView() {
           {hasMessages && (
             <button
               type="button"
-              onClick={() => assistantApiRef.current?.resetThread()}
-              aria-label="Nueva conversación"
-              title="Nueva charla"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+              onClick={handleResetThreadClick}
+              aria-label={confirmReset ? "Confirmar limpiar conversación" : "Nueva conversación"}
+              title={confirmReset ? "Toca otra vez para limpiar" : "Nueva charla"}
+              className={`inline-flex h-8 items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-medium transition ${
+                confirmReset
+                  ? "border-warning-line bg-warning-soft text-warning"
+                  : "w-8 border-line bg-surface-soft text-muted hover:border-primary hover:text-ink"
+              }`}
             >
-              <RotateCcw size={14} aria-hidden="true" />
+              <RotateCcw size={13} aria-hidden="true" />
+              {confirmReset && <span>¿Limpiar?</span>}
             </button>
           )}
         </div>

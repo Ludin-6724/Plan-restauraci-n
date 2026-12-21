@@ -56,13 +56,43 @@ describe("resolveContextScope", () => {
     expect(scope.reflection).toBe(false);
   });
 
-  it("forces trading slice when an image screenshot is attached", () => {
+  it("hydrates multi-domain vision slices when an image screenshot is attached without explicit domain", () => {
     const scope = resolveContextScope({
       message: "Lee esta captura",
       hasImage: true,
     });
     expect(scope.trading).toBe(true);
+    expect(scope.calendar).toBe(true);
+    expect(scope.reflection).toBe(true);
+    expect(scope.palabra).toBe(true);
+    expect(scope.compactOverview).toBe(true);
     expect(scope.routines).toBe(false);
+  });
+
+  it("hydrates focused slices for palabra, partner, settings, and progress intents", () => {
+    const palabra = resolveContextScope({
+      message: "Anota una idea de prédica sobre Romanos 8",
+    });
+    expect(palabra.palabra).toBe(true);
+    expect(palabra.trading).toBe(false);
+
+    const partner = resolveContextScope({
+      message: "Envía un ánimo a mi acompañante",
+    });
+    expect(partner.partner).toBe(true);
+    expect(partner.trading).toBe(false);
+
+    const settings = resolveContextScope({
+      message: "Cambia mi recordatorio matutino a las 7am",
+    });
+    expect(settings.settings).toBe(true);
+    expect(settings.trading).toBe(false);
+
+    const progress = resolveContextScope({
+      message: "¿Cómo va mi puntaje y racha hoy?",
+    });
+    expect(progress.progress).toBe(true);
+    expect(progress.routines).toBe(true);
   });
 
   it("forces domain slice matching any open draft in the queue", () => {
@@ -87,6 +117,12 @@ describe("resolveContextScope", () => {
     const calScope = scopeForSingleOperation("CALENDAR_EVENT");
     expect(calScope.calendar).toBe(true);
     expect(calScope.trading).toBe(false);
+
+    expect(scopeForSingleOperation("WORD_CAPTURE").palabra).toBe(true);
+    expect(scopeForSingleOperation("TRUTH_LOG").reflection).toBe(true);
+    expect(scopeForSingleOperation("PARTNER_ACTION").partner).toBe(true);
+    expect(scopeForSingleOperation("PUSH_PREFS_UPDATE").settings).toBe(true);
+    expect(scopeForSingleOperation("MEMORY_SAVE").trading).toBe(false);
   });
 });
 

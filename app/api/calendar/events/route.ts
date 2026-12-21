@@ -1,16 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
   CALENDAR_CATEGORIES,
+  CALENDAR_EVENT_STATUSES,
   type CalendarCategory,
 } from "@/features/calendar/types";
 import {
   createCalendarEvent,
   listCalendarEvents,
+  upsertCalendarEventBySourceRef,
 } from "@/features/calendar/services/calendar-repository";
-import { detectEventConflicts } from "@/features/calendar/utils/calendar-math";
+import {
+  detectEventConflicts,
+  expandRecurringIntervals,
+} from "@/features/calendar/utils/calendar-math";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +35,15 @@ const createEventSchema = z.object({
     .min(0)
     .max(10080)
     .nullable()
+    .optional(),
+  status: z.enum(CALENDAR_EVENT_STATUSES).optional(),
+  source_ref: z.string().trim().max(120).nullable().optional(),
+  recurrence: z
+    .object({
+      freq: z.enum(["NONE", "DAILY", "WEEKLY", "WEEKDAYS", "MONTHLY"]),
+      count: z.number().int().min(2).max(26).optional(),
+      tzOffsetMin: z.number().int().min(-840).max(840).optional(),
+    })
     .optional(),
 });
 
@@ -156,26 +171,81 @@ export async function POST(request: Request) {
       })),
     });
 
-    const event = await createCalendarEvent({
-      userId: user.id,
-      input: {
-        title: d.title,
+    let event;
+    let createdCount = 1;
+
+    if (d.source_ref) {
+      event = await upsertCalendarEventBySourceRef({
+        userId: user.id,
+        sourceRef: d.source_ref,
+        input: {
+          title: d.title,
+          startsAtIso: d.starts_at,
+          endsAtIso,
+          allDay: d.all_day,
+          category: d.category,
+          location: d.location,
+          notes: d.notes,
+          status: d.status ?? "CONFIRMED",
+          reminderMinutesBefore: d.reminder_minutes_before,
+          source: "MANUAL",
+        },
+      });
+    } else if (d.recurrence && d.recurrence.freq !== "NONE") {
+      const groupId = randomUUID();
+      const slots = expandRecurringIntervals({
         startsAtIso: d.starts_at,
         endsAtIso,
-        allDay: d.all_day,
-        category: d.category,
-        location: d.location,
-        notes: d.notes,
-        reminderMinutesBefore: d.reminder_minutes_before,
-        source: "MANUAL",
-      },
-    });
+        freq: d.recurrence.freq,
+        count: d.recurrence.count,
+        clientTimezoneOffsetMin: d.recurrence.tzOffsetMin,
+      });
+      const created = [];
+      for (const slot of slots) {
+        const row = await createCalendarEvent({
+          userId: user.id,
+          input: {
+            title: d.title,
+            startsAtIso: slot.startsAtIso,
+            endsAtIso: slot.endsAtIso,
+            allDay: d.all_day,
+            category: d.category,
+            location: d.location,
+            notes: d.notes,
+            status: d.status ?? "CONFIRMED",
+            reminderMinutesBefore: d.reminder_minutes_before,
+            recurrenceGroupId: groupId,
+            source: "MANUAL",
+          },
+        });
+        created.push(row);
+      }
+      event = created[0]!;
+      createdCount = created.length;
+    } else {
+      event = await createCalendarEvent({
+        userId: user.id,
+        input: {
+          title: d.title,
+          startsAtIso: d.starts_at,
+          endsAtIso,
+          allDay: d.all_day,
+          category: d.category,
+          location: d.location,
+          notes: d.notes,
+          status: d.status ?? "CONFIRMED",
+          reminderMinutesBefore: d.reminder_minutes_before,
+          source: "MANUAL",
+        },
+      });
+    }
 
     outcome = "success";
-    metric("calendar.events.mutated", 1, { action: "create", outcome: "success" });
+    metric("calendar.events.mutated", createdCount, { action: "create", outcome: "success" });
     return NextResponse.json(
       {
         event,
+        createdCount,
         conflicts: conflicts.map((c) => ({
           id: c.id,
           title: c.title,

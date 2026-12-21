@@ -4,6 +4,7 @@ import type {
   HydratedAlertItem,
   HydratedBookItem,
   HydratedCalendarEventItem,
+  HydratedPartnerItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
@@ -24,6 +25,7 @@ export interface MappedBosqueDraft {
   resolvedRoutineItem: HydratedRoutineItem | null;
   resolvedBook: HydratedBookItem | null;
   resolvedCalendarEvent: HydratedCalendarEventItem | null;
+  resolvedPartner: HydratedPartnerItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
   isReadyToConfirm: boolean;
@@ -300,6 +302,7 @@ export function buildBosqueActionDraft(
   let resolvedRoutineItem: HydratedRoutineItem | null = null;
   let resolvedBook: HydratedBookItem | null = null;
   let resolvedCalendarEvent: HydratedCalendarEventItem | null = null;
+  let resolvedPartner: HydratedPartnerItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
   let subtitle = op.date || today;
@@ -921,6 +924,23 @@ export function buildBosqueActionDraft(
       manualHref = "/lecturas";
       const d = op.book_note_data;
       const sub = d?.sub_action ?? "ADD_NOTE";
+      if (sub === "CREATE_BOOK") {
+        badgeLabel = "Nuevo Libro";
+        const newTitle = d?.book_title?.trim() || d?.book_ref?.trim() || null;
+        if (!newTitle) {
+          missingFields.add("book_title");
+          fallbackQuestion = fallbackQuestion || "¿Cuál es el título del libro que deseas agregar?";
+        } else {
+          missingFields.delete("book_title");
+          missingFields.delete("book_ref");
+          detailRows.push({ label: "Libro", value: newTitle });
+        }
+        if (d?.book_author) detailRows.push({ label: "Autor", value: d.book_author });
+        if (d?.content) detailRows.push({ label: "Primera nota", value: d.content });
+        title = newTitle ? `Agregar libro · ${newTitle}` : "Agregar nuevo libro";
+        subtitle = d?.book_author || op.date;
+        break;
+      }
       badgeLabel = sub === "LOG_PROGRESS" ? "Avance Lectura" : "Nota de Libro";
       const resolved = resolveBookReference(d?.book_ref, catalogs.books ?? []);
       resolvedBook = resolved.book;
@@ -1076,6 +1096,18 @@ export function buildBosqueActionDraft(
           detailRows.push({ label: "Fecha", value: formatShortLocalDateEs(d!.local_date!) });
         }
         detailRows.push({ label: "Recordatorio", value: formatReminderLabel(effectiveReminder) });
+        if (d?.recurrence_freq && d.recurrence_freq !== "NONE") {
+          const freqLabels = {
+            DAILY: "Diaria",
+            WEEKLY: "Semanal",
+            WEEKDAYS: "Lunes a viernes",
+            MONTHLY: "Mensual",
+          } as const;
+          detailRows.push({
+            label: "Repetición",
+            value: `${freqLabels[d.recurrence_freq]}${d.recurrence_count ? ` (${d.recurrence_count} veces)` : ""}`,
+          });
+        }
         if (d?.location) detailRows.push({ label: "Lugar / Link", value: d.location });
         if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
       } else {
@@ -1161,6 +1193,167 @@ export function buildBosqueActionDraft(
       }
       break;
     }
+
+    case "WORD_CAPTURE": {
+      manualHref = "/palabra";
+      const d = op.word_capture_data;
+      const sub = d?.sub_action ?? "CREATE_SERMON_IDEA";
+      if (sub === "LOG_SCRIPTURE") {
+        badgeLabel = "Lectura Bíblica";
+        const ref = d?.passage_ref || (d?.book_key ? `${d.book_key} ${d.chapter ?? ""}`.trim() : null);
+        title = ref ? `Palabra · ${ref}` : "Marcar lectura de la Palabra";
+        subtitle = op.date;
+        if (ref) detailRows.push({ label: "Pasaje", value: ref });
+        if (d?.content) detailRows.push({ label: "Frase clave", value: d.content });
+      } else {
+        badgeLabel = "Idea de Prédica";
+        const ideaTitle = d?.title?.trim() || null;
+        if (!ideaTitle) {
+          missingFields.add("title");
+          fallbackQuestion = fallbackQuestion || "¿Qué título le pongo a esta idea de prédica?";
+        } else {
+          missingFields.delete("title");
+          detailRows.push({ label: "Título", value: ideaTitle });
+        }
+        const ref = d?.passage_ref || (d?.book_key ? `${d.book_key} ${d.chapter ?? 1}` : null);
+        if (ref) detailRows.push({ label: "Pasaje", value: ref });
+        if (d?.content) detailRows.push({ label: "Desarrollo", value: d.content });
+        title = ideaTitle ? `Idea · ${ideaTitle}` : "Guardar idea de prédica";
+        subtitle = ref || "En /palabra → Ideas";
+      }
+      break;
+    }
+
+    case "TRUTH_LOG": {
+      manualHref = "/verdades";
+      const d = op.truth_log_data;
+      const sub = d?.sub_action ?? "LOG_SESSION";
+      if (sub === "ADD_TRUTH") {
+        badgeLabel = "Nueva Verdad";
+        if (!d?.truth_text?.trim()) {
+          missingFields.add("truth_text");
+          fallbackQuestion = fallbackQuestion || "¿Cuál es la afirmación o verdad que deseas agregar?";
+        } else {
+          missingFields.delete("truth_text");
+          detailRows.push({ label: "Verdad", value: d.truth_text });
+          detailRows.push({ label: "Bloque", value: d.block ?? "A" });
+        }
+        title = "Agregar nueva verdad";
+        subtitle = `Bloque ${d?.block ?? "A"}`;
+      } else {
+        badgeLabel = "Sesión de Verdades";
+        const slot = d?.slot ?? "morning";
+        const slotLabels = { morning: "Mañana", mid: "Mediodía", night: "Noche" } as const;
+        title = `Verdades · ${slotLabels[slot]}`;
+        subtitle = op.date;
+        detailRows.push({ label: "Momento", value: slotLabels[slot] });
+      }
+      break;
+    }
+
+    case "PARTNER_ACTION": {
+      manualHref = "/rutina?tab=acompanamiento";
+      const d = op.partner_action_data;
+      const sub = d?.sub_action ?? "SEND_CHEER";
+      const partners = catalogs.partners ?? [];
+      const ref = normalizeVoiceText(d?.partner_ref ?? "");
+      if (partners.length === 1 && !ref) {
+        resolvedPartner = partners[0]!;
+      } else if (ref) {
+        const match = partners.find(
+          (p) =>
+            p.partnershipId.toLowerCase().startsWith(ref) ||
+            normalizeVoiceText(p.partnerName).includes(ref)
+        );
+        resolvedPartner = match ?? (partners.length === 1 ? partners[0]! : null);
+      }
+
+      if (!resolvedPartner) {
+        missingFields.add("partner_ref");
+        if (partners.length > 1) {
+          ambiguousCandidates = partners.map((p) => p.partnerName);
+          fallbackQuestion = `¿A cuál acompañante le envío esto: ${ambiguousCandidates.join(", ")}?`;
+        } else {
+          fallbackQuestion =
+            fallbackQuestion || "No tienes un acompañante activo vinculado todavía.";
+        }
+      } else {
+        missingFields.delete("partner_ref");
+        detailRows.push({ label: "Acompañante", value: resolvedPartner.partnerName });
+      }
+
+      const subLabels = {
+        SEND_CHEER: "Enviar Ánimo",
+        SEND_NUDGE: "Enviar Recordatorio",
+        VERIFY_PILLAR: "Dar OK ✓",
+      } as const;
+      badgeLabel = subLabels[sub];
+      title = resolvedPartner
+        ? `${subLabels[sub]} · ${resolvedPartner.partnerName}`
+        : subLabels[sub];
+      subtitle = resolvedPartner
+        ? `${resolvedPartner.partnerPillarsDoneToday}/5 pilares hoy`
+        : "Acompañamiento";
+      if (d?.body) detailRows.push({ label: "Mensaje", value: d.body });
+      break;
+    }
+
+    case "PUSH_PREFS_UPDATE": {
+      manualHref = "/ajustes#notificaciones";
+      badgeLabel = "Horarios Push";
+      const d = op.push_prefs_data;
+      const hasChange = Boolean(
+        d &&
+          (d.morning_enabled !== null ||
+            d.morning_time ||
+            d.night_enabled !== null ||
+            d.night_time ||
+            d.partner_rescue_enabled !== null ||
+            d.partner_rescue_time)
+      );
+      if (!hasChange) {
+        missingFields.add("morning_time");
+        fallbackQuestion =
+          fallbackQuestion || "¿Qué horario de recordatorio deseas cambiar (matutino, nocturno o rescate)?";
+      } else {
+        if (d?.morning_time) detailRows.push({ label: "Matutino", value: d.morning_time });
+        if (d?.morning_enabled !== null && d?.morning_enabled !== undefined) {
+          detailRows.push({ label: "Aviso matutino", value: d.morning_enabled ? "Activo" : "Desactivado" });
+        }
+        if (d?.night_time) detailRows.push({ label: "Nocturno", value: d.night_time });
+        if (d?.night_enabled !== null && d?.night_enabled !== undefined) {
+          detailRows.push({ label: "Aviso nocturno", value: d.night_enabled ? "Activo" : "Desactivado" });
+        }
+        if (d?.partner_rescue_time) {
+          detailRows.push({ label: "Aviso acompañante", value: d.partner_rescue_time });
+        }
+      }
+      title = "Actualizar horarios de notificaciones";
+      subtitle = catalogs.pushPrefs?.timezone || "Notificaciones push";
+      break;
+    }
+
+    case "MEMORY_SAVE": {
+      manualHref = "/ajustes#memoria";
+      const d = op.memory_save_data;
+      const sub = d?.sub_action ?? "SAVE";
+      badgeLabel = sub === "DELETE" ? "Olvidar Dato" : "Memoria Colibrí";
+      if (sub === "SAVE" && !d?.content?.trim()) {
+        missingFields.add("content");
+        fallbackQuestion = fallbackQuestion || "¿Qué dato deseas que recuerde?";
+      } else if (sub === "DELETE" && !d?.fact_key && !d?.content) {
+        missingFields.add("fact_key");
+        fallbackQuestion = fallbackQuestion || "¿Qué dato de mi memoria deseas borrar?";
+      } else {
+        missingFields.delete("content");
+        missingFields.delete("fact_key");
+      }
+      if (d?.content) detailRows.push({ label: "Dato", value: d.content });
+      if (d?.category) detailRows.push({ label: "Categoría", value: d.category });
+      title = sub === "DELETE" ? "Borrar de memoria" : "Guardar en memoria";
+      subtitle = d?.fact_key || "Contexto personal";
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -1181,6 +1374,7 @@ export function buildBosqueActionDraft(
     resolvedRoutineItem,
     resolvedBook,
     resolvedCalendarEvent,
+    resolvedPartner,
     ambiguousCandidates,
     detailRows,
     isReadyToConfirm,
@@ -1214,6 +1408,16 @@ export function isAutoExecutableOperation(
   if (op.operation_type === "TRADE_REMINDER") {
     const sub = op.trade_reminder_data?.sub_action ?? "CREATE";
     return sub === "CREATE";
+  }
+
+  if (
+    op.operation_type === "WORD_CAPTURE" ||
+    op.operation_type === "TRUTH_LOG" ||
+    op.operation_type === "PUSH_PREFS_UPDATE" ||
+    op.operation_type === "MEMORY_SAVE" ||
+    op.operation_type === "BOOK_NOTE"
+  ) {
+    return true;
   }
 
   return false;

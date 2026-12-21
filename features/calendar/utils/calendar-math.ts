@@ -255,3 +255,95 @@ export function combineLocalDateAndTimeToIso(dateYmd: string, timeHHMM: string):
   const dt = new Date(y!, (m ?? 1) - 1, d ?? 1, hh ?? 9, mm ?? 0, 0, 0);
   return dt.toISOString();
 }
+
+export type RecurrenceFrequency = "NONE" | "DAILY" | "WEEKLY" | "WEEKDAYS" | "MONTHLY";
+
+/**
+ * Expands a starting UTC ISO timestamp into up to `count` recurring occurrences (capped at 26).
+ * Preserves time-of-day in UTC offset terms (safe for non-DST zones like Guatemala/Mexico).
+ */
+export function expandRecurringIntervals(params: {
+  startsAtIso: string;
+  endsAtIso: string;
+  freq: RecurrenceFrequency;
+  count?: number | null;
+  clientTimezoneOffsetMin?: number;
+}): Array<{ startsAtIso: string; endsAtIso: string }> {
+  const { startsAtIso, endsAtIso, freq } = params;
+  const startMs = Date.parse(startsAtIso);
+  const endMs = Date.parse(endsAtIso);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return [];
+  const durationMs = Math.max(0, endMs - startMs);
+
+  if (freq === "NONE") {
+    return [{ startsAtIso: new Date(startMs).toISOString(), endsAtIso: new Date(startMs + durationMs).toISOString() }];
+  }
+
+  const defaultCount = freq === "DAILY" ? 7 : freq === "WEEKDAYS" ? 10 : freq === "MONTHLY" ? 6 : 8;
+  const total = Math.max(2, Math.min(26, Math.round(params.count ?? defaultCount)));
+  const tzOffsetMs = (params.clientTimezoneOffsetMin ?? 360) * 60_000;
+
+  const results: Array<{ startsAtIso: string; endsAtIso: string }> = [];
+  // Track in local wall-clock UTC projection so weekday/month arithmetic aligns with local calendar days
+  let cursorLocal = new Date(startMs - tzOffsetMs);
+
+  let guard = 0;
+  while (results.length < total && guard < 120) {
+    guard += 1;
+    const utcStartMs = cursorLocal.getTime() + tzOffsetMs;
+    const dayOfWeek = cursorLocal.getUTCDay();
+    if (freq !== "WEEKDAYS" || (dayOfWeek >= 1 && dayOfWeek <= 5)) {
+      results.push({
+        startsAtIso: new Date(utcStartMs).toISOString(),
+        endsAtIso: new Date(utcStartMs + durationMs).toISOString(),
+      });
+    }
+
+    const next = new Date(cursorLocal.getTime());
+    if (freq === "DAILY" || freq === "WEEKDAYS") {
+      next.setUTCDate(next.getUTCDate() + 1);
+    } else if (freq === "WEEKLY") {
+      next.setUTCDate(next.getUTCDate() + 7);
+    } else if (freq === "MONTHLY") {
+      next.setUTCMonth(next.getUTCMonth() + 1);
+    }
+    cursorLocal = next;
+  }
+
+  return results;
+}
+
+/**
+ * Computes a snoozed future start/end interval for a calendar reminder.
+ */
+export function computeSnoozeInterval(params: {
+  currentStartsAtIso: string;
+  currentEndsAtIso: string;
+  mode: "15m" | "60m" | "tomorrow_9am";
+  nowMs?: number;
+}): { startsAtIso: string; endsAtIso: string } {
+  const now = params.nowMs ?? Date.now();
+  const prevStart = Date.parse(params.currentStartsAtIso);
+  const prevEnd = Date.parse(params.currentEndsAtIso);
+  const durationMs =
+    !Number.isNaN(prevStart) && !Number.isNaN(prevEnd) && prevEnd > prevStart
+      ? prevEnd - prevStart
+      : 30 * 60_000;
+
+  let nextStartMs: number;
+  if (params.mode === "15m") {
+    nextStartMs = now + 15 * 60_000;
+  } else if (params.mode === "60m") {
+    nextStartMs = now + 60 * 60_000;
+  } else {
+    const dt = new Date(now);
+    dt.setDate(dt.getDate() + 1);
+    dt.setHours(9, 0, 0, 0);
+    nextStartMs = dt.getTime();
+  }
+
+  return {
+    startsAtIso: new Date(nextStartMs).toISOString(),
+    endsAtIso: new Date(nextStartMs + durationMs).toISOString(),
+  };
+}

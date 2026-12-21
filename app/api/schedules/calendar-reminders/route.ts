@@ -173,13 +173,8 @@ export const POST = handleSchedule(async (metadata) => {
         actionLabel: "Abrir calendario",
       });
 
-      if (pushRes.reason === "no_subscriptions" || pushRes.reason === "vapid_not_configured") {
-        await admin
-          .from("calendar_events")
-          .update({ reminder_status: "SKIPPED" })
-          .eq("id", ev.id);
-        skippedCount += 1;
-      } else if (pushRes.sent > 0) {
+      if (pushRes.reason === "no_subscriptions" || pushRes.sent > 0) {
+        // Stamp SENT even when no push subscriptions exist so in-app NotificationBell still surfaces the reminder
         await admin
           .from("calendar_events")
           .update({
@@ -188,6 +183,12 @@ export const POST = handleSchedule(async (metadata) => {
           })
           .eq("id", ev.id);
         sentCount += 1;
+      } else if (pushRes.reason === "vapid_not_configured") {
+        await admin
+          .from("calendar_events")
+          .update({ reminder_status: "SKIPPED" })
+          .eq("id", ev.id);
+        skippedCount += 1;
       } else {
         // Transient push failure -> release back to PENDING for next sweep
         await admin
