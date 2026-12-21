@@ -584,4 +584,68 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(normalized.calendar_event_data?.recurrence_freq).toBe("WEEKLY");
     expect(normalized.calendar_event_data?.recurrence_count).toBe(4);
   });
+
+  it("computes missingFields deterministically so inline patches unlock Confirm even if LLM emitted extra/stale missing_fields", () => {
+    const exerciseFromLlm = bosqueOperationSchema.parse({
+      state: "MISSING_DATA",
+      missing_fields: ["minutes", "rpe"],
+      operation_type: "EXERCISE_LOG",
+      confidence: "HIGH",
+      human_summary: "Registrar ejercicio",
+      date: "2026-12-20",
+      follow_up_question: "¿Cuántos minutos hiciste y qué RPE?",
+      exercise_data: {
+        minutes: null,
+        rpe: 6,
+        circuit_done: false,
+        walk_only: false,
+      },
+    });
+
+    const missingDraft = buildBosqueActionDraft(exerciseFromLlm, CATALOGS);
+    expect(missingDraft.isReadyToConfirm).toBe(false);
+    expect(missingDraft.missingFields).toEqual(["minutes"]);
+
+    // User taps 30m chip on DraftCard -> must immediately unlock Confirm despite LLM's original ["minutes", "rpe"]
+    const patchedExercise: BosqueOperation = {
+      ...missingDraft.operation,
+      exercise_data: {
+        ...missingDraft.operation.exercise_data!,
+        minutes: 30,
+      },
+    };
+    const readyExercise = buildBosqueActionDraft(patchedExercise, CATALOGS);
+    expect(readyExercise.isReadyToConfirm).toBe(true);
+    expect(readyExercise.missingFields).toEqual([]);
+    expect(readyExercise.followUpQuestion).toBeNull();
+
+    // TRADE_CREATE with extra LLM missing_fields ("expiration_date", "underlying_price") unlocks once core fields + stop are filled
+    const tradeFromLlm = bosqueOperationSchema.parse({
+      state: "MISSING_DATA",
+      missing_fields: [
+        "symbol",
+        "option_type",
+        "strike",
+        "expiration_date",
+        "contracts",
+        "entry_fill_price",
+        "invalidation_underlying_price",
+      ],
+      operation_type: "TRADE_CREATE",
+      confidence: "HIGH",
+      human_summary: "Registrar trade",
+      date: "2026-12-20",
+      trade_create_data: {
+        symbol: "AAPL",
+        option_type: "CALL",
+        strike: 260,
+        contracts: 1,
+        entry_fill_price: 4.5,
+        invalidation_underlying_price: 245,
+      },
+    });
+    const readyTrade = buildBosqueActionDraft(tradeFromLlm, CATALOGS);
+    expect(readyTrade.isReadyToConfirm).toBe(true);
+    expect(readyTrade.missingFields).toEqual([]);
+  });
 });

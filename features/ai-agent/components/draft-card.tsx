@@ -101,6 +101,19 @@ export function DraftCard({
 }: DraftCardProps) {
   const op = draft.operation;
   const [showCalendarDetails, setShowCalendarDetails] = useState(false);
+  const tradeCreateNeedsCoreFields =
+    op.operation_type === "TRADE_CREATE" &&
+    draft.missingFields.some((f) =>
+      ["symbol", "option_type", "strike", "contracts", "entry_fill_price"].includes(f)
+    );
+  const [showAllTradeFields, setShowAllTradeFields] = useState(
+    () => tradeCreateNeedsCoreFields
+  );
+  const [showWorkDeliverable] = useState(
+    () =>
+      op.operation_type === "WORK_SESSION" &&
+      draft.missingFields.includes("deliverable")
+  );
   const [customTime, setCustomTime] = useState("10:00");
   const isCalendarMissingOnlyTime =
     op.operation_type === "CALENDAR_EVENT" &&
@@ -173,59 +186,496 @@ export function DraftCard({
 
       {/* Zero-Token Inline Quick-Edit Inputs for Direct IBKR Trade Creation */}
       {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Stop técnico en {op.trade_create_data.symbol || "acción"} ($) *
-            </span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              value={op.trade_create_data.invalidation_underlying_price ?? ""}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const parsed = raw ? Number(raw) : null;
-                onPatchDraft({
-                  ...op,
-                  trade_create_data: {
-                    ...op.trade_create_data!,
-                    invalidation_underlying_price:
-                      parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                  },
-                });
-              }}
-              placeholder="Ej. 245.00"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-              Target venta opción ($)
-            </span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              value={op.trade_create_data.target_exit_price ?? ""}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const parsed = raw ? Number(raw) : null;
-                onPatchDraft({
-                  ...op,
-                  trade_create_data: {
-                    ...op.trade_create_data!,
-                    target_exit_price:
-                      parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                  },
-                });
-              }}
-              placeholder="Opcional (+50% auto)"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
-            />
-          </label>
+        <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+          {!tradeCreateNeedsCoreFields && (
+            <button
+              type="button"
+              onClick={() => setShowAllTradeFields((v) => !v)}
+              className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary-bright hover:underline"
+            >
+              {showAllTradeFields ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+              <span>{showAllTradeFields ? "Ocultar datos del contrato" : "Editar símbolo, strike, contratos o prima"}</span>
+            </button>
+          )}
+
+          {(tradeCreateNeedsCoreFields || showAllTradeFields) && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Símbolo *
+                </span>
+                <input
+                  type="text"
+                  value={op.trade_create_data.symbol ?? ""}
+                  onChange={(e) => {
+                    const clean = e.target.value.toUpperCase().replace(/[^A-Z0-9./-]/g, "").slice(0, 12);
+                    onPatchDraft({
+                      ...op,
+                      trade_create_data: {
+                        ...op.trade_create_data!,
+                        symbol: clean || null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. AAPL"
+                  className="input-field min-h-10 !py-2 text-xs font-mono uppercase"
+                />
+              </label>
+
+              <div className="space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright block">
+                  Tipo *
+                </span>
+                <div className="grid grid-cols-2 gap-1">
+                  {(["CALL", "PUT"] as const).map((side) => {
+                    const active = op.trade_create_data?.option_type === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() =>
+                          onPatchDraft({
+                            ...op,
+                            trade_create_data: {
+                              ...op.trade_create_data!,
+                              option_type: side,
+                            },
+                          })
+                        }
+                        className={`min-h-10 rounded-lg border text-xs font-semibold transition ${
+                          active
+                            ? "border-primary bg-primary text-on-primary"
+                            : "border-line bg-surface-raised text-muted hover:text-ink"
+                        }`}
+                      >
+                        {side}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Strike ($) *
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.5"
+                  min="0.01"
+                  value={op.trade_create_data.strike ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_create_data: {
+                        ...op.trade_create_data!,
+                        strike: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 260"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Contratos *
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  min="1"
+                  value={op.trade_create_data.contracts ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Math.round(Number(raw)) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_create_data: {
+                        ...op.trade_create_data!,
+                        contracts: parsed !== null && Number.isFinite(parsed) && parsed >= 1 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 1"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Prima entrada ($) *
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={op.trade_create_data.entry_fill_price ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_create_data: {
+                        ...op.trade_create_data!,
+                        entry_fill_price:
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 4.20"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  Vencimiento
+                </span>
+                <input
+                  type="date"
+                  value={op.trade_create_data.expiration_date ?? ""}
+                  onChange={(e) =>
+                    onPatchDraft({
+                      ...op,
+                      trade_create_data: {
+                        ...op.trade_create_data!,
+                        expiration_date: e.target.value || null,
+                      },
+                    })
+                  }
+                  className="input-field min-h-10 !py-2 text-xs font-mono tabular-nums"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Stop técnico en {op.trade_create_data.symbol || "acción"} ($) *
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                value={op.trade_create_data.invalidation_underlying_price ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const parsed = raw ? Number(raw) : null;
+                  onPatchDraft({
+                    ...op,
+                    trade_create_data: {
+                      ...op.trade_create_data!,
+                      invalidation_underlying_price:
+                        parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                    },
+                  });
+                }}
+                placeholder="Ej. 245.00"
+                className="input-field min-h-10 !py-2 text-xs tabular-nums"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Target venta opción ($)
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                value={op.trade_create_data.target_exit_price ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const parsed = raw ? Number(raw) : null;
+                  onPatchDraft({
+                    ...op,
+                    trade_create_data: {
+                      ...op.trade_create_data!,
+                      target_exit_price:
+                        parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                    },
+                  });
+                }}
+                placeholder="Opcional (+50% auto)"
+                className="input-field min-h-10 !py-2 text-xs tabular-nums"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Zero-Token Inline Inputs for TRADE_UPDATE (Confirm Fill, Close, Update Planned) */}
+      {op.operation_type === "TRADE_UPDATE" && op.trade_update_data && (
+        <>
+          {op.trade_update_data.sub_action === "CONFIRM_FILL" && (
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Precio compra ($) *
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={op.trade_update_data.entry_fill_price ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        entry_fill_price:
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 3.15"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Contratos *
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  min="1"
+                  value={
+                    op.trade_update_data.contracts_opened ??
+                    draft.resolvedTrade?.contractsRecommended ??
+                    ""
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Math.round(Number(raw)) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        contracts_opened:
+                          parsed !== null && Number.isFinite(parsed) && parsed >= 1 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 2"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Stop técnico ($) *
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={
+                    op.trade_update_data.invalidation_underlying_price ??
+                    draft.resolvedTrade?.invalidationUnderlyingPrice ??
+                    ""
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        invalidation_underlying_price:
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 138.00"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+            </div>
+          )}
+
+          {op.trade_update_data.sub_action === "CLOSE" && (
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Precio salida opción ($)
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={op.trade_update_data.exit_price ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        exit_price:
+                          parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 6.40"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  O PnL realizado (USD)
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  value={op.trade_update_data.realized_pnl_usd ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        realized_pnl_usd: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 240 o -120"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+            </div>
+          )}
+
+          {op.trade_update_data.sub_action === "UPDATE_PLANNED" && (
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                  Nuevo stop técnico ($)
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={op.trade_update_data.invalidation_underlying_price ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        invalidation_underlying_price:
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder="Ej. 240.00"
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  Nota / tesis
+                </span>
+                <input
+                  type="text"
+                  value={op.trade_update_data.thesis_notes ?? ""}
+                  onChange={(e) =>
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: {
+                        ...op.trade_update_data!,
+                        thesis_notes: e.target.value || null,
+                      },
+                    })
+                  }
+                  placeholder="Opcional"
+                  className="input-field min-h-10 !py-2 text-xs"
+                />
+              </label>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Quick Disambiguation Chips when multiple trades/books/events/partners match */}
+      {draft.ambiguousCandidates.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border border-warning-line bg-surface-soft/55 p-2.5">
+          <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
+            Elige una opción
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {draft.ambiguousCandidates.map((cand) => (
+              <button
+                key={cand}
+                type="button"
+                onClick={() => {
+                  if (op.operation_type === "TRADE_HEALTH_CHECK" && op.trade_health_data) {
+                    onPatchDraft({
+                      ...op,
+                      trade_health_data: { ...op.trade_health_data, trade_ref: cand },
+                    });
+                  } else if (op.operation_type === "TRADE_UPDATE" && op.trade_update_data) {
+                    onPatchDraft({
+                      ...op,
+                      trade_update_data: { ...op.trade_update_data, trade_ref: cand },
+                    });
+                  } else if (op.operation_type === "TRADE_REMINDER" && op.trade_reminder_data) {
+                    const isAlert = op.trade_reminder_data.sub_action !== "CREATE";
+                    onPatchDraft({
+                      ...op,
+                      trade_reminder_data: isAlert
+                        ? { ...op.trade_reminder_data, alert_ref: cand }
+                        : { ...op.trade_reminder_data, trade_ref: cand },
+                    });
+                  } else if (op.operation_type === "ROUTINE_LOG" && op.routine_data) {
+                    onPatchDraft({
+                      ...op,
+                      routine_data: { ...op.routine_data, item_ref: cand },
+                    });
+                  } else if (op.operation_type === "BOOK_NOTE" && op.book_note_data) {
+                    onPatchDraft({
+                      ...op,
+                      book_note_data: { ...op.book_note_data, book_ref: cand },
+                    });
+                  } else if (op.operation_type === "CALENDAR_EVENT" && op.calendar_event_data) {
+                    onPatchDraft({
+                      ...op,
+                      calendar_event_data: {
+                        ...op.calendar_event_data,
+                        event_ref: cand.split(" (")[0] ?? cand,
+                      },
+                    });
+                  } else if (op.operation_type === "PARTNER_ACTION" && op.partner_action_data) {
+                    onPatchDraft({
+                      ...op,
+                      partner_action_data: { ...op.partner_action_data, partner_ref: cand },
+                    });
+                  }
+                }}
+                className="min-h-9 rounded-full border border-primary/45 bg-primary/14 px-3 py-1 text-xs font-medium text-ink hover:bg-primary hover:text-on-primary transition"
+              >
+                {cand}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -601,85 +1051,20 @@ export function DraftCard({
         )}
 
       {op.operation_type === "EXERCISE_LOG" && op.exercise_data && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[15, 30, 45, 60].map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() =>
-                onPatchDraft({
-                  ...op,
-                  exercise_data: { ...op.exercise_data!, minutes: mins },
-                })
-              }
-              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium tabular-nums transition ${
-                op.exercise_data?.minutes === mins
-                  ? "border-primary bg-primary text-on-primary"
-                  : "border-line bg-surface-soft text-muted hover:text-ink"
-              }`}
-            >
-              {mins}m
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() =>
-              onPatchDraft({
-                ...op,
-                exercise_data: {
-                  ...op.exercise_data!,
-                  circuit_done: !op.exercise_data!.circuit_done,
-                  walk_only: false,
-                },
-              })
-            }
-            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-              op.exercise_data.circuit_done
-                ? "border-primary bg-primary text-on-primary"
-                : "border-line bg-surface-soft text-muted hover:text-ink"
-            }`}
-          >
-            Circuito
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onPatchDraft({
-                ...op,
-                exercise_data: {
-                  ...op.exercise_data!,
-                  walk_only: !op.exercise_data!.walk_only,
-                  circuit_done: false,
-                },
-              })
-            }
-            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-              op.exercise_data.walk_only
-                ? "border-primary bg-primary text-on-primary"
-                : "border-line bg-surface-soft text-muted hover:text-ink"
-            }`}
-          >
-            Solo caminata
-          </button>
-        </div>
-      )}
-
-      {op.operation_type === "WORK_SESSION" &&
-        op.work_session_data &&
-        op.work_session_data.sub_action !== "SET_WEEKLY_GOAL" && (
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {[25, 45, 60, 90, 120].map((mins) => (
+            {[15, 30, 45, 60].map((mins) => (
               <button
                 key={mins}
                 type="button"
                 onClick={() =>
                   onPatchDraft({
                     ...op,
-                    work_session_data: { ...op.work_session_data!, minutes: mins },
+                    exercise_data: { ...op.exercise_data!, minutes: mins },
                   })
                 }
                 className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium tabular-nums transition ${
-                  op.work_session_data?.minutes === mins
+                  op.exercise_data?.minutes === mins
                     ? "border-primary bg-primary text-on-primary"
                     : "border-line bg-surface-soft text-muted hover:text-ink"
                 }`}
@@ -687,8 +1072,153 @@ export function DraftCard({
                 {mins}m
               </button>
             ))}
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="600"
+              aria-label="Minutos personalizados"
+              value={op.exercise_data.minutes ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Math.round(Number(raw)) : null;
+                onPatchDraft({
+                  ...op,
+                  exercise_data: {
+                    ...op.exercise_data!,
+                    minutes:
+                      parsed !== null && Number.isFinite(parsed) && parsed > 0 && parsed <= 600
+                        ? parsed
+                        : null,
+                  },
+                });
+              }}
+              placeholder="Otro (min)"
+              className="input-field min-h-10 w-24 !py-1.5 !px-2.5 text-xs font-mono tabular-nums"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                onPatchDraft({
+                  ...op,
+                  exercise_data: {
+                    ...op.exercise_data!,
+                    circuit_done: !op.exercise_data!.circuit_done,
+                    walk_only: false,
+                  },
+                })
+              }
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                op.exercise_data.circuit_done
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              Circuito
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onPatchDraft({
+                  ...op,
+                  exercise_data: {
+                    ...op.exercise_data!,
+                    walk_only: !op.exercise_data!.walk_only,
+                    circuit_done: false,
+                  },
+                })
+              }
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                op.exercise_data.walk_only
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              Solo caminata
+            </button>
           </div>
-        )}
+
+          <div className="space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
+              Esfuerzo (RPE 1–10)
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
+                const active = (op.exercise_data?.rpe ?? 6) === lvl;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() =>
+                      onPatchDraft({
+                        ...op,
+                        exercise_data: { ...op.exercise_data!, rpe: lvl },
+                      })
+                    }
+                    className={`min-h-9 min-w-9 rounded-lg border text-xs font-mono font-semibold tabular-nums transition ${
+                      active
+                        ? "border-primary bg-primary text-on-primary"
+                        : "border-line bg-surface-soft text-muted hover:text-ink"
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {op.operation_type === "WORK_SESSION" && op.work_session_data && (
+        <div className="space-y-2">
+          {op.work_session_data.sub_action !== "SET_WEEKLY_GOAL" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[25, 45, 60, 90, 120].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() =>
+                    onPatchDraft({
+                      ...op,
+                      work_session_data: { ...op.work_session_data!, minutes: mins },
+                    })
+                  }
+                  className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium tabular-nums transition ${
+                    op.work_session_data?.minutes === mins
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-line bg-surface-soft text-muted hover:text-ink"
+                  }`}
+                >
+                  {mins}m
+                </button>
+              ))}
+            </div>
+          )}
+          {(showWorkDeliverable || draft.missingFields.includes("deliverable")) && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Entregable *
+              </span>
+              <input
+                type="text"
+                value={op.work_session_data.deliverable ?? ""}
+                onChange={(e) =>
+                  onPatchDraft({
+                    ...op,
+                    work_session_data: {
+                      ...op.work_session_data!,
+                      deliverable: e.target.value || null,
+                    },
+                  })
+                }
+                placeholder="¿Qué avanzaste o entregas?"
+                className="input-field min-h-10 !py-2 text-xs"
+              />
+            </label>
+          )}
+        </div>
+      )}
 
       {op.operation_type === "PANIC_LOG" && op.panic_log_data && (
         <div className="space-y-1.5">

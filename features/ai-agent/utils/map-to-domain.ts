@@ -294,7 +294,10 @@ export function buildBosqueActionDraft(
   catalogs: AgentContextCatalogs,
   today = catalogs.today
 ): MappedBosqueDraft {
-  const missingFields = new Set<string>(op.missing_fields ?? []);
+  // Always compute missingFields deterministically from actual payload & catalogs.
+  // Never seed from raw LLM `op.missing_fields`, which may include optional fields (e.g. "rpe",
+  // "expiration_date") or stale keys that permanently lock the Confirm button after inline edits.
+  const missingFields = new Set<string>();
   const warnings = [...(op.warnings ?? [])];
   const detailRows: Array<{ label: string; value: string }> = [];
   let resolvedTrade: HydratedTradeItem | null = null;
@@ -308,7 +311,7 @@ export function buildBosqueActionDraft(
   let subtitle = op.date || today;
   let badgeLabel: string = op.operation_type;
   let manualHref = "/trading";
-  let fallbackQuestion: string | null = op.follow_up_question ?? null;
+  let fallbackQuestion: string | null = null;
 
   switch (op.operation_type) {
     case "TRADE_CREATE": {
@@ -322,23 +325,31 @@ export function buildBosqueActionDraft(
       const fill = d?.entry_fill_price ?? null;
       const stop = d?.invalidation_underlying_price ?? null;
 
-      if (!symbol) missingFields.add("symbol");
-      else missingFields.delete("symbol");
-      if (!optType) missingFields.add("option_type");
-      else missingFields.delete("option_type");
-      if (!strike || strike <= 0) missingFields.add("strike");
-      else missingFields.delete("strike");
-      if (!contracts || contracts < 1) missingFields.add("contracts");
-      else missingFields.delete("contracts");
-      if (!fill || fill <= 0) missingFields.add("entry_fill_price");
-      else missingFields.delete("entry_fill_price");
+      if (!symbol) {
+        missingFields.add("symbol");
+        fallbackQuestion = fallbackQuestion || "¿Qué símbolo (ticker, ej. AAPL, NVDA) es el trade?";
+      }
+      if (!optType) {
+        missingFields.add("option_type");
+        fallbackQuestion = fallbackQuestion || "¿Es opción CALL o PUT?";
+      }
+      if (!strike || strike <= 0) {
+        missingFields.add("strike");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el precio strike del contrato?";
+      }
+      if (!contracts || contracts < 1) {
+        missingFields.add("contracts");
+        fallbackQuestion = fallbackQuestion || "¿Cuántos contratos compraste?";
+      }
+      if (!fill || fill <= 0) {
+        missingFields.add("entry_fill_price");
+        fallbackQuestion = fallbackQuestion || "¿A qué precio de entrada (prima por acción) entraste?";
+      }
       if (!stop || stop <= 0) {
         missingFields.add("invalidation_underlying_price");
         fallbackQuestion =
           fallbackQuestion ||
           `¿Cuál es tu stop técnico (precio de invalidación) en ${symbol || "la acción"} para activar el trade y sus 3 alertas automáticas?`;
-      } else {
-        missingFields.delete("invalidation_underlying_price");
       }
 
       // Compute DTE and inferred horizon cleanly
@@ -1380,7 +1391,7 @@ export function buildBosqueActionDraft(
     isReadyToConfirm,
     missingFields: missingList,
     warnings,
-    followUpQuestion: isReadyToConfirm ? null : fallbackQuestion,
+    followUpQuestion: isReadyToConfirm ? null : fallbackQuestion || op.follow_up_question || null,
     manualHref,
   };
 }
