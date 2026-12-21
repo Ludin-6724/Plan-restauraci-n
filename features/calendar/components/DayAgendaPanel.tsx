@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import {
@@ -48,9 +48,30 @@ export function DayAgendaContent({
   onCloseDrawer,
 }: DayAgendaContentProps) {
   const today = todayISO();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const lastScrolledIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedEventId || lastScrolledIdRef.current === highlightedEventId) return;
+    if (!events.some((ev) => ev.id === highlightedEventId)) return;
+
+    const root = containerRef.current;
+    if (!root) return;
+    const escapedId =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(highlightedEventId)
+        : highlightedEventId.replace(/["\\]/g, "\\$&");
+    const target = root.querySelector<HTMLElement>(
+      `[data-calendar-event-id="${escapedId}"]`
+    );
+    if (!target) return;
+
+    lastScrolledIdRef.current = highlightedEventId;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [events, highlightedEventId]);
 
   return (
-    <div className="space-y-3">
+    <div ref={containerRef} className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -127,6 +148,7 @@ export function DayAgendaContent({
             return (
               <article
                 key={ev.id}
+                data-calendar-event-id={ev.id}
                 style={{ borderLeftColor: meta.dotColor, borderLeftWidth: "3px" }}
                 className={`rounded-xl border p-3 transition space-y-2 ${
                   isHighlighted

@@ -148,6 +148,8 @@ export const POST = handleSchedule(async (metadata) => {
           body: alert.body,
           url: alert.action_url || "/trading",
           tag: `options-alert-${alert.id}`,
+          urgency: "high",
+          actionLabel: "Abrir trading",
         });
         pushMeta = { ...pushMeta, ...pushRes };
       }

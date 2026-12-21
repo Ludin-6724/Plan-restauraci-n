@@ -197,6 +197,8 @@ export const POST = handleSchedule(async (metadata) => {
           body: "Toma 25 min completos o 5–10 min en Modo mínimo. ¡Un día a la vez!",
           url: targetUrl,
           tag: `morning-${clock.localDate}`,
+          urgency: "high",
+          actionLabel: "Abrir rutina",
         });
       }
     }
@@ -221,6 +223,8 @@ export const POST = handleSchedule(async (metadata) => {
           body: "Deja tu espacio limpio, agua lista y teléfono en modo avión para despertar en calma mañana.",
           url: "/rutina?tab=entorno",
           tag: `sanctuary-${clock.localDate}`,
+          urgency: "high",
+          actionLabel: "Abrir rutina",
         });
       }
     }
@@ -251,6 +255,8 @@ export const POST = handleSchedule(async (metadata) => {
             body: "Entra a enviarle un ánimo rápido 💪 para ayudarle a arrancar.",
             url: `/acompanar/${p.token}`,
             tag: `rescue-${userId}-${clock.localDate}`,
+            urgency: "high",
+            actionLabel: "Enviar ánimo",
           });
         }
       }

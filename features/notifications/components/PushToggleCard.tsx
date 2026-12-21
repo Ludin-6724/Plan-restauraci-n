@@ -9,9 +9,14 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   Smartphone,
 } from "lucide-react";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
+import {
+  buildBosqueCanonicalUrl,
+  isColibriHost,
+} from "@/lib/pwa/host-manifest";
 import {
   isIosBrowserNotStandalone,
   isPushSupportedInBrowser,
@@ -50,6 +55,10 @@ export function PushToggleCard({
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null
   );
   const [subscribed, setSubscribed] = useState(false);
+  const [onColibriOrigin] = useState(() =>
+    typeof window !== "undefined" ? isColibriHost(window.location.host) : false
+  );
+  const [hasColibriSubscriptions, setHasColibriSubscriptions] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -82,10 +91,12 @@ export function PushToggleCard({
           const json = (await subRes.json()) as {
             configured?: boolean;
             publicKey?: string | null;
+            hasColibriSubscriptions?: boolean;
           };
           if (!cancelled) {
             setServerConfigured(Boolean(json.configured));
             if (json.publicKey) setPublicKey(json.publicKey);
+            setHasColibriSubscriptions(Boolean(json.hasColibriSubscriptions));
           }
         }
 
@@ -113,6 +124,27 @@ export function PushToggleCard({
         if (!cancelled) {
           setSubscribed(Boolean(existing));
         }
+        // Silently re-sync active Bosque subscription so app_host is recorded and stale server deletions self-heal
+        if (
+          existing &&
+          !onColibriOrigin &&
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted"
+        ) {
+          const subJson = existing.toJSON();
+          if (subJson.keys?.p256dh && subJson.keys?.auth) {
+            void fetch("/api/push/subscribe", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                endpoint: existing.endpoint,
+                keys: subJson.keys,
+              }),
+            }).catch(() => {
+              /* non-blocking self-heal sync */
+            });
+          }
+        }
       } catch {
         /* ignore */
       }
@@ -120,7 +152,7 @@ export function PushToggleCard({
     return () => {
       cancelled = true;
     };
-  }, [supported]);
+  }, [onColibriOrigin, supported]);
 
   const savePreferences = async (nextPrefs: ReminderPreferences, silent = false) => {
     setPrefsBusy(true);
@@ -228,6 +260,28 @@ export function PushToggleCard({
     }
   };
 
+  const clearColibriSubscriptions = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/push/subscribe", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "colibri" }),
+      });
+      if (!res.ok) {
+        setMsg("No se pudieron limpiar las notificaciones de Colibrí.");
+        return;
+      }
+      setHasColibriSubscriptions(false);
+      setMsg("✓ Notificaciones antiguas de Colibrí limpiadas. Todas llegarán por Bosque.");
+    } catch {
+      setMsg("Error de red al limpiar suscripciones de Colibrí.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sendTest = async () => {
     setBusy(true);
     setMsg(null);
@@ -237,11 +291,18 @@ export function PushToggleCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "test" }),
       });
-      const json = (await res.json()) as { sent?: number; reason?: string; error?: string };
+      const json = (await res.json()) as {
+        sent?: number;
+        failed?: number;
+        reason?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setMsg(json.error || "Error enviando notificación de prueba.");
       } else if ((json.sent ?? 0) > 0) {
-        setMsg("✓ Notificación de prueba enviada.");
+        setMsg(
+          `✓ Notificación de prueba enviada (${json.sent} ${json.sent === 1 ? "dispositivo" : "dispositivos"}).`
+        );
       } else if (json.reason === "vapid_not_configured") {
         setMsg("Aún faltan las llaves VAPID en las variables de entorno de Vercel.");
       } else {
@@ -273,6 +334,49 @@ export function PushToggleCard({
 
   if (!supported) {
     return null;
+  }
+
+  if (onColibriOrigin) {
+    return (
+      <GlassCard className={`space-y-2.5 ${compact ? "!p-3.5" : ""}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5">
+            <Bell size={17} className="text-primary-bright shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-ink">
+                Notificaciones en Bosque de Restauración
+              </p>
+              <p className="text-xs text-muted mt-0.5">
+                Activa tus recordatorios directamente en la app de Bosque para recibirlos con acceso directo a tu calendario.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            <a
+              href={buildBosqueCanonicalUrl("/ajustes#notificaciones")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <span>Abrir Bosque</span>
+              <ExternalLink size={12} aria-hidden="true" />
+            </a>
+            {subscribed && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void disablePush()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-line text-xs text-muted hover:text-danger-text transition"
+              >
+                <BellOff size={12} />
+                Desactivar en Colibrí
+              </button>
+            )}
+          </div>
+        </div>
+        {msg && <p className="text-xs text-primary-bright">{msg}</p>}
+      </GlassCard>
+    );
   }
 
   return (
@@ -448,6 +552,21 @@ export function PushToggleCard({
         </div>
       )}
 
+      {!onColibriOrigin && subscribed && hasColibriSubscriptions && (
+        <div className="flex items-center justify-between gap-2 flex-wrap rounded-xl border border-line bg-surface-soft/50 px-3 py-2">
+          <p className="text-[11px] text-muted">
+            Detectamos una suscripción previa en la app de Colibrí. Puedes limpiarla para recibir todo solo en Bosque.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void clearColibriSubscriptions()}
+            className="text-[11px] font-medium text-primary-bright hover:underline shrink-0"
+          >
+            Limpiar alertas en Colibrí
+          </button>
+        </div>
+      )}
       {serverConfigured === false && (
         <p className="text-[11px] text-warning">
           Pendiente: configura `NEXT_PUBLIC_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` en Vercel y haz Redeploy para activarlas en producción.

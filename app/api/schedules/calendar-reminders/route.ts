@@ -169,6 +169,8 @@ export const POST = handleSchedule(async (metadata) => {
         body: bodyParts.join(" · "),
         url: `/calendario?date=${localDate}&event=${ev.id}`,
         tag: `cal-${ev.id}`,
+        urgency: "high",
+        actionLabel: "Abrir calendario",
       });
 
       if (pushRes.reason === "no_subscriptions" || pushRes.reason === "vapid_not_configured") {
@@ -201,6 +203,16 @@ export const POST = handleSchedule(async (metadata) => {
         .eq("id", ev.id);
     }
   }
+
+  console.info(
+    "[calendar-reminders] sweep:",
+    JSON.stringify({
+      executionId: metadata.executionId,
+      candidates: rows.length,
+      sentCount,
+      skippedCount,
+    })
+  );
 
   metric("calendar.reminders.swept", rows.length, { outcome: "success" });
   if (sentCount > 0) {

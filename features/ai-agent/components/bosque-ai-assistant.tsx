@@ -11,6 +11,10 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import {
+  buildBosqueCanonicalUrl,
+  isColibriHost,
+} from "@/lib/pwa/host-manifest";
+import {
   ArrowDown,
   CheckCircle2,
   ExternalLink,
@@ -548,6 +552,19 @@ export function BosqueAiAssistant({
   const handleOpenManual = useCallback(
     (href: string) => {
       onCloseModal();
+      if (
+        typeof window !== "undefined" &&
+        isColibriHost(window.location.host) &&
+        href.startsWith("/") &&
+        !href.startsWith("/colibri")
+      ) {
+        const canonical = buildBosqueCanonicalUrl(href);
+        const opened = window.open(canonical, "_blank", "noopener,noreferrer");
+        if (!opened) {
+          window.location.assign(canonical);
+        }
+        return;
+      }
       router.push(href);
     },
     [onCloseModal, router]

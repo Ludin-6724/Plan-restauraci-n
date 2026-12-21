@@ -56,7 +56,19 @@ export function MonthAgendaView({
   onAskColibriVoice,
 }: MonthAgendaViewProps) {
   const today = todayISO();
-  const [desktopDrawerOpen, setDesktopDrawerOpen] = useState(false);
+  const [drawerState, setDrawerState] = useState<{
+    forEventId: string | null;
+    open: boolean;
+  }>(() => ({
+    forEventId: highlightedEventId,
+    open: Boolean(highlightedEventId),
+  }));
+  const desktopDrawerOpen =
+    drawerState.forEventId === highlightedEventId
+      ? drawerState.open
+      : Boolean(highlightedEventId);
+  const setDesktopDrawerOpen = (next: boolean) =>
+    setDrawerState({ forEventId: highlightedEventId, open: next });
 
   const gridDays = useMemo(() => buildMonthGridDays(monthAnchor), [monthAnchor]);
   const selectedEvents = eventsByDay.get(selectedDate) ?? [];

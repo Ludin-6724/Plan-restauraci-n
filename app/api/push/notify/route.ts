@@ -40,8 +40,10 @@ export async function POST(request: Request) {
       const result = await sendPushToUser(user.id, {
         title: "Bosque de Restauración",
         body: "¡Las notificaciones push están activas en este dispositivo!",
-        url: "/rutina",
+        url: "/calendario",
         tag: "bosque-test",
+        urgency: "high",
+        actionLabel: "Abrir calendario",
       });
       return NextResponse.json({ ok: true, ...result });
     }
@@ -68,6 +70,8 @@ export async function POST(request: Request) {
             body: "Entra a revisar su rutina matutina y darle tu OK ✓.",
             url: `/acompanar/${p.token}`,
             tag: `pillars-done-${p.id}`,
+            urgency: "high",
+            actionLabel: "Revisar rutina",
           });
           totalSent += res.sent;
         })
@@ -150,6 +154,8 @@ export async function POST(request: Request) {
       body,
       url: targetUrl,
       tag: `bosque-${kind}-${partnership.id}`,
+      urgency: "high",
+      actionLabel: "Abrir rutina",
     });
 
     return NextResponse.json({ ok: true, ...res });

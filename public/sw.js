@@ -74,12 +74,16 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+const DEFAULT_BOSQUE_ORIGIN = "https://plan-restauraci-n.vercel.app";
+
 self.addEventListener("push", (event) => {
   let payload = {
     title: "Bosque de Restauración",
     body: "Tienes una actualización en tu rutina compartida.",
     url: "/rutina",
+    canonicalUrl: "",
     tag: "bosque-routine",
+    actionLabel: "Abrir",
   };
 
   if (event.data) {
@@ -91,41 +95,87 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  const isColibriOrigin = self.location.hostname.toLowerCase().startsWith("colibri");
+  const icon = isColibriOrigin ? "/icons/colibri-192.png?v=3" : "/icons/bosque-192.png?v=3";
+  const targetPath = typeof payload.url === "string" && payload.url ? payload.url : "/rutina";
+  const canonicalUrl =
+    typeof payload.canonicalUrl === "string" && /^https?:\/\//i.test(payload.canonicalUrl)
+      ? payload.canonicalUrl
+      : new URL(targetPath, DEFAULT_BOSQUE_ORIGIN).href;
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icons/bosque-192.png",
-      badge: "/icons/bosque-192.png",
+      icon,
+      badge: icon,
       tag: payload.tag || "bosque-routine",
       renotify: true,
-      data: { url: payload.url || "/rutina" },
+      vibrate: [180, 90, 180],
+      actions: [
+        {
+          action: "open",
+          title: payload.actionLabel || "Abrir",
+        },
+      ],
+      data: {
+        url: targetPath,
+        canonicalUrl,
+      },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetPath =
-    (event.notification && event.notification.data && event.notification.data.url) || "/rutina";
+  const data = (event.notification && event.notification.data) || {};
+  const targetPath = typeof data.url === "string" && data.url ? data.url : "/rutina";
+  const canonicalUrl =
+    typeof data.canonicalUrl === "string" && /^https?:\/\//i.test(data.canonicalUrl)
+      ? data.canonicalUrl
+      : new URL(targetPath, DEFAULT_BOSQUE_ORIGIN).href;
+
+  const isColibriOrigin = self.location.hostname.toLowerCase().startsWith("colibri");
+  const isColibriRoute = targetPath === "/" || targetPath.startsWith("/colibri");
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        const targetUrl = new URL(targetPath, self.location.origin).href;
-        for (const client of clientList) {
-          if ("focus" in client && client.url.startsWith(self.location.origin)) {
-            client.focus();
-            if ("navigate" in client) {
-              return client.navigate(targetUrl);
+    (async () => {
+      // If a Bosque route notification arrived on Colibrí's origin, launch Bosque directly
+      if (isColibriOrigin && !isColibriRoute && self.clients.openWindow) {
+        try {
+          const opened = await self.clients.openWindow(canonicalUrl);
+          if (opened) return opened;
+        } catch {
+          // Fall back to same-origin window handling below
+        }
+      }
+
+      const targetUrl = new URL(targetPath, self.location.origin).href;
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+
+      for (const client of clientList) {
+        if (!client.url || !client.url.startsWith(self.location.origin)) continue;
+        try {
+          if ("navigate" in client && typeof client.navigate === "function") {
+            const navigated = await client.navigate(targetUrl);
+            if (navigated && "focus" in navigated) {
+              return await navigated.focus();
             }
-            return client;
           }
+          if ("focus" in client) {
+            return await client.focus();
+          }
+        } catch {
+          // Frozen Android WebAPK clients can reject navigate(); fall through to openWindow
         }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
-        }
-        return undefined;
-      })
+      }
+
+      if (self.clients.openWindow) {
+        return await self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })()
   );
 });

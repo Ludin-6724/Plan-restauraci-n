@@ -113,6 +113,46 @@ describe("spanish-datetime-parser", () => {
     expect(nextJan.localTime).toBe("10:00");
   });
 
+  it("handles spoken Spanish relative idioms ('en media hora', 'en una hora', 'en hora y media', 'en un cuarto de hora')", () => {
+    // NOW_ISO = 2026-12-20T04:20:00Z -> local 2026-12-19 22:20 (UTC-6)
+    const halfHour = extractSpanishDateTimeFallback({
+      rawText: "recuérdame en media hora llamar a Henry",
+      todayIso: TODAY,
+      nowIso: NOW_ISO,
+      clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
+    });
+    expect(halfHour.localDate).toBe("2026-12-19");
+    expect(halfHour.localTime).toBe("22:50");
+    expect(halfHour.isReminderIntent).toBe(true);
+
+    const quarterHour = extractSpanishDateTimeFallback({
+      rawText: "avísame dentro de un cuarto de hora sacar la ropa",
+      todayIso: TODAY,
+      nowIso: NOW_ISO,
+      clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
+    });
+    expect(quarterHour.localDate).toBe("2026-12-19");
+    expect(quarterHour.localTime).toBe("22:35");
+
+    const oneHour = extractSpanishDateTimeFallback({
+      rawText: "recuérdame en una hora tomar agua",
+      todayIso: TODAY,
+      nowIso: NOW_ISO,
+      clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
+    });
+    expect(oneHour.localDate).toBe("2026-12-19");
+    expect(oneHour.localTime).toBe("23:20");
+
+    const hourAndHalf = extractSpanishDateTimeFallback({
+      rawText: "recuérdame en una hora y media cerrar sesión",
+      todayIso: TODAY,
+      nowIso: NOW_ISO,
+      clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
+    });
+    expect(hourAndHalf.localDate).toBe("2026-12-19");
+    expect(hourAndHalf.localTime).toBe("23:50");
+  });
+
   it("parses direct short time replies for <5ms local fast-path", () => {
     expect(parseDirectTimeReply("a las 3pm")?.localTime).toBe("15:00");
     expect(parseDirectTimeReply("14:30")?.localTime).toBe("14:30");

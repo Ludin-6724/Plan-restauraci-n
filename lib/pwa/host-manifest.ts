@@ -65,6 +65,8 @@ const SHARED_IMAGE_SHARE_TARGET: WebAppManifest["share_target"] = {
   },
 };
 
+export const DEFAULT_BOSQUE_ORIGIN = "https://plan-restauraci-n.vercel.app";
+
 export function normalizeHostHeader(hostHeader: string | null | undefined): string {
   if (!hostHeader) return "";
   // In case x-forwarded-host contains a comma-separated proxy chain, take the first entry
@@ -74,6 +76,28 @@ export function normalizeHostHeader(hostHeader: string | null | undefined): stri
 export function isColibriHost(hostHeader: string | null | undefined): boolean {
   const host = normalizeHostHeader(hostHeader);
   return host.startsWith("colibri");
+}
+
+export function resolveBosqueOrigin(): string {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall back to canonical production Bosque origin
+    }
+  }
+  return DEFAULT_BOSQUE_ORIGIN;
+}
+
+export function buildBosqueCanonicalUrl(pathOrUrl: string): string {
+  const trimmed = (pathOrUrl || "/").trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return new URL(normalizedPath, resolveBosqueOrigin()).toString();
 }
 
 /**

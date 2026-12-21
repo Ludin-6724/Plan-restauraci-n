@@ -241,14 +241,32 @@ export function extractSpanishDateTimeFallback(params: {
   const isReminderIntent = REMINDER_INTENT_RE.test(norm);
   const hasTradingSignal = TRADING_SIGNAL_RE.test(norm);
 
-  // 1) Relative offset: "en 30 minutos", "en 2 horas", "dentro de 1 hora"
-  const relOffset = /\b(?:en|dentro\s+de)\s+(\d{1,3})\s*(min|mins|minuto|minutos|h|hr|hrs|hora|horas)\b/.exec(
-    norm
-  );
-  if (relOffset) {
-    const qty = Number(relOffset[1]);
-    const isHours = relOffset[2]!.startsWith("h");
-    const addMs = qty * (isHours ? 60 : 1) * 60_000;
+  // 1) Relative offset: spoken idioms ("en media hora", "en hora y media", "en una hora") & numeric ("en 30 minutos", "en 2 horas")
+  let relAddMinutes: number | null = null;
+  if (/\b(?:en|dentro\s+de)\s+(?:una\s+)?hora\s+y\s+media\b/.test(norm)) {
+    relAddMinutes = 90;
+  } else if (/\b(?:en|dentro\s+de)\s+media\s+hora\b/.test(norm)) {
+    relAddMinutes = 30;
+  } else if (/\b(?:en|dentro\s+de)\s+tres\s+cuartos\s+de\s+hora\b/.test(norm)) {
+    relAddMinutes = 45;
+  } else if (/\b(?:en|dentro\s+de)\s+un\s+cuarto\s+de\s+hora\b/.test(norm)) {
+    relAddMinutes = 15;
+  } else if (/\b(?:en|dentro\s+de)\s+una\s+hora\b/.test(norm)) {
+    relAddMinutes = 60;
+  } else {
+    const relOffset =
+      /\b(?:en|dentro\s+de)\s+(\d{1,3})\s*(min|mins|minuto|minutos|h|hr|hrs|hora|horas)\b/.exec(
+        norm
+      );
+    if (relOffset) {
+      const qty = Number(relOffset[1]);
+      const isHours = relOffset[2]!.startsWith("h");
+      relAddMinutes = qty * (isHours ? 60 : 1);
+    }
+  }
+
+  if (relAddMinutes !== null && relAddMinutes > 0) {
+    const addMs = relAddMinutes * 60_000;
     const baseMs = Date.parse(nowIso) || Date.now();
     const targetLocal = new Date(baseMs + addMs - clientTimezoneOffsetMin * 60_000);
     return {

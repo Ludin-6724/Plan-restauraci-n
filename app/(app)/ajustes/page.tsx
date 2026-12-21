@@ -11,6 +11,7 @@ import { getPack } from "@/lib/packs";
 import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
+import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 const CLOUD_STATUS_LABELS: Record<
   "idle" | "syncing" | "saved" | "error" | "offline",
@@ -97,6 +98,10 @@ export default function AjustesPage() {
 
       <div id="colibri">
         <InstallColibriAction variant="settings-card" />
+      </div>
+
+      <div id="notificaciones">
+        <PushToggleCard />
       </div>
 
       <GlassCard className="space-y-3">
