@@ -21,6 +21,8 @@ export type SupportedImageMediaType = "image/png" | "image/jpeg" | "image/webp";
 
 export const DEFAULT_PRIMARY_VISION_MODEL = "gemini-helium";
 export const DEFAULT_FALLBACK_VISION_MODEL = "gemini-4-neon";
+/** Free-tier-eligible Gemini multimodal models used only if primary + fallback both throw (503 / quota limit: 0). */
+export const VISION_SAFETY_NET_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite"] as const;
 
 export interface VisionModelCallParams {
   model: string;
@@ -89,6 +91,46 @@ export function resolveVisionConfig(): {
   return { transport: "vercel-gateway", primary, fallback };
 }
 
+/**
+ * Deduplicated ordered vision model chain: [primary, fallback, ...safetyNet].
+ * Matches transport prefixing (`google/...` for Vercel Gateway, bare id for Google direct).
+ */
+export function resolveVisionModelChain(): {
+  transport: "google-direct" | "vercel-gateway";
+  primary: string;
+  fallback: string;
+  safetyNet: string[];
+} {
+  const { transport, primary, fallback } = resolveVisionConfig();
+  const format = (id: string) =>
+    transport === "google-direct" ? stripGooglePrefix(id) : ensureGooglePrefix(id);
+  const seen = new Set<string>([primary, fallback]);
+  const safetyNet: string[] = [];
+  for (const m of VISION_SAFETY_NET_MODELS) {
+    const formatted = format(m);
+    if (!seen.has(formatted)) {
+      seen.add(formatted);
+      safetyNet.push(formatted);
+    }
+  }
+  return { transport, primary, fallback, safetyNet };
+}
+
+export function formatFriendlyVisionError(rawMessages: string[]): string {
+  const joined = rawMessages.join(" ").toLowerCase();
+  if (
+    joined.includes("high demand") ||
+    joined.includes("503") ||
+    joined.includes("quota") ||
+    joined.includes("rate-limit") ||
+    joined.includes("429") ||
+    joined.includes("resource_exhausted")
+  ) {
+    return "Los servidores de visión de Google están saturados o alcanzaron el límite temporal del plan gratuito. Espera 15–30 segundos y vuelve a intentar (o configura un modelo Flash con cuota disponible).";
+  }
+  return rawMessages[0] || "Error temporal al leer la imagen.";
+}
+
 export function buildAiSdkUsageMeta(params: {
   rawUsage: Parameters<typeof normalizeAiSdkTokenUsage>[0];
   model: string;
@@ -138,8 +180,9 @@ async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<
     const modelId = stripGooglePrefix(params.model);
     const result = await generateText({
       model: google(modelId),
+      maxRetries: 1,
       temperature: 0,
-      reasoning: params.reasoningEffort,
+      ...(modelId.includes("2.5") ? {} : { reasoning: params.reasoningEffort }),
       system: params.systemPrompt,
       output: Output.object({ schema: OptionsChainWireSchema }),
       messages: [
@@ -178,8 +221,9 @@ async function defaultVisionModelRunner(params: VisionModelCallParams): Promise<
 
   const result = await generateText({
     model: params.model,
+    maxRetries: 1,
     temperature: 0,
-    reasoning: params.reasoningEffort,
+    ...(params.model.includes("2.5") ? {} : { reasoning: params.reasoningEffort }),
     system: params.systemPrompt,
     output: Output.object({ schema: OptionsChainWireSchema }),
     messages: [
@@ -234,7 +278,7 @@ export async function extractOptionsChainFromImage(params: {
   userId: string;
   runner?: VisionModelRunner;
 }): Promise<VisionExtractionResult> {
-  const { transport, primary, fallback } = resolveVisionConfig();
+  const { transport, primary, fallback, safetyNet } = resolveVisionModelChain();
   const runner = params.runner ?? defaultVisionModelRunner;
 
   let primaryError: string | null = null;
@@ -295,15 +339,22 @@ export async function extractOptionsChainFromImage(params: {
     primaryError = err instanceof Error ? err.message : "Primary vision model failed.";
   }
 
-  // Pass 2: Quality/Schema Fallback to gemini-4-neon
+  // Pass 2+: Fallback model, plus Free-Tier safety-net models if fallback throws (e.g. quota limit: 0 or 503)
   const fallbackReason = primaryError
     ? `primary_error: ${primaryError}`
     : `coherence_or_clarity: ${primaryCandidate?.issues.join("; ") ?? "unknown"}`;
 
-  if (fallback !== primary) {
+  const backupModels = [
+    ...(fallback !== primary ? [fallback] : []),
+    ...safetyNet,
+  ];
+  const errors: string[] = primaryError ? [primaryError] : [];
+  let combinedUsage = primaryUsage;
+
+  for (const backupModel of backupModels) {
     try {
       const fbRes = await runner({
-        model: fallback,
+        model: backupModel,
         transport,
         imageBuffer: params.imageBuffer,
         mediaType: params.mediaType,
@@ -313,8 +364,8 @@ export async function extractOptionsChainFromImage(params: {
         userPrompt: `Re-extract this Interactive Brokers option chain carefully. Previous pass flagged: ${fallbackReason}`,
       });
 
-      const combinedUsage = mergeUsageMetas(
-        primaryUsage,
+      combinedUsage = mergeUsageMetas(
+        combinedUsage,
         fbRes.usage ? { ...fbRes.usage, usedFallback: true } : undefined
       );
       const fbAudit = normalizeAndAuditWireChain(fbRes.output);
@@ -322,7 +373,7 @@ export async function extractOptionsChainFromImage(params: {
         return {
           chain: fbAudit.chain,
           rawWire: fbRes.output,
-          modelUsed: fbRes.resolvedModelId || fallback,
+          modelUsed: fbRes.resolvedModelId || backupModel,
           usedFallbackModel: true,
           fallbackReason,
           usage: combinedUsage,
@@ -342,19 +393,18 @@ export async function extractOptionsChainFromImage(params: {
             ],
           },
           rawWire: fbRes.output,
-          modelUsed: fbRes.resolvedModelId || fallback,
+          modelUsed: fbRes.resolvedModelId || backupModel,
           usedFallbackModel: true,
           fallbackReason,
           usage: combinedUsage,
         };
       }
+      // Backup returned a structured response (did not throw) -> no need to keep trying safety-net models
+      break;
     } catch (fbErr) {
-      if (!primaryCandidate?.chain) {
-        const fbMsg = fbErr instanceof Error ? fbErr.message : "Fallback vision model failed.";
-        throw new Error(
-          `No se pudo extraer la cadena de opciones (primario: ${primaryError ?? "inválido"}; fallback: ${fbMsg}).`
-        );
-      }
+      const fbMsg = fbErr instanceof Error ? fbErr.message : "Fallback vision model failed.";
+      errors.push(`${backupModel}: ${fbMsg}`);
+      // Continue to next safety-net model on API/quota/503 failure
     }
   }
 
@@ -371,11 +421,11 @@ export async function extractOptionsChainFromImage(params: {
       modelUsed: primaryCandidate.resolvedModel,
       usedFallbackModel: false,
       fallbackReason,
-      usage: primaryUsage,
+      usage: combinedUsage,
     };
   }
 
   throw new Error(
-    `No se pudo leer la tabla de opciones en la imagen (${primaryError ?? "estructura inválida"}). Asegúrate de capturar la tabla completa con columnas CALLS · EJERCICIO · PUTS.`
+    `No se pudo leer la tabla de opciones: ${formatFriendlyVisionError(errors)}`
   );
 }

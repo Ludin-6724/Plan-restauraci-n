@@ -129,6 +129,22 @@ export const ChartWireSchema = z.object({
 
 export type ChartWire = z.infer<typeof ChartWireSchema>;
 
+export const ChartBatchWireSchema = z.object({
+  charts: z
+    .array(
+      ChartWireSchema.extend({
+        slot: z
+          .enum(["SIGNAL", "CONTEXT", "MARKET"])
+          .describe("Exact slot tag provided immediately before this chart image."),
+      })
+    )
+    .min(1)
+    .max(3)
+    .describe("One transcribed object per provided chart image, matching every provided slot."),
+});
+
+export type ChartBatchWire = z.infer<typeof ChartBatchWireSchema>;
+
 export interface ChartAuditResult {
   ok: boolean;
   shouldFallback: boolean;

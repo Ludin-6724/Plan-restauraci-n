@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeAndAuditChartWire, type ChartWire } from "../../schemas/chart-vision-schema";
-import { extractChartFactsFromImage, type ChartModelRunner } from "../chart-vision-extractor";
+import {
+  extractChartFactsFromImage,
+  extractChartsBatchFromImages,
+  type ChartBatchModelRunner,
+  type ChartModelRunner,
+} from "../chart-vision-extractor";
 
 const VALID_CHART_WIRE: ChartWire = {
   symbol: "SPY",
@@ -141,5 +146,38 @@ describe("chart-vision-extractor fallback orchestration", () => {
     expect(res.usedFallbackModel).toBe(true);
     expect(res.modelUsed).toBe("gemini-4-neon");
     expect(res.facts.slot).toBe("CONTEXT");
+  });
+
+  it("reads 3 charts in 1 batch call and recovers via Free-Tier safety net when primary hits 503 and neon hits limit: 0", async () => {
+    const batchRunner = vi
+      .fn<ChartBatchModelRunner>()
+      .mockRejectedValueOnce(new Error("503 This model is currently experiencing high demand"))
+      .mockRejectedValueOnce(new Error("Quota exceeded for metric free_tier_requests, limit: 0, model: gemini-4-neon"))
+      .mockResolvedValueOnce({
+        output: {
+          charts: [
+            { ...VALID_CHART_WIRE, slot: "SIGNAL" },
+            { ...VALID_CHART_WIRE, slot: "CONTEXT", timeframe: "D1" },
+            { ...VALID_CHART_WIRE, slot: "MARKET", symbol: "SPY", timeframe: "D1" },
+          ],
+        },
+        resolvedModelId: "gemini-2.5-flash",
+      });
+
+    const res = await extractChartsBatchFromImages({
+      items: [
+        { slot: "SIGNAL", imageBuffer: Buffer.from("a"), mediaType: "image/png" },
+        { slot: "CONTEXT", imageBuffer: Buffer.from("b"), mediaType: "image/png" },
+        { slot: "MARKET", imageBuffer: Buffer.from("c"), mediaType: "image/png" },
+      ],
+      userId: "user-1",
+      runner: batchRunner,
+    });
+
+    expect(batchRunner).toHaveBeenCalledTimes(3);
+    expect(res.usedFallbackModel).toBe(true);
+    expect(res.modelUsed).toBe("gemini-2.5-flash");
+    expect(res.bySlot).toHaveLength(3);
+    expect(res.bySlot.map((s) => s.slot)).toEqual(["SIGNAL", "CONTEXT", "MARKET"]);
   });
 });

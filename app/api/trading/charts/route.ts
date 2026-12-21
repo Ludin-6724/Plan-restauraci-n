@@ -4,7 +4,7 @@ import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import type { ChartSlot } from "@/features/options-trading/types";
-import { extractChartFactsFromImage } from "@/features/options-trading/services/chart-vision-extractor";
+import { extractChartsBatchFromImages } from "@/features/options-trading/services/chart-vision-extractor";
 import type { SupportedImageMediaType } from "@/features/options-trading/services/vision-extractor";
 import { evaluateCardonaSetups } from "@/features/options-trading/engine/setup-engine";
 import {
@@ -86,62 +86,64 @@ export async function POST(request: Request) {
 
     const chartAnalysisId = randomUUID();
     const visionStartedAt = performance.now();
-    const results = await Promise.all(
-      uploads.map(async (u) => {
-        const [image, vision] = await Promise.all([
+
+    // Upload images to private storage in parallel, and read ALL charts in 1 single multimodal AI call
+    const [images, batchVision] = await Promise.all([
+      Promise.all(
+        uploads.map((u) =>
           uploadChartCapture({
             userId: user.id,
             chartAnalysisId,
             slot: u.slot,
             imageBuffer: u.buffer,
             mediaType: u.mediaType,
-          }),
-          extractChartFactsFromImage({
-            imageBuffer: u.buffer,
-            mediaType: u.mediaType,
-            slot: u.slot,
-            userId: user.id,
-          }),
-        ]);
-        return { slot: u.slot, image, vision };
-      })
-    );
+          })
+        )
+      ),
+      extractChartsBatchFromImages({
+        items: uploads.map((u) => ({
+          slot: u.slot,
+          imageBuffer: u.buffer,
+          mediaType: u.mediaType,
+        })),
+        userId: user.id,
+      }),
+    ]);
+
     metric("options.chart_vision.duration_ms", Math.round(performance.now() - visionStartedAt), {
       charts: String(uploads.length),
     });
 
-    for (const r of results) {
-      if (r.vision.usedFallbackModel) {
-        metric("options.chart_vision.fallback_used", 1, { slot: r.slot });
-      }
-      if (r.vision.usage) {
-        const usage = r.vision.usage;
-        const uid = user.id;
-        after(async () => {
-          await logAiUsageSafely({
-            userId: uid,
-            status: "ok",
-            featureSource: "options_chain_ocr",
-            conversationAction: "OPTIONS_CHART_VISION",
-            operationsCount: 1,
-            usage,
-            hasImage: true,
-          });
+    if (batchVision.usedFallbackModel) {
+      metric("options.chart_vision.fallback_used", 1, { model: batchVision.modelUsed });
+    }
+    if (batchVision.usage) {
+      const usage = batchVision.usage;
+      const uid = user.id;
+      after(async () => {
+        await logAiUsageSafely({
+          userId: uid,
+          status: "ok",
+          featureSource: "options_chain_ocr",
+          conversationAction: "OPTIONS_CHART_VISION",
+          operationsCount: 1,
+          usage,
+          hasImage: true,
         });
-      }
+      });
     }
 
-    const factsAi = results.map((r) => r.vision.facts);
+    const factsAi = batchVision.bySlot.map((r) => r.facts);
     const setupAnalysis = evaluateCardonaSetups({ facts: factsAi, inputs: userInputs });
 
     const record = await persistChartAnalysis({
       chartAnalysisId,
       userId: user.id,
-      images: results.map((r) => r.image),
-      visionModels: results.map((r) => ({
+      images,
+      visionModels: batchVision.bySlot.map((r) => ({
         slot: r.slot,
-        model: r.vision.modelUsed,
-        used_fallback: r.vision.usedFallbackModel,
+        model: batchVision.modelUsed,
+        used_fallback: batchVision.usedFallbackModel,
       })),
       factsAi,
       userInputs,
@@ -157,7 +159,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         chartAnalysis: record,
-        auditIssues: Object.fromEntries(results.map((r) => [r.slot, r.vision.auditIssues])),
+        auditIssues: Object.fromEntries(batchVision.bySlot.map((r) => [r.slot, r.auditIssues])),
       },
       { status: 201 }
     );
