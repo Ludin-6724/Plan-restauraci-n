@@ -3,159 +3,92 @@ import type { CardonaCandlePattern, ChartCandleFacts, ChartFacts, ChartSlot } fr
 import { HANGER_MIN_WICK_TO_BODY } from "../engine/cardona-playbook";
 
 /**
- * Layer 1: JSON-Schema-safe Zod contract for AI SDK `Output.object()`.
+ * Layer 1: Compact JSON-Schema-safe Zod contract for AI SDK `Output.object()`.
  * STRICT SEPARATION: only observable chart facts. No setups, grades, or advice.
+ *
+ * NOTE for Gemini constrained decoding (`structuredOutputs: true`):
+ * Avoid `minItems`/`maxItems` on nested object arrays, `minLength`/`maxLength` on strings,
+ * `integer` bounds, and verbose `.describe()` prose — they multiply grammar FSM states and
+ * trigger "constraint has too many states for serving". All bounds are enforced in Layer 2.
  */
 const MaRelationWire = z.enum(["ABOVE", "BELOW", "CROSSING", "NOT_VISIBLE"]);
 const PriceMaRelationWire = z.enum(["ABOVE", "BELOW", "TOUCHING", "NOT_VISIBLE"]);
 
 const CandleWireSchema = z.object({
-  color: z.enum(["GREEN", "RED", "NEUTRAL"]).describe("Candle body color."),
-  open: z.number().nullable().describe("Open price if readable (crosshair/legend), else null."),
-  high: z.number().nullable().describe("High price if readable, else null."),
-  low: z.number().nullable().describe("Low price if readable, else null."),
-  close: z.number().nullable().describe("Close price if readable, else null."),
-  volume: z
-    .number()
-    .nullable()
-    .describe("Volume of this candle as a plain number (2.3M -> 2300000) if readable, else null."),
-  upper_wick_to_body: z
-    .number()
-    .nullable()
-    .describe("Upper wick length divided by body length, estimated visually (e.g. 2.5). Null if unclear."),
-  lower_wick_to_body: z
-    .number()
-    .nullable()
-    .describe("Lower wick length divided by body length, estimated visually. Null if unclear."),
+  color: z.enum(["GREEN", "RED", "NEUTRAL"]),
+  open: z.number().nullable(),
+  high: z.number().nullable(),
+  low: z.number().nullable(),
+  close: z.number().nullable(),
+  volume: z.number().nullable(),
+  upper_wick_to_body: z.number().nullable(),
+  lower_wick_to_body: z.number().nullable(),
 });
 
 export const ChartWireSchema = z.object({
-  symbol: z.string().min(1).max(16).describe("Ticker shown on the chart, uppercase (e.g. SPY)."),
-  timeframe: z
-    .enum(["W1", "D1", "H4", "H1", "M30", "M15", "M5", "UNKNOWN"])
-    .describe("Candle interval label visible on the chart (1H -> H1, 1D/D -> D1, 1W -> W1)."),
-  last_close: z.number().nullable().describe("Close of the last candle if readable, else null."),
-  sma20: z.number().nullable().describe("Value of the 20-period moving average if its label is visible."),
-  sma40: z.number().nullable().describe("Value of the 40-period moving average if its label is visible."),
-  sma100: z.number().nullable().describe("Value of the 100-period moving average if visible."),
-  sma200: z.number().nullable().describe("Value of the 200-period moving average if visible."),
-  sma20_vs_sma40: MaRelationWire.describe(
-    "Position of the 20 average relative to the 40 average on the last candles."
-  ),
-  sma100_vs_sma200: MaRelationWire.describe(
-    "Position of the 100 average relative to the 200 average on the last candles."
-  ),
-  price_vs_sma20: PriceMaRelationWire.describe("Last candle close relative to the 20 average."),
-  price_vs_sma40: PriceMaRelationWire.describe("Last candle close relative to the 40 average."),
-  price_vs_sma100: PriceMaRelationWire.describe("Last candle close relative to the 100 average."),
-  price_vs_sma200: PriceMaRelationWire.describe("Last candle close relative to the 200 average."),
-  far_from_sma40: z
-    .boolean()
-    .nullable()
-    .describe(
-      "True if the last close is clearly separated from the 40 average (a visible gap of several candle ranges), false if close to it, null if the 40 average is not visible."
-    ),
-  last_candle: CandleWireSchema.describe("Right-most candle."),
-  previous_candle: CandleWireSchema.describe("Candle immediately before the right-most candle."),
-  last_candle_still_forming: z
-    .boolean()
-    .nullable()
-    .describe("True if the right-most candle is visibly still forming (live bar), null if unknown."),
-  candle_pattern: z
-    .enum(["HAMMER", "HANGER", "RED_ENGULFING", "STRONG_RED", "STRONG_GREEN", "DOJI", "NONE"])
-    .describe(
-      "Shape of the last one or two candles only (not a recommendation). HAMMER = small green body near the top with lower wick >= 2x body. HANGER = small red body near the bottom with upper wick >= 2x body. RED_ENGULFING = red body that closes below the body of the previous candle."
-    ),
-  green_streak_before_last: z
-    .number()
-    .int()
-    .describe("Number of consecutive green candles immediately before the last candle(s)."),
-  red_streak_before_last: z
-    .number()
-    .int()
-    .describe("Number of consecutive red candles immediately before the last candle(s)."),
-  volume_vs_previous_ratio: z
-    .number()
-    .nullable()
-    .describe("Last candle volume bar height divided by previous volume bar height (e.g. 2.0)."),
-  volume_vs_average: z
-    .enum(["HIGH", "NORMAL", "LOW", "NOT_VISIBLE"])
-    .describe("Last volume bar compared with the recent bars."),
-  trend_structure: z
-    .enum(["HH_HL", "LH_LL", "RANGE", "UNCLEAR"])
-    .describe("Swing structure of the visible candles: higher highs/lows, lower highs/lows, range."),
-  near_ceiling: z
-    .boolean()
-    .nullable()
-    .describe("True if price is at a visible ceiling formed by prior highs or a channel top."),
-  near_floor: z
-    .boolean()
-    .nullable()
-    .describe("True if price is at a visible floor formed by prior lows or a channel bottom."),
-  ceiling_price: z.number().nullable().describe("Approximate price of that ceiling, if readable."),
-  floor_price: z.number().nullable().describe("Approximate price of that floor, if readable."),
-  closed_above_ceiling: z
-    .boolean()
-    .nullable()
-    .describe("True if the last candle body closed above the ceiling connecting prior highs."),
-  gap: z
-    .enum(["GAP_UP", "GAP_DOWN", "NONE", "NOT_VISIBLE"])
-    .describe("Opening gap on the most recent session versus the prior close."),
-  gap_floor_price: z
-    .number()
-    .nullable()
-    .describe("Price of the gap floor (prior session close / gap edge) if readable."),
-  closed_below_gap_floor: z
-    .boolean()
-    .nullable()
-    .describe("True if a red candle body closed below the gap floor."),
-  red_candles_broke_sma200: z
-    .boolean()
-    .nullable()
-    .describe("True if recent red candles closed below the 200 average. Null if 200 not visible."),
-  bollinger_position: z
-    .enum(["ABOVE_UPPER", "AT_UPPER", "INSIDE", "AT_LOWER", "BELOW_LOWER", "NOT_VISIBLE"])
-    .describe("Last candle relative to Bollinger Bands, only if bands are drawn."),
-  mfi_value: z
-    .number()
-    .nullable()
-    .describe(
-      "Money Flow Index value (0-100) for the LAST candle only. Emit null if crosshair_on_older_bar is true or MFI panel is not visible."
-    ),
-  crosshair_on_older_bar: z
-    .boolean()
-    .nullable()
-    .describe(
-      "True if a dashed vertical crosshair line is placed on an older candle to the left of the right-most candle (meaning header MA/OHLC/MFI numbers are stale). False if no crosshair or crosshair is on the right-most candle."
-    ),
-  recent_hanger_within_5_bars: z
-    .boolean()
-    .nullable()
-    .describe(
-      "True if ANY of the right-most 5 candles is a Hanger / shooting-star rejection candle (small body in the lower half with a prominent upper wick >= 1.8x the body, especially rejecting a moving average or ceiling)."
-    ),
-  extraction_confidence: z
-    .enum(["high", "medium", "low"])
-    .describe("Clarity of the chart. 'low' if averages are unlabeled or candles are too small."),
-  ocr_notes: z
-    .array(z.string())
-    .describe("Factual notes (e.g. '40 average not labeled'). Never give trading advice."),
+  symbol: z.string(),
+  timeframe: z.enum(["W1", "D1", "H4", "H1", "M30", "M15", "M5", "UNKNOWN"]),
+  last_close: z.number().nullable(),
+  sma20: z.number().nullable(),
+  sma40: z.number().nullable(),
+  sma100: z.number().nullable(),
+  sma200: z.number().nullable(),
+  sma20_vs_sma40: MaRelationWire,
+  sma100_vs_sma200: MaRelationWire,
+  price_vs_sma20: PriceMaRelationWire,
+  price_vs_sma40: PriceMaRelationWire,
+  price_vs_sma100: PriceMaRelationWire,
+  price_vs_sma200: PriceMaRelationWire,
+  far_from_sma40: z.boolean().nullable(),
+  last_candle: CandleWireSchema,
+  previous_candle: CandleWireSchema,
+  last_candle_still_forming: z.boolean().nullable(),
+  candle_pattern: z.enum([
+    "HAMMER",
+    "HANGER",
+    "RED_ENGULFING",
+    "STRONG_RED",
+    "STRONG_GREEN",
+    "DOJI",
+    "NONE",
+  ]),
+  green_streak_before_last: z.number(),
+  red_streak_before_last: z.number(),
+  volume_vs_previous_ratio: z.number().nullable(),
+  volume_vs_average: z.enum(["HIGH", "NORMAL", "LOW", "NOT_VISIBLE"]),
+  trend_structure: z.enum(["HH_HL", "LH_LL", "RANGE", "UNCLEAR"]),
+  near_ceiling: z.boolean().nullable(),
+  near_floor: z.boolean().nullable(),
+  ceiling_price: z.number().nullable(),
+  floor_price: z.number().nullable(),
+  closed_above_ceiling: z.boolean().nullable(),
+  gap: z.enum(["GAP_UP", "GAP_DOWN", "NONE", "NOT_VISIBLE"]),
+  gap_floor_price: z.number().nullable(),
+  closed_below_gap_floor: z.boolean().nullable(),
+  red_candles_broke_sma200: z.boolean().nullable(),
+  bollinger_position: z.enum([
+    "ABOVE_UPPER",
+    "AT_UPPER",
+    "INSIDE",
+    "AT_LOWER",
+    "BELOW_LOWER",
+    "NOT_VISIBLE",
+  ]),
+  mfi_value: z.number().nullable(),
+  crosshair_on_older_bar: z.boolean().nullable(),
+  recent_hanger_within_5_bars: z.boolean().nullable(),
+  extraction_confidence: z.enum(["high", "medium", "low"]),
+  ocr_notes: z.array(z.string()),
 });
 
 export type ChartWire = z.infer<typeof ChartWireSchema>;
 
 export const ChartBatchWireSchema = z.object({
-  charts: z
-    .array(
-      ChartWireSchema.extend({
-        slot: z
-          .enum(["SIGNAL", "CONTEXT", "MARKET"])
-          .describe("Exact slot tag provided immediately before this chart image."),
-      })
-    )
-    .min(1)
-    .max(3)
-    .describe("One transcribed object per provided chart image, matching every provided slot."),
+  charts: z.array(
+    ChartWireSchema.extend({
+      slot: z.enum(["SIGNAL", "CONTEXT", "MARKET"]),
+    })
+  ),
 });
 
 export type ChartBatchWire = z.infer<typeof ChartBatchWireSchema>;
@@ -214,7 +147,7 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
   const w = parsed.data;
   const issues: string[] = [];
   const notes = w.ocr_notes.map((n) => n.trim()).filter(Boolean);
-  const symbol = w.symbol.trim().toUpperCase().replace(/[^A-Z0-9.\-^]/g, "");
+  const symbol = w.symbol.trim().toUpperCase().replace(/[^A-Z0-9.\-^]/g, "").slice(0, 16);
   if (!symbol) issues.push("Missing ticker symbol.");
 
   const rawLastCandle = normalizeCandle(w.last_candle, issues, "last_candle");
@@ -300,8 +233,8 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
     previousCandle,
     lastCandleStillForming: w.last_candle_still_forming,
     candlePattern,
-    greenStreakBeforeLast: Math.max(0, Math.min(30, w.green_streak_before_last)),
-    redStreakBeforeLast: Math.max(0, Math.min(30, w.red_streak_before_last)),
+    greenStreakBeforeLast: Math.max(0, Math.min(30, Math.round(w.green_streak_before_last))),
+    redStreakBeforeLast: Math.max(0, Math.min(30, Math.round(w.red_streak_before_last))),
     volumeVsPreviousRatio: (() => {
       const r = finiteOrNull(w.volume_vs_previous_ratio, { positive: true });
       return r === null ? null : Math.min(20, r);
@@ -383,7 +316,14 @@ export const ChartFactsSchema: z.ZodType<ChartFacts> = z.object({
   gapFloorPrice: z.number().positive().nullable(),
   closedBelowGapFloor: z.boolean().nullable(),
   redCandlesBrokeSma200: z.boolean().nullable(),
-  bollingerPosition: z.enum(["ABOVE_UPPER", "AT_UPPER", "INSIDE", "AT_LOWER", "BELOW_LOWER", "NOT_VISIBLE"]),
+  bollingerPosition: z.enum([
+    "ABOVE_UPPER",
+    "AT_UPPER",
+    "INSIDE",
+    "AT_LOWER",
+    "BELOW_LOWER",
+    "NOT_VISIBLE",
+  ]),
   mfiValue: z.number().min(0).max(100).nullable(),
   crosshairOnOlderBar: z.boolean().nullable().optional(),
   recentHangerWithin5Bars: z.boolean().nullable().optional(),
