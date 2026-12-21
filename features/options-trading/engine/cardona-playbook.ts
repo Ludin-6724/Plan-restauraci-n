@@ -54,7 +54,8 @@ export const ZONE_FAR_PCT = {
   daily: 4.0,
 } as const;
 
-export const HANGER_MIN_WICK_TO_BODY = 2;
+export const HANGER_MIN_WICK_TO_BODY = 1.8;
+export const HAMMER_MIN_WICK_TO_BODY = 2;
 export const VOLUME_SPIKE_RATIO = 1.8;
 export const MARKET_FILTER_FAR_PCT = 4.0;
 

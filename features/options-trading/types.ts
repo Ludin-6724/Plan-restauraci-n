@@ -414,6 +414,10 @@ export interface ChartFacts {
   redCandlesBrokeSma200: boolean | null;
   bollingerPosition: BollingerPosition;
   mfiValue: number | null;
+  /** True if the dashed vertical crosshair sits on an older bar, making top-bar legend numbers stale. */
+  crosshairOnOlderBar?: boolean | null;
+  /** True if a Hanger / shooting-star rejection candle appeared in the rightmost 5 candles. */
+  recentHangerWithin5Bars?: boolean | null;
   extractionConfidence: ExtractionConfidence;
   ocrNotes: string[];
 }

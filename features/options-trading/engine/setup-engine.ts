@@ -20,6 +20,7 @@ import {
   CLOCK_MONTHS,
   CLOCK_SHORT,
   CLOCK_WEEKLY,
+  HAMMER_MIN_WICK_TO_BODY,
   HANGER_MIN_WICK_TO_BODY,
   MARKET_FILTER_FAR_PCT,
   SETUP_DIRECTION,
@@ -90,7 +91,7 @@ export function distanceToSma40(f: ChartFacts): {
 }
 
 const isHanger = (c: ChartCandleFacts): Tri =>
-  c.color !== "RED"
+  c.color === "GREEN"
     ? false
     : c.upperWickToBody === null
       ? null
@@ -101,10 +102,12 @@ const isHammer = (c: ChartCandleFacts): Tri =>
     ? false
     : c.lowerWickToBody === null
       ? null
-      : c.lowerWickToBody >= HANGER_MIN_WICK_TO_BODY;
+      : c.lowerWickToBody >= HAMMER_MIN_WICK_TO_BODY;
 
 const hangerPresent = (f: ChartFacts): Tri =>
-  f.candlePattern === "HANGER" ? true : triOr(isHanger(f.lastCandle), isHanger(f.previousCandle));
+  f.candlePattern === "HANGER" || f.recentHangerWithin5Bars === true
+    ? true
+    : triOr(isHanger(f.lastCandle), isHanger(f.previousCandle));
 
 const hammerPresent = (f: ChartFacts): Tri =>
   f.candlePattern === "HAMMER" ? true : triOr(isHammer(f.lastCandle), isHammer(f.previousCandle));
@@ -232,9 +235,24 @@ interface RuleOutput {
 // The five Cardona signals (+ strong floor/ceiling as the zone locator)
 // ---------------------------------------------------------------------------
 function ruleHangerPut(s: ChartFacts, c: ChartFacts | null): RuleOutput {
-  const zone = distanceToSma40(s);
+  const hourlyZone = distanceToSma40(s);
+  const hourlyZoneOk = triAnd(relIs(s.priceVsSma40, "ABOVE"), hourlyZone.far);
+  const hourlyHanger = hangerPresent(s);
+
+  const dailyZone = c ? distanceToSma40(c) : { usd: null, pct: null, far: null };
+  const dailyZoneOk: Tri = c
+    ? triOr(c.nearCeiling, triAnd(relIs(c.priceVsSma40, "ABOVE"), dailyZone.far))
+    : false;
+  const useDailyHanger =
+    Boolean(c) &&
+    !(hourlyHanger === true && hourlyZoneOk === true) &&
+    hangerPresent(c!) === true &&
+    dailyZoneOk === true;
+
+  const active = useDailyHanger ? c! : s;
+  const activeZone = useDailyHanger ? dailyZone : hourlyZone;
   const warnings: string[] = [];
-  let clock = s.timeframe === "W1" ? CLOCK_WEEKLY : CLOCK_SHORT;
+  let clock = active.timeframe === "W1" ? CLOCK_WEEKLY : CLOCK_SHORT;
   if (c?.redCandlesBrokeSma200) {
     clock = CLOCK_MONTHS;
     warnings.push("Las rojas del diario rompieron el promedio de 200: el apunte habla de 2–4 meses de caída.");
@@ -242,41 +260,79 @@ function ruleHangerPut(s: ChartFacts, c: ChartFacts | null): RuleOutput {
   if (c?.trendStructure === "HH_HL") {
     warnings.push("En tendencia alcista la caída no es inmediata: suele llegar 2–3 días después del hanger.");
   }
-  const contextConfirms: Tri = c
-    ? triOr(
-        c.nearCeiling,
-        c.candlePattern === "HANGER",
-        triAnd(relIs(c.priceVsSma40, "ABOVE"), distanceToSma40(c).far)
-      )
-    : null;
+  if (useDailyHanger) {
+    warnings.push("Hanger detectado en el gráfico Diario (contexto): espera confirmación de caída en 1H o apertura roja.");
+  }
+
+  const directHanger =
+    active.candlePattern === "HANGER" ||
+    isHanger(active.lastCandle) === true ||
+    isHanger(active.previousCandle) === true;
+  const lowVolume = active.volumeVsAverage === "LOW";
+  const capB = lowVolume || (!directHanger && active.recentHangerWithin5Bars === true && volumeSpike(active) !== true);
+  if (lowVolume) {
+    warnings.push(
+      "Volumen bajo en la vela actual: sin volumen vendedor confirmando, este Hanger queda limitado a Grado B."
+    );
+  } else if (!directHanger && active.recentHangerWithin5Bars === true) {
+    warnings.push(
+      "Hanger formado en las últimas 5 velas (no en la última): confirma que la caída mantiene volumen antes de entrar."
+    );
+  }
+
+  const contextConfirms: Tri = useDailyHanger
+    ? triOr(s.lastCandle.color === "RED", s.nearCeiling, hourlyHanger)
+    : c
+      ? triOr(
+          c.nearCeiling,
+          hangerPresent(c),
+          relIs(c.priceVsSma200, "BELOW"),
+          triAnd(relIs(c.priceVsSma40, "ABOVE"), dailyZone.far)
+        )
+      : null;
 
   return {
     conditions: [
       cond(
         "zona_cara",
-        "Zona cara: precio lejos y por encima del promedio de 40",
+        useDailyHanger
+          ? "Techo / zona cara confirmada en el gráfico Diario"
+          : "Zona cara: precio lejos y por encima del promedio de 40",
         "REQUIRED",
-        triAnd(relIs(s.priceVsSma40, "ABOVE"), zone.far),
-        zone.usd !== null ? `${zone.usd >= 0 ? "+" : ""}$${zone.usd} (${zone.pct}%) vs PM40` : undefined
+        useDailyHanger ? dailyZoneOk : hourlyZoneOk,
+        activeZone.usd !== null
+          ? `${activeZone.usd >= 0 ? "+" : ""}$${activeZone.usd} (${activeZone.pct}%) vs PM40`
+          : undefined
       ),
-      cond("hanger", "Hanger: vela roja con cola superior ≥ 2× el cuerpo", "REQUIRED", hangerPresent(s)),
-      cond("near_ceiling", "Cerca del techo del canal / techo de máximos", "CONFLUENCE", s.nearCeiling),
+      cond(
+        "hanger",
+        "Hanger: mecha superior ≥ 1.8× cuerpo (en últimas 5 velas de 1H o Diario)",
+        "REQUIRED",
+        hangerPresent(active)
+      ),
+      cond("near_ceiling", "Cerca del techo del canal / media mayor / máximos", "CONFLUENCE", active.nearCeiling),
       cond(
         "green_streak",
-        "Venía de ~4 velas verdes que el hanger borra",
+        "Venía de ~3–4 velas verdes que el hanger rechaza",
         "CONFLUENCE",
-        s.greenStreakBeforeLast >= 3
+        active.greenStreakBeforeLast >= 3
       ),
-      cond("volume_spike", "Volumen cerca del doble de la vela anterior", "CONFLUENCE", volumeSpike(s)),
-      cond("red_close", "La última vela cerró roja", "CONFLUENCE", s.lastCandle.color === "RED"),
-      cond("daily_confirms", "El diario confirma el techo", "CONFLUENCE", contextConfirms),
-      ...optionalOscillators(s, "BEARISH"),
+      cond("volume_spike", "Volumen alto (~2× la vela anterior)", "CONFLUENCE", volumeSpike(active)),
+      cond("red_close", "La última vela cerró roja", "CONFLUENCE", active.lastCandle.color === "RED"),
+      cond(
+        "daily_confirms",
+        useDailyHanger ? "La hora acompaña la caída" : "El diario confirma el techo o tendencia bajista",
+        "CONFLUENCE",
+        contextConfirms
+      ),
+      ...optionalOscillators(active, "BEARISH"),
     ],
     blockers: [],
     warnings,
     clock,
-    target: bearishTarget(s),
-    invalidation: bearishInvalidation(s),
+    capB,
+    target: bearishTarget(active),
+    invalidation: bearishInvalidation(active) ?? (useDailyHanger ? bearishInvalidation(s) : null),
   };
 }
 
@@ -346,7 +402,20 @@ function ruleStrongCeilingPut(s: ChartFacts, c: ChartFacts | null): RuleOutput {
     };
   }
   const variantA = triAnd(relIs(c.sma100VsSma200, "BELOW"), relIs(c.priceVsSma100, "BELOW", "TOUCHING"));
-  const variantB = triAnd(c.nearCeiling, triOr(c.candlePattern === "HANGER", isHanger(c.lastCandle), isHanger(c.previousCandle)));
+  const variantB = triAnd(c.nearCeiling, hangerPresent(c));
+  // Bear-market pullback under PM200 + PM40 without waiting weeks for lagging PM100 to cross PM200
+  const variantC = triAnd(
+    relIs(c.priceVsSma200, "BELOW"),
+    relIs(c.priceVsSma40, "BELOW"),
+    c.trendStructure === "LH_LL",
+    triOr(
+      c.nearCeiling,
+      relIs(c.priceVsSma20, "TOUCHING"),
+      s.nearCeiling,
+      relIs(s.priceVsSma200, "TOUCHING"),
+      triAnd(relIs(s.priceVsSma40, "ABOVE"), distanceToSma40(s).far)
+    )
+  );
   const warnings: string[] = [
     "Techo fuerte: el método espera 3–5 días de caída y dice que aparece cada 3–4 meses.",
   ];
@@ -355,17 +424,24 @@ function ruleStrongCeilingPut(s: ChartFacts, c: ChartFacts | null): RuleOutput {
     clock = CLOCK_MONTHS;
     warnings.push("Las rojas rompieron el PM200: cambia a un horizonte de 2–4 meses.");
   }
+  const lowVolumeBoth = c.volumeVsAverage === "LOW" && s.volumeVsAverage === "LOW";
+  const capB = lowVolumeBoth;
+  if (lowVolumeBoth) {
+    warnings.push(
+      "Volumen bajo en Diario y 1H: rebote bajista identificado, pero limitado a Grado B hasta que aparezca volumen vendedor."
+    );
+  }
   return {
     conditions: [
       cond("daily_chart", "Gráfico diario o semanal del ticker", "REQUIRED", isDailyOrHigher(c.timeframe)),
       cond(
         "strong_ceiling",
-        "Techo fuerte: PM200 sobre PM100 con velas abajo, o techo de máximos con hanger",
+        "Techo fuerte: PM200 sobre PM100, techo con hanger, o rebote bajista bajo PM200 y PM40",
         "REQUIRED",
-        triOr(variantA, variantB)
+        triOr(variantA, variantB, variantC)
       ),
       cond("daily_red", "La vela diaria cerró roja", "CONFLUENCE", c.lastCandle.color === "RED"),
-      cond("daily_volume", "Volumen alto en el diario", "CONFLUENCE", volumeSpike(c)),
+      cond("daily_volume", "Volumen alto en el diario o en 1H", "CONFLUENCE", triOr(volumeSpike(c), volumeSpike(s))),
       cond(
         "hourly_confirms",
         "La hora confirma (roja o hanger)",
@@ -383,8 +459,9 @@ function ruleStrongCeilingPut(s: ChartFacts, c: ChartFacts | null): RuleOutput {
     blockers: [],
     warnings,
     clock,
-    target: bearishTarget(c),
-    invalidation: bearishInvalidation(c),
+    capB,
+    target: bearishTarget(c) ?? bearishTarget(s),
+    invalidation: bearishInvalidation(c) ?? bearishInvalidation(s),
   };
 }
 

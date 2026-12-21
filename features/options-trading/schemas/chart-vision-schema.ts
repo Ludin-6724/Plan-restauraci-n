@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { ChartCandleFacts, ChartFacts, ChartSlot } from "../types";
+import type { CardonaCandlePattern, ChartCandleFacts, ChartFacts, ChartSlot } from "../types";
+import { HANGER_MIN_WICK_TO_BODY } from "../engine/cardona-playbook";
 
 /**
  * Layer 1: JSON-Schema-safe Zod contract for AI SDK `Output.object()`.
@@ -118,7 +119,21 @@ export const ChartWireSchema = z.object({
   mfi_value: z
     .number()
     .nullable()
-    .describe("Money Flow Index value (0-100) if an MFI panel label is visible, else null."),
+    .describe(
+      "Money Flow Index value (0-100) for the LAST candle only. Emit null if crosshair_on_older_bar is true or MFI panel is not visible."
+    ),
+  crosshair_on_older_bar: z
+    .boolean()
+    .nullable()
+    .describe(
+      "True if a dashed vertical crosshair line is placed on an older candle to the left of the right-most candle (meaning header MA/OHLC/MFI numbers are stale). False if no crosshair or crosshair is on the right-most candle."
+    ),
+  recent_hanger_within_5_bars: z
+    .boolean()
+    .nullable()
+    .describe(
+      "True if ANY of the right-most 5 candles is a Hanger / shooting-star rejection candle (small body in the lower half with a prominent upper wick >= 1.8x the body, especially rejecting a moving average or ceiling)."
+    ),
   extraction_confidence: z
     .enum(["high", "medium", "low"])
     .describe("Clarity of the chart. 'low' if averages are unlabeled or candles are too small."),
@@ -198,26 +213,43 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
 
   const w = parsed.data;
   const issues: string[] = [];
+  const notes = w.ocr_notes.map((n) => n.trim()).filter(Boolean);
   const symbol = w.symbol.trim().toUpperCase().replace(/[^A-Z0-9.\-^]/g, "");
   if (!symbol) issues.push("Missing ticker symbol.");
 
-  const lastCandle = normalizeCandle(w.last_candle, issues, "last_candle");
+  const rawLastCandle = normalizeCandle(w.last_candle, issues, "last_candle");
   const previousCandle = normalizeCandle(w.previous_candle, issues, "previous_candle");
+  const crosshairStale = w.crosshair_on_older_bar === true;
+
+  // Guard against stale header values when the mouse crosshair rests on an older candle
+  const lastCandle: ChartCandleFacts = crosshairStale
+    ? { ...rawLastCandle, open: null, high: null, low: null, close: null, volume: null }
+    : rawLastCandle;
+
   const lastClose = finiteOrNull(w.last_close, { positive: true }) ?? lastCandle.close;
 
-  const mfiRaw = finiteOrNull(w.mfi_value);
+  const mfiRaw = crosshairStale ? null : finiteOrNull(w.mfi_value);
   let mfiValue: number | null = mfiRaw;
   if (mfiRaw !== null && (mfiRaw < 0 || mfiRaw > 100)) {
     issues.push(`MFI out of range (${mfiRaw}).`);
     mfiValue = null;
   }
 
-  const averages = {
-    sma20: finiteOrNull(w.sma20, { positive: true }),
-    sma40: finiteOrNull(w.sma40, { positive: true }),
-    sma100: finiteOrNull(w.sma100, { positive: true }),
-    sma200: finiteOrNull(w.sma200, { positive: true }),
-  };
+  const averages = crosshairStale
+    ? { sma20: null, sma40: null, sma100: null, sma200: null }
+    : {
+        sma20: finiteOrNull(w.sma20, { positive: true }),
+        sma40: finiteOrNull(w.sma40, { positive: true }),
+        sma100: finiteOrNull(w.sma100, { positive: true }),
+        sma200: finiteOrNull(w.sma200, { positive: true }),
+      };
+
+  if (crosshairStale) {
+    notes.unshift(
+      "El cursor (crosshair) estaba sobre una vela anterior: se descartaron los números viejos del encabezado (medias/MFI/OHLC) y se usó la posición visual en el borde derecho. Mueve el mouse fuera del gráfico antes de capturar."
+    );
+  }
+
   if (lastClose !== null) {
     for (const [key, value] of Object.entries(averages)) {
       if (value !== null && Math.abs(value - lastClose) / lastClose > 0.6) {
@@ -230,6 +262,26 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
   if (w.timeframe === "UNKNOWN") {
     issues.push("Chart timeframe label not readable.");
   }
+
+  // Deterministic pattern reinforcement: if wick geometry clearly forms a Hanger but enum was left NONE
+  const candleLooksLikeHanger = (c: ChartCandleFacts) =>
+    c.color !== "GREEN" &&
+    c.upperWickToBody !== null &&
+    c.upperWickToBody >= HANGER_MIN_WICK_TO_BODY &&
+    (c.lowerWickToBody === null || c.lowerWickToBody < c.upperWickToBody);
+
+  let candlePattern: CardonaCandlePattern = w.candle_pattern;
+  if (
+    candlePattern === "NONE" &&
+    (candleLooksLikeHanger(lastCandle) || candleLooksLikeHanger(previousCandle))
+  ) {
+    candlePattern = "HANGER";
+  }
+
+  const recentHangerWithin5Bars: boolean | null =
+    candlePattern === "HANGER" || w.recent_hanger_within_5_bars === true
+      ? true
+      : (w.recent_hanger_within_5_bars ?? null);
 
   const facts: ChartFacts = {
     slot,
@@ -247,7 +299,7 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
     lastCandle,
     previousCandle,
     lastCandleStillForming: w.last_candle_still_forming,
-    candlePattern: w.candle_pattern,
+    candlePattern,
     greenStreakBeforeLast: Math.max(0, Math.min(30, w.green_streak_before_last)),
     redStreakBeforeLast: Math.max(0, Math.min(30, w.red_streak_before_last)),
     volumeVsPreviousRatio: (() => {
@@ -267,8 +319,10 @@ export function normalizeAndAuditChartWire(raw: unknown, slot: ChartSlot): Chart
     redCandlesBrokeSma200: w.red_candles_broke_sma200,
     bollingerPosition: w.bollinger_position,
     mfiValue,
+    crosshairOnOlderBar: w.crosshair_on_older_bar ?? null,
+    recentHangerWithin5Bars,
     extractionConfidence: w.extraction_confidence,
-    ocrNotes: w.ocr_notes.map((n) => n.trim()).filter(Boolean),
+    ocrNotes: notes,
   };
 
   const shouldFallback = issues.length > 0 || w.extraction_confidence === "low";
@@ -331,6 +385,8 @@ export const ChartFactsSchema: z.ZodType<ChartFacts> = z.object({
   redCandlesBrokeSma200: z.boolean().nullable(),
   bollingerPosition: z.enum(["ABOVE_UPPER", "AT_UPPER", "INSIDE", "AT_LOWER", "BELOW_LOWER", "NOT_VISIBLE"]),
   mfiValue: z.number().min(0).max(100).nullable(),
+  crosshairOnOlderBar: z.boolean().nullable().optional(),
+  recentHangerWithin5Bars: z.boolean().nullable().optional(),
   extractionConfidence: z.enum(["high", "medium", "low"]),
   ocrNotes: z.array(z.string().max(300)).max(20),
 });

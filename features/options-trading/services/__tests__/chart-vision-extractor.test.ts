@@ -60,6 +60,8 @@ const VALID_CHART_WIRE: ChartWire = {
   red_candles_broke_sma200: null,
   bollinger_position: "AT_UPPER",
   mfi_value: 83,
+  crosshair_on_older_bar: false,
+  recent_hanger_within_5_bars: true,
   extraction_confidence: "high",
   ocr_notes: [],
 };
@@ -88,6 +90,45 @@ describe("chart-vision-schema audit", () => {
     expect(res.facts?.mfiValue).toBeNull();
     expect(res.facts?.sma40).toBeNull();
     expect(res.facts?.lastCandle.high).toBeNull();
+  });
+
+  it("strips stale header MA/MFI/OHLC values when crosshair_on_older_bar is true without forcing unnecessary fallback", () => {
+    const staleCrosshair: ChartWire = {
+      ...VALID_CHART_WIRE,
+      symbol: "NVDA",
+      timeframe: "D1",
+      last_close: 140.96,
+      sma40: 219.93, // stale header value from weeks ago
+      mfi_value: 28.62,
+      crosshair_on_older_bar: true,
+      recent_hanger_within_5_bars: false,
+    };
+    const res = normalizeAndAuditChartWire(staleCrosshair, "CONTEXT");
+    expect(res.ok).toBe(true);
+    expect(res.shouldFallback).toBe(false);
+    expect(res.facts?.crosshairOnOlderBar).toBe(true);
+    expect(res.facts?.sma40).toBeNull();
+    expect(res.facts?.mfiValue).toBeNull();
+    expect(res.facts?.lastCandle.high).toBeNull();
+    expect(res.facts?.lastClose).toBe(140.96);
+    expect(res.facts?.ocrNotes.some((n) => n.toLowerCase().includes("crosshair"))).toBe(true);
+  });
+
+  it("deterministically promotes candlePattern to HANGER when wick ratio >= 1.8 even if model emitted NONE", () => {
+    const missedHanger: ChartWire = {
+      ...VALID_CHART_WIRE,
+      candle_pattern: "NONE",
+      recent_hanger_within_5_bars: false,
+      last_candle: {
+        ...VALID_CHART_WIRE.last_candle,
+        color: "RED",
+        upper_wick_to_body: 2.1,
+        lower_wick_to_body: 0.2,
+      },
+    };
+    const res = normalizeAndAuditChartWire(missedHanger, "MARKET");
+    expect(res.facts?.candlePattern).toBe("HANGER");
+    expect(res.facts?.recentHangerWithin5Bars).toBe(true);
   });
 });
 

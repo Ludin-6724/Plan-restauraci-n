@@ -185,6 +185,15 @@ export function ChartFactsChecklist({
                   )}
                 </div>
 
+                {f.crosshairOnOlderBar && (
+                  <div className="rounded-lg border border-danger-line bg-danger-soft/70 px-3 py-2 text-[11px] text-ink">
+                    <strong className="text-danger-text">Cursor sobre vela vieja detectado:</strong>{" "}
+                    se ignoraron los números del encabezado (medias/MFI/OHLC) para evitar datos
+                    desactualizados. Si quieres cifras exactas, mueve el mouse fuera del gráfico y
+                    vuelve a capturar.
+                  </div>
+                )}
+
                 {(issues.length > 0 || f.ocrNotes.length > 0) && (
                   <div className="rounded-lg border border-warning-line bg-warning-soft/70 px-3 py-2 text-[11px] text-ink space-y-0.5">
                     <p className="inline-flex items-center gap-1 font-semibold text-warning">
@@ -233,13 +242,21 @@ export function ChartFactsChecklist({
                     }
                     options={[
                       ["NONE", "Ninguno"],
-                      ["HANGER", "Hanger (cola arriba ≥2×)"],
+                      ["HANGER", "Hanger (cola arriba ≥1.8×)"],
                       ["HAMMER", "Martillo (cola abajo ≥2×)"],
                       ["RED_ENGULFING", "Envolvente roja"],
                       ["STRONG_RED", "Roja fuerte"],
                       ["STRONG_GREEN", "Verde fuerte"],
                       ["DOJI", "Doji"],
                     ]}
+                  />
+                  <FieldSelect
+                    label="¿Hanger reciente (5 velas)?"
+                    value={toTriStr(f.recentHangerWithin5Bars ?? null)}
+                    onChange={(v) =>
+                      updateFact(f.slot, { recentHangerWithin5Bars: fromTriStr(v) })
+                    }
+                    options={TRI_OPTIONS.map((o) => [o.value, o.label])}
                   />
                   <FieldSelect
                     label="Volumen vs promedio"

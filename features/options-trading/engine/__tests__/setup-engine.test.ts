@@ -496,6 +496,118 @@ describe("setup-engine — Cardona method", () => {
     expect(res.trendDiagnosis!.whyNotCall).toContain("CALL");
     expect(res.trendDiagnosis!.whatToWaitFor.length).toBeGreaterThan(20);
   });
+
+  it("activates STRONG_CEILING_PUT on bear-market pullback under PM200+PM40 even while lagging PM100 is still above PM200 (capped B when volume is low)", () => {
+    const nvda1h = makeFacts({
+      slot: "SIGNAL",
+      symbol: "NVDA",
+      timeframe: "H1",
+      lastClose: 141.02,
+      sma40: 130.58,
+      sma20VsSma40: "ABOVE",
+      priceVsSma40: "ABOVE",
+      farFromSma40: true,
+      nearCeiling: true,
+      candlePattern: "NONE",
+      volumeVsAverage: "LOW",
+      volumeVsPreviousRatio: 0.8,
+      lastCandle: {
+        color: "RED",
+        open: 141.49,
+        high: 141.51,
+        low: 140.92,
+        close: 141.02,
+        volume: 1_870_000,
+        upperWickToBody: 0.1,
+        lowerWickToBody: 0.2,
+      },
+    });
+    const nvdaDailyLowVol = makeFacts({
+      slot: "CONTEXT",
+      symbol: "NVDA",
+      timeframe: "D1",
+      lastClose: 140.96,
+      sma40: null,
+      sma100VsSma200: "ABOVE", // lagging PM100 hasn't crossed below PM200 yet!
+      priceVsSma20: "TOUCHING",
+      priceVsSma40: "BELOW",
+      priceVsSma100: "BELOW",
+      priceVsSma200: "BELOW",
+      redCandlesBrokeSma200: true,
+      trendStructure: "LH_LL",
+      candlePattern: "NONE",
+      volumeVsAverage: "LOW",
+      volumeVsPreviousRatio: 0.6,
+      nearCeiling: false,
+      farFromSma40: false,
+    });
+
+    const lowVolRes = evaluateCardonaSetups({
+      facts: [nvda1h, nvdaDailyLowVol],
+      inputs: { signalCandleClosed: true, eventWithinOptionLife: false },
+    });
+    const ceilingLow = lowVolRes.evaluations.find((e) => e.setupId === "STRONG_CEILING_PUT");
+    expect(ceilingLow?.grade).toBe("B");
+    expect(ceilingLow?.warnings.some((w) => w.toLowerCase().includes("volumen bajo"))).toBe(true);
+
+    // Same setup WITH high selling volume -> promotes cleanly to Grade A
+    const highVolRes = evaluateCardonaSetups({
+      facts: [
+        nvda1h,
+        { ...nvdaDailyLowVol, volumeVsAverage: "HIGH", volumeVsPreviousRatio: 2.1 },
+      ],
+      inputs: { signalCandleClosed: true, eventWithinOptionLife: false },
+    });
+    const ceilingHigh = highVolRes.evaluations.find((e) => e.setupId === "STRONG_CEILING_PUT");
+    expect(ceilingHigh?.grade).toBe("A");
+  });
+
+  it("detects Daily Hanger on CONTEXT and caps 5-bar recent Hanger with low volume at Grade B", () => {
+    // 1) Daily Hanger on CONTEXT (Cardona 'Hanger del diario')
+    const spy1h = makeFacts({
+      slot: "SIGNAL",
+      symbol: "SPY",
+      timeframe: "H1",
+      priceVsSma40: "BELOW",
+      farFromSma40: false,
+      candlePattern: "NONE",
+      lastCandle: { ...makeFacts().lastCandle, upperWickToBody: 0.3 },
+    });
+    const spyDailyHanger = makeFacts({
+      slot: "CONTEXT",
+      symbol: "SPY",
+      timeframe: "D1",
+      nearCeiling: true,
+      candlePattern: "HANGER",
+      volumeVsAverage: "HIGH",
+      volumeVsPreviousRatio: 2.0,
+      greenStreakBeforeLast: 3,
+      redCandlesBrokeSma200: false,
+    });
+    const dailyRes = evaluateCardonaSetups({
+      facts: [spy1h, spyDailyHanger],
+      inputs: { signalCandleClosed: true, eventWithinOptionLife: false },
+    });
+    const hangerDaily = dailyRes.evaluations.find((e) => e.setupId === "HANGER_PUT");
+    expect(hangerDaily?.grade).toBe("A");
+    expect(hangerDaily?.dteRange).toEqual([15, 21]);
+
+    // 2) Recent Hanger within last 5 hourly bars + low volume -> capped at Grade B
+    const recentLowVol = makeFacts({
+      candlePattern: "NONE",
+      recentHangerWithin5Bars: true,
+      volumeVsAverage: "LOW",
+      volumeVsPreviousRatio: 0.7,
+      lastCandle: { ...makeFacts().lastCandle, upperWickToBody: 0.3 },
+    });
+    const recentRes = evaluateCardonaSetups({
+      facts: [recentLowVol],
+      inputs: { signalCandleClosed: true, eventWithinOptionLife: false },
+    });
+    const hangerRecent = recentRes.evaluations.find((e) => e.setupId === "HANGER_PUT");
+    expect(hangerRecent?.grade).toBe("B");
+    expect(hangerRecent?.warnings.some((w) => w.toLowerCase().includes("volumen bajo"))).toBe(true);
+  });
 });
 
 describe("computeSetupPerformance — journal expectancy in R", () => {

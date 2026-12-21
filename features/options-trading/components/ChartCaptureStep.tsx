@@ -249,6 +249,13 @@ export function ChartCaptureStep({
         </div>
       </details>
 
+      {/* Crosshair capture tip */}
+      <p className="rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-[11px] text-muted">
+        <strong className="text-ink">Tip antes de capturar:</strong> mueve el mouse fuera del
+        gráfico (sin dejar la cruz sobre velas anteriores) para que las medias PM20/40/100/200 y el
+        MFI del encabezado correspondan a la vela actual.
+      </p>
+
       {/* 3 chart upload slots */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {SLOTS.map(({ slot, title, badge, hint }) => {
