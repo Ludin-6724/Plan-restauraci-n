@@ -426,6 +426,76 @@ describe("setup-engine — Cardona method", () => {
     expect(res.best?.dteRange).toEqual([22, 35]);
     expect(res.best?.suggestedHorizon).toBe("SWING");
   });
+
+  it("diagnoses BEARISH 3-chart trend and SUPPORTS_PUTS when SPY is below PM40/PM100 (even without PM200 visible)", () => {
+    // Reproduces real user NVDA 1H + NVDA D1 + SPY D1 screenshots
+    const nvda1h = makeFacts({
+      slot: "SIGNAL",
+      symbol: "NVDA",
+      timeframe: "H1",
+      lastClose: 143.9,
+      sma40: 126.58,
+      sma20VsSma40: "ABOVE",
+      priceVsSma40: "ABOVE",
+      farFromSma40: true,
+      candlePattern: "NONE",
+      lastCandle: {
+        color: "RED",
+        open: 144,
+        high: 144.3,
+        low: 143.6,
+        close: 143.9,
+        volume: 8_000_000,
+        upperWickToBody: 0.4,
+        lowerWickToBody: 0.3,
+      },
+      nearCeiling: true,
+      volumeVsAverage: "LOW",
+      volumeVsPreviousRatio: 0.9,
+    });
+    const nvdaDaily = makeFacts({
+      slot: "CONTEXT",
+      symbol: "NVDA",
+      timeframe: "D1",
+      lastClose: 141.12,
+      priceVsSma40: "BELOW",
+      priceVsSma100: "BELOW",
+      sma100VsSma200: "BELOW",
+      trendStructure: "LH_LL",
+      candlePattern: "NONE",
+      farFromSma40: false,
+    });
+    const spyDaily = makeFacts({
+      slot: "MARKET",
+      symbol: "SPY",
+      timeframe: "D1",
+      lastClose: 689.53,
+      sma20: 720.1,
+      sma40: 733.95,
+      sma100: 754.3,
+      sma200: null,
+      sma20VsSma40: "BELOW",
+      priceVsSma40: "BELOW",
+      priceVsSma100: "BELOW",
+      priceVsSma200: "NOT_VISIBLE",
+      trendStructure: "LH_LL",
+      candlePattern: "NONE",
+    });
+
+    const res = evaluateCardonaSetups({
+      facts: [nvda1h, nvdaDaily, spyDaily],
+      inputs: { signalCandleClosed: true, eventWithinOptionLife: false },
+    });
+
+    expect(res.marketFilter.status).toBe("SUPPORTS_PUTS");
+    expect(res.trendDiagnosis).toBeDefined();
+    expect(res.trendDiagnosis!.overallBias).toBe("BEARISH");
+    expect(res.trendDiagnosis!.preferredSide).toBe("PUT");
+    expect(res.trendDiagnosis!.perChart).toHaveLength(3);
+    expect(res.trendDiagnosis!.whyNotPut).toContain("PUT");
+    expect(res.trendDiagnosis!.whyNotCall).toContain("CALL");
+    expect(res.trendDiagnosis!.whatToWaitFor.length).toBeGreaterThan(20);
+  });
 });
 
 describe("computeSetupPerformance — journal expectancy in R", () => {

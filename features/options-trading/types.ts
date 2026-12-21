@@ -473,6 +473,28 @@ export interface MarketFilterResult {
   detail: string;
 }
 
+export type MarketBias = "BEARISH" | "BULLISH" | "MIXED";
+
+export interface ChartTrendItem {
+  slot: ChartSlot;
+  symbol: string;
+  timeframe: ChartTimeframe;
+  bias: MarketBias;
+  summary: string;
+}
+
+export interface TrendDiagnosis {
+  overallBias: MarketBias;
+  preferredSide: "PUT" | "CALL" | "WAIT";
+  headline: string;
+  perChart: ChartTrendItem[];
+  bestPutId: CardonaSetupId | null;
+  bestCallId: CardonaSetupId | null;
+  whyNotPut: string;
+  whyNotCall: string;
+  whatToWaitFor: string;
+}
+
 export interface ChartSetupAnalysis {
   playbookVersion: string;
   symbol: string;
@@ -481,6 +503,7 @@ export interface ChartSetupAnalysis {
   globalBlockers: string[];
   globalWarnings: string[];
   marketFilter: MarketFilterResult;
+  trendDiagnosis?: TrendDiagnosis;
 }
 
 export type CombinedAction =

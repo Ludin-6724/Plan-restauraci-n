@@ -269,9 +269,12 @@ export function OptionsTradingWorkspace({
               onAnalyze={(params) => {
                 void ws.runChartAnalysis(params).then((record) => {
                   const best = record?.setupAnalysis.best;
+                  const bias = record?.setupAnalysis.trendDiagnosis?.overallBias;
                   if (best) {
                     setDirection(best.direction);
                     setHorizon(best.suggestedHorizon);
+                  } else if (bias === "BEARISH" || bias === "BULLISH") {
+                    setDirection(bias);
                   }
                 });
               }}
@@ -280,7 +283,10 @@ export function OptionsTradingWorkspace({
             {/* Step 1b: Editable Observable Facts Checklist + Deterministic Setup Verdict */}
             {ws.chartAnalysis && (
               <>
-                <SetupVerdictCard analysis={ws.chartAnalysis.setupAnalysis} />
+                <SetupVerdictCard
+                  key={`verdict-${ws.chartAnalysis.id}-${ws.chartAnalysis.confirmedAt ?? "raw"}`}
+                  analysis={ws.chartAnalysis.setupAnalysis}
+                />
                 <ChartFactsChecklist
                   key={`${ws.chartAnalysis.id}-${ws.chartAnalysis.confirmedAt ?? "raw"}`}
                   record={ws.chartAnalysis}
@@ -289,9 +295,12 @@ export function OptionsTradingWorkspace({
                   onConfirm={async (body) => {
                     const updated = await ws.confirmChart(body);
                     const best = updated?.setupAnalysis.best;
+                    const bias = updated?.setupAnalysis.trendDiagnosis?.overallBias;
                     if (best) {
                       setDirection(best.direction);
                       setHorizon(best.suggestedHorizon);
+                    } else if (bias === "BEARISH" || bias === "BULLISH") {
+                      setDirection(bias);
                     }
                     return updated;
                   }}

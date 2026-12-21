@@ -3,12 +3,15 @@ import type {
   ChartCandleFacts,
   ChartFacts,
   ChartSetupAnalysis,
+  ChartTrendItem,
+  MarketBias,
   MarketFilterResult,
   SetupCondition,
   SetupEvaluation,
   SetupGrade,
   SetupUserInputs,
   TradeDirection,
+  TrendDiagnosis,
 } from "../types";
 import {
   CARDONA_PLAYBOOK_VERSION,
@@ -539,8 +542,18 @@ export function evaluateMarketFilter(signalSymbol: string, market: ChartFacts | 
       detail: "El SPY está lejos sobre su PM40 y empieza a caer: zona cara, el resto del mercado suele caer con él.",
     };
   }
-  if (relIs(market.priceVsSma200, "BELOW") === true) {
-    return { status: "SUPPORTS_PUTS", detail: "El SPY está bajo su PM200: mercado bajista de fondo." };
+  const belowBearishMas =
+    relIs(market.priceVsSma200, "BELOW") === true ||
+    (relIs(market.priceVsSma40, "BELOW") === true &&
+      (relIs(market.priceVsSma100, "BELOW") === true ||
+        relIs(market.sma20VsSma40, "BELOW") === true ||
+        market.trendStructure === "LH_LL"));
+  if (belowBearishMas) {
+    return {
+      status: "SUPPORTS_PUTS",
+      detail:
+        "El SPY está en tendencia bajista debajo de sus promedios (PM40/PM100/PM200): el mercado favorece PUTS y los CALLS van contra tendencia.",
+    };
   }
   if (
     relIs(market.sma100VsSma200, "ABOVE") === true &&
@@ -550,7 +563,181 @@ export function evaluateMarketFilter(signalSymbol: string, market: ChartFacts | 
   ) {
     return { status: "SUPPORTS_CALLS", detail: "El SPY sube ordenado sobre sus promedios." };
   }
-  return { status: "NEUTRAL", detail: "El SPY no da una señal clara de mercado." };
+  if (
+    relIs(market.sma20VsSma40, "ABOVE") === true &&
+    relIs(market.priceVsSma40, "ABOVE") === true &&
+    market.trendStructure === "HH_HL" &&
+    !farAbove
+  ) {
+    return { status: "SUPPORTS_CALLS", detail: "El SPY mantiene tendencia alcista sobre PM20 y PM40." };
+  }
+  return { status: "NEUTRAL", detail: "El SPY no da una dirección clara de mercado." };
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic 3-chart trend diagnosis (answers: Calls, Puts, or Wait?)
+// ---------------------------------------------------------------------------
+function diagnoseSingleChart(f: ChartFacts): ChartTrendItem {
+  let bull = 0;
+  let bear = 0;
+  const notes: string[] = [];
+
+  if (f.sma20VsSma40 === "ABOVE") bull += 1;
+  else if (f.sma20VsSma40 === "BELOW") bear += 1;
+
+  if (f.sma100VsSma200 === "ABOVE") bull += 2;
+  else if (f.sma100VsSma200 === "BELOW") bear += 2;
+
+  if (f.priceVsSma40 === "ABOVE") {
+    bull += 1;
+    notes.push(distanceToSma40(f).far === true ? "lejos sobre PM40 (zona cara)" : "sobre PM40");
+  } else if (f.priceVsSma40 === "BELOW") {
+    bear += 1;
+    notes.push("bajo PM40");
+  } else if (f.priceVsSma40 === "TOUCHING") {
+    notes.push("tocando PM40");
+  }
+
+  if (f.priceVsSma100 === "ABOVE") {
+    bull += 1;
+    notes.push("sobre PM100");
+  } else if (f.priceVsSma100 === "BELOW") {
+    bear += 1;
+    notes.push("bajo PM100");
+  }
+
+  if (f.priceVsSma200 === "ABOVE") {
+    bull += 2;
+    notes.push("sobre PM200");
+  } else if (f.priceVsSma200 === "BELOW") {
+    bear += 2;
+    notes.push("bajo PM200");
+  }
+
+  if (f.trendStructure === "HH_HL") {
+    bull += 2;
+    notes.push("máximos crecientes");
+  } else if (f.trendStructure === "LH_LL") {
+    bear += 2;
+    notes.push("máximos decrecientes");
+  } else if (f.trendStructure === "RANGE") {
+    notes.push("en rango");
+  }
+
+  if (f.nearCeiling) notes.push("cerca de techo");
+  if (f.nearFloor) notes.push("cerca de piso");
+
+  const bias: MarketBias = bull > bear ? "BULLISH" : bear > bull ? "BEARISH" : "MIXED";
+  return {
+    slot: f.slot,
+    symbol: f.symbol,
+    timeframe: f.timeframe,
+    bias,
+    summary: notes.length > 0 ? notes.slice(0, 3).join(" · ") : "Sin medias claras visibles",
+  };
+}
+
+function summarizeSideDecision(side: "PUT" | "CALL", ev: SetupEvaluation | null): string {
+  if (!ev) return `No se evaluaron señales de ${side}.`;
+  if (ev.grade === "A" || ev.grade === "B") {
+    return `${side} válido: ${ev.label} (Grado ${ev.grade}, ${Math.round(ev.score * 100)}% confluencia).`;
+  }
+  if (ev.blockers.length > 0) {
+    return `Bloqueado para ${side}: ${ev.blockers[0]}`;
+  }
+  const missingReq = ev.conditions
+    .filter((c) => c.kind === "REQUIRED" && c.status !== "MET")
+    .map((c) => c.label);
+  if (missingReq.length > 0) {
+    return `Sin entrada en ${side} (${ev.label}): falta ${missingReq.slice(0, 2).join(" y ")}.`;
+  }
+  return `${ev.label} solo alcanza grado C (${Math.round(ev.score * 100)}%): faltan confirmaciones de confluencia.`;
+}
+
+function buildTrendDiagnosis(params: {
+  signal: ChartFacts;
+  context: ChartFacts | null;
+  market: ChartFacts | null;
+  marketFilter: MarketFilterResult;
+  evaluations: SetupEvaluation[];
+}): TrendDiagnosis {
+  const perChart: ChartTrendItem[] = [diagnoseSingleChart(params.signal)];
+  if (params.context) perChart.push(diagnoseSingleChart(params.context));
+  if (params.market) perChart.push(diagnoseSingleChart(params.market));
+
+  // Weighted vote: Daily context (2.0) + SPY market (1.5) + Hourly signal (1.0)
+  // Nuance: hourly overextended above PM40 against a bearish daily/SPY is a bounce into a ceiling (favors PUTS).
+  let bullScore = 0;
+  let bearScore = 0;
+  for (const item of perChart) {
+    const w = item.slot === "CONTEXT" ? 2 : item.slot === "MARKET" ? 1.5 : 1;
+    if (item.bias === "BULLISH") bullScore += w;
+    else if (item.bias === "BEARISH") bearScore += w;
+  }
+  if (params.marketFilter.status === "BLOCKS_CALLS" || params.marketFilter.status === "SUPPORTS_PUTS") {
+    bearScore += 1;
+  } else if (params.marketFilter.status === "SUPPORTS_CALLS") {
+    bullScore += 1;
+  }
+
+  const signalFarAbove =
+    params.signal.priceVsSma40 === "ABOVE" && distanceToSma40(params.signal).far === true;
+  const higherTimeframesBearish = perChart.some(
+    (c) => (c.slot === "CONTEXT" || c.slot === "MARKET") && c.bias === "BEARISH"
+  );
+  if (signalFarAbove && higherTimeframesBearish) {
+    bearScore += 1.5;
+  }
+
+  const overallBias: MarketBias =
+    bearScore - bullScore >= 1
+      ? "BEARISH"
+      : bullScore - bearScore >= 1
+        ? "BULLISH"
+        : "MIXED";
+
+  const bestPut = params.evaluations.find((e) => e.direction === "BEARISH") ?? null;
+  const bestCall = params.evaluations.find((e) => e.direction === "BULLISH") ?? null;
+
+  const preferredSide: TrendDiagnosis["preferredSide"] =
+    overallBias === "BEARISH" ? "PUT" : overallBias === "BULLISH" ? "CALL" : "WAIT";
+
+  const headline =
+    overallBias === "BEARISH"
+      ? signalFarAbove
+        ? "Tendencia de fondo BAJISTA con rebote estirado en 1H: prioriza PUTS en techo, evita perseguir Calls."
+        : "Tendencia BAJISTA en tus capturas: prioriza buscar señales de PUT."
+      : overallBias === "BULLISH"
+        ? "Tendencia ALCISTA en tus capturas: prioriza buscar señales de CALL en piso/pullback."
+        : "Temporalidades en conflicto o lateral: no hay sesgo claro todavía; espera definición.";
+
+  let whatToWaitFor: string;
+  if (bestPut && (bestPut.grade === "A" || bestPut.grade === "B")) {
+    whatToWaitFor = `Señal PUT activa (${bestPut.label}). Pasa al Paso 2 y captura la cadena de ${bestPut.dteRange[0]}–${bestPut.dteRange[1]} DTE.`;
+  } else if (bestCall && (bestCall.grade === "A" || bestCall.grade === "B")) {
+    whatToWaitFor = `Señal CALL activa (${bestCall.label}). Pasa al Paso 2 y captura la cadena de ${bestCall.dteRange[0]}–${bestCall.dteRange[1]} DTE.`;
+  } else if (overallBias === "BEARISH") {
+    whatToWaitFor =
+      "Sesgo bajista confirmado, pero falta el gatillo de entrada: espera en 1H un Hanger rojo en techo con volumen (cola superior ≥ 2× cuerpo) o una vela roja cerrada que rompa el piso del gap / soporte con volumen.";
+  } else if (overallBias === "BULLISH") {
+    whatToWaitFor =
+      "Sesgo alcista confirmado, pero falta el gatillo: espera caída ordenada al PM40 con martillo verde y vela verde de volumen que cierre sobre el techo corto.";
+  } else {
+    whatToWaitFor =
+      "Espera a que el gráfico de 1H se alinee con el Diario y el SPY antes de buscar entrada.";
+  }
+
+  return {
+    overallBias,
+    preferredSide,
+    headline,
+    perChart,
+    bestPutId: bestPut?.setupId ?? null,
+    bestCallId: bestCall?.setupId ?? null,
+    whyNotPut: summarizeSideDecision("PUT", bestPut),
+    whyNotCall: summarizeSideDecision("CALL", bestCall),
+    whatToWaitFor,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -628,6 +815,10 @@ export function evaluateCardonaSetups(params: {
       grade = downgrade(grade);
       if (grade !== "NO_SETUP") warnings.push("El SPY sube ordenado: este put va contra el mercado.");
     }
+    if (direction === "BULLISH" && marketFilter.status === "SUPPORTS_PUTS") {
+      grade = downgrade(grade);
+      if (grade !== "NO_SETUP") warnings.push("El SPY está en tendencia bajista: este call va contra el mercado.");
+    }
     if (params.inputs.eventWithinOptionLife) grade = downgrade(grade);
 
     return {
@@ -658,6 +849,13 @@ export function evaluateCardonaSetups(params: {
   );
 
   const best = evaluations.find((e) => e.grade !== "NO_SETUP") ?? null;
+  const trendDiagnosis = buildTrendDiagnosis({
+    signal,
+    context,
+    market,
+    marketFilter,
+    evaluations,
+  });
 
   return {
     playbookVersion: CARDONA_PLAYBOOK_VERSION,
@@ -667,5 +865,6 @@ export function evaluateCardonaSetups(params: {
     globalBlockers,
     globalWarnings,
     marketFilter,
+    trendDiagnosis,
   };
 }

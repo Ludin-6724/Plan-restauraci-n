@@ -53,8 +53,8 @@ const SLOTS: Array<{
   {
     slot: "MARKET",
     title: "Filtro SPY (Diario)",
-    badge: "Para Calls",
-    hint: "SPY diario con PM40 (si el ticker no es SPY)",
+    badge: "Mercado",
+    hint: "SPY diario (PM20/PM40/PM100) · define tendencia del mercado para Calls y Puts",
   },
 ];
 
@@ -163,7 +163,8 @@ export function ChartCaptureStep({
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-muted">
-            Primero la zona, después la vela, al final el contrato (mínimo {MIN_TRADE_DTE} DTE).
+            Evalúa automáticamente la tendencia en tus 3 capturas y revisa señales de{" "}
+            <strong className="text-ink">PUTS y CALLS</strong> (mínimo {MIN_TRADE_DTE} DTE).
           </p>
         </div>
         {hasActiveChart && onReset && (

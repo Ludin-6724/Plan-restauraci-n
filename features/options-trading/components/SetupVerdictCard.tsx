@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -7,12 +8,23 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleHelp,
+  Compass,
   OctagonAlert,
   ShieldAlert,
   Target,
+  TrendingDown,
+  TrendingUp,
   XCircle,
 } from "lucide-react";
-import type { ChartSetupAnalysis, SetupCondition, SetupEvaluation, SetupGrade } from "../types";
+import type {
+  ChartSetupAnalysis,
+  ChartSlot,
+  MarketBias,
+  SetupCondition,
+  SetupEvaluation,
+  SetupGrade,
+  TradeDirection,
+} from "../types";
 
 interface SetupVerdictCardProps {
   analysis: ChartSetupAnalysis;
@@ -46,9 +58,42 @@ const GRADE_STYLE: Record<SetupGrade, { badge: string; border: string; bg: strin
     },
   };
 
+const SLOT_LABELS: Record<ChartSlot, string> = {
+  SIGNAL: "Señal (1H)",
+  CONTEXT: "Contexto (Diario)",
+  MARKET: "Mercado (SPY)",
+};
+
+const BIAS_META: Record<MarketBias, { label: string; pill: string }> = {
+  BEARISH: {
+    label: "TENDENCIA BAJISTA · PRIORIZAR PUTS",
+    pill: "border-danger-line bg-danger-soft text-danger-text",
+  },
+  BULLISH: {
+    label: "TENDENCIA ALCISTA · PRIORIZAR CALLS",
+    pill: "border-success-line bg-success-soft text-success",
+  },
+  MIXED: {
+    label: "TENDENCIA MIXTA · ESPERAR DEFINICIÓN",
+    pill: "border-warning-line bg-warning-soft text-warning",
+  },
+};
+
 export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
   const best = analysis.best;
-  const topCandidate = best ?? analysis.evaluations[0] ?? null;
+  const diagnosis = analysis.trendDiagnosis ?? null;
+  const bestPut = analysis.evaluations.find((e) => e.direction === "BEARISH") ?? null;
+  const bestCall = analysis.evaluations.find((e) => e.direction === "BULLISH") ?? null;
+
+  const defaultSide: TradeDirection =
+    best?.direction ?? (diagnosis?.overallBias === "BULLISH" ? "BULLISH" : "BEARISH");
+  const [inspectSide, setInspectSide] = useState<TradeDirection>(defaultSide);
+
+  const inspectedCandidate =
+    inspectSide === "BEARISH"
+      ? (bestPut ?? analysis.evaluations[0] ?? null)
+      : (bestCall ?? analysis.evaluations[0] ?? null);
+
   const grade: SetupGrade = best?.grade ?? "NO_SETUP";
   const style = GRADE_STYLE[grade];
 
@@ -86,7 +131,7 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
           <h3 className="text-base sm:text-lg font-semibold text-ink">
             {best
               ? `${analysis.symbol} · ${best.label}`
-              : `${analysis.symbol || "Gráfico"} · Sin setup de Cardona alineado`}
+              : `${analysis.symbol || "Gráfico"} · Sin entrada alineada todavía (ni en Put ni en Call)`}
           </h3>
         </div>
 
@@ -97,7 +142,7 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
               Siguiente paso · Tabla de opciones
             </p>
             <p className="font-semibold text-ink">
-              Captura {analysis.symbol} en{" "}
+              Captura {analysis.symbol} ({best.direction === "BEARISH" ? "PUT" : "CALL"}) en{" "}
               <span className="font-mono text-primary-bright">
                 {best.dteRange[0]}–{best.dteRange[1]} DTE
               </span>
@@ -108,6 +153,88 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
           </div>
         )}
       </div>
+
+      {/* 3-Chart Trend Diagnosis + PUT vs CALL Breakdown */}
+      {diagnosis && (
+        <div className="rounded-xl border border-line bg-surface-raised p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink">
+              <Compass size={14} className="text-primary-bright" />
+              <span>Diagnóstico de tendencia (tus {diagnosis.perChart.length} capturas)</span>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                BIAS_META[diagnosis.overallBias].pill
+              }`}
+            >
+              {diagnosis.overallBias === "BEARISH" ? (
+                <TrendingDown size={12} />
+              ) : diagnosis.overallBias === "BULLISH" ? (
+                <TrendingUp size={12} />
+              ) : null}
+              {BIAS_META[diagnosis.overallBias].label}
+            </span>
+          </div>
+
+          <p className="text-xs sm:text-sm font-medium text-ink">{diagnosis.headline}</p>
+
+          {/* Per-chart readings */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {diagnosis.perChart.map((item) => (
+              <div
+                key={item.slot}
+                className="rounded-lg border border-line bg-surface-soft/45 px-2.5 py-2 space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                    {SLOT_LABELS[item.slot]} · {item.symbol} {item.timeframe}
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      item.bias === "BEARISH"
+                        ? "bg-danger-soft text-danger-text"
+                        : item.bias === "BULLISH"
+                          ? "bg-success-soft text-success"
+                          : "bg-surface-raised text-subtle"
+                    }`}
+                  >
+                    {item.bias === "BEARISH"
+                      ? "Bajista"
+                      : item.bias === "BULLISH"
+                        ? "Alcista"
+                        : "Mixto"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted leading-snug">{item.summary}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Explicit PUT vs CALL verdict */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="rounded-lg border border-danger-line/50 bg-danger-soft/35 p-2.5 text-xs space-y-1">
+              <p className="inline-flex items-center gap-1 font-bold text-danger-text">
+                <ArrowDownRight size={13} />
+                Evaluación para PUTS (Bajista)
+              </p>
+              <p className="text-ink leading-snug">{diagnosis.whyNotPut}</p>
+            </div>
+            <div className="rounded-lg border border-success-line/50 bg-success-soft/35 p-2.5 text-xs space-y-1">
+              <p className="inline-flex items-center gap-1 font-bold text-success">
+                <ArrowUpRight size={13} />
+                Evaluación para CALLS (Alcista)
+              </p>
+              <p className="text-ink leading-snug">{diagnosis.whyNotCall}</p>
+            </div>
+          </div>
+
+          {/* Actionable coaching tip */}
+          <div className="rounded-lg border border-primary/30 bg-primary/8 px-3 py-2 text-xs text-ink">
+            <strong className="font-semibold">Qué esperar:</strong>{" "}
+            <span className="text-muted">{diagnosis.whatToWaitFor}</span>
+          </div>
+        </div>
+      )}
 
       {/* Global blockers */}
       {analysis.globalBlockers.length > 0 && (
@@ -185,16 +312,42 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
         </div>
       )}
 
-      {/* Conditions breakdown of the best or closest candidate */}
-      {topCandidate && (
-        <div className="rounded-xl border border-line bg-surface-raised p-3.5 space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
-            {best
-              ? `Condiciones de ${best.label}`
-              : `Señal más cercana evaluada: ${topCandidate.label}`}
-          </p>
+      {/* Conditions breakdown with interactive PUT / CALL switcher */}
+      {inspectedCandidate && (
+        <div className="rounded-xl border border-line bg-surface-raised p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
+              Condiciones · {inspectedCandidate.label}
+            </p>
+            <div className="inline-flex rounded-lg border border-line bg-surface-soft/60 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setInspectSide("BEARISH")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                  inspectSide === "BEARISH"
+                    ? "bg-danger-soft text-danger-text"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                <ArrowDownRight size={12} />
+                Ver mejor PUT
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectSide("BULLISH")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                  inspectSide === "BULLISH"
+                    ? "bg-success-soft text-success"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                <ArrowUpRight size={12} />
+                Ver mejor CALL
+              </button>
+            </div>
+          </div>
           <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {topCandidate.conditions.map((c) => (
+            {inspectedCandidate.conditions.map((c) => (
               <ConditionRow key={c.id} condition={c} />
             ))}
           </ul>
@@ -205,7 +358,7 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
       {analysis.evaluations.length > 1 && (
         <details className="group rounded-xl border border-line bg-surface-raised/85">
           <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-hover rounded-xl [&::-webkit-details-marker]:hidden">
-            <span>Ver las {analysis.evaluations.length} señales de Cardona evaluadas</span>
+            <span>Ver las {analysis.evaluations.length} señales de Cardona evaluadas (3 Puts y 3 Calls)</span>
             <ChevronDown
               size={14}
               aria-hidden="true"
@@ -223,7 +376,18 @@ export function SetupVerdictCard({ analysis }: SetupVerdictCardProps) {
                   className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div className="space-y-0.5">
-                    <span className="font-semibold text-ink">{ev.label}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          ev.direction === "BEARISH"
+                            ? "bg-danger-soft text-danger-text"
+                            : "bg-success-soft text-success"
+                        }`}
+                      >
+                        {ev.direction === "BEARISH" ? "PUT" : "CALL"}
+                      </span>
+                      <span className="font-semibold text-ink">{ev.label}</span>
+                    </div>
                     {ev.blockers.length > 0 ? (
                       <p className="text-[11px] text-danger-text">{ev.blockers[0]}</p>
                     ) : reqUnmet.length > 0 ? (
@@ -255,16 +419,18 @@ function MarketFilterBadge({ analysis }: { analysis: ChartSetupAnalysis }) {
   const tone =
     f.status === "BLOCKS_CALLS"
       ? "border-danger-line bg-danger-soft text-danger-text"
-      : f.status === "SUPPORTS_CALLS" || f.status === "SUPPORTS_PUTS"
+      : f.status === "SUPPORTS_CALLS"
         ? "border-success-line bg-success-soft text-success"
-        : "border-line bg-surface-raised text-subtle";
+        : f.status === "SUPPORTS_PUTS"
+          ? "border-danger-line bg-danger-soft text-danger-text"
+          : "border-line bg-surface-raised text-subtle";
   const label =
     f.status === "BLOCKS_CALLS"
       ? "SPY bloquea Calls"
       : f.status === "SUPPORTS_CALLS"
-        ? "SPY acompaña Calls"
+        ? "SPY alcista (acompaña Calls)"
         : f.status === "SUPPORTS_PUTS"
-          ? "SPY bajista (<PM200)"
+          ? "SPY bajista (favorece Puts)"
           : f.status === "NOT_PROVIDED"
             ? "Sin filtro SPY"
             : "SPY neutral";
