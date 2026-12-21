@@ -21,8 +21,10 @@ export type SupportedImageMediaType = "image/png" | "image/jpeg" | "image/webp";
 
 export const DEFAULT_PRIMARY_VISION_MODEL = "gemini-helium";
 export const DEFAULT_FALLBACK_VISION_MODEL = "gemini-4-neon";
-/** Free-tier-eligible Gemini multimodal models used only if primary + fallback both throw (503 / quota limit: 0). */
-export const VISION_SAFETY_NET_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite"] as const;
+export const DEFAULT_CHART_VISION_MODEL = "gemini-4-neon";
+export const DEFAULT_TEXT_ADVISOR_MODEL = "gemini-3.5-flash-lite";
+/** Resilient modern Flash safety-net models used only if primary + fallback both throw (503 / quota). */
+export const VISION_SAFETY_NET_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
 
 export interface VisionModelCallParams {
   model: string;
@@ -114,6 +116,63 @@ export function resolveVisionModelChain(): {
     }
   }
   return { transport, primary, fallback, safetyNet };
+}
+
+/**
+ * Chart-vision model chain (candlesticks, wicks >= 2x body, 4 moving averages across 1-3 charts).
+ * Uses `gemini-4-neon` primary for superior visual precision, failing over to fast Flash models
+ * (`gemini-helium` -> `gemini-3.8-flash` -> `gemini-3.5-flash-lite`) on 503 or quota errors.
+ */
+export function resolveChartVisionModelChain(): {
+  transport: "google-direct" | "vercel-gateway";
+  primary: string;
+  backups: string[];
+} {
+  const { transport, primary: ocrPrimary, fallback: ocrFallback, safetyNet } =
+    resolveVisionModelChain();
+  const format = (id: string) =>
+    transport === "google-direct" ? stripGooglePrefix(id) : ensureGooglePrefix(id);
+  const envOverride = (
+    process.env.GOOGLE_CHART_VISION_MODEL ||
+    process.env.AI_GATEWAY_CHART_VISION_MODEL ||
+    ""
+  ).trim();
+  const primary = format(envOverride || DEFAULT_CHART_VISION_MODEL);
+  const seen = new Set<string>([primary]);
+  const backups: string[] = [];
+  for (const m of [ocrPrimary, ocrFallback, ...safetyNet]) {
+    const formatted = format(m);
+    if (!seen.has(formatted)) {
+      seen.add(formatted);
+      backups.push(formatted);
+    }
+  }
+  return { transport, primary, backups };
+}
+
+/**
+ * Text-only advisor model chain (translating verified deterministic trade-health JSON to Spanish).
+ * Decoupled from heavy vision models: `gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite` -> `gemini-helium`.
+ */
+export function resolveTextAdvisorModelChain(): {
+  transport: "google-direct" | "vercel-gateway";
+  models: string[];
+} {
+  const { transport, primary: ocrPrimary } = resolveVisionConfig();
+  const format = (id: string) =>
+    transport === "google-direct" ? stripGooglePrefix(id) : ensureGooglePrefix(id);
+  const envModel = (process.env.GEMINI_MODEL || "").trim();
+  const raw = [envModel || DEFAULT_TEXT_ADVISOR_MODEL, "gemini-3.1-flash-lite", ocrPrimary];
+  const seen = new Set<string>();
+  const models: string[] = [];
+  for (const m of raw) {
+    const formatted = format(m);
+    if (formatted && !seen.has(formatted)) {
+      seen.add(formatted);
+      models.push(formatted);
+    }
+  }
+  return { transport, models };
 }
 
 export function formatFriendlyVisionError(rawMessages: string[]): string {

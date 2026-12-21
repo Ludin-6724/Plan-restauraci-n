@@ -64,8 +64,11 @@ describe("usage-pricing & usage-access", () => {
     // gemini-helium: uncached 3000 * 0.50/1M = 0.0015; cached 1000 * 0.05/1M = 0.00005; output 600 * 3.0/1M = 0.0018 -> 0.00335
     expect(estimateGeminiCostUsd(sdkUsage, "google/gemini-helium")).toBe(0.00335);
 
-    // gemini-4-neon: uncached 3000 * 1.25/1M = 0.00375; cached 1000 * 0.125/1M = 0.000125; output 600 * 10/1M = 0.006 -> 0.009875
-    expect(estimateGeminiCostUsd(sdkUsage, "gemini-4-neon")).toBe(0.009875);
+    // gemini-4-neon: uncached 3000 * 3.00/1M = 0.009; cached 1000 * 0.30/1M = 0.0003; output 600 * 15/1M = 0.009 -> 0.0183
+    expect(estimateGeminiCostUsd(sdkUsage, "gemini-4-neon")).toBe(0.0183);
+
+    // gemini-3.8-flash: uncached 3000 * 0.75/1M = 0.00225; cached 1000 * 0.075/1M = 0.000075; output 600 * 3.75/1M = 0.00225 -> 0.004575
+    expect(estimateGeminiCostUsd(sdkUsage, "gemini-3.8-flash")).toBe(0.004575);
   });
 
   it("computes credit budget summary, remaining months projection, and local currency formatting", () => {

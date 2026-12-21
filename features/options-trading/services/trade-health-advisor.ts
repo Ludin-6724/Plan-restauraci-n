@@ -7,7 +7,7 @@ import {
   normalizeAiSdkTokenUsage,
 } from "@/features/ai-agent/utils/usage-pricing";
 import type { TradeHealthAiAdvice, TradeHealthEvaluation } from "../types";
-import { resolveVisionConfig } from "./vision-extractor";
+import { resolveTextAdvisorModelChain } from "./vision-extractor";
 
 export const TradeHealthAdviceSchema = z.object({
   headline: z
@@ -85,7 +85,7 @@ export async function generateTradeHealthAdvice(params: {
 }> {
   const startedAt = performance.now();
   try {
-    const { transport, primary } = resolveVisionConfig();
+    const { transport, models } = resolveTextAdvisorModelChain();
 
     const payload = {
       trade: params.tradeSummary,
@@ -104,69 +104,80 @@ export async function generateTradeHealthAdvice(params: {
     const timeout = setTimeout(() => abortController.abort(), 14000);
 
     try {
-      const result =
-        transport === "google-direct"
-          ? await generateText({
-              model: google(stripGooglePrefix(primary)),
-              temperature: 0.2,
-              reasoning: "minimal",
-              system: ADVISOR_SYSTEM_PROMPT,
-              prompt: userPrompt,
-              output: Output.object({ schema: TradeHealthAdviceSchema }),
-              abortSignal: abortController.signal,
-              providerOptions: {
-                google: { structuredOutputs: true },
-              },
-            })
-          : await generateText({
-              model: primary,
-              temperature: 0.2,
-              reasoning: "minimal",
-              system: ADVISOR_SYSTEM_PROMPT,
-              prompt: userPrompt,
-              output: Output.object({ schema: TradeHealthAdviceSchema }),
-              abortSignal: abortController.signal,
-              providerOptions: {
-                gateway: {
-                  tags: ["feature:options-trade-health-advisor"],
-                  user: params.userId,
-                },
-              },
-            });
+      let lastErr: unknown = null;
+      for (let i = 0; i < models.length; i++) {
+        const candidateModel = models[i];
+        try {
+          const result =
+            transport === "google-direct"
+              ? await generateText({
+                  model: google(stripGooglePrefix(candidateModel)),
+                  maxRetries: 1,
+                  temperature: 0.2,
+                  reasoning: "minimal",
+                  system: ADVISOR_SYSTEM_PROMPT,
+                  prompt: userPrompt,
+                  output: Output.object({ schema: TradeHealthAdviceSchema }),
+                  abortSignal: abortController.signal,
+                  providerOptions: {
+                    google: { structuredOutputs: true },
+                  },
+                })
+              : await generateText({
+                  model: candidateModel,
+                  maxRetries: 1,
+                  temperature: 0.2,
+                  reasoning: "minimal",
+                  system: ADVISOR_SYSTEM_PROMPT,
+                  prompt: userPrompt,
+                  output: Output.object({ schema: TradeHealthAdviceSchema }),
+                  abortSignal: abortController.signal,
+                  providerOptions: {
+                    gateway: {
+                      tags: ["feature:options-trade-health-advisor"],
+                      user: params.userId,
+                    },
+                  },
+                });
 
-      const out = result.output;
-      const modelUsed = result.response?.modelId || primary;
-      const tokens = normalizeAiSdkTokenUsage(result.usage);
-      const usage: AiRequestUsageMeta = {
-        model: modelUsed,
-        usedFallback: false,
-        promptTokens: tokens.promptTokens,
-        cachedTokens: tokens.cachedTokens,
-        candidatesTokens: tokens.candidatesTokens,
-        thoughtsTokens: tokens.thoughtsTokens,
-        totalTokens: tokens.totalTokens,
-        estimatedCostUsd: estimateGeminiCostUsd(tokens, modelUsed),
-        latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
-      };
+          const out = result.output;
+          const modelUsed = result.response?.modelId || candidateModel;
+          const tokens = normalizeAiSdkTokenUsage(result.usage);
+          const usage: AiRequestUsageMeta = {
+            model: modelUsed,
+            usedFallback: i > 0,
+            promptTokens: tokens.promptTokens,
+            cachedTokens: tokens.cachedTokens,
+            candidatesTokens: tokens.candidatesTokens,
+            thoughtsTokens: tokens.thoughtsTokens,
+            totalTokens: tokens.totalTokens,
+            estimatedCostUsd: estimateGeminiCostUsd(tokens, modelUsed),
+            latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
+          };
 
-      // Enforce hard invariant: AI cannot override deterministic profitability/exit rules
-      const isForcedExit =
-        params.evaluation.action === "EXIT_STOP_HIT" ||
-        params.evaluation.action === "EXIT_OR_ROLL_RED_ZONE" ||
-        params.evaluation.action === "EXIT_ANTI_THETA";
+          // Enforce hard invariant: AI cannot override deterministic profitability/exit rules
+          const isForcedExit =
+            params.evaluation.action === "EXIT_STOP_HIT" ||
+            params.evaluation.action === "EXIT_OR_ROLL_RED_ZONE" ||
+            params.evaluation.action === "EXIT_ANTI_THETA";
 
-      return {
-        modelUsed,
-        usage,
-        advice: {
-          headline: out.headline,
-          isStillProfitable: isForcedExit ? false : params.evaluation.isStillProfitableForward,
-          verdictSummary: out.verdict_summary,
-          keyReasons: out.key_reasons,
-          twsNextSteps: out.tws_next_steps,
-          disciplineWarning: out.discipline_warning,
-        },
-      };
+          return {
+            modelUsed,
+            usage,
+            advice: {
+              headline: out.headline,
+              isStillProfitable: isForcedExit ? false : params.evaluation.isStillProfitableForward,
+              verdictSummary: out.verdict_summary,
+              keyReasons: out.key_reasons,
+              twsNextSteps: out.tws_next_steps,
+              disciplineWarning: out.discipline_warning,
+            },
+          };
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr ?? new Error("All advisor models failed");
     } finally {
       clearTimeout(timeout);
     }

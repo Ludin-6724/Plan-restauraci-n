@@ -33,6 +33,10 @@ export interface GeminiModelTariff {
 
 const MODEL_TARIFFS: Array<{ match: string; tariff: GeminiModelTariff }> = [
   {
+    match: "gemini-3.8-flash",
+    tariff: { inputPer1MUsd: 0.75, cachedInputPer1MUsd: 0.075, outputPer1MUsd: 3.75 },
+  },
+  {
     match: "gemini-3.5-flash-lite",
     tariff: { inputPer1MUsd: 0.3, cachedInputPer1MUsd: 0.03, outputPer1MUsd: 2.5 },
   },
@@ -65,8 +69,12 @@ const MODEL_TARIFFS: Array<{ match: string; tariff: GeminiModelTariff }> = [
     tariff: { inputPer1MUsd: 0.5, cachedInputPer1MUsd: 0.05, outputPer1MUsd: 3.0 },
   },
   {
+    match: "gemini-4-hydrogen",
+    tariff: { inputPer1MUsd: 1.5, cachedInputPer1MUsd: 0.15, outputPer1MUsd: 7.5 },
+  },
+  {
     match: "gemini-4-neon",
-    tariff: { inputPer1MUsd: 1.25, cachedInputPer1MUsd: 0.125, outputPer1MUsd: 10.0 },
+    tariff: { inputPer1MUsd: 3.0, cachedInputPer1MUsd: 0.3, outputPer1MUsd: 15.0 },
   },
 ];
 

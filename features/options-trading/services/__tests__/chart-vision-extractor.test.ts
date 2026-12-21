@@ -103,10 +103,10 @@ describe("chart-vision-extractor fallback orchestration", () => {
     else process.env.GOOGLE_GENERATIVE_AI_API_KEY = prevGoogleKey;
   });
 
-  it("returns primary pass immediately when audit passes", async () => {
+  it("returns primary pass immediately when audit passes using gemini-4-neon with low reasoning", async () => {
     const runner = vi.fn<ChartModelRunner>().mockResolvedValueOnce({
       output: VALID_CHART_WIRE,
-      resolvedModelId: "gemini-helium",
+      resolvedModelId: "gemini-4-neon",
     });
 
     const res = await extractChartFactsFromImage({
@@ -118,20 +118,22 @@ describe("chart-vision-extractor fallback orchestration", () => {
     });
 
     expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0][0].model).toBe("gemini-4-neon");
+    expect(runner.mock.calls[0][0].reasoningEffort).toBe("low");
     expect(res.usedFallbackModel).toBe(false);
     expect(res.facts.symbol).toBe("SPY");
   });
 
-  it("retries with fallback model when primary pass reports low confidence", async () => {
+  it("retries with gemini-helium when primary pass reports low confidence", async () => {
     const runner = vi
       .fn<ChartModelRunner>()
       .mockResolvedValueOnce({
         output: { ...VALID_CHART_WIRE, extraction_confidence: "low" },
-        resolvedModelId: "gemini-helium",
+        resolvedModelId: "gemini-4-neon",
       })
       .mockResolvedValueOnce({
         output: VALID_CHART_WIRE,
-        resolvedModelId: "gemini-4-neon",
+        resolvedModelId: "gemini-helium",
       });
 
     const res = await extractChartFactsFromImage({
@@ -144,15 +146,15 @@ describe("chart-vision-extractor fallback orchestration", () => {
 
     expect(runner).toHaveBeenCalledTimes(2);
     expect(res.usedFallbackModel).toBe(true);
-    expect(res.modelUsed).toBe("gemini-4-neon");
+    expect(res.modelUsed).toBe("gemini-helium");
     expect(res.facts.slot).toBe("CONTEXT");
   });
 
-  it("reads 3 charts in 1 batch call and recovers via Free-Tier safety net when primary hits 503 and neon hits limit: 0", async () => {
+  it("reads 3 charts in 1 batch call and recovers via gemini-3.8-flash when neon hits limit: 0 and helium hits 503", async () => {
     const batchRunner = vi
       .fn<ChartBatchModelRunner>()
-      .mockRejectedValueOnce(new Error("503 This model is currently experiencing high demand"))
       .mockRejectedValueOnce(new Error("Quota exceeded for metric free_tier_requests, limit: 0, model: gemini-4-neon"))
+      .mockRejectedValueOnce(new Error("503 This model is currently experiencing high demand"))
       .mockResolvedValueOnce({
         output: {
           charts: [
@@ -161,7 +163,7 @@ describe("chart-vision-extractor fallback orchestration", () => {
             { ...VALID_CHART_WIRE, slot: "MARKET", symbol: "SPY", timeframe: "D1" },
           ],
         },
-        resolvedModelId: "gemini-2.5-flash",
+        resolvedModelId: "gemini-3.8-flash",
       });
 
     const res = await extractChartsBatchFromImages({
@@ -176,7 +178,7 @@ describe("chart-vision-extractor fallback orchestration", () => {
 
     expect(batchRunner).toHaveBeenCalledTimes(3);
     expect(res.usedFallbackModel).toBe(true);
-    expect(res.modelUsed).toBe("gemini-2.5-flash");
+    expect(res.modelUsed).toBe("gemini-3.8-flash");
     expect(res.bySlot).toHaveLength(3);
     expect(res.bySlot.map((s) => s.slot)).toEqual(["SIGNAL", "CONTEXT", "MARKET"]);
   });

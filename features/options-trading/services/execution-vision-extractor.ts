@@ -16,7 +16,11 @@ import {
   IBKR_EXECUTION_FALLBACK_RECOVERY_NOTE,
   IBKR_EXECUTION_VISION_SYSTEM_PROMPT,
 } from "../prompts/ibkr-execution-prompt";
-import { resolveVisionConfig, type SupportedImageMediaType } from "./vision-extractor";
+import {
+  formatFriendlyVisionError,
+  resolveVisionModelChain,
+  type SupportedImageMediaType,
+} from "./vision-extractor";
 
 export interface ExecutionVisionCallParams {
   model: string;
@@ -98,8 +102,9 @@ async function defaultExecutionVisionRunner(params: ExecutionVisionCallParams): 
     const modelId = stripGooglePrefix(params.model);
     const result = await generateText({
       model: google(modelId),
+      maxRetries: 1,
       temperature: 0,
-      reasoning: params.reasoningEffort,
+      ...(modelId.includes("2.5") ? {} : { reasoning: params.reasoningEffort }),
       system: params.systemPrompt,
       output: Output.object({ schema: ExecutionFillWireSchema }),
       messages: [
@@ -138,8 +143,9 @@ async function defaultExecutionVisionRunner(params: ExecutionVisionCallParams): 
 
   const result = await generateText({
     model: params.model,
+    maxRetries: 1,
     temperature: 0,
-    reasoning: params.reasoningEffort,
+    ...(params.model.includes("2.5") ? {} : { reasoning: params.reasoningEffort }),
     system: params.systemPrompt,
     output: Output.object({ schema: ExecutionFillWireSchema }),
     messages: [
@@ -191,7 +197,7 @@ export async function extractExecutionFillFromImage(params: {
   contractHint?: string;
   runner?: ExecutionVisionModelRunner;
 }): Promise<ExecutionVisionResult> {
-  const { transport, primary, fallback } = resolveVisionConfig();
+  const { transport, primary, fallback, safetyNet } = resolveVisionModelChain();
   const runner = params.runner ?? defaultExecutionVisionRunner;
   const mode = params.mode ?? "FILL";
   const hintLine = params.contractHint
@@ -261,10 +267,14 @@ export async function extractExecutionFillFromImage(params: {
     ? `primary_error: ${primaryError}`
     : `incomplete_or_low_confidence: ${primaryCandidate?.issues.join("; ") ?? "unknown"}`;
 
-  if (fallback !== primary) {
+  const backupModels = [...(fallback !== primary ? [fallback] : []), ...safetyNet];
+  const errors: string[] = primaryError ? [primaryError] : [];
+  let combinedUsage = primaryUsage;
+
+  for (const backupModel of backupModels) {
     try {
       const fbRes = await runner({
-        model: fallback,
+        model: backupModel,
         transport,
         imageBuffer: params.imageBuffer,
         mediaType: params.mediaType,
@@ -274,8 +284,8 @@ export async function extractExecutionFillFromImage(params: {
         userPrompt: `${baseUserPrompt} Previous pass flagged: ${fallbackReason}`,
       });
 
-      const combinedUsage = mergeExecUsage(
-        primaryUsage,
+      combinedUsage = mergeExecUsage(
+        combinedUsage,
         fbRes.usage ? { ...fbRes.usage, usedFallback: true } : undefined
       );
       const fbAudit = normalizeAndAuditExecutionFill(fbRes.output, mode);
@@ -289,19 +299,16 @@ export async function extractExecutionFillFromImage(params: {
             ],
           },
           rawWire: fbRes.output,
-          modelUsed: fbRes.resolvedModelId || fallback,
+          modelUsed: fbRes.resolvedModelId || backupModel,
           usedFallbackModel: true,
           fallbackReason,
           usage: combinedUsage,
         };
       }
+      break;
     } catch (fbErr) {
-      if (!primaryCandidate?.extracted) {
-        const fbMsg = fbErr instanceof Error ? fbErr.message : "Fallback execution vision failed.";
-        throw new Error(
-          `No se pudo leer la captura de IBKR (primario: ${primaryError ?? "inválido"}; fallback: ${fbMsg}).`
-        );
-      }
+      const fbMsg = fbErr instanceof Error ? fbErr.message : "Fallback execution vision failed.";
+      errors.push(`${backupModel}: ${fbMsg}`);
     }
   }
 
@@ -318,11 +325,11 @@ export async function extractExecutionFillFromImage(params: {
       modelUsed: primaryCandidate.resolvedModel,
       usedFallbackModel: false,
       fallbackReason,
-      usage: primaryUsage,
+      usage: combinedUsage,
     };
   }
 
   throw new Error(
-    `No se pudo leer la captura de compra/cotización (${primaryError ?? "sin datos legibles"}). Sube una captura clara de tu orden o posición en IBKR.`
+    `No se pudo leer la captura de compra/cotización: ${formatFriendlyVisionError(errors)}`
   );
 }

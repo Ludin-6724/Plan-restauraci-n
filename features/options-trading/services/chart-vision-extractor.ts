@@ -18,7 +18,7 @@ import {
   buildAiSdkUsageMeta,
   formatFriendlyVisionError,
   mergeUsageMetas,
-  resolveVisionModelChain,
+  resolveChartVisionModelChain,
   type SupportedImageMediaType,
 } from "./vision-extractor";
 
@@ -252,13 +252,13 @@ export async function extractChartsBatchFromImages(params: {
   userId: string;
   runner?: ChartBatchModelRunner;
 }): Promise<ChartBatchExtractionResult> {
-  const { transport, primary, fallback, safetyNet } = resolveVisionModelChain();
+  const { transport, primary, backups } = resolveChartVisionModelChain();
   const runner = params.runner ?? defaultChartBatchModelRunner;
   const expectedSlots = params.items.map((i) => i.slot);
   const slotList = expectedSlots.join(", ");
   const basePrompt = `Transcribe ALL ${params.items.length} chart screenshots into the JSON array "charts", emitting one object for each provided slot (${slotList}).`;
 
-  const chain = [primary, ...(fallback !== primary ? [fallback] : []), ...safetyNet];
+  const chain = [primary, ...backups];
   const errors: string[] = [];
   let combinedUsage: AiRequestUsageMeta | undefined;
   let bestCandidate: {
@@ -276,7 +276,7 @@ export async function extractChartsBatchFromImages(params: {
         model,
         transport,
         items: params.items,
-        reasoningEffort: isPrimary ? "minimal" : "low",
+        reasoningEffort: "low",
         userId: params.userId,
         systemPrompt: isPrimary
           ? CHART_VISION_SYSTEM_PROMPT
@@ -350,11 +350,11 @@ export async function extractChartFactsFromImage(params: {
   userId: string;
   runner?: ChartModelRunner;
 }): Promise<ChartExtractionResult> {
-  const { transport, primary, fallback, safetyNet } = resolveVisionModelChain();
+  const { transport, primary, backups } = resolveChartVisionModelChain();
   const runner = params.runner ?? defaultChartModelRunner;
   const userPrompt = `${CHART_SLOT_HINTS[params.slot]} Transcribe the visible chart facts into the JSON schema.`;
 
-  const chain = [primary, ...(fallback !== primary ? [fallback] : []), ...safetyNet];
+  const chain = [primary, ...backups];
   const errors: string[] = [];
   let combinedUsage: AiRequestUsageMeta | undefined;
   let candidate: {
@@ -374,7 +374,7 @@ export async function extractChartFactsFromImage(params: {
         transport,
         imageBuffer: params.imageBuffer,
         mediaType: params.mediaType,
-        reasoningEffort: isPrimary ? "minimal" : "low",
+        reasoningEffort: "low",
         userId: params.userId,
         systemPrompt: isPrimary
           ? CHART_VISION_SYSTEM_PROMPT
