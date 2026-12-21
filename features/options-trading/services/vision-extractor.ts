@@ -89,7 +89,7 @@ export function resolveVisionConfig(): {
   return { transport: "vercel-gateway", primary, fallback };
 }
 
-function buildAiSdkUsageMeta(params: {
+export function buildAiSdkUsageMeta(params: {
   rawUsage: Parameters<typeof normalizeAiSdkTokenUsage>[0];
   model: string;
   usedFallback: boolean;
@@ -109,7 +109,7 @@ function buildAiSdkUsageMeta(params: {
   };
 }
 
-function mergeUsageMetas(
+export function mergeUsageMetas(
   first?: AiRequestUsageMeta,
   second?: AiRequestUsageMeta
 ): AiRequestUsageMeta | undefined {

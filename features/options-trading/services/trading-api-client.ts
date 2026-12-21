@@ -1,8 +1,11 @@
 import type {
+  ChartFacts,
+  CombinedVerdict,
   ExtractedExecutionFill,
   FillReconciliationResult,
   NormalizedOptionsChain,
   QuantEvaluationResult,
+  SetupUserInputs,
   SizingMode,
   TradeDirection,
   TradeHealthAiAdvice,
@@ -18,6 +21,12 @@ import type {
   RiskConfigRecord,
 } from "./trading-repository";
 import type { CircuitBreakerStatus } from "./circuit-breaker";
+import type { ChartAnalysisRecord } from "./chart-repository";
+
+export interface ChartAnalysisApiResponse {
+  chartAnalysis: ChartAnalysisRecord;
+  auditIssues?: Record<string, string[]>;
+}
 
 export interface AnalyzeApiResponse {
   analysisId: string;
@@ -33,6 +42,8 @@ export interface AnalyzeApiResponse {
   };
   chain: NormalizedOptionsChain;
   evaluation: QuantEvaluationResult;
+  chartAnalysisId: string | null;
+  combinedVerdict: CombinedVerdict | null;
 }
 
 export interface TradesApiResponse {
@@ -82,17 +93,47 @@ export async function analyzeOptionsScreenshot(params: {
   file: File;
   direction: TradeDirection;
   horizon: TradeHorizon;
+  chartAnalysisId?: string | null;
 }): Promise<AnalyzeApiResponse> {
   const form = new FormData();
   form.append("image", params.file);
   form.append("direction", params.direction);
   form.append("horizon", params.horizon);
+  if (params.chartAnalysisId) form.append("chartAnalysisId", params.chartAnalysisId);
 
   const res = await fetch("/api/trading/analyze", {
     method: "POST",
     body: form,
   });
   return parseJsonOrThrow<AnalyzeApiResponse>(res);
+}
+
+export async function analyzeChartScreenshots(params: {
+  signal: File;
+  context?: File | null;
+  market?: File | null;
+  inputs: SetupUserInputs;
+}): Promise<ChartAnalysisApiResponse> {
+  const form = new FormData();
+  form.append("signal", params.signal);
+  if (params.context) form.append("context", params.context);
+  if (params.market) form.append("market", params.market);
+  form.append("signalCandleClosed", String(params.inputs.signalCandleClosed));
+  form.append("eventWithinOptionLife", String(params.inputs.eventWithinOptionLife));
+  const res = await fetch("/api/trading/charts", { method: "POST", body: form });
+  return parseJsonOrThrow<ChartAnalysisApiResponse>(res);
+}
+
+export async function confirmChartAnalysis(
+  chartAnalysisId: string,
+  body: { facts: ChartFacts[]; userInputs: SetupUserInputs }
+): Promise<ChartAnalysisApiResponse> {
+  const res = await fetch(`/api/trading/charts/${chartAnalysisId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonOrThrow<ChartAnalysisApiResponse>(res);
 }
 
 export async function fetchTradesAndBreaker(): Promise<TradesApiResponse> {

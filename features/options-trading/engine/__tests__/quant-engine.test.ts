@@ -131,15 +131,15 @@ describe("quant-engine — real SPY Jan15'27 28 DTE chain", () => {
 });
 
 describe("quant-engine — calibrated ETF vs single-stock thresholds", () => {
-  it("approves a healthy single stock (14 DTE, IV 48%, thetaDeltaNorm 0.30%, burn 4.0%) as GREEN", () => {
+  it("approves a healthy single stock (22 DTE, IV 48%, thetaDeltaNorm 0.30%, burn 4.0%) as GREEN", () => {
     const chain: NormalizedOptionsChain = {
       brokerLayout: "IBKR_DESKTOP",
       symbol: "NVDA",
       underlyingPrice: 200,
       vwap: 199.5,
-      expirationLabel: "Jan02'27",
-      expirationDate: "2027-01-02",
-      dteDays: 14,
+      expirationLabel: "Jan10'27",
+      expirationDate: "2027-01-10",
+      dteDays: 22,
       ivGeneralPct: 48,
       ivSeriesPct: 48,
       ivRank52w: 35,
@@ -227,9 +227,9 @@ describe("quant-engine — calibrated ETF vs single-stock thresholds", () => {
       symbol: "TSLA",
       underlyingPrice: 200,
       vwap: 200,
-      expirationLabel: "Dec28'26",
-      expirationDate: "2026-12-28",
-      dteDays: 10,
+      expirationLabel: "Jan15'27",
+      expirationDate: "2027-01-15",
+      dteDays: 22,
       ivGeneralPct: 58,
       ivSeriesPct: 58,
       ivRank52w: 50,
@@ -293,6 +293,44 @@ describe("quant-engine — calibrated ETF vs single-stock thresholds", () => {
     expect(codes).toContain("SEVERE_THETA_DRAG");
     expect(codes).toContain("SEVERE_THETA_BURN");
     expect(codes).toContain("ILLIQUID_SPREAD");
+  });
+
+  it("enforces the personal >= 15 DTE floor in RED across all horizons", () => {
+    const chain14: NormalizedOptionsChain = {
+      ...SPY_REAL_CHAIN,
+      dteDays: 14,
+    };
+    for (const horizon of ["INTRADAY", "SHORT", "SWING"] as const) {
+      const res = evaluateOptionsChain({ chain: chain14, direction: "BEARISH", horizon });
+      expect(res.verdict).toBe("RED");
+      expect(res.recommendedStrategy).toBe("BLOCKED");
+      expect(res.reasons.some((r) => r.code === "DTE_INCOMPATIBLE_WITH_HORIZON")).toBe(true);
+    }
+
+    const chain15: NormalizedOptionsChain = {
+      ...SPY_REAL_CHAIN,
+      dteDays: 15,
+    };
+    const shortOk = evaluateOptionsChain({ chain: chain15, direction: "BEARISH", horizon: "SHORT" });
+    expect(shortOk.verdict).toBe("GREEN");
+  });
+
+  it("prefers an affordable vertical spread within maxSpreadDebitUsd for small accounts", () => {
+    const chain: NormalizedOptionsChain = {
+      ...SPY_REAL_CHAIN,
+      dteDays: 18,
+    };
+    const res = evaluateOptionsChain({
+      chain,
+      direction: "BEARISH",
+      horizon: "SHORT",
+      maxSpreadDebitUsd: 50,
+    });
+    expect(res.verticalSpread).not.toBeNull();
+    // 730/729 PUT spread debit is 12.34 - 11.91 = $0.43 ($43 <= $50 budget)
+    expect(res.verticalSpread!.longLeg.strike).toBe(730);
+    expect(res.verticalSpread!.shortLeg.strike).toBe(729);
+    expect(res.verticalSpread!.netDebitUsd).toBeLessThanOrEqual(50);
   });
 });
 

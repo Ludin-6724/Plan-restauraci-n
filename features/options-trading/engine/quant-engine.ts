@@ -13,8 +13,9 @@ import type {
 } from "../types";
 import { roundTo, roundToTick } from "./number-normalizer";
 import { buildVerticalSpread } from "./vertical-spread";
+import { MIN_TRADE_DTE } from "./cardona-playbook";
 
-export const QUANT_ENGINE_VERSION = "1.1.0";
+export const QUANT_ENGINE_VERSION = "1.2.0";
 
 /**
  * Calibrated thresholds (ETFs + single stocks):
@@ -41,6 +42,10 @@ export const QUANT_THRESHOLDS = {
   vwapExtensionWarnPct: 0.85,
 } as const;
 
+/**
+ * Personal rule: every trade needs >= MIN_TRADE_DTE (15) days to expiration.
+ * hardBlockDte = MIN_TRADE_DTE - 1 for all horizons; SWING (2–4 week signals) prefers 22–35 DTE.
+ */
 export const HORIZON_DTE_RULES: Record<
   TradeHorizon,
   {
@@ -51,9 +56,27 @@ export const HORIZON_DTE_RULES: Record<
     targetDelta: number;
   }
 > = {
-  INTRADAY: { minGreenDte: 5, idealMinDte: 5, idealMaxDte: 14, hardBlockDte: 1, targetDelta: 0.55 },
-  SHORT: { minGreenDte: 7, idealMinDte: 7, idealMaxDte: 21, hardBlockDte: 3, targetDelta: 0.55 },
-  SWING: { minGreenDte: 10, idealMinDte: 10, idealMaxDte: 35, hardBlockDte: 6, targetDelta: 0.55 },
+  INTRADAY: {
+    minGreenDte: MIN_TRADE_DTE,
+    idealMinDte: MIN_TRADE_DTE,
+    idealMaxDte: 21,
+    hardBlockDte: MIN_TRADE_DTE - 1,
+    targetDelta: 0.55,
+  },
+  SHORT: {
+    minGreenDte: MIN_TRADE_DTE,
+    idealMinDte: MIN_TRADE_DTE,
+    idealMaxDte: 21,
+    hardBlockDte: MIN_TRADE_DTE - 1,
+    targetDelta: 0.55,
+  },
+  SWING: {
+    minGreenDte: 22,
+    idealMinDte: 22,
+    idealMaxDte: 35,
+    hardBlockDte: MIN_TRADE_DTE - 1,
+    targetDelta: 0.55,
+  },
 };
 
 export function computeContractMetrics(params: {
@@ -159,8 +182,10 @@ export function evaluateOptionsChain(params: {
   chain: NormalizedOptionsChain;
   direction: TradeDirection;
   horizon: TradeHorizon;
+  /** Small-account preference: prefer a spread whose total debit fits this budget. */
+  maxSpreadDebitUsd?: number | null;
 }): QuantEvaluationResult {
-  const { chain, direction, horizon } = params;
+  const { chain, direction, horizon, maxSpreadDebitUsd = null } = params;
   const ivSeries = chain.ivSeriesPct ?? chain.ivGeneralPct;
   const expected1dMovePct =
     ivSeries !== null && ivSeries > 0 ? roundTo(ivSeries / Math.sqrt(252), 4) : null;
@@ -301,8 +326,8 @@ export function evaluateOptionsChain(params: {
     redReasons.push({
       code: "DTE_INCOMPATIBLE_WITH_HORIZON",
       severity: "RED",
-      title: "Vencimiento demasiado corto para el horizonte",
-      detail: `${chain.dteDays} DTE no soporta un horizonte ${horizon} sin entrar de inmediato en aceleración Gamma/Theta.`,
+      title: "Vencimiento por debajo de tu mínimo de 15 días",
+      detail: `${chain.dteDays} DTE no cumple tu regla de mínimo ${MIN_TRADE_DTE} días al vencimiento. Captura una serie de ${MIN_TRADE_DTE} DTE o más.`,
     });
   }
 
@@ -406,6 +431,7 @@ export function evaluateOptionsChain(params: {
     direction,
     longLeg: optimalContract,
     sameSideContracts,
+    maxDebitUsd: maxSpreadDebitUsd,
   });
 
   let verdict: TrafficVerdict;

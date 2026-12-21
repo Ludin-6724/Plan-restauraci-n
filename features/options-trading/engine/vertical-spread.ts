@@ -21,8 +21,10 @@ export function buildVerticalSpread(params: {
   direction: TradeDirection;
   longLeg: ComputedContractMetrics;
   sameSideContracts: ComputedContractMetrics[];
+  /** When set, prefer short legs whose total debit (x100) fits this budget. */
+  maxDebitUsd?: number | null;
 }): VerticalSpreadBuildResult {
-  const { direction, longLeg, sameSideContracts } = params;
+  const { direction, longLeg, sameSideContracts, maxDebitUsd = null } = params;
 
   const otmCandidates = sameSideContracts.filter((c) => {
     if (!c.isQuotable || c.midPrice <= 0) return false;
@@ -51,6 +53,27 @@ export function buildVerticalSpread(params: {
     };
   }
 
+  // Small-account budget: if any viable spread fits the max debit, restrict to those
+  // (narrowest affordable widths first); otherwise keep the default sweet-spot logic.
+  if (maxDebitUsd !== null && maxDebitUsd > 0) {
+    const affordable = viable.filter(
+      (c) => (longLeg.midPrice - c.midPrice) * 100 <= maxDebitUsd + 0.0001
+    );
+    if (affordable.length > 0) {
+      const best = [...affordable].sort((a, b) => {
+        const debitA = longLeg.midPrice - a.midPrice;
+        const debitB = longLeg.midPrice - b.midPrice;
+        const widthA = Math.abs(a.strike - longLeg.strike);
+        const widthB = Math.abs(b.strike - longLeg.strike);
+        // Highest reward/risk among affordable, then tighter quotes
+        const rrA = (widthA - debitA) / debitA;
+        const rrB = (widthB - debitB) / debitB;
+        return rrB - rrA || a.spreadPct - b.spreadPct;
+      })[0];
+      return assembleSpread(direction, longLeg, best);
+    }
+  }
+
   // Prefer short leg in sweet-spot |Delta| 0.15-0.35 (target ~0.25) with tight spread
   const idealPool = viable.filter((c) => Math.abs(c.delta) >= 0.15 && Math.abs(c.delta) <= 0.35);
   const shortLeg = [...(idealPool.length > 0 ? idealPool : viable)].sort((a, b) => {
@@ -59,6 +82,14 @@ export function buildVerticalSpread(params: {
     return scoreA - scoreB;
   })[0];
 
+  return assembleSpread(direction, longLeg, shortLeg);
+}
+
+function assembleSpread(
+  direction: TradeDirection,
+  longLeg: ComputedContractMetrics,
+  shortLeg: ComputedContractMetrics
+): VerticalSpreadBuildResult {
   const width = roundTo(Math.abs(shortLeg.strike - longLeg.strike), 4);
   const netDebitPerShare = roundTo(longLeg.midPrice - shortLeg.midPrice, 4);
   const maxProfitPerShare = roundTo(width - netDebitPerShare, 4);

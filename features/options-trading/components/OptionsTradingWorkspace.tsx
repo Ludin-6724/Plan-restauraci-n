@@ -15,6 +15,9 @@ import { todayISO, toLocalISODate } from "@/lib/plan-calendar";
 import type { TradeDirection, TradeHorizon } from "../types";
 import { useOptionsWorkspace } from "../hooks/useOptionsWorkspace";
 import { CaptureDropzone } from "./CaptureDropzone";
+import { ChartCaptureStep } from "./ChartCaptureStep";
+import { ChartFactsChecklist } from "./ChartFactsChecklist";
+import { SetupVerdictCard } from "./SetupVerdictCard";
 import { VerdictTrafficLight } from "./VerdictTrafficLight";
 import { ActiveTradesAndAlertsTab } from "./ActiveTradesAndAlertsTab";
 import { JournalAndDiscardedTab } from "./JournalAndDiscardedTab";
@@ -104,7 +107,7 @@ export function OptionsTradingWorkspace({
             Opciones · Visión y Disciplina
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-muted">
-            Extrae cadenas de Interactive Brokers, filtra Theta/IV con matemática determinista y
+            Valida la zona y la vela (método Cardona), filtra la cadena con mínimo 15 DTE y
             protege tu capital.
           </p>
         </div>
@@ -231,66 +234,130 @@ export function OptionsTradingWorkspace({
         />
       </div>
 
-      {/* Section 1: Analyzer (Ctrl+V) */}
-      {tab === "analyzer" && (
-        <div
-          id="options-panel-analyzer"
-          role="tabpanel"
-          aria-labelledby="options-tab-analyzer"
-          ref={dropzoneAnchorRef}
-          className="space-y-4"
-        >
-          <CaptureDropzone
-            key={dropzoneResetKey}
-            direction={direction}
-            horizon={horizon}
-            onDirectionChange={setDirection}
-            onHorizonChange={setHorizon}
-            onAnalyze={(file) => void ws.runAnalysis({ file, direction, horizon })}
-            analyzing={ws.analyzing}
-            error={ws.analyzeError}
-            secondCapturePrompt={ws.pendingSecondCapture}
-            onCancelSecondCapture={ws.cancelSecondCapture}
-          />
+      {/* Section 1: 3-Step Analyzer (Chart -> Chain -> Combined Verdict) */}
+      {tab === "analyzer" && (() => {
+        const bestSetup = ws.chartAnalysis?.setupAnalysis.best ?? null;
+        const chartGuide =
+          bestSetup && (bestSetup.grade === "A" || bestSetup.grade === "B")
+            ? {
+                symbol: ws.chartAnalysis!.symbol,
+                direction: bestSetup.direction,
+                dteRange: bestSetup.dteRange,
+                setupLabel: bestSetup.label,
+                setupGrade: bestSetup.grade,
+              }
+            : null;
+        const chartOwnsPaste = !ws.chartAnalysis && !ws.pendingSecondCapture;
 
-          {ws.analysis && (
-            <VerdictTrafficLight
-              key={ws.analysis.analysisId}
-              analysis={ws.analysis}
-              previousAnalysis={ws.previousAnalysis}
-              config={ws.config}
-              circuitBreaker={ws.circuitBreaker}
-              panicBlocked={panicBlocked}
-              submitting={ws.submitting}
-              onRequestSecondCapture={(prompt) => {
-                ws.requestSecondCapture(prompt);
+        return (
+          <div
+            id="options-panel-analyzer"
+            role="tabpanel"
+            aria-labelledby="options-tab-analyzer"
+            className="space-y-4"
+          >
+            {/* Step 1: Cardona Chart Upload & Analysis */}
+            <ChartCaptureStep
+              analyzing={ws.chartBusy === "analyzing"}
+              error={ws.chartError}
+              pasteEnabled={chartOwnsPaste}
+              hasActiveChart={Boolean(ws.chartAnalysis)}
+              onReset={() => {
+                ws.clearChart();
                 setDropzoneResetKey((k) => k + 1);
-                dropzoneAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
-              onSwapToPrevious={ws.swapWithPreviousAnalysis}
-              onClearComparison={ws.clearComparison}
-              onSaveTicket={async (payload) => {
-                const res = await ws.recordTrade(payload);
-                if (res) {
-                  setHighlightedTradeId(res.trade.id);
-                  setTab("active");
-                }
-              }}
-              onOpenTrade={async (payload) => {
-                const res = await ws.recordTrade(payload);
-                if (res) {
-                  setHighlightedTradeId(res.trade.id);
-                  setTab("active");
-                }
-              }}
-              onDiscardTrade={async (payload) => {
-                const res = await ws.recordTrade(payload);
-                if (res) setTab("journal");
+              onAnalyze={(params) => {
+                void ws.runChartAnalysis(params).then((record) => {
+                  const best = record?.setupAnalysis.best;
+                  if (best) {
+                    setDirection(best.direction);
+                    setHorizon(best.suggestedHorizon);
+                  }
+                });
               }}
             />
-          )}
-        </div>
-      )}
+
+            {/* Step 1b: Editable Observable Facts Checklist + Deterministic Setup Verdict */}
+            {ws.chartAnalysis && (
+              <>
+                <SetupVerdictCard analysis={ws.chartAnalysis.setupAnalysis} />
+                <ChartFactsChecklist
+                  key={`${ws.chartAnalysis.id}-${ws.chartAnalysis.confirmedAt ?? "raw"}`}
+                  record={ws.chartAnalysis}
+                  auditIssues={ws.chartAuditIssues}
+                  confirming={ws.chartBusy === "confirming"}
+                  onConfirm={async (body) => {
+                    const updated = await ws.confirmChart(body);
+                    const best = updated?.setupAnalysis.best;
+                    if (best) {
+                      setDirection(best.direction);
+                      setHorizon(best.suggestedHorizon);
+                    }
+                    return updated;
+                  }}
+                />
+              </>
+            )}
+
+            {/* Step 2: IBKR Option Chain Capture (linked to Chart Analysis) */}
+            <div ref={dropzoneAnchorRef}>
+              <CaptureDropzone
+                key={dropzoneResetKey}
+                direction={direction}
+                horizon={horizon}
+                onDirectionChange={setDirection}
+                onHorizonChange={setHorizon}
+                onAnalyze={(file) => void ws.runAnalysis({ file, direction, horizon })}
+                analyzing={ws.analyzing}
+                error={ws.analyzeError}
+                secondCapturePrompt={ws.pendingSecondCapture}
+                onCancelSecondCapture={ws.cancelSecondCapture}
+                chartGuide={chartGuide}
+                hasChartAnalysis={Boolean(ws.chartAnalysis)}
+                pasteEnabled={!chartOwnsPaste}
+              />
+            </div>
+
+            {/* Step 3: Combined Verdict + Quant Verdict + Discipline Gate */}
+            {ws.analysis && (
+              <VerdictTrafficLight
+                key={ws.analysis.analysisId}
+                analysis={ws.analysis}
+                previousAnalysis={ws.previousAnalysis}
+                config={ws.config}
+                circuitBreaker={ws.circuitBreaker}
+                panicBlocked={panicBlocked}
+                submitting={ws.submitting}
+                onRequestSecondCapture={(prompt) => {
+                  ws.requestSecondCapture(prompt);
+                  setDropzoneResetKey((k) => k + 1);
+                  dropzoneAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                onSwapToPrevious={ws.swapWithPreviousAnalysis}
+                onClearComparison={ws.clearComparison}
+                onSaveTicket={async (payload) => {
+                  const res = await ws.recordTrade(payload);
+                  if (res) {
+                    setHighlightedTradeId(res.trade.id);
+                    setTab("active");
+                  }
+                }}
+                onOpenTrade={async (payload) => {
+                  const res = await ws.recordTrade(payload);
+                  if (res) {
+                    setHighlightedTradeId(res.trade.id);
+                    setTab("active");
+                  }
+                }}
+                onDiscardTrade={async (payload) => {
+                  const res = await ws.recordTrade(payload);
+                  if (res) setTab("journal");
+                }}
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Section 2: Saved Tickets, Active Trades & Alerts */}
       {tab === "active" && (

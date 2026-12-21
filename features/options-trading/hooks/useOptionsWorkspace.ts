@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
-import type { TradeDirection, TradeHorizon } from "../types";
+import type { ChartFacts, SetupUserInputs, TradeDirection, TradeHorizon } from "../types";
 import type { SecondCapturePrompt } from "../engine/ibkr-ticket";
 import type {
   DisciplineSummaryStats,
@@ -14,7 +14,9 @@ import type {
 import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 import {
   acknowledgeTradingAlert,
+  analyzeChartScreenshots,
   analyzeOptionsScreenshot,
+  confirmChartAnalysis,
   createCustomReminder,
   deleteTradingAlert,
   fetchRiskConfig,
@@ -25,6 +27,7 @@ import {
   submitTradeDecision,
   type AnalyzeApiResponse,
 } from "../services/trading-api-client";
+import type { ChartAnalysisRecord } from "../services/chart-repository";
 
 const EMPTY_STATS: DisciplineSummaryStats = {
   plannedCount: 0,
@@ -36,6 +39,7 @@ const EMPTY_STATS: DisciplineSummaryStats = {
   discardedCount: 0,
   discardedAuditedCount: 0,
   totalMoneySavedUsd: 0,
+  bySetup: [],
 };
 
 export function useOptionsWorkspace() {
@@ -54,6 +58,11 @@ export function useOptionsWorkspace() {
   const [analysis, setAnalysis] = useState<AnalyzeApiResponse | null>(null);
   const [previousAnalysis, setPreviousAnalysis] = useState<AnalyzeApiResponse | null>(null);
   const [pendingSecondCapture, setPendingSecondCapture] = useState<SecondCapturePrompt | null>(null);
+
+  const [chartAnalysis, setChartAnalysis] = useState<ChartAnalysisRecord | null>(null);
+  const [chartAuditIssues, setChartAuditIssues] = useState<Record<string, string[]>>({});
+  const [chartBusy, setChartBusy] = useState<"idle" | "analyzing" | "confirming">("idle");
+  const [chartError, setChartError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [actionBanner, setActionBanner] = useState<{
@@ -122,6 +131,63 @@ export function useOptionsWorkspace() {
     };
   }, [refreshAll]);
 
+  const runChartAnalysis = useCallback(
+    async (params: {
+      signal: File;
+      context?: File | null;
+      market?: File | null;
+      inputs: SetupUserInputs;
+    }) => {
+      setChartBusy("analyzing");
+      setChartError(null);
+      try {
+        const res = await analyzeChartScreenshots(params);
+        setChartAnalysis(res.chartAnalysis);
+        setChartAuditIssues(res.auditIssues ?? {});
+        // A new chart invalidates any chain analysis linked to a previous chart
+        setAnalysis(null);
+        setPreviousAnalysis(null);
+        setPendingSecondCapture(null);
+        return res.chartAnalysis;
+      } catch (err) {
+        setChartError(err instanceof Error ? err.message : "Error al analizar el gráfico.");
+        return null;
+      } finally {
+        setChartBusy("idle");
+      }
+    },
+    []
+  );
+
+  const confirmChart = useCallback(
+    async (body: { facts: ChartFacts[]; userInputs: SetupUserInputs }) => {
+      if (!chartAnalysis) return null;
+      setChartBusy("confirming");
+      setChartError(null);
+      try {
+        const res = await confirmChartAnalysis(chartAnalysis.id, body);
+        setChartAnalysis(res.chartAnalysis);
+        setAnalysis(null);
+        setPreviousAnalysis(null);
+        return res.chartAnalysis;
+      } catch (err) {
+        setChartError(err instanceof Error ? err.message : "No se pudo recalcular el setup.");
+        return null;
+      } finally {
+        setChartBusy("idle");
+      }
+    },
+    [chartAnalysis]
+  );
+
+  const clearChart = useCallback(() => {
+    setChartAnalysis(null);
+    setChartAuditIssues({});
+    setChartError(null);
+    setAnalysis(null);
+    setPreviousAnalysis(null);
+  }, []);
+
   const runAnalysis = useCallback(
     async (params: { file: File; direction: TradeDirection; horizon: TradeHorizon }) => {
       setAnalyzing(true);
@@ -129,7 +195,10 @@ export function useOptionsWorkspace() {
       setActionBanner(null);
       const preserveForCompare = pendingSecondCapture !== null ? analysis : null;
       try {
-        const res = await analyzeOptionsScreenshot(params);
+        const res = await analyzeOptionsScreenshot({
+          ...params,
+          chartAnalysisId: chartAnalysis?.id ?? null,
+        });
         if (preserveForCompare) {
           setPreviousAnalysis(preserveForCompare);
           setPendingSecondCapture(null);
@@ -147,7 +216,7 @@ export function useOptionsWorkspace() {
         setAnalyzing(false);
       }
     },
-    [analysis, pendingSecondCapture]
+    [analysis, pendingSecondCapture, chartAnalysis]
   );
 
   const requestSecondCapture = useCallback((prompt: SecondCapturePrompt) => {
@@ -393,6 +462,13 @@ export function useOptionsWorkspace() {
     analysis,
     previousAnalysis,
     pendingSecondCapture,
+    chartAnalysis,
+    chartAuditIssues,
+    chartBusy,
+    chartError,
+    runChartAnalysis,
+    confirmChart,
+    clearChart,
     submitting,
     actionBanner,
     clearActionBanner: () => setActionBanner(null),

@@ -40,13 +40,8 @@ export function ActionRecommendationCard({
     reasonCodes.has("MODERATE_THETA_BURN")
   ) {
     simplePathTips.push(
-      `Si solo quieres comprar 1 ${sideWord} simple sin complicarte, cambia en TWS a un vencimiento de 21 a 35 días (DTE) y vuelve a pegar la captura.`
+      `Si solo quieres comprar 1 ${sideWord} simple, cambia en TWS a un vencimiento de 15 a 35 días (tu mínimo es 15 DTE) y vuelve a pegar la captura.`
     );
-    if (horizon !== "INTRADAY" && chain.dteDays >= 4) {
-      simplePathTips.push(
-        "Si únicamente buscas un movimiento rápido para hoy mismo, cambia arriba el selector a Intradía y vuelve a analizar."
-      );
-    }
   }
   if (reasonCodes.has("HIGH_IV_CRUSH_RISK")) {
     simplePathTips.push(
@@ -65,7 +60,7 @@ export function ActionRecommendationCard({
   }
   if (simplePathTips.length === 0) {
     simplePathTips.push(
-      `Compra directa de 1 ${sideWord} con vencimiento saludable (14–35 DTE) y orden Límite exacta en el Mid.`
+      `Compra directa de 1 ${sideWord} con vencimiento saludable (≥15 DTE) y orden Límite exacta en el Mid.`
     );
   }
 

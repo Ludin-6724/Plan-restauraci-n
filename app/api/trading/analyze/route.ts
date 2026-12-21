@@ -11,9 +11,12 @@ import {
 } from "@/features/options-trading/services/vision-extractor";
 import {
   createCaptureSignedUrl,
+  getOrInitRiskConfig,
   persistChainAnalysis,
   uploadOptionChainCapture,
 } from "@/features/options-trading/services/trading-repository";
+import { getChartAnalysisForUser } from "@/features/options-trading/services/chart-repository";
+import { buildCombinedVerdict } from "@/features/options-trading/engine/combined-verdict";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +33,7 @@ const ALLOWED_MIME_SET = new Set<SupportedImageMediaType>([
 const RequestMetaSchema = z.object({
   direction: z.enum(["BULLISH", "BEARISH"]),
   horizon: z.enum(["INTRADAY", "SHORT", "SWING"]),
+  chartAnalysisId: z.string().uuid().nullable(),
 });
 
 function parseBase64DataUrl(dataUrl: string): {
@@ -62,6 +66,7 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") || "";
     let directionRaw: unknown;
     let horizonRaw: unknown;
+    let chartAnalysisIdRaw: unknown = null;
     let imageBuffer: Buffer | null = null;
     let mediaType: SupportedImageMediaType | null = null;
 
@@ -69,6 +74,7 @@ export async function POST(request: Request) {
       const form = await request.formData();
       directionRaw = form.get("direction");
       horizonRaw = form.get("horizon");
+      chartAnalysisIdRaw = form.get("chartAnalysisId") || null;
       const file = form.get("image");
       if (!(file instanceof File)) {
         outcome = "bad_request";
@@ -98,9 +104,11 @@ export async function POST(request: Request) {
         direction?: unknown;
         horizon?: unknown;
         imageDataUrl?: unknown;
+        chartAnalysisId?: unknown;
       };
       directionRaw = body.direction;
       horizonRaw = body.horizon;
+      chartAnalysisIdRaw = body.chartAnalysisId ?? null;
       if (typeof body.imageDataUrl !== "string") {
         outcome = "bad_request";
         return NextResponse.json(
@@ -130,6 +138,7 @@ export async function POST(request: Request) {
     const meta = RequestMetaSchema.safeParse({
       direction: directionRaw,
       horizon: horizonRaw,
+      chartAnalysisId: chartAnalysisIdRaw,
     });
     if (!meta.success) {
       outcome = "bad_request";
@@ -140,6 +149,20 @@ export async function POST(request: Request) {
     }
 
     const analysisId = randomUUID();
+
+    const [config, chartAnalysis] = await Promise.all([
+      getOrInitRiskConfig(user.id),
+      meta.data.chartAnalysisId
+        ? getChartAnalysisForUser(user.id, meta.data.chartAnalysisId)
+        : Promise.resolve(null),
+    ]);
+    if (meta.data.chartAnalysisId && !chartAnalysis) {
+      outcome = "bad_request";
+      return NextResponse.json({ error: "Análisis de gráfico no encontrado." }, { status: 404 });
+    }
+    const bestSetup = chartAnalysis?.setupAnalysis.best ?? null;
+    const spreadBudgetUsd =
+      config.max_risk_per_trade_usd * (bestSetup?.grade === "B" ? 0.5 : 1);
 
     // Run private storage upload and multimodal vision OCR in parallel
     const [uploadRes, visionRes] = await Promise.all([
@@ -181,6 +204,17 @@ export async function POST(request: Request) {
       chain: visionRes.chain,
       direction: meta.data.direction,
       horizon: meta.data.horizon,
+      maxSpreadDebitUsd: spreadBudgetUsd,
+    });
+
+    const combinedVerdict = buildCombinedVerdict({
+      setup: bestSetup,
+      hasChartAnalysis: chartAnalysis !== null,
+      evaluation,
+      chainDteDays: visionRes.chain.dteDays,
+      maxRiskPerTradeUsd: config.max_risk_per_trade_usd,
+      chartSymbol: chartAnalysis?.symbol ?? null,
+      chainSymbol: visionRes.chain.symbol,
     });
 
     await persistChainAnalysis({
@@ -195,6 +229,8 @@ export async function POST(request: Request) {
       chain: visionRes.chain,
       rawWire: visionRes.rawWire,
       evaluation,
+      chartAnalysisId: chartAnalysis?.id ?? null,
+      combinedVerdict: chartAnalysis ? combinedVerdict : null,
     });
 
     const imageSignedUrl = await createCaptureSignedUrl(uploadRes.storagePath);
@@ -205,6 +241,7 @@ export async function POST(request: Request) {
       verdict: evaluation.verdict,
       direction: meta.data.direction,
       horizon: meta.data.horizon,
+      combined: combinedVerdict.action,
     });
 
     return NextResponse.json(
@@ -222,6 +259,8 @@ export async function POST(request: Request) {
         },
         chain: visionRes.chain,
         evaluation,
+        chartAnalysisId: chartAnalysis?.id ?? null,
+        combinedVerdict,
       },
       { status: 201 }
     );

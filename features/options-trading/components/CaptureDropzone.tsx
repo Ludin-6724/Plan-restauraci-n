@@ -3,9 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Loader2, Upload, X } from "lucide-react";
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
-import type { TradeDirection, TradeHorizon } from "../types";
+import type { SetupGrade, TradeDirection, TradeHorizon } from "../types";
 import type { SecondCapturePrompt } from "../engine/ibkr-ticket";
+import { MIN_TRADE_DTE } from "../engine/cardona-playbook";
 import { ConceptTooltip } from "./ConceptTooltip";
+
+export interface ChartChainGuide {
+  symbol: string;
+  direction: TradeDirection;
+  dteRange: [number, number];
+  setupLabel: string;
+  setupGrade: SetupGrade;
+}
 
 interface CaptureDropzoneProps {
   direction: TradeDirection;
@@ -17,12 +26,15 @@ interface CaptureDropzoneProps {
   error: string | null;
   secondCapturePrompt?: SecondCapturePrompt | null;
   onCancelSecondCapture?: () => void;
+  chartGuide?: ChartChainGuide | null;
+  hasChartAnalysis?: boolean;
+  pasteEnabled?: boolean;
 }
 
 const HORIZONS: Array<{ id: TradeHorizon; label: string; hint: string }> = [
-  { id: "INTRADAY", label: "Intradía", hint: "Horas · >=5 DTE" },
-  { id: "SHORT", label: "Corto", hint: "1–3 días · >=7 DTE" },
-  { id: "SWING", label: "Swing", hint: "4–10 días · 10–35 DTE" },
+  { id: "INTRADAY", label: "Rápido", hint: `1–3 días · ${MIN_TRADE_DTE}–21 DTE` },
+  { id: "SHORT", label: "Corto", hint: `2–5 días · ${MIN_TRADE_DTE}–21 DTE` },
+  { id: "SWING", label: "Swing", hint: "2–4 sem · 22–35 DTE" },
 ];
 
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -37,6 +49,9 @@ export function CaptureDropzone({
   error,
   secondCapturePrompt = null,
   onCancelSecondCapture,
+  chartGuide = null,
+  hasChartAnalysis = false,
+  pasteEnabled = true,
 }: CaptureDropzoneProps) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -73,8 +88,9 @@ export function CaptureDropzone({
     };
   }, [previewUrl]);
 
-  // Global Ctrl+V / Cmd+V paste capture listener
+  // Global Ctrl+V / Cmd+V paste capture listener (only active when Step 2 owns paste)
   useEffect(() => {
+    if (!pasteEnabled) return;
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -91,7 +107,7 @@ export function CaptureDropzone({
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [acceptFile]);
+  }, [acceptFile, pasteEnabled]);
 
   const clearImage = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -103,6 +119,34 @@ export function CaptureDropzone({
 
   return (
     <section className="glass-card space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm sm:text-base font-semibold text-ink">
+            Paso 2 · Tabla de opciones (IBKR · mínimo {MIN_TRADE_DTE} DTE)
+          </h2>
+          {chartGuide ? (
+            <p className="mt-0.5 text-xs text-success font-medium">
+              Enlazado a {chartGuide.symbol} · {chartGuide.setupLabel} (Grado {chartGuide.setupGrade}
+              ) → captura la cadena de{" "}
+              <strong className="font-mono">
+                {chartGuide.dteRange[0]}–{chartGuide.dteRange[1]} DTE
+              </strong>
+              .
+            </p>
+          ) : hasChartAnalysis ? (
+            <p className="mt-0.5 text-xs text-warning">
+              Tu gráfico no arrojó señal operable (A o B). Puedes analizar la cadena en modo estudio,
+              pero no se permitirá abrir trade.
+            </p>
+          ) : (
+            <p className="mt-0.5 text-xs text-muted">
+              Sube primero el gráfico en el Paso 1 para desbloquear tickets y trades. Sin gráfico, la
+              cadena corre solo en modo estudio.
+            </p>
+          )}
+        </div>
+      </div>
+
       {secondCapturePrompt && (
         <div className="rounded-xl border border-primary/50 bg-primary/10 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-2">
           <div className="text-xs leading-snug space-y-0.5">

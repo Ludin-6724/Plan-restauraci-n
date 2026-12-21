@@ -7,12 +7,12 @@ export type TradingConceptKey = "INTRADIA" | "SWING" | "VERTICAL_SPREAD";
 
 const GLOSSARY: Record<TradingConceptKey, { label: string; tip: string }> = {
   INTRADIA: {
-    label: "Intradía",
-    tip: "Operación que abres y cierras el mismo día; nunca se deja abierta durante la noche.",
+    label: "Rápido (1–3 días)",
+    tip: "Señal rápida del gráfico horario (primera vela roja o ruptura); aun así exige mínimo 15 DTE en el contrato para evitar el golpe de Theta/Gamma.",
   },
   SWING: {
-    label: "Swing",
-    tip: "Operación de 4 a 10 días buscando un tramo más amplio; requiere 10–35 DTE para resistir Theta.",
+    label: "Swing (2–4 semanas)",
+    tip: "Señal de mayor plazo (como un hanger semanal); requiere 22–35 DTE para dar tiempo al movimiento sin destruir prima.",
   },
   VERTICAL_SPREAD: {
     label: "Vertical Spread",

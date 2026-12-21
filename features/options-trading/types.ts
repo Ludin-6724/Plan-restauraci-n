@@ -336,6 +336,174 @@ export interface TradeHealthEvaluation {
   metrics: TradeHealthMetrics;
 }
 
+// ---------------------------------------------------------------------------
+// Chart analysis (Cardona method) — observable facts + deterministic setups
+// ---------------------------------------------------------------------------
+
+export type ChartTimeframe = "W1" | "D1" | "H4" | "H1" | "M30" | "M15" | "M5" | "UNKNOWN";
+/** SIGNAL = hourly chart of the ticker, CONTEXT = daily/weekly of the ticker, MARKET = SPY daily filter. */
+export type ChartSlot = "SIGNAL" | "CONTEXT" | "MARKET";
+export type MaRelation = "ABOVE" | "BELOW" | "CROSSING" | "NOT_VISIBLE";
+export type PriceMaRelation = "ABOVE" | "BELOW" | "TOUCHING" | "NOT_VISIBLE";
+export type CandleColor = "GREEN" | "RED" | "NEUTRAL";
+export type CardonaCandlePattern =
+  | "HAMMER"
+  | "HANGER"
+  | "RED_ENGULFING"
+  | "STRONG_RED"
+  | "STRONG_GREEN"
+  | "DOJI"
+  | "NONE";
+export type TrendStructure = "HH_HL" | "LH_LL" | "RANGE" | "UNCLEAR";
+export type VolumeLevel = "HIGH" | "NORMAL" | "LOW" | "NOT_VISIBLE";
+export type GapKind = "GAP_UP" | "GAP_DOWN" | "NONE" | "NOT_VISIBLE";
+export type BollingerPosition =
+  | "ABOVE_UPPER"
+  | "AT_UPPER"
+  | "INSIDE"
+  | "AT_LOWER"
+  | "BELOW_LOWER"
+  | "NOT_VISIBLE";
+
+export interface ChartCandleFacts {
+  color: CandleColor;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  volume: number | null;
+  upperWickToBody: number | null;
+  lowerWickToBody: number | null;
+}
+
+/** Only facts visible on the screenshot. Never contains advice. */
+export interface ChartFacts {
+  slot: ChartSlot;
+  symbol: string;
+  timeframe: ChartTimeframe;
+  lastClose: number | null;
+  sma20: number | null;
+  sma40: number | null;
+  sma100: number | null;
+  sma200: number | null;
+  sma20VsSma40: MaRelation;
+  sma100VsSma200: MaRelation;
+  priceVsSma20: PriceMaRelation;
+  priceVsSma40: PriceMaRelation;
+  priceVsSma100: PriceMaRelation;
+  priceVsSma200: PriceMaRelation;
+  /** Visual fallback when average values are not labeled. */
+  farFromSma40: boolean | null;
+  lastCandle: ChartCandleFacts;
+  previousCandle: ChartCandleFacts;
+  lastCandleStillForming: boolean | null;
+  candlePattern: CardonaCandlePattern;
+  greenStreakBeforeLast: number;
+  redStreakBeforeLast: number;
+  volumeVsPreviousRatio: number | null;
+  volumeVsAverage: VolumeLevel;
+  trendStructure: TrendStructure;
+  nearCeiling: boolean | null;
+  nearFloor: boolean | null;
+  ceilingPrice: number | null;
+  floorPrice: number | null;
+  closedAboveCeiling: boolean | null;
+  gap: GapKind;
+  gapFloorPrice: number | null;
+  closedBelowGapFloor: boolean | null;
+  redCandlesBrokeSma200: boolean | null;
+  bollingerPosition: BollingerPosition;
+  mfiValue: number | null;
+  extractionConfidence: ExtractionConfidence;
+  ocrNotes: string[];
+}
+
+export type CardonaSetupId =
+  | "HANGER_PUT"
+  | "FIRST_RED_PUT"
+  | "STRONG_CEILING_PUT"
+  | "PM40_PULLBACK_CALL"
+  | "CEILING_BREAKOUT_CALL"
+  | "STRONG_FLOOR_CALL";
+
+export type SetupGrade = "A" | "B" | "C" | "NO_SETUP";
+
+export interface SetupUserInputs {
+  /** "¿La hora ya cerró?" — Cardona never buys a candle that is still forming. */
+  signalCandleClosed: boolean;
+  /** Fed / CPI / jobs report / earnings inside the option's life. */
+  eventWithinOptionLife: boolean;
+}
+
+export interface SetupCondition {
+  id: string;
+  label: string;
+  kind: "REQUIRED" | "CONFLUENCE" | "OPTIONAL";
+  status: "MET" | "UNMET" | "UNKNOWN";
+  detail?: string;
+}
+
+export interface StagedExitPlan {
+  tranches: Array<{ sharePct: number; targetGainPct: number }>;
+  weightedReturnPct: number;
+  candleExit: string;
+  timeStop: string;
+}
+
+export interface SetupEvaluation {
+  setupId: CardonaSetupId;
+  label: string;
+  direction: TradeDirection;
+  grade: SetupGrade;
+  /** Share of CONFLUENCE conditions met (0..1). */
+  score: number;
+  conditions: SetupCondition[];
+  blockers: string[];
+  warnings: string[];
+  suggestedHorizon: TradeHorizon;
+  dteRange: [number, number];
+  expectedMove: string;
+  targetUnderlyingPrice: number | null;
+  invalidationUnderlyingPrice: number | null;
+  exitPlan: StagedExitPlan;
+}
+
+export interface MarketFilterResult {
+  status: "SUPPORTS_PUTS" | "BLOCKS_CALLS" | "SUPPORTS_CALLS" | "NEUTRAL" | "NOT_PROVIDED";
+  detail: string;
+}
+
+export interface ChartSetupAnalysis {
+  playbookVersion: string;
+  symbol: string;
+  evaluations: SetupEvaluation[];
+  best: SetupEvaluation | null;
+  globalBlockers: string[];
+  globalWarnings: string[];
+  marketFilter: MarketFilterResult;
+}
+
+export type CombinedAction =
+  | "TRADE"
+  | "TRADE_SPREAD_ONLY"
+  | "TRADE_HALF_RISK_SPREAD"
+  | "PAPER_ONLY"
+  | "NO_TRADE";
+
+export interface CombinedVerdict {
+  action: CombinedAction;
+  headline: string;
+  reasons: string[];
+  /** 1 = full configured risk, 0.5 = half, 0 = no trade. */
+  riskMultiplier: number;
+  requireSpread: boolean;
+  effectiveMaxRiskUsd: number;
+  setupId: CardonaSetupId | null;
+  setupGrade: SetupGrade;
+  setupDirection: TradeDirection | null;
+  invalidationUnderlyingPrice: number | null;
+}
+
 export interface TradeHealthAiAdvice {
   headline: string;
   isStillProfitable: boolean;

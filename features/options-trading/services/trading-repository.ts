@@ -3,12 +3,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   AlertStatus,
   AlertType,
+  CardonaSetupId,
+  CombinedVerdict,
   ComputedContractMetrics,
   EntryGreeksSnapshot,
   ExtractedExecutionFill,
   NormalizedOptionsChain,
   QuantEvaluationResult,
   ReconciliationWarning,
+  SetupGrade,
   SizingMode,
   TradeDirection,
   TradeHealthAction,
@@ -29,6 +32,8 @@ import {
   buildTicketFillCheckAlert,
 } from "../engine/market-schedule";
 import { roundTo, roundToTick } from "../engine/number-normalizer";
+import { isTradeableAction } from "../engine/combined-verdict";
+import { SETUP_LABELS } from "../engine/cardona-playbook";
 import type { SupportedImageMediaType } from "./vision-extractor";
 import {
   evaluateAndTripCircuitBreaker,
@@ -131,6 +136,11 @@ export interface OptionsTradeRecord {
   cool_off_override_warning: boolean;
   last_checkin_at: string | null;
   last_checked_option_price: number | null;
+  setup_id: CardonaSetupId | null;
+  setup_grade: SetupGrade | null;
+  chart_analysis_id: string | null;
+  chart_signal_signed_url: string | null;
+  chart_context_signed_url: string | null;
 }
 
 export interface OptionsTradeExecutionRecord {
@@ -196,6 +206,22 @@ export interface OptionsAlertRecord {
   created_at: string;
 }
 
+export interface SetupPerformanceStats {
+  setupId: CardonaSetupId | "NONE";
+  label: string;
+  closedCount: number;
+  winCount: number;
+  lossCount: number;
+  winRatePct: number;
+  avgWinR: number;
+  avgLossR: number;
+  /** (win% x avg win R) - (loss% x avg loss R), in multiples of planned risk. */
+  expectancyR: number;
+  netRealizedPnlUsd: number;
+  /** Fewer than 20 closed trades: the numbers are noise, not an edge. */
+  insufficientSample: boolean;
+}
+
 export interface DisciplineSummaryStats {
   plannedCount: number;
   openCount: number;
@@ -206,6 +232,50 @@ export interface DisciplineSummaryStats {
   discardedCount: number;
   discardedAuditedCount: number;
   totalMoneySavedUsd: number;
+  bySetup: SetupPerformanceStats[];
+}
+
+export const MIN_SETUP_SAMPLE = 20;
+
+export function computeSetupPerformance(trades: OptionsTradeRecord[]): SetupPerformanceStats[] {
+  const buckets = new Map<CardonaSetupId | "NONE", OptionsTradeRecord[]>();
+  for (const t of trades) {
+    if (t.status !== "CLOSED") continue;
+    const key = t.setup_id ?? "NONE";
+    buckets.set(key, [...(buckets.get(key) ?? []), t]);
+  }
+  const out: SetupPerformanceStats[] = [];
+  for (const [setupId, list] of buckets) {
+    const rMultiples = list.map((t) => {
+      const risk =
+        t.total_planned_risk_usd > 0 ? t.total_planned_risk_usd : Math.max(1, t.max_risk_usd);
+      return (t.realized_pnl_usd ?? 0) / risk;
+    });
+    const wins = rMultiples.filter((r) => r >= 0);
+    const losses = rMultiples.filter((r) => r < 0);
+    const winRate = list.length > 0 ? wins.length / list.length : 0;
+    const avgWinR = wins.length ? wins.reduce((a, b) => a + b, 0) / wins.length : 0;
+    const avgLossR = losses.length
+      ? Math.abs(losses.reduce((a, b) => a + b, 0) / losses.length)
+      : 0;
+    out.push({
+      setupId,
+      label: setupId === "NONE" ? "Sin setup (antes del método)" : SETUP_LABELS[setupId],
+      closedCount: list.length,
+      winCount: wins.length,
+      lossCount: losses.length,
+      winRatePct: roundTo(winRate * 100, 1),
+      avgWinR: roundTo(avgWinR, 2),
+      avgLossR: roundTo(avgLossR, 2),
+      expectancyR: roundTo(winRate * avgWinR - (1 - winRate) * avgLossR, 2),
+      netRealizedPnlUsd: roundTo(
+        list.reduce((acc, t) => acc + (t.realized_pnl_usd ?? 0), 0),
+        2
+      ),
+      insufficientSample: list.length < MIN_SETUP_SAMPLE,
+    });
+  }
+  return out.sort((a, b) => b.closedCount - a.closedCount);
 }
 
 export async function uploadOptionChainCapture(params: {
@@ -284,12 +354,20 @@ export async function persistChainAnalysis(params: {
   chain: NormalizedOptionsChain;
   rawWire: OptionsChainWire;
   evaluation: QuantEvaluationResult;
+  chartAnalysisId?: string | null;
+  combinedVerdict?: CombinedVerdict | null;
 }): Promise<{ analysisId: string }> {
   const admin = createAdminClient();
   const analysisId = params.analysisId ?? randomUUID();
 
   const { error: analysisErr } = await admin.from("options_chain_analyses").insert({
     id: analysisId,
+    ...(params.chartAnalysisId
+      ? {
+          chart_analysis_id: params.chartAnalysisId,
+          combined_verdict: params.combinedVerdict ?? null,
+        }
+      : {}),
     user_id: params.userId,
     direction: params.direction,
     horizon: params.horizon,
@@ -507,7 +585,9 @@ export async function updateRiskConfig(
 function mapTradeRow(
   row: Record<string, unknown>,
   signedUrl: string | null,
-  executionSignedUrl: string | null = null
+  executionSignedUrl: string | null = null,
+  chartSignalSignedUrl: string | null = null,
+  chartContextSignedUrl: string | null = null
 ): OptionsTradeRecord {
   return {
     id: String(row.id),
@@ -570,7 +650,20 @@ function mapTradeRow(
       row.last_checked_option_price !== null && row.last_checked_option_price !== undefined
         ? Number(row.last_checked_option_price)
         : null,
+    setup_id: (row.setup_id as CardonaSetupId | null | undefined) ?? null,
+    setup_grade: (row.setup_grade as SetupGrade | null | undefined) ?? null,
+    chart_analysis_id: row.chart_analysis_id ? String(row.chart_analysis_id) : null,
+    chart_signal_signed_url: chartSignalSignedUrl,
+    chart_context_signed_url: chartContextSignedUrl,
   };
+}
+
+function findChartImagePath(
+  chart: { images?: Array<{ slot?: string; storage_path?: string }> } | null | undefined,
+  slot: "SIGNAL" | "CONTEXT"
+): string {
+  const list = Array.isArray(chart?.images) ? chart.images : [];
+  return list.find((img) => img?.slot === slot)?.storage_path ?? "";
 }
 
 export async function listUserTradesWithStats(userId: string): Promise<{
@@ -583,7 +676,8 @@ export async function listUserTradesWithStats(userId: string): Promise<{
     .select(
       `
       *,
-      analysis:options_chain_analyses(image_storage_path)
+      analysis:options_chain_analyses(image_storage_path),
+      chart:options_chart_analyses(images)
     `
     )
     .eq("user_id", userId)
@@ -595,16 +689,29 @@ export async function listUserTradesWithStats(userId: string): Promise<{
   }
 
   const rows = (data ?? []) as Array<
-    Record<string, unknown> & { analysis?: { image_storage_path?: string } | null }
+    Record<string, unknown> & {
+      analysis?: { image_storage_path?: string } | null;
+      chart?: { images?: Array<{ slot?: string; storage_path?: string }> } | null;
+    }
   >;
 
   // Generate signed URLs in parallel only for rows that actually have stored captures
-  const [signedUrls, executionSignedUrls] = await Promise.all([
+  const [signedUrls, executionSignedUrls, chartSignalUrls, chartContextUrls] = await Promise.all([
     Promise.all(rows.map((r) => createCaptureSignedUrl(r.analysis?.image_storage_path ?? ""))),
     Promise.all(rows.map((r) => createCaptureSignedUrl(String(r.execution_capture_path ?? "")))),
+    Promise.all(rows.map((r) => createCaptureSignedUrl(findChartImagePath(r.chart, "SIGNAL")))),
+    Promise.all(rows.map((r) => createCaptureSignedUrl(findChartImagePath(r.chart, "CONTEXT")))),
   ]);
 
-  const trades = rows.map((r, i) => mapTradeRow(r, signedUrls[i], executionSignedUrls[i]));
+  const trades = rows.map((r, i) =>
+    mapTradeRow(
+      r,
+      signedUrls[i],
+      executionSignedUrls[i],
+      chartSignalUrls[i],
+      chartContextUrls[i]
+    )
+  );
 
   const stats: DisciplineSummaryStats = {
     plannedCount: 0,
@@ -616,6 +723,7 @@ export async function listUserTradesWithStats(userId: string): Promise<{
     discardedCount: 0,
     discardedAuditedCount: 0,
     totalMoneySavedUsd: 0,
+    bySetup: [],
   };
 
   for (const t of trades) {
@@ -640,6 +748,7 @@ export async function listUserTradesWithStats(userId: string): Promise<{
 
   stats.netRealizedPnlUsd = roundTo(stats.netRealizedPnlUsd, 2);
   stats.totalMoneySavedUsd = roundTo(stats.totalMoneySavedUsd, 2);
+  stats.bySetup = computeSetupPerformance(trades);
 
   return { trades, stats };
 }
@@ -757,6 +866,38 @@ export async function createOptionsTrade(params: {
     throw new DisciplineGateError("Este análisis no tiene un contrato cotizable válido.");
   }
 
+  // Cardona chart gate: new tickets/trades require an aligned chart signal (server-enforced).
+  const combined = (analysis.combined_verdict as CombinedVerdict | null | undefined) ?? null;
+  if (params.action !== "DISCARDED") {
+    if (!combined) {
+      throw new DisciplineGateError(
+        "Primero analiza el gráfico (hora + diario) y luego la cadena. Sin señal del método no se guardan tickets ni se abren trades."
+      );
+    }
+    if (!isTradeableAction(combined.action)) {
+      throw new DisciplineGateError(
+        `${combined.headline} ${combined.reasons[0] ?? ""}`.trim() +
+          " Puedes guardarlo como DESCARTADO para tu bitácora."
+      );
+    }
+    if (combined.requireSpread && !chooseSpread) {
+      throw new DisciplineGateError(
+        "Esta señal exige spread vertical (cadena en ÁMBAR, setup B o la opción simple no cabe en tu riesgo)."
+      );
+    }
+  }
+  const effectiveMaxRisk =
+    combined && isTradeableAction(combined.action)
+      ? roundTo(config.max_risk_per_trade_usd * combined.riskMultiplier, 2)
+      : config.max_risk_per_trade_usd;
+  const setupColumns = combined
+    ? {
+        setup_id: combined.setupId,
+        setup_grade: combined.setupGrade,
+        chart_analysis_id: analysis.chart_analysis_id ?? null,
+      }
+    : {};
+
   const strategyType: OptionsTradeRecord["strategy_type"] = chooseSpread
     ? spread!.strategyType
     : direction === "BULLISH"
@@ -824,7 +965,7 @@ export async function createOptionsTrade(params: {
       params.invalidationUnderlyingPrice && params.invalidationUnderlyingPrice > 0
         ? params.invalidationUnderlyingPrice
         : null,
-    maxRiskUsd: config.max_risk_per_trade_usd,
+    maxRiskUsd: effectiveMaxRisk,
     sizingMode: config.sizing_mode,
     maxContractsHardLimit: config.max_contracts_hard_limit,
   });
@@ -854,7 +995,7 @@ export async function createOptionsTrade(params: {
             netDelta,
             netGamma,
             spreadSlippageBuffer: slippageBuf,
-            maxRiskUsd: config.max_risk_per_trade_usd,
+            maxRiskUsd: effectiveMaxRisk,
             sizingMode: config.sizing_mode,
             maxContractsHardLimit: config.max_contracts_hard_limit,
           })
@@ -875,6 +1016,7 @@ export async function createOptionsTrade(params: {
         user_id: params.userId,
         analysis_id: params.analysisId,
         status: "PLANNED",
+        ...setupColumns,
         strategy_type: strategyType,
         direction,
         horizon,
@@ -888,7 +1030,7 @@ export async function createOptionsTrade(params: {
         contracts_opened: 0,
         underlying_price_at_entry: underlyingPrice,
         invalidation_underlying_price: inv,
-        max_risk_usd: config.max_risk_per_trade_usd,
+        max_risk_usd: effectiveMaxRisk,
         estimated_risk_per_contract_usd: estRiskPerContract,
         total_planned_risk_usd: totalPlannedRisk,
         partial_target_price_40: roundToTick(entryLimitMid * 1.4, 0.01),
@@ -965,7 +1107,7 @@ export async function createOptionsTrade(params: {
       netDelta,
       netGamma,
       spreadSlippageBuffer: slippageBuf,
-      maxRiskUsd: config.max_risk_per_trade_usd,
+      maxRiskUsd: effectiveMaxRisk,
       sizingMode: config.sizing_mode,
       maxContractsHardLimit: config.max_contracts_hard_limit,
     });
@@ -980,7 +1122,7 @@ export async function createOptionsTrade(params: {
     const requestedContracts = Math.floor(params.contractsOpened ?? sizing.recommendedContracts);
     if (requestedContracts < 1 || requestedContracts > sizing.recommendedContracts) {
       throw new DisciplineGateError(
-        `Contratos permitidos para tu riesgo ($${config.max_risk_per_trade_usd}): entre 1 y ${sizing.recommendedContracts}.`
+        `Contratos permitidos para tu riesgo ($${effectiveMaxRisk}): entre 1 y ${sizing.recommendedContracts}.`
       );
     }
 
@@ -998,6 +1140,7 @@ export async function createOptionsTrade(params: {
         user_id: params.userId,
         analysis_id: params.analysisId,
         status: "OPEN",
+        ...setupColumns,
         strategy_type: strategyType,
         direction,
         horizon,
@@ -1012,7 +1155,7 @@ export async function createOptionsTrade(params: {
         contracts_opened: requestedContracts,
         underlying_price_at_entry: underlyingPrice,
         invalidation_underlying_price: inv,
-        max_risk_usd: config.max_risk_per_trade_usd,
+        max_risk_usd: effectiveMaxRisk,
         estimated_risk_per_contract_usd: sizing.estimatedRiskPerContractUsd,
         total_planned_risk_usd: totalPlannedRisk,
         partial_target_price_40: roundToTick(entryFill * 1.4, 0.01),
@@ -1087,6 +1230,7 @@ export async function createOptionsTrade(params: {
       user_id: params.userId,
       analysis_id: params.analysisId,
       status: "DISCARDED",
+      ...setupColumns,
       strategy_type: strategyType,
       direction,
       horizon,

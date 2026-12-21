@@ -10,10 +10,13 @@ import {
   OctagonAlert,
   Sparkles,
 } from "lucide-react";
+import type { CombinedAction, CombinedVerdict } from "../types";
 import type { AnalyzeApiResponse } from "../services/trading-api-client";
 import type { RiskConfigRecord } from "../services/trading-repository";
 import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 import { parseLocaleNumber } from "../engine/number-normalizer";
+import { SETUP_LABELS } from "../engine/cardona-playbook";
+import { isTradeableAction } from "../engine/combined-verdict";
 import {
   buildIbkrOrderTicket,
   compareChainSnapshots,
@@ -67,6 +70,42 @@ const VERDICT_META = {
   },
 } as const;
 
+const COMBINED_STYLE: Record<
+  CombinedAction,
+  { label: string; border: string; bg: string; badge: string }
+> = {
+  TRADE: {
+    label: "OPERAR · SEÑAL + CADENA ALINEADAS",
+    border: "border-success-line",
+    bg: "bg-success-soft",
+    badge: "bg-success-solid text-on-solid",
+  },
+  TRADE_SPREAD_ONLY: {
+    label: "OPERAR SOLO CON SPREAD VERTICAL",
+    border: "border-warning-line",
+    bg: "bg-warning-soft",
+    badge: "bg-warning-solid text-on-solid",
+  },
+  TRADE_HALF_RISK_SPREAD: {
+    label: "SEÑAL B · SPREAD CON ½ RIESGO",
+    border: "border-warning-line",
+    bg: "bg-warning-soft",
+    badge: "bg-warning-solid text-on-solid",
+  },
+  PAPER_ONLY: {
+    label: "SOLO PAPEL · NO ARRIESGAR DINERO",
+    border: "border-line",
+    bg: "bg-surface-raised",
+    badge: "bg-surface-soft text-ink border border-line",
+  },
+  NO_TRADE: {
+    label: "NO OPERAR · BLOQUEADO POR MÉTODO",
+    border: "border-danger-line",
+    bg: "bg-danger-soft",
+    badge: "bg-danger-solid text-on-solid",
+  },
+};
+
 export function VerdictTrafficLight({
   analysis,
   previousAnalysis = null,
@@ -81,14 +120,25 @@ export function VerdictTrafficLight({
   onSwapToPrevious,
   onClearComparison,
 }: VerdictTrafficLightProps) {
-  const { chain, evaluation, visionMeta } = analysis;
+  const { chain, evaluation, visionMeta, combinedVerdict } = analysis;
   const defaultMode: "SINGLE" | "SPREAD" =
-    evaluation.verdict === "AMBER" && evaluation.verticalSpread ? "SPREAD" : "SINGLE";
+    (combinedVerdict?.requireSpread || evaluation.verdict === "AMBER") && evaluation.verticalSpread
+      ? "SPREAD"
+      : "SINGLE";
 
   // Keyed state resets cleanly when parent passes key={analysis.analysisId}
   const [selectedMode, setSelectedMode] = useState<"SINGLE" | "SPREAD">(defaultMode);
-  const [invalidationInput, setInvalidationInput] = useState("");
+  const [invalidationInput, setInvalidationInput] = useState(
+    combinedVerdict?.invalidationUnderlyingPrice
+      ? combinedVerdict.invalidationUnderlyingPrice.toFixed(2)
+      : ""
+  );
   const [copied, setCopied] = useState(false);
+
+  const effectiveMaxRiskUsd =
+    combinedVerdict && isTradeableAction(combinedVerdict.action)
+      ? combinedVerdict.effectiveMaxRiskUsd
+      : (config?.max_risk_per_trade_usd ?? 200);
 
   const meta = VERDICT_META[evaluation.verdict];
   const VerdictIcon = meta.Icon;
@@ -122,7 +172,7 @@ export function VerdictTrafficLight({
     evaluation,
     selectedMode,
     invalidationPrice: invalidationNum,
-    maxRiskUsd: config?.max_risk_per_trade_usd ?? 200,
+    maxRiskUsd: effectiveMaxRiskUsd,
     sizingMode: config?.sizing_mode ?? "stop_estimated",
     maxContractsHardLimit: config?.max_contracts_hard_limit ?? 10,
   });
@@ -142,6 +192,9 @@ export function VerdictTrafficLight({
           onClearComparison={onClearComparison}
         />
       )}
+
+      {/* 0) Combined Verdict (Chart x Chain x Risk — Cardona Gate) */}
+      {combinedVerdict && <CombinedVerdictBanner combined={combinedVerdict} />}
 
       {/* 1) Verdict Hero + Key Numbers above the fold */}
       <div className={`rounded-2xl border p-4 sm:p-5 ${meta.border} ${meta.bg}`}>
@@ -263,6 +316,7 @@ export function VerdictTrafficLight({
         symbol={chain.symbol}
         direction={evaluation.direction}
         verdict={evaluation.verdict}
+        combinedVerdict={combinedVerdict}
         underlyingPrice={chain.underlyingPrice}
         optimal={evaluation.optimalContract}
         spread={evaluation.verticalSpread}
@@ -342,6 +396,45 @@ export function VerdictTrafficLight({
           />
         </div>
       </details>
+    </div>
+  );
+}
+
+function CombinedVerdictBanner({ combined }: { combined: CombinedVerdict }) {
+  const style = COMBINED_STYLE[combined.action];
+  const setupLabel = combined.setupId ? SETUP_LABELS[combined.setupId] : null;
+  return (
+    <div className={`rounded-2xl border p-4 space-y-2.5 ${style.border} ${style.bg}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold tracking-wide ${style.badge}`}
+          >
+            {style.label}
+          </span>
+          {setupLabel && (
+            <span className="rounded-full border border-line bg-surface-raised px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+              {setupLabel} · Grado {combined.setupGrade}
+            </span>
+          )}
+        </div>
+        {isTradeableAction(combined.action) && (
+          <span className="rounded-lg border border-line bg-surface-raised px-2.5 py-1 font-mono text-xs text-ink">
+            Riesgo efectivo: <strong>${combined.effectiveMaxRiskUsd.toFixed(0)}</strong>
+            {combined.riskMultiplier < 1 ? " (½ riesgo)" : ""}
+          </span>
+        )}
+      </div>
+      <p className="text-sm font-semibold text-ink">{combined.headline}</p>
+      {combined.reasons.length > 0 && (
+        <ul className="space-y-1">
+          {combined.reasons.map((r, i) => (
+            <li key={i} className="text-xs text-muted leading-snug">
+              · {r}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

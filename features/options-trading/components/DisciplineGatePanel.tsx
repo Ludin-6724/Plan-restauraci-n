@@ -5,11 +5,13 @@ import { Ban, BookmarkPlus, CheckCircle2, Lock, ShieldAlert } from "lucide-react
 import { computePositionSizing } from "../engine/position-sizing";
 import { parseLocaleNumber } from "../engine/number-normalizer";
 import type {
+  CombinedVerdict,
   ComputedContractMetrics,
   TradeDirection,
   TrafficVerdict,
   VerticalSpreadSuggestion,
 } from "../types";
+import { isTradeableAction } from "../engine/combined-verdict";
 import type { RiskConfigRecord } from "../services/trading-repository";
 import type { CircuitBreakerStatus } from "../services/circuit-breaker";
 
@@ -18,6 +20,7 @@ interface DisciplineGatePanelProps {
   symbol: string;
   direction: TradeDirection;
   verdict: TrafficVerdict;
+  combinedVerdict?: CombinedVerdict | null;
   underlyingPrice: number;
   optimal: ComputedContractMetrics | null;
   spread: VerticalSpreadSuggestion | null;
@@ -63,6 +66,7 @@ export function DisciplineGatePanel({
   symbol,
   direction,
   verdict,
+  combinedVerdict = null,
   underlyingPrice,
   optimal,
   spread,
@@ -90,7 +94,10 @@ export function DisciplineGatePanel({
   const slippageBuf = useSpread ? spread!.combinedSpreadAbs : (optimal?.spreadAbs ?? 0);
 
   const parsedInvalidation = parseLocaleNumber(invalidationInput);
-  const maxRiskUsd = config?.max_risk_per_trade_usd ?? 200;
+  const maxRiskUsd =
+    combinedVerdict && isTradeableAction(combinedVerdict.action)
+      ? combinedVerdict.effectiveMaxRiskUsd
+      : (config?.max_risk_per_trade_usd ?? 200);
 
   const sizing = useMemo(() => {
     if (!parsedInvalidation || entryMid <= 0) return null;
@@ -128,20 +135,33 @@ export function DisciplineGatePanel({
 
   const isCoolOff = Boolean(circuitBreaker?.isCoolOffActive);
   const isRed = verdict === "RED";
+  const combinedBlockedReason = !combinedVerdict
+    ? "Primero analiza el gráfico (Paso 1) para validar una señal del método Cardona."
+    : !isTradeableAction(combinedVerdict.action)
+      ? `${combinedVerdict.headline} ${combinedVerdict.reasons[0] ?? ""}`.trim()
+      : combinedVerdict.requireSpread && !useSpread
+        ? "Esta señal exige Spread Vertical: cambia a Spread para desbloquear."
+        : null;
 
   const openDisabledReason = isCoolOff
     ? "Circuit Breaker activo (COOL-OFF 24h): solo modo estudio y descarte."
     : panicBlocked
       ? "Bloqueo emocional activo por episodio de pánico alto hoy."
-      : isRed
-        ? "Semáforo ROJO: prohibido abrir compra simple."
-        : !parsedInvalidation
-          ? "Ingresa el precio técnico de invalidación sobre el activo subyacente."
-          : !sizing?.valid
-            ? sizing?.validationError || "Invalidación o riesgo fuera de parámetros."
-            : null;
+      : combinedBlockedReason
+        ? combinedBlockedReason
+        : isRed && !useSpread
+          ? "Semáforo ROJO: prohibido abrir compra simple."
+          : !parsedInvalidation
+            ? "Ingresa el precio técnico de invalidación sobre el activo subyacente."
+            : !sizing?.valid
+              ? sizing?.validationError || "Invalidación o riesgo fuera de parámetros."
+              : null;
 
-  const canPlan = (!isRed || useSpread) && Boolean(optimal || useSpread) && !submitting;
+  const canPlan =
+    combinedBlockedReason === null &&
+    (!isRed || useSpread) &&
+    Boolean(optimal || useSpread) &&
+    !submitting;
   const canOpen = openDisabledReason === null && effectiveContracts >= 1 && !submitting;
 
   return (
@@ -265,13 +285,17 @@ export function DisciplineGatePanel({
           <span className="text-[11px] text-subtle">Nota breve / Razón descarte</span>
           <input
             type="text"
-            value={isRed || isCoolOff ? discardReason : thesisNotes}
+            value={isRed || isCoolOff || Boolean(combinedBlockedReason) ? discardReason : thesisNotes}
             onChange={(e) =>
-              isRed || isCoolOff
+              isRed || isCoolOff || Boolean(combinedBlockedReason)
                 ? setDiscardReason(e.target.value)
                 : setThesisNotes(e.target.value)
             }
-            placeholder={isRed ? "Ej. Theta > Delta / IV alta" : "Ej. Ruptura limpia con volumen"}
+            placeholder={
+              combinedBlockedReason || isRed
+                ? "Ej. Sin señal en gráfico / DTE < 15 / spread caro"
+                : "Ej. Hanger en techo con volumen"
+            }
             className="input-field !py-1.5 text-xs"
           />
         </label>

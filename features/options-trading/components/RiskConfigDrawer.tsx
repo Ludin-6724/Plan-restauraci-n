@@ -1,9 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ShieldCheck, X } from "lucide-react";
 import type { SizingMode } from "../types";
 import type { RiskConfigRecord } from "../services/trading-repository";
+
+const SMALL_ACCOUNT_PRESET = {
+  equity: "500",
+  maxRisk: "25",
+  maxDaily: "50",
+  maxWeekly: "100",
+  maxLosses: "2",
+  coolOffHours: "24",
+  sizingMode: "full_premium" as SizingMode,
+  hardCap: "2",
+  panicLock: true,
+  notes:
+    "Cuenta pequeña ($500): mínimo 15 DTE, riesgo $25/trade (5%), spread vertical por defecto, vela de la hora cerrada, sin eventos Fed/earnings, máximo 1–2 trades/día.",
+};
 
 interface RiskConfigDrawerProps {
   config: RiskConfigRecord;
@@ -112,6 +126,36 @@ export function RiskConfigDrawer({
             className="rounded-lg border border-line bg-surface-soft p-1.5 text-muted hover:text-ink"
           >
             <X size={16} />
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-primary/35 bg-primary/8 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs leading-snug">
+            <p className="font-semibold text-ink inline-flex items-center gap-1.5">
+              <ShieldCheck size={14} className="text-primary-bright" />
+              Preset cuenta pequeña ($500)
+            </p>
+            <p className="text-[11px] text-muted">
+              $25 riesgo/trade (5%) · límite diario $50 / semanal $100 · modo conservador 100% prima · máx. 2 contratos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEquity(SMALL_ACCOUNT_PRESET.equity);
+              setMaxRisk(SMALL_ACCOUNT_PRESET.maxRisk);
+              setMaxDaily(SMALL_ACCOUNT_PRESET.maxDaily);
+              setMaxWeekly(SMALL_ACCOUNT_PRESET.maxWeekly);
+              setMaxLosses(SMALL_ACCOUNT_PRESET.maxLosses);
+              setCoolOffHours(SMALL_ACCOUNT_PRESET.coolOffHours);
+              setSizingMode(SMALL_ACCOUNT_PRESET.sizingMode);
+              setHardCap(SMALL_ACCOUNT_PRESET.hardCap);
+              setPanicLock(SMALL_ACCOUNT_PRESET.panicLock);
+              setNotes(SMALL_ACCOUNT_PRESET.notes);
+            }}
+            className="btn-secondary !py-1.5 !px-3 text-xs font-semibold shrink-0"
+          >
+            Aplicar preset $500
           </button>
         </div>
 
