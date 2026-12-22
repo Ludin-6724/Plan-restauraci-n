@@ -648,4 +648,110 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(readyTrade.isReadyToConfirm).toBe(true);
     expect(readyTrade.missingFields).toEqual([]);
   });
+
+  it("normalizes and maps IBKR Bear Put Spread (auto-fixes swapped legs, computes spread metrics, and pre-fills stop from recent analysis)", () => {
+    const catalogsWithAnalysis: AgentContextCatalogs = {
+      ...CATALOGS,
+      recentAnalyses: [
+        {
+          id: "99999999-9999-4999-8999-999999999999",
+          symbol: "NFLX",
+          direction: "BEARISH",
+          recommendedStrategy: "BEAR_PUT_SPREAD",
+          underlyingPrice: 64.5,
+          invalidationUnderlyingPrice: 67.5,
+          expirationDate: "2027-01-15",
+          longStrike: 64,
+          shortStrike: 62,
+          createdAt: "2026-12-22T10:00:00.000Z",
+        },
+      ],
+    };
+
+    const rawSpread = bosqueOperationSchema.parse({
+      state: "MISSING_DATA",
+      operation_type: "TRADE_CREATE",
+      confidence: "HIGH",
+      human_summary: "Registrar NFLX Bear Put Spread 64/62",
+      date: "2026-12-22",
+      trade_create_data: {
+        symbol: "nflx",
+        strategy_type: "BEAR_PUT_SPREAD",
+        option_type: "PUT",
+        strike: 62, // intentionally swapped to test auto-fix
+        short_strike: 64,
+        expiration_date: "2027-01-15",
+        contracts: 12,
+        entry_fill_price: 1.06,
+        current_option_price: 1.01,
+        invalidation_underlying_price: null,
+      },
+    });
+
+    const normalized = normalizeBosqueOperation(rawSpread, "2026-12-22", {
+      recentAnalyses: catalogsWithAnalysis.recentAnalyses,
+    });
+    expect(normalized.trade_create_data?.symbol).toBe("NFLX");
+    expect(normalized.trade_create_data?.strategy_type).toBe("BEAR_PUT_SPREAD");
+    expect(normalized.trade_create_data?.strike).toBe(64);
+    expect(normalized.trade_create_data?.short_strike).toBe(62);
+    expect(normalized.trade_create_data?.invalidation_underlying_price).toBe(67.5);
+    expect(normalized.trade_create_data?.underlying_price).toBe(64.5);
+
+    const draft = buildBosqueActionDraft(normalized, catalogsWithAnalysis, "2026-12-22");
+    expect(draft.isReadyToConfirm).toBe(true);
+    expect(draft.badgeLabel).toBe("Spread IBKR");
+    expect(draft.title).toBe("Abrir NFLX 64/62P");
+    expect(draft.subtitle).toContain("Bear Put Spread");
+    expect(draft.detailRows.some((r) => r.label === "Máx. ganancia" && r.value.includes("$0.94/acc"))).toBe(true);
+    expect(draft.detailRows.some((r) => r.label === "Breakeven" && r.value === "$62.94")).toBe(true);
+    expect(draft.suggestedStop?.price).toBe(67.5);
+  });
+
+  it("maps simple Put without short_strike and flags debit >= width on invalid spread", () => {
+    const simplePut = normalizeBosqueOperation(
+      bosqueOperationSchema.parse({
+        operation_type: "TRADE_CREATE",
+        confidence: "HIGH",
+        human_summary: "Registrar NFLX 59 Put",
+        date: "2026-12-22",
+        trade_create_data: {
+          symbol: "NFLX",
+          option_type: "PUT",
+          strike: 59,
+          expiration_date: "2027-01-15",
+          contracts: 20,
+          entry_fill_price: 0.66,
+          current_option_price: 0.68,
+          invalidation_underlying_price: 67.5,
+        },
+      }),
+      "2026-12-22"
+    );
+    expect(simplePut.trade_create_data?.strategy_type).toBe("LONG_PUT");
+    expect(simplePut.trade_create_data?.short_strike).toBeNull();
+    const simpleDraft = buildBosqueActionDraft(simplePut, CATALOGS, "2026-12-22");
+    expect(simpleDraft.isReadyToConfirm).toBe(true);
+    expect(simpleDraft.title).toBe("Abrir NFLX $59P");
+    expect(simpleDraft.subtitle).toContain("Put Simple");
+
+    const badDebitSpread = bosqueOperationSchema.parse({
+      operation_type: "TRADE_CREATE",
+      confidence: "HIGH",
+      human_summary: "Spread con débito erróneo",
+      date: "2026-12-22",
+      trade_create_data: {
+        symbol: "NFLX",
+        strategy_type: "BEAR_PUT_SPREAD",
+        option_type: "PUT",
+        strike: 64,
+        short_strike: 62,
+        contracts: 12,
+        entry_fill_price: 1272.03,
+        invalidation_underlying_price: 67.5,
+      },
+    });
+    const badDraft = buildBosqueActionDraft(badDebitSpread, CATALOGS, "2026-12-22");
+    expect(badDraft.warnings.some((w) => w.includes("ancho del spread"))).toBe(true);
+  });
 });

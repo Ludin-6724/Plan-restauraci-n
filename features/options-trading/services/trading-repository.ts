@@ -2184,7 +2184,9 @@ export async function createDirectOpenTradeFromAgent(params: {
   userId: string;
   symbol: string;
   optionType: "CALL" | "PUT";
+  strategyType?: "LONG_CALL" | "LONG_PUT" | "BULL_CALL_SPREAD" | "BEAR_PUT_SPREAD" | null;
   strike: number;
+  shortStrike?: number | null;
   expirationDate: string | null;
   contracts: number;
   entryFillPrice: number;
@@ -2216,6 +2218,54 @@ export async function createDirectOpenTradeFromAgent(params: {
     );
   }
 
+  const resolvedShortStrike =
+    params.shortStrike !== null &&
+    params.shortStrike !== undefined &&
+    Number.isFinite(params.shortStrike) &&
+    params.shortStrike > 0
+      ? roundTo(params.shortStrike, 4)
+      : null;
+
+  const isSpreadRequested =
+    params.strategyType === "BEAR_PUT_SPREAD" ||
+    params.strategyType === "BULL_CALL_SPREAD" ||
+    resolvedShortStrike !== null;
+
+  const direction: TradeDirection =
+    params.strategyType === "BEAR_PUT_SPREAD" || params.strategyType === "LONG_PUT"
+      ? "BEARISH"
+      : params.strategyType === "BULL_CALL_SPREAD" || params.strategyType === "LONG_CALL"
+        ? "BULLISH"
+        : params.optionType === "PUT"
+          ? "BEARISH"
+          : "BULLISH";
+
+  const strategyType: OptionsTradeRecord["strategy_type"] = isSpreadRequested
+    ? direction === "BEARISH"
+      ? "BEAR_PUT_SPREAD"
+      : "BULL_CALL_SPREAD"
+    : direction === "BEARISH"
+      ? "LONG_PUT"
+      : "LONG_CALL";
+
+  if (isSpreadRequested) {
+    if (resolvedShortStrike === null) {
+      throw new DisciplineGateError(
+        "Debes indicar el strike vendido (pata corta) para registrar un Vertical Spread."
+      );
+    }
+    if (strategyType === "BEAR_PUT_SPREAD" && !(params.strike > resolvedShortStrike)) {
+      throw new DisciplineGateError(
+        `En un Bear Put Spread el strike comprado ($${params.strike}) debe ser mayor al strike vendido ($${resolvedShortStrike}).`
+      );
+    }
+    if (strategyType === "BULL_CALL_SPREAD" && !(params.strike < resolvedShortStrike)) {
+      throw new DisciplineGateError(
+        `En un Bull Call Spread el strike comprado ($${params.strike}) debe ser menor al strike vendido ($${resolvedShortStrike}).`
+      );
+    }
+  }
+
   const admin = createAdminClient();
   const [riskConfig, coolOff] = await Promise.all([
     getOrInitRiskConfig(params.userId),
@@ -2225,8 +2275,6 @@ export async function createDirectOpenTradeFromAgent(params: {
   const now = new Date();
   const nowIso = now.toISOString();
   const cleanSymbol = params.symbol.trim().toUpperCase();
-  const direction: TradeDirection = params.optionType === "PUT" ? "BEARISH" : "BULLISH";
-  const strategyType = params.optionType === "PUT" ? "LONG_PUT" : "LONG_CALL";
 
   let dteAtDecision = 14;
   if (params.expirationDate && /^\d{4}-\d{2}-\d{2}$/.test(params.expirationDate)) {
@@ -2254,11 +2302,22 @@ export async function createDirectOpenTradeFromAgent(params: {
   const entryLimit =
     params.limitPrice && params.limitPrice > 0 ? roundTo(params.limitPrice, 4) : entryFill;
 
-  const partialTarget40 = roundToTick(entryFill * 1.4, 0.01);
-  const partialTarget50 =
+  const spreadWidth =
+    resolvedShortStrike !== null ? Math.abs(params.strike - resolvedShortStrike) : null;
+  const rawPt40 = roundToTick(entryFill * 1.4, 0.01);
+  const rawPt50 =
     params.targetExitPrice && params.targetExitPrice > entryFill
       ? roundToTick(params.targetExitPrice, 0.01)
       : roundToTick(entryFill * 1.5, 0.01);
+
+  const partialTarget40 =
+    spreadWidth !== null && entryFill < spreadWidth
+      ? Math.min(rawPt40, roundToTick(spreadWidth * 0.85, 0.01))
+      : rawPt40;
+  const partialTarget50 =
+    spreadWidth !== null && entryFill < spreadWidth
+      ? Math.min(rawPt50, roundToTick(spreadWidth * 0.9, 0.01))
+      : rawPt50;
 
   const estimatedRiskPerContract = roundTo(entryFill * 100, 2);
   const totalPlannedRisk = roundTo(estimatedRiskPerContract * params.contracts, 2);
@@ -2285,8 +2344,10 @@ export async function createDirectOpenTradeFromAgent(params: {
     raw_extracted_json: {
       source: "agent_trade_create",
       symbol: cleanSymbol,
+      strategyType,
       optionType: params.optionType,
       strike: params.strike,
+      shortStrike: resolvedShortStrike,
       expirationDate: params.expirationDate,
       contracts: params.contracts,
       entryFillPrice: entryFill,
@@ -2328,7 +2389,7 @@ export async function createDirectOpenTradeFromAgent(params: {
       expiration_date: params.expirationDate,
       dte_at_decision: dteAtDecision,
       long_strike: params.strike,
-      short_strike: null,
+      short_strike: resolvedShortStrike,
       entry_limit_mid: entryLimit,
       entry_fill_price: entryFill,
       contracts_recommended: params.contracts,
@@ -2367,7 +2428,10 @@ export async function createDirectOpenTradeFromAgent(params: {
     throw new Error(`No se pudo guardar el trade abierto: ${tradeErr?.message ?? "error"}`);
   }
 
-  const strikeLabel = `$${params.strike}${params.optionType === "PUT" ? "P" : "C"}`;
+  const sideSuffix = direction === "BEARISH" ? "P" : "C";
+  const strikeLabel = resolvedShortStrike
+    ? `${params.strike}/${resolvedShortStrike}${sideSuffix}`
+    : `$${params.strike}${sideSuffix}`;
   const mandatoryDrafts = buildOpenTradeAlerts({
     tradeId,
     symbol: cleanSymbol,

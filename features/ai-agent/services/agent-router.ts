@@ -1,4 +1,10 @@
-import { ThinkingLevel, type Part, type Schema, type ThinkingConfig } from "@google/genai";
+import {
+  MediaResolution,
+  ThinkingLevel,
+  type Part,
+  type Schema,
+  type ThinkingConfig,
+} from "@google/genai";
 import { z } from "zod";
 import {
   createAgentResponseSchema,
@@ -14,9 +20,11 @@ import {
   FALLBACK_GEMINI_MODEL,
   getGeminiClient,
   getGeminiModel,
+  getGeminiVisionModel,
 } from "@/lib/gemini/client";
 
 const PER_CALL_TIMEOUT_MS = 10_000;
+const MULTIMODAL_TIMEOUT_MS = 16_000;
 
 export class AiParseError extends Error {
   usage?: AiRequestUsageMeta;
@@ -59,7 +67,7 @@ function isTransientError(err: unknown): boolean {
 function isThinkingConfigError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
-    msg.includes("thinking") &&
+    (msg.includes("thinking") || msg.includes("media_resolution") || msg.includes("mediaresolution")) &&
     (msg.includes("400") || msg.includes("invalid") || msg.includes("unsupported"))
   );
 }
@@ -99,7 +107,11 @@ export function buildThinkingConfigForModel(model: string): ThinkingConfig | und
   if (norm.includes("gemini-2.5")) {
     return { thinkingBudget: 0 };
   }
-  if (norm.includes("gemini-3") || norm.includes("gemini-4")) {
+  if (
+    norm.includes("gemini-3") ||
+    norm.includes("gemini-4") ||
+    norm.includes("gemini-helium")
+  ) {
     return { thinkingLevel: ThinkingLevel.MINIMAL };
   }
   return undefined;
@@ -165,14 +177,19 @@ async function generateWithTimeout(params: {
   responseSchema: Schema;
   maxOutputTokens: number;
   usedFallback: boolean;
+  hasImage: boolean;
   startedAtMs: number;
   timeoutMs: number;
 }) {
   const ai = getGeminiClient();
-  const runCall = async (includeThinkingConfig: boolean) => {
-    const thinkingConfig = includeThinkingConfig
+  const runCall = async (includeOptionalHints: boolean) => {
+    const thinkingConfig = includeOptionalHints
       ? buildThinkingConfigForModel(params.model)
       : undefined;
+    const mediaResolution =
+      includeOptionalHints && params.hasImage
+        ? MediaResolution.MEDIA_RESOLUTION_HIGH
+        : undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const requestPromise = ai.models.generateContent({
@@ -185,6 +202,7 @@ async function generateWithTimeout(params: {
           temperature: 0.1,
           maxOutputTokens: params.maxOutputTokens,
           ...(thinkingConfig ? { thinkingConfig } : {}),
+          ...(mediaResolution ? { mediaResolution } : {}),
         },
       });
       const timeoutPromise = new Promise<never>((_, reject) => {
@@ -284,14 +302,86 @@ export async function runAgentIntentRouter<
       ]
     : textPayload;
 
-  const primaryModel = getGeminiModel();
-  const timeoutMs = input.timeoutMs ?? PER_CALL_TIMEOUT_MS;
-  const maxOutputTokens = input.maxOutputTokens ?? (input.image ? 1400 : 1100);
+  const hasImage = Boolean(input.image);
+  const primaryModel = hasImage ? getGeminiVisionModel() : getGeminiModel();
+  const fallbackModel = hasImage
+    ? getGeminiModel() !== primaryModel
+      ? getGeminiModel()
+      : FALLBACK_GEMINI_MODEL
+    : FALLBACK_GEMINI_MODEL;
+  const timeoutMs =
+    input.timeoutMs ?? (hasImage ? MULTIMODAL_TIMEOUT_MS : PER_CALL_TIMEOUT_MS);
+  const maxOutputTokens = input.maxOutputTokens ?? (hasImage ? 2400 : 1100);
   const startedAtMs = performance.now();
 
   let modelUsed = primaryModel;
   let usedFallback = false;
   let response;
+
+  const parseAndValidateEnvelope = (
+    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>,
+    meta: AiRequestUsageMeta
+  ): AgentEnvelope<z.infer<TOperationSchema>> => {
+    const rawText = rawResponse.text?.trim();
+    if (!rawText) {
+      throw new AiParseError(
+        "El asistente devolvió una respuesta vacía. Intenta reformular.",
+        meta
+      );
+    }
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch {
+      throw new AiParseError(
+        "La respuesta estructurada no fue JSON válido.",
+        meta
+      );
+    }
+
+    const envelopeSchema = createAgentResponseSchema(input.operationSchema);
+    const validated = envelopeSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      throw new AiParseError(
+        "La respuesta estructurada no cumplió el esquema esperado.",
+        meta
+      );
+    }
+
+    return validated.data as AgentEnvelope<z.infer<TOperationSchema>>;
+  };
+
+  const buildUsage = (
+    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>,
+    model: string,
+    fallbackFlag: boolean
+  ): AiRequestUsageMeta => {
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+    const resolvedModel = rawResponse.modelVersion?.trim() || model;
+    const tokens = normalizeGeminiTokenUsage(rawResponse.usageMetadata);
+    return {
+      model: resolvedModel,
+      usedFallback: fallbackFlag,
+      promptTokens: tokens.promptTokens,
+      cachedTokens: tokens.cachedTokens,
+      candidatesTokens: tokens.candidatesTokens,
+      thoughtsTokens: tokens.thoughtsTokens,
+      totalTokens: tokens.totalTokens,
+      estimatedCostUsd: estimateGeminiCostUsd(tokens, resolvedModel),
+      latencyMs,
+    };
+  };
+
+  const isDegenerateEmptyImageEnvelope = (
+    env: AgentEnvelope<z.infer<TOperationSchema>>
+  ): boolean =>
+    hasImage &&
+    env.operations.length === 0 &&
+    !(env.assistant_reply && env.assistant_reply.trim().length > 0);
+
+  let usage: AiRequestUsageMeta;
+  let envelope: AgentEnvelope<z.infer<TOperationSchema>>;
 
   try {
     response = await generateWithTimeout({
@@ -301,71 +391,41 @@ export async function runAgentIntentRouter<
       responseSchema: input.responseSchema,
       maxOutputTokens,
       usedFallback: false,
+      hasImage,
       startedAtMs,
       timeoutMs,
     });
+    usage = buildUsage(response, primaryModel, false);
+    envelope = parseAndValidateEnvelope(response, usage);
+
+    if (isDegenerateEmptyImageEnvelope(envelope) && primaryModel !== fallbackModel) {
+      throw new AiParseError(
+        "Respuesta vacía al analizar la imagen en el modelo principal.",
+        usage
+      );
+    }
   } catch (err) {
-    if (primaryModel !== FALLBACK_GEMINI_MODEL && isTransientError(err)) {
-      modelUsed = FALLBACK_GEMINI_MODEL;
+    if (primaryModel !== fallbackModel && (isTransientError(err) || hasImage)) {
+      modelUsed = fallbackModel;
       usedFallback = true;
       response = await generateWithTimeout({
-        model: FALLBACK_GEMINI_MODEL,
+        model: fallbackModel,
         contents,
         systemInstruction,
         responseSchema: input.responseSchema,
         maxOutputTokens,
         usedFallback: true,
+        hasImage,
         startedAtMs,
         timeoutMs,
       });
+      usage = buildUsage(response, modelUsed, usedFallback);
+      envelope = parseAndValidateEnvelope(response, usage);
     } else {
       throw err;
     }
   }
 
-  const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
-  const resolvedModel = response.modelVersion?.trim() || modelUsed;
-  const tokens = normalizeGeminiTokenUsage(response.usageMetadata);
-  const usage: AiRequestUsageMeta = {
-    model: resolvedModel,
-    usedFallback,
-    promptTokens: tokens.promptTokens,
-    cachedTokens: tokens.cachedTokens,
-    candidatesTokens: tokens.candidatesTokens,
-    thoughtsTokens: tokens.thoughtsTokens,
-    totalTokens: tokens.totalTokens,
-    estimatedCostUsd: estimateGeminiCostUsd(tokens, resolvedModel),
-    latencyMs,
-  };
-
-  const rawText = response.text?.trim();
-  if (!rawText) {
-    throw new AiParseError(
-      "El asistente devolvió una respuesta vacía. Intenta reformular.",
-      usage
-    );
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    throw new AiParseError(
-      "La respuesta estructurada no fue JSON válido.",
-      usage
-    );
-  }
-
-  const envelopeSchema = createAgentResponseSchema(input.operationSchema);
-  const validated = envelopeSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw new AiParseError(
-      "La respuesta estructurada no cumplió el esquema esperado.",
-      usage
-    );
-  }
-
-  const envelope = validated.data as AgentEnvelope<z.infer<TOperationSchema>>;
   const normalizedOps = input.normalizeOperation
     ? envelope.operations.map(input.normalizeOperation)
     : envelope.operations;

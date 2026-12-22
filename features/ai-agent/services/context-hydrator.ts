@@ -16,6 +16,7 @@ import type {
   HydratedMemoryFactItem,
   HydratedPartnerItem,
   HydratedPushPrefs,
+  HydratedRecentAnalysisItem,
   HydratedRoutineItem,
   HydratedTradeItem,
   MemoryFactCategory,
@@ -78,6 +79,7 @@ export async function hydrateAgentContext(params: {
   const sevenDaysAgo = subtractDaysIso(today, 7);
   const weekStart = weekStartForIso(today);
   const nowMs = Date.parse(params.nowIso) || Date.now();
+  const recentAnalysisCutoffIso = new Date(nowMs - 72 * 60 * 60_000).toISOString();
   const calendarFromIso = new Date(nowMs - 36 * 60 * 60_000).toISOString();
   const calendarToIso = new Date(nowMs + 35 * 86_400_000).toISOString();
   const needsSnapshot =
@@ -85,6 +87,8 @@ export async function hydrateAgentContext(params: {
 
   const [
     tradesRes,
+    recentAnalysesRes,
+    recentChartsRes,
     alertsRes,
     checkinsRes,
     riskConfig,
@@ -116,6 +120,27 @@ export async function hydrateAgentContext(params: {
           .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(scope.compactOverview ? 20 : 40)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.trading
+      ? admin
+          .from("options_chain_analyses")
+          .select(
+            "id, symbol, direction, underlying_price, expiration_date, recommended_strategy, optimal_contract_json, vertical_spread_json, combined_verdict, created_at"
+          )
+          .eq("user_id", userId)
+          .neq("vision_model_used", "agent-direct-ibkr-ocr")
+          .gte("created_at", recentAnalysisCutoffIso)
+          .order("created_at", { ascending: false })
+          .limit(6)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.trading
+      ? admin
+          .from("options_chart_analyses")
+          .select("symbol, setup_analysis, created_at")
+          .eq("user_id", userId)
+          .gte("created_at", recentAnalysisCutoffIso)
+          .order("created_at", { ascending: false })
+          .limit(6)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     scope.trading
       ? admin
@@ -487,9 +512,62 @@ export async function hydrateAgentContext(params: {
       }
     : null;
 
+  const chartStopBySymbolDir = new Map<string, number>();
+  for (const ch of (recentChartsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const sym = String(ch.symbol ?? "").trim().toUpperCase();
+    const setup = ch.setup_analysis as
+      | { best?: { direction?: string; invalidationUnderlyingPrice?: number | null } | null }
+      | null
+      | undefined;
+    const dir = setup?.best?.direction;
+    const stop = setup?.best?.invalidationUnderlyingPrice;
+    if (sym && (dir === "BULLISH" || dir === "BEARISH") && typeof stop === "number" && stop > 0) {
+      const key = `${sym}:${dir}`;
+      if (!chartStopBySymbolDir.has(key)) {
+        chartStopBySymbolDir.set(key, stop);
+      }
+    }
+  }
+
+  const recentAnalyses: HydratedRecentAnalysisItem[] = (
+    (recentAnalysesRes.data ?? []) as Array<Record<string, unknown>>
+  ).map((a) => {
+    const sym = String(a.symbol ?? "").trim().toUpperCase();
+    const dir = (a.direction === "BEARISH" ? "BEARISH" : "BULLISH") as "BULLISH" | "BEARISH";
+    const cv = a.combined_verdict as { invalidationUnderlyingPrice?: number | null } | null | undefined;
+    const spread = a.vertical_spread_json as
+      | { longLeg?: { strike?: number }; shortLeg?: { strike?: number } }
+      | null
+      | undefined;
+    const opt = a.optimal_contract_json as { strike?: number } | null | undefined;
+    const cvStop =
+      typeof cv?.invalidationUnderlyingPrice === "number" && cv.invalidationUnderlyingPrice > 0
+        ? cv.invalidationUnderlyingPrice
+        : null;
+    const fallbackChartStop = chartStopBySymbolDir.get(`${sym}:${dir}`) ?? null;
+    const strat = String(a.recommended_strategy ?? "");
+    const isSpreadRec = strat === "BEAR_PUT_SPREAD" || strat === "BULL_CALL_SPREAD";
+
+    return {
+      id: String(a.id),
+      symbol: sym,
+      direction: dir,
+      recommendedStrategy: strat,
+      underlyingPrice: Number(a.underlying_price ?? 0),
+      invalidationUnderlyingPrice: cvStop ?? fallbackChartStop,
+      expirationDate: a.expiration_date ? String(a.expiration_date) : null,
+      longStrike: isSpreadRec
+        ? (spread?.longLeg?.strike ?? opt?.strike ?? null)
+        : (opt?.strike ?? spread?.longLeg?.strike ?? null),
+      shortStrike: isSpreadRec ? (spread?.shortLeg?.strike ?? null) : null,
+      createdAt: String(a.created_at ?? ""),
+    };
+  });
+
   const catalogs: AgentContextCatalogs = {
     today,
     trades,
+    recentAnalyses,
     alerts,
     routineItems,
     books,

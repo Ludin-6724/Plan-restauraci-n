@@ -19,6 +19,7 @@ import {
   TRADE_HORIZONS,
   TRADE_OPTION_TYPES,
   TRADE_REMINDER_SUB_ACTIONS,
+  TRADE_STRATEGY_TYPES,
   TRADE_UPDATE_SUB_ACTIONS,
   TRUTH_BLOCKS,
   TRUTH_LOG_SUB_ACTIONS,
@@ -26,7 +27,9 @@ import {
   WORD_CAPTURE_SUB_ACTIONS,
   WORK_SUB_ACTIONS,
   type AgentContextCatalogs,
+  type AgentTradeStrategyType,
   type BosqueOperation,
+  type HydratedRecentAnalysisItem,
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "./context-scope";
 import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
@@ -52,7 +55,18 @@ SOBRE (conversation_action):
 5. "DISCARD_DRAFT": Cancelar/descartar un borrador abierto (operations=[]).
 
 OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omite/deja null los demás):
-- "TRADE_CREATE": Captura de IBKR (Cartera/Órdenes/Trade Log/Portafolio) o compra dictada de una opción NUEVA sin ticket PLANNED coincidente. Extrae en trade_create_data: symbol (MAYÚS), option_type ("CALL"|"PUT"), strike, expiration_date ("YYYY-MM-DD"), contracts, entry_fill_price (precio medio ejecutado), limit_price, target_exit_price (orden Sell Limit "0 ejecutada" -> target, NO cierre), current_option_price (último/Last/Mark), underlying_price, invalidation_underlying_price (stop técnico en subyacente), commission_usd, horizon, is_paper_trade (si dice "Negociación simulada"/"Paper"), thesis_notes, custom_reminder_iso/title. Si falta invalidation_underlying_price, devuelve todos los datos extraídos con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase por el stop técnico.
+- "TRADE_CREATE": Captura de IBKR (Client Portal "Sus participaciones"/Cartera, Órdenes, Trade Log, TWS o IBKR Mobile) o compra dictada de opciones NUEVAS (simples o vertical spreads) sin ticket PLANNED coincidente. Si una captura muestra varias posiciones distintas (ej. una opción simple y un Bear Spread), emite UNA operación TRADE_CREATE por cada posición nueva (hasta 5) para registrarlas juntas.
+  * Orden de columnas habitual en IBKR Portal Web (incluso si el recorte omite los encabezados): INSTRUMENTO | POSICIÓN | ÚLTIMO | % VARIACIÓN | BASE DE COSTE | VALOR DE MERCADO | PRECIO MEDIO | PYG DIARIAS | PYG NO REALIZADAS.
+  * Opción SIMPLE (ej. "NFLX Jan15'27 59 Put", Posición 20, Último 0,68, Base de coste 1310,50, Precio medio 0,66): strategy_type="LONG_PUT"|"LONG_CALL", option_type="PUT"|"CALL", strike=59, short_strike=null, expiration_date="2027-01-15", contracts=20, entry_fill_price=0.66 (PRECIO MEDIO por acción, NUNCA la Base de coste total), current_option_price=0.68.
+  * VERTICAL SPREAD / COMBO (ej. "NFLX Bear Spread" / "NFLX Jan'27 64/62 Bear Put" con patas "JAN 15 '27 62 Put" -12,00 y "JAN 15 '27 64 Put" +12,00, Posición 12,00, Base de coste -1272,03, Precio medio 1,06):
+    - Bear Put Spread: strategy_type="BEAR_PUT_SPREAD", option_type="PUT", strike=strike COMPRADO/mayor (+qty, ej. 64), short_strike=strike VENDIDO/menor (-qty, ej. 62).
+    - Bull Call Spread: strategy_type="BULL_CALL_SPREAD", option_type="CALL", strike=strike COMPRADO/menor (+qty), short_strike=strike VENDIDO/mayor (-qty).
+    - Lee la fecha exacta de vencimiento en las patas hijas ("JAN 15 '27" -> "2027-01-15").
+    - contracts = entero positivo de POSICIÓN ("12,00" -> 12, NUNCA 1200 ni multiplicar por 100).
+    - entry_fill_price = débito neto por acción de PRECIO MEDIO ("1,06" -> 1.06, verificable como precio medio pata larga menos pata corta, ej. 2.62 - 1.56 = 1.06; NUNCA Base de coste total -1272.03).
+    - current_option_price = si la fila padre tiene "—", calcúlalo como Último pata larga menos Último pata corta (ej. 2.60 - 1.59 = 1.01) o Valor de mercado / (contracts * 100).
+  * Otros campos de trade_create_data: symbol (MAYÚS), limit_price, target_exit_price (orden Sell Limit "0 ejecutada" -> target, NO cierre), underlying_price, invalidation_underlying_price (stop técnico en subyacente), commission_usd, horizon, is_paper_trade (si dice "Negociación simulada"/"Paper"), thesis_notes, custom_reminder_iso/title.
+  * Si la captura no muestra invalidation_underlying_price, revisa RECENT_SOFTWARE_ANALYSES para ese símbolo y dirección; si hay stop técnico reciente úsalo y menciónalo. Si sigue faltando, devuelve TODOS los demás datos extraídos con state="MISSING_DATA", missing_fields=["invalidation_underlying_price"] y pregunta en 1 frase solo por el stop técnico.
 - "TRADE_HEALTH_CHECK": Revisar rentabilidad/qué hacer de un trade OPEN dado un precio actual o captura de cotización (trade_health_data: trade_ref, current_option_price, current_underlying_price, user_note).
 - "TRADE_REMINDER": EXCLUSIVAMENTE para alertas ligadas a un ticket/trade de opciones (ticker explícito como AAPL/NVDA/SPY o mención de trade/ticket). NUNCA uses TRADE_REMINDER para recordatorios personales o de empresa sin ticker; esos SIEMPRE van en CALENDAR_EVENT.
   * sub_action="CREATE": nuevo recordatorio de trade (trade_ref, local_date "YYYY-MM-DD" y local_time "HH:MM" 24h usando LOCAL_CALENDAR_REF; scheduled_for_iso opcional, title, body).
@@ -93,7 +107,7 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
-CONCISIÓN: assistant_reply breve, directo y útil. Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
+CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
 `.trim();
 
 const operationResponseSchema: Schema = {
@@ -111,10 +125,27 @@ const operationResponseSchema: Schema = {
     trade_create_data: {
       type: Type.OBJECT,
       nullable: true,
+      required: [
+        "symbol",
+        "strategy_type",
+        "option_type",
+        "strike",
+        "short_strike",
+        "expiration_date",
+        "contracts",
+        "entry_fill_price",
+        "current_option_price",
+        "target_exit_price",
+        "underlying_price",
+        "invalidation_underlying_price",
+        "is_paper_trade",
+      ],
       properties: {
         symbol: { type: Type.STRING, nullable: true },
+        strategy_type: { type: Type.STRING, enum: [...TRADE_STRATEGY_TYPES], nullable: true },
         option_type: { type: Type.STRING, enum: [...TRADE_OPTION_TYPES], nullable: true },
         strike: { type: Type.NUMBER, nullable: true },
+        short_strike: { type: Type.NUMBER, nullable: true },
         expiration_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD" },
         contracts: { type: Type.INTEGER, nullable: true },
         entry_fill_price: { type: Type.NUMBER, nullable: true },
@@ -134,6 +165,7 @@ const operationResponseSchema: Schema = {
     trade_health_data: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["trade_ref", "current_option_price", "current_underlying_price", "user_note"],
       properties: {
         trade_ref: { type: Type.STRING, nullable: true },
         current_option_price: { type: Type.NUMBER, nullable: true },
@@ -367,6 +399,7 @@ export interface NormalizeOperationContext {
   nowIso?: string;
   clientTimezoneOffsetMin?: number;
   knownTradeSymbols?: string[];
+  recentAnalyses?: HydratedRecentAnalysisItem[];
 }
 
 function sanitizeLocalDate(v: string | null | undefined): string | null {
@@ -427,36 +460,112 @@ export function normalizeBosqueOperation(
   };
 
   switch (op.operation_type) {
-    case "TRADE_CREATE":
-      base.trade_create_data = op.trade_create_data
-        ? {
-            symbol: op.trade_create_data.symbol
-              ? op.trade_create_data.symbol.trim().toUpperCase().replace(/[^A-Z0-9.]/g, "") || null
-              : null,
-            option_type: op.trade_create_data.option_type ?? null,
-            strike: op.trade_create_data.strike ?? null,
-            expiration_date:
-              op.trade_create_data.expiration_date &&
-              /^\d{4}-\d{2}-\d{2}$/.test(op.trade_create_data.expiration_date.trim())
-                ? op.trade_create_data.expiration_date.trim()
-                : null,
-            contracts: op.trade_create_data.contracts ?? null,
-            entry_fill_price: op.trade_create_data.entry_fill_price ?? null,
-            limit_price: op.trade_create_data.limit_price ?? null,
-            target_exit_price: op.trade_create_data.target_exit_price ?? null,
-            current_option_price: op.trade_create_data.current_option_price ?? null,
-            underlying_price: op.trade_create_data.underlying_price ?? null,
-            invalidation_underlying_price:
-              op.trade_create_data.invalidation_underlying_price ?? null,
-            commission_usd: op.trade_create_data.commission_usd ?? null,
-            horizon: op.trade_create_data.horizon ?? null,
-            is_paper_trade: Boolean(op.trade_create_data.is_paper_trade),
-            thesis_notes: op.trade_create_data.thesis_notes?.trim() || null,
-            custom_reminder_iso: op.trade_create_data.custom_reminder_iso?.trim() || null,
-            custom_reminder_title: op.trade_create_data.custom_reminder_title?.trim() || null,
-          }
+    case "TRADE_CREATE": {
+      const raw = op.trade_create_data;
+      if (!raw) {
+        base.trade_create_data = null;
+        break;
+      }
+      const cleanSymbol = raw.symbol
+        ? raw.symbol.trim().toUpperCase().replace(/[^A-Z0-9.]/g, "") || null
         : null;
+      let strike =
+        raw.strike !== null && raw.strike !== undefined && Number.isFinite(raw.strike) && raw.strike > 0
+          ? raw.strike
+          : null;
+      let shortStrike =
+        raw.short_strike !== null &&
+        raw.short_strike !== undefined &&
+        Number.isFinite(raw.short_strike) &&
+        raw.short_strike > 0
+          ? raw.short_strike
+          : null;
+
+      // Resolve consistent strategy_type and option_type
+      let strategyType: AgentTradeStrategyType | null = raw.strategy_type ?? null;
+      let optionType = raw.option_type ?? null;
+
+      if (strategyType === "BEAR_PUT_SPREAD" || strategyType === "LONG_PUT") {
+        optionType = "PUT";
+      } else if (strategyType === "BULL_CALL_SPREAD" || strategyType === "LONG_CALL") {
+        optionType = "CALL";
+      } else if (shortStrike !== null) {
+        if (optionType === "PUT") {
+          strategyType = "BEAR_PUT_SPREAD";
+        } else if (optionType === "CALL") {
+          strategyType = "BULL_CALL_SPREAD";
+        } else if (strike !== null && strike !== shortStrike) {
+          strategyType = strike > shortStrike ? "BEAR_PUT_SPREAD" : "BULL_CALL_SPREAD";
+          optionType = strategyType === "BEAR_PUT_SPREAD" ? "PUT" : "CALL";
+        }
+      } else if (optionType === "PUT") {
+        strategyType = "LONG_PUT";
+      } else if (optionType === "CALL") {
+        strategyType = "LONG_CALL";
+      }
+
+      // Single-leg strategies never carry a short_strike; vertical spreads enforce debit leg order
+      if (strategyType === "LONG_CALL" || strategyType === "LONG_PUT") {
+        shortStrike = null;
+      } else if (strike !== null && shortStrike !== null) {
+        if (strike === shortStrike) {
+          shortStrike = null;
+          strategyType = optionType === "PUT" ? "LONG_PUT" : "LONG_CALL";
+        } else if (strategyType === "BEAR_PUT_SPREAD" && strike < shortStrike) {
+          const tmp = strike;
+          strike = shortStrike;
+          shortStrike = tmp;
+        } else if (strategyType === "BULL_CALL_SPREAD" && strike > shortStrike) {
+          const tmp = strike;
+          strike = shortStrike;
+          shortStrike = tmp;
+        }
+      }
+
+      // Match recent software analysis (same symbol & direction) to pre-fill underlying & technical stop
+      let underlyingPrice = raw.underlying_price ?? null;
+      let invalidationPrice = raw.invalidation_underlying_price ?? null;
+      if (cleanSymbol && optionType && ctx?.recentAnalyses?.length) {
+        const expectedDir = optionType === "PUT" ? "BEARISH" : "BULLISH";
+        const match = ctx.recentAnalyses.find(
+          (a) => a.symbol === cleanSymbol && a.direction === expectedDir
+        );
+        if (match) {
+          if (!underlyingPrice && match.underlyingPrice > 0) {
+            underlyingPrice = match.underlyingPrice;
+          }
+          if (!invalidationPrice && match.invalidationUnderlyingPrice && match.invalidationUnderlyingPrice > 0) {
+            invalidationPrice = match.invalidationUnderlyingPrice;
+          }
+        }
+      }
+
+      base.trade_create_data = {
+        symbol: cleanSymbol,
+        strategy_type: strategyType,
+        option_type: optionType,
+        strike,
+        short_strike: shortStrike,
+        expiration_date:
+          raw.expiration_date && /^\d{4}-\d{2}-\d{2}$/.test(raw.expiration_date.trim())
+            ? raw.expiration_date.trim()
+            : null,
+        contracts: raw.contracts ?? null,
+        entry_fill_price: raw.entry_fill_price ?? null,
+        limit_price: raw.limit_price ?? null,
+        target_exit_price: raw.target_exit_price ?? null,
+        current_option_price: raw.current_option_price ?? null,
+        underlying_price: underlyingPrice,
+        invalidation_underlying_price: invalidationPrice,
+        commission_usd: raw.commission_usd ?? null,
+        horizon: raw.horizon ?? null,
+        is_paper_trade: Boolean(raw.is_paper_trade),
+        thesis_notes: raw.thesis_notes?.trim() || null,
+        custom_reminder_iso: raw.custom_reminder_iso?.trim() || null,
+        custom_reminder_title: raw.custom_reminder_title?.trim() || null,
+      };
       break;
+    }
     case "TRADE_HEALTH_CHECK":
       base.trade_health_data = op.trade_health_data
         ? {
@@ -978,6 +1087,23 @@ export function buildBosqueDynamicContextLines(params: {
     if (params.recentCheckinsLines.length > 0 && !compact) {
       lines.push(
         `RECENT_PROFITABILITY_CHECKINS:\n${params.recentCheckinsLines.slice(0, 5).join("\n")}`
+      );
+    }
+
+    const recentAnalyses = catalogs.recentAnalyses ?? [];
+    if (recentAnalyses.length > 0) {
+      lines.push(
+        `RECENT_SOFTWARE_ANALYSES (last 72h):\n${recentAnalyses
+          .slice(0, compact ? 4 : 6)
+          .map((a) => {
+            const strikes = a.shortStrike
+              ? `${a.longStrike}/${a.shortStrike}`
+              : a.longStrike
+                ? `${a.longStrike}`
+                : "—";
+            return `- ${a.symbol} ${a.direction} ${a.recommendedStrategy} strikes=${strikes} spot=$${a.underlyingPrice.toFixed(2)} stop=${a.invalidationUnderlyingPrice ? `$${a.invalidationUnderlyingPrice.toFixed(2)}` : "none"}${a.expirationDate ? ` exp=${a.expirationDate}` : ""}`;
+          })
+          .join("\n")}`
       );
     }
   }

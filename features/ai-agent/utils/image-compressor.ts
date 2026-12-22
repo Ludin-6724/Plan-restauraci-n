@@ -16,10 +16,14 @@ export interface CompressedImageResult {
 }
 
 export interface CompressImageOptions {
-  /** Maximum longest-edge pixels (1280 for chat/fills, 1600 for dense option chains). */
+  /** Maximum longest-edge pixels (1800 for IBKR tables/chat, 1600 for dense chains). */
   maxDimension?: number;
-  /** Lossy quality (0..1). Defaults to 0.84 for sharp OCR digits. */
+  /** Lossy quality (0..1). Defaults to 0.86 for sharp OCR digits. */
   quality?: number;
+  /** Skip lossy re-encoding when the original screenshot is already lightweight (bytes). */
+  skipIfBelowBytes?: number;
+  /** Maximum longest-edge pixels eligible for lossless skip (defaults to 2048). */
+  maxSkipDimension?: number;
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -73,8 +77,10 @@ export async function compressImageForVision(
   input: File | Blob,
   options?: CompressImageOptions
 ): Promise<CompressedImageResult> {
-  const maxDimension = options?.maxDimension ?? 1280;
-  const quality = options?.quality ?? 0.84;
+  const maxDimension = options?.maxDimension ?? 1800;
+  const quality = options?.quality ?? 0.86;
+  const skipIfBelowBytes = options?.skipIfBelowBytes ?? 350 * 1024;
+  const maxSkipDimension = options?.maxSkipDimension ?? 2048;
   const originalBytes = input.size;
   const originalName = input instanceof File ? input.name : "captura-ibkr.png";
   const originalMime = normalizeMime(input.type || "image/png");
@@ -106,6 +112,24 @@ export async function compressImageForVision(
     }
 
     const longest = Math.max(srcWidth, srcHeight);
+    // Preserve crisp lossless screenshots (e.g. wide IBKR portfolio strips under 350 KB)
+    // without downscaling or lossy WebP artifacts that blur small option strike/price text.
+    if (originalBytes <= skipIfBelowBytes && longest <= maxSkipDimension) {
+      const dataUrl = await blobToDataUrl(input);
+      const originalFile =
+        input instanceof File ? input : new File([input], originalName, { type: originalMime });
+      return {
+        dataUrl,
+        file: originalFile,
+        mimeType: originalMime,
+        originalBytes,
+        compressedBytes: originalBytes,
+        width: srcWidth,
+        height: srcHeight,
+        wasCompressed: false,
+      };
+    }
+
     const scale = longest > maxDimension ? maxDimension / longest : 1;
     const targetWidth = Math.max(1, Math.round(srcWidth * scale));
     const targetHeight = Math.max(1, Math.round(srcHeight * scale));

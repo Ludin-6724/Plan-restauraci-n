@@ -33,6 +33,8 @@ export interface MappedBosqueDraft {
   warnings: string[];
   followUpQuestion: string | null;
   manualHref: string;
+  suggestedStop?: { price: number; sourceLabel: string } | null;
+  suggestedUnderlyingPrice?: number | null;
 }
 
 function resolveTradeReference(
@@ -312,30 +314,104 @@ export function buildBosqueActionDraft(
   let badgeLabel: string = op.operation_type;
   let manualHref = "/trading";
   let fallbackQuestion: string | null = null;
+  let suggestedStop: { price: number; sourceLabel: string } | null = null;
+  let suggestedUnderlyingPrice: number | null = null;
 
   switch (op.operation_type) {
     case "TRADE_CREATE": {
       badgeLabel = "Registrar Trade IBKR";
       const d = op.trade_create_data;
       const symbol = d?.symbol?.trim().toUpperCase() || null;
-      const optType = d?.option_type ?? null;
+      const rawStrat = d?.strategy_type ?? null;
+      const shortStrike =
+        d?.short_strike !== null && d?.short_strike !== undefined && d.short_strike > 0
+          ? d.short_strike
+          : null;
+      const optType =
+        d?.option_type ??
+        (rawStrat === "BEAR_PUT_SPREAD" || rawStrat === "LONG_PUT"
+          ? "PUT"
+          : rawStrat === "BULL_CALL_SPREAD" || rawStrat === "LONG_CALL"
+            ? "CALL"
+            : null);
+      const strategyType =
+        rawStrat ??
+        (shortStrike !== null && optType
+          ? optType === "PUT"
+            ? "BEAR_PUT_SPREAD"
+            : "BULL_CALL_SPREAD"
+          : optType === "PUT"
+            ? "LONG_PUT"
+            : optType === "CALL"
+              ? "LONG_CALL"
+              : null);
+      const isSpread =
+        strategyType === "BEAR_PUT_SPREAD" || strategyType === "BULL_CALL_SPREAD";
       const strike = d?.strike ?? null;
       const exp = d?.expiration_date ?? null;
       const contracts = d?.contracts ?? null;
       const fill = d?.entry_fill_price ?? null;
       const stop = d?.invalidation_underlying_price ?? null;
 
+      // Match recent software analysis for optional stop & underlying hints
+      if (symbol && optType && catalogs.recentAnalyses?.length) {
+        const expectedDir = optType === "PUT" ? "BEARISH" : "BULLISH";
+        const matchedAnalysis = catalogs.recentAnalyses.find(
+          (a) => a.symbol === symbol && a.direction === expectedDir
+        );
+        if (matchedAnalysis) {
+          if (matchedAnalysis.underlyingPrice > 0) {
+            suggestedUnderlyingPrice = matchedAnalysis.underlyingPrice;
+          }
+          if (
+            matchedAnalysis.invalidationUnderlyingPrice &&
+            matchedAnalysis.invalidationUnderlyingPrice > 0
+          ) {
+            suggestedStop = {
+              price: matchedAnalysis.invalidationUnderlyingPrice,
+              sourceLabel: `Análisis ${symbol}`,
+            };
+          }
+        }
+      }
+
+      const effectiveUnderlying = d?.underlying_price ?? suggestedUnderlyingPrice;
+
       if (!symbol) {
         missingFields.add("symbol");
-        fallbackQuestion = fallbackQuestion || "¿Qué símbolo (ticker, ej. AAPL, NVDA) es el trade?";
+        fallbackQuestion = fallbackQuestion || "¿Qué símbolo (ticker, ej. AAPL, NFLX) es el trade?";
       }
       if (!optType) {
         missingFields.add("option_type");
-        fallbackQuestion = fallbackQuestion || "¿Es opción CALL o PUT?";
+        fallbackQuestion =
+          fallbackQuestion || "¿Es opción simple (CALL/PUT) o Vertical Spread (Bull Call / Bear Put)?";
       }
       if (!strike || strike <= 0) {
         missingFields.add("strike");
-        fallbackQuestion = fallbackQuestion || "¿Cuál es el precio strike del contrato?";
+        fallbackQuestion =
+          fallbackQuestion ||
+          (isSpread
+            ? "¿Cuál es el strike comprado (pata larga) del spread?"
+            : "¿Cuál es el precio strike del contrato?");
+      }
+      if (isSpread) {
+        if (!shortStrike || shortStrike <= 0) {
+          missingFields.add("short_strike");
+          fallbackQuestion =
+            fallbackQuestion || "¿Cuál es el strike vendido (pata corta) del spread?";
+        } else if (strike && strike > 0) {
+          if (strategyType === "BEAR_PUT_SPREAD" && strike <= shortStrike) {
+            missingFields.add("short_strike");
+            warnings.push(
+              `En un Bear Put Spread, el Put comprado ($${strike}) debe ser mayor al Put vendido ($${shortStrike}).`
+            );
+          } else if (strategyType === "BULL_CALL_SPREAD" && strike >= shortStrike) {
+            missingFields.add("short_strike");
+            warnings.push(
+              `En un Bull Call Spread, el Call comprado ($${strike}) debe ser menor al Call vendido ($${shortStrike}).`
+            );
+          }
+        }
       }
       if (!contracts || contracts < 1) {
         missingFields.add("contracts");
@@ -343,13 +419,17 @@ export function buildBosqueActionDraft(
       }
       if (!fill || fill <= 0) {
         missingFields.add("entry_fill_price");
-        fallbackQuestion = fallbackQuestion || "¿A qué precio de entrada (prima por acción) entraste?";
+        fallbackQuestion =
+          fallbackQuestion ||
+          (isSpread
+            ? "¿Cuál fue el precio medio (débito neto por acción) del spread?"
+            : "¿A qué precio de entrada (prima por acción) entraste?");
       }
       if (!stop || stop <= 0) {
         missingFields.add("invalidation_underlying_price");
         fallbackQuestion =
           fallbackQuestion ||
-          `¿Cuál es tu stop técnico (precio de invalidación) en ${symbol || "la acción"} para activar el trade y sus 3 alertas automáticas?`;
+          `¿Cuál es tu stop técnico en ${symbol || "la acción"} (${optType === "PUT" ? "encima" : "debajo"} del precio actual) para activar las alertas?`;
       }
 
       // Compute DTE and inferred horizon cleanly
@@ -371,9 +451,32 @@ export function buildBosqueActionDraft(
               ? "SHORT"
               : "SWING");
 
-      const strikeStr = strike ? `$${strike}${optType === "PUT" ? "P" : "C"}` : optType ?? "Opción";
-      title = symbol ? `Abrir ${symbol} ${strikeStr}` : "Registrar trade desde captura IBKR";
+      const sideSuffix = optType === "PUT" ? "P" : "C";
+      const strikeStr =
+        isSpread && strike && shortStrike
+          ? `${strike}/${shortStrike}${sideSuffix}`
+          : strike
+            ? `$${strike}${sideSuffix}`
+            : optType ?? "Opción";
+      const strategyLabel =
+        strategyType === "BEAR_PUT_SPREAD"
+          ? "Bear Put Spread"
+          : strategyType === "BULL_CALL_SPREAD"
+            ? "Bull Call Spread"
+            : strategyType === "LONG_PUT"
+              ? "Put Simple"
+              : strategyType === "LONG_CALL"
+                ? "Call Simple"
+                : null;
+
+      badgeLabel = isSpread ? "Spread IBKR" : "Registrar Trade IBKR";
+      title = symbol
+        ? `Abrir ${symbol} ${strikeStr}`
+        : isSpread
+          ? "Registrar spread desde captura IBKR"
+          : "Registrar trade desde captura IBKR";
       subtitle = [
+        strategyLabel,
         exp ? `Vence ${exp}` : null,
         computedDte !== null ? `${computedDte} DTE (${inferredHorizon})` : inferredHorizon,
         d?.is_paper_trade ? "Paper Trading" : null,
@@ -383,16 +486,43 @@ export function buildBosqueActionDraft(
 
       if (symbol && strike && optType) {
         detailRows.push({
-          label: "Contrato",
+          label: isSpread ? "Spread" : "Contrato",
           value: `${symbol} ${strikeStr}${exp ? ` (${exp})` : ""}`,
         });
       }
       if (contracts && fill) {
         detailRows.push({
           label: "Ejecución",
-          value: `${contracts} ct${contracts > 1 ? "s" : ""} @ $${fill.toFixed(2)} ($${(fill * 100 * contracts).toFixed(0)} prima)`,
+          value: `${contracts} ct${contracts > 1 ? "s" : ""} @ $${fill.toFixed(2)} ($${(fill * 100 * contracts).toFixed(0)} ${isSpread ? "débito" : "prima"})`,
         });
       }
+
+      const spreadWidth =
+        isSpread && strike && shortStrike && Math.abs(strike - shortStrike) > 0
+          ? Math.abs(strike - shortStrike)
+          : null;
+
+      if (spreadWidth !== null && fill && fill > 0) {
+        if (fill >= spreadWidth) {
+          warnings.push(
+            `El débito ($${fill.toFixed(2)}) es mayor o igual al ancho del spread ($${spreadWidth.toFixed(2)}). Verifica que usaste el Precio Medio por acción y no la Base de coste total.`
+          );
+        } else {
+          const maxProfitPerShare = spreadWidth - fill;
+          const maxRoiPct = (maxProfitPerShare / fill) * 100;
+          const breakeven =
+            strategyType === "BEAR_PUT_SPREAD" ? strike! - fill : strike! + fill;
+          detailRows.push({
+            label: "Máx. ganancia",
+            value: `$${maxProfitPerShare.toFixed(2)}/acc (+${maxRoiPct.toFixed(0)}%${contracts ? ` · $${(maxProfitPerShare * 100 * contracts).toFixed(0)}` : ""})`,
+          });
+          detailRows.push({
+            label: "Breakeven",
+            value: `$${breakeven.toFixed(2)}`,
+          });
+        }
+      }
+
       if (d?.target_exit_price) {
         const gainPct = fill && fill > 0 ? ((d.target_exit_price - fill) / fill) * 100 : null;
         detailRows.push({
@@ -400,9 +530,17 @@ export function buildBosqueActionDraft(
           value: `$${d.target_exit_price.toFixed(2)}${gainPct !== null ? ` (+${gainPct.toFixed(0)}%)` : ""}`,
         });
       } else if (fill && fill > 0) {
+        const pt40 =
+          spreadWidth && fill < spreadWidth
+            ? Math.min(fill * 1.4, spreadWidth * 0.85)
+            : fill * 1.4;
+        const pt50 =
+          spreadWidth && fill < spreadWidth
+            ? Math.min(fill * 1.5, spreadWidth * 0.9)
+            : fill * 1.5;
         detailRows.push({
           label: "Toma parcial +40%/+50%",
-          value: `$${(fill * 1.4).toFixed(2)} / $${(fill * 1.5).toFixed(2)}`,
+          value: `$${pt40.toFixed(2)} / $${pt50.toFixed(2)}`,
         });
       }
       if (d?.current_option_price !== null && d?.current_option_price !== undefined) {
@@ -414,13 +552,16 @@ export function buildBosqueActionDraft(
       if (stop) {
         detailRows.push({
           label: `Stop técnico ${symbol || ""}`.trim(),
-          value: `$${stop.toFixed(2)}`,
+          value:
+            suggestedStop && Math.abs(suggestedStop.price - stop) < 0.01
+              ? `$${stop.toFixed(2)} (${suggestedStop.sourceLabel})`
+              : `$${stop.toFixed(2)}`,
         });
       }
-      if (d?.underlying_price) {
+      if (effectiveUnderlying) {
         detailRows.push({
           label: `Precio ${symbol || "acción"}`,
-          value: `$${d.underlying_price.toFixed(2)}`,
+          value: `$${effectiveUnderlying.toFixed(2)}`,
         });
       }
       detailRows.push({
@@ -438,12 +579,27 @@ export function buildBosqueActionDraft(
           `Cool-Off 24h activo (${catalogs.coolOffReason || "límite de disciplina"}). Se registrará con advertencia.`
         );
       }
-      if (d?.underlying_price && stop && optType) {
-        if (optType === "CALL" && stop >= d.underlying_price) {
+      if (effectiveUnderlying && stop && optType) {
+        if (optType === "CALL" && stop >= effectiveUnderlying) {
           warnings.push("Para un CALL alcista, el stop técnico debe estar debajo del precio actual de la acción.");
         }
-        if (optType === "PUT" && stop <= d.underlying_price) {
+        if (optType === "PUT" && stop <= effectiveUnderlying) {
           warnings.push("Para un PUT bajista, el stop técnico debe estar arriba del precio actual de la acción.");
+        }
+      }
+      if (symbol && strike) {
+        const duplicateOpen = catalogs.trades.find(
+          (t) =>
+            t.status === "OPEN" &&
+            t.symbol === symbol &&
+            Math.abs(t.longStrike - strike) < 0.01 &&
+            (t.shortStrike ?? null) === (isSpread ? shortStrike : null) &&
+            (!exp || !t.expirationDate || t.expirationDate === exp)
+        );
+        if (duplicateOpen) {
+          warnings.push(
+            `Ya existe un trade OPEN similar (${duplicateOpen.symbol} ${duplicateOpen.strikeLabel}). Verifica si deseas registrarlo de nuevo o revisar su rentabilidad.`
+          );
         }
       }
       break;
@@ -1393,6 +1549,8 @@ export function buildBosqueActionDraft(
     warnings,
     followUpQuestion: isReadyToConfirm ? null : fallbackQuestion || op.follow_up_question || null,
     manualHref,
+    suggestedStop,
+    suggestedUnderlyingPrice,
   };
 }
 

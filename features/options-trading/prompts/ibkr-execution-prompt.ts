@@ -7,12 +7,24 @@ STRICT ARCHITECTURAL BOUNDARY:
 - NEVER guess or invent fields that are not visible — emit null.
 
 INTERACTIVE BROKERS FIELD MAPPINGS (English & Spanish):
-- Contract identifier (e.g. "AAPL Jan15'27 260 CALL", "AAPL 15ENE27 260 C", "SPY 20FEB26 580 P"):
-  - symbol -> underlying ticker ("AAPL", "SPY")
+- IBKR Client Portal ("Sus participaciones" / Portfolio) column order even when headers are cropped:
+  INSTRUMENTO | POSICIÓN | ÚLTIMO | % VARIACIÓN | BASE DE COSTE | VALOR DE MERCADO | PRECIO MEDIO | PYG DIARIAS | PYG NO REALIZADAS.
+- Single-leg contract identifier (e.g. "AAPL Jan15'27 260 CALL", "NFLX Jan15'27 59 Put", "AAPL 15ENE27 260 C"):
+  - symbol -> underlying ticker ("AAPL", "NFLX", "SPY")
   - option_type -> "CALL" for C/CALL, "PUT" for P/PUT
-  - strike -> numeric strike (e.g. 260)
+  - strike -> numeric strike (e.g. 260, 59)
+  - short_strike -> null
   - expiration_label -> raw date label visible on contract
   - expiration_date -> ISO YYYY-MM-DD only if year, month, and day are unambiguous
+- Vertical Spread / Combo row (e.g. "NFLX Bear Spread" / "NFLX Jan'27 64/62 Bear Put" with child leg rows "JAN 15 '27 62 Put" -12,00 and "JAN 15 '27 64 Put" +12,00):
+  - symbol -> underlying ticker ("NFLX")
+  - option_type -> "PUT" for Bear Put Spread, "CALL" for Bull Call Spread
+  - strike -> LONG (bought, positive qty) leg strike (e.g. 64 in 64/62 Bear Put)
+  - short_strike -> SHORT (sold, negative qty) leg strike (e.g. 62 in 64/62 Bear Put)
+  - expiration_date -> read full date from child leg rows (e.g. "JAN 15 '27" -> "2027-01-15")
+  - quantity -> positive integer from parent POSICIÓN ("12,00" -> 12, NEVER 1200)
+  - avg_fill_price -> per-share net debit from parent PRECIO MEDIO ("1,06" -> 1.06, NOT total BASE DE COSTE "-1272,03")
+  - current_mark_price -> if parent ÚLTIMO is "—", compute long leg Último minus short leg Último (e.g. 2.60 - 1.59 = 1.01) or Valor de mercado / (quantity * 100)
 - Action:
   - "BUY", "BOT", "COMPRA", "COMPRADO" -> "BUY"
   - "SELL", "SLD", "VENTA", "VENDIDO" -> "SELL"

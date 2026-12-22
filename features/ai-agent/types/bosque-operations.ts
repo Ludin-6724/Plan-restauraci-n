@@ -139,13 +139,23 @@ export type CalendarAgentCategory = (typeof CALENDAR_AGENT_CATEGORIES)[number];
 export const TRADE_OPTION_TYPES = ["CALL", "PUT"] as const;
 export type TradeOptionType = (typeof TRADE_OPTION_TYPES)[number];
 
+export const TRADE_STRATEGY_TYPES = [
+  "LONG_CALL",
+  "LONG_PUT",
+  "BULL_CALL_SPREAD",
+  "BEAR_PUT_SPREAD",
+] as const;
+export type AgentTradeStrategyType = (typeof TRADE_STRATEGY_TYPES)[number];
+
 export const TRADE_HORIZONS = ["INTRADAY", "SHORT", "SWING"] as const;
 export type AgentTradeHorizon = (typeof TRADE_HORIZONS)[number];
 
 export const tradeCreateDataSchema = z.object({
   symbol: z.string().nullable().optional().default(null),
+  strategy_type: z.enum(TRADE_STRATEGY_TYPES).nullable().optional().default(null),
   option_type: z.enum(TRADE_OPTION_TYPES).nullable().optional().default(null),
   strike: z.number().positive().nullable().optional().default(null),
+  short_strike: z.number().positive().nullable().optional().default(null),
   expiration_date: z.string().nullable().optional().default(null),
   contracts: z.number().int().positive().nullable().optional().default(null),
   entry_fill_price: z.number().positive().nullable().optional().default(null),
@@ -463,9 +473,23 @@ export interface HydratedPushPrefs {
   partnerRescueTime: string;
 }
 
+export interface HydratedRecentAnalysisItem {
+  id: string;
+  symbol: string;
+  direction: "BULLISH" | "BEARISH";
+  recommendedStrategy: string;
+  underlyingPrice: number;
+  invalidationUnderlyingPrice: number | null;
+  expirationDate: string | null;
+  longStrike: number | null;
+  shortStrike: number | null;
+  createdAt: string;
+}
+
 export interface AgentContextCatalogs {
   today: string;
   trades: HydratedTradeItem[];
+  recentAnalyses?: HydratedRecentAnalysisItem[];
   alerts: HydratedAlertItem[];
   routineItems: HydratedRoutineItem[];
   books?: HydratedBookItem[];

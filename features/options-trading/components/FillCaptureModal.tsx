@@ -84,8 +84,8 @@ export function FillCaptureModal({
 
     try {
       const compressed = await compressImageForVision(file, {
-        maxDimension: 1280,
-        quality: 0.84,
+        maxDimension: 1800,
+        quality: 0.88,
       });
       const res = await extractFillFromScreenshot(trade.id, compressed.file);
       setOcrResult(res);

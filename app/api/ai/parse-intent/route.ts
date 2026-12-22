@@ -29,7 +29,7 @@ import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 25;
+export const maxDuration = 30;
 
 const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary
 
@@ -140,9 +140,11 @@ export async function POST(request: Request) {
           nowIso: now.toISOString(),
           clientTimezoneOffsetMin,
           knownTradeSymbols: hydrated.catalogs.trades.map((t) => t.symbol),
+          recentAnalyses: hydrated.catalogs.recentAnalyses,
         }),
-      defaultConversationFallback:
-        "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
+      defaultConversationFallback: hasImage
+        ? "No pude extraer los campos de la imagen con suficiente claridad. Intenta recortarla un poco más cerca o indícame el símbolo, strike y precio de entrada."
+        : "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
     });
 
     // Direct single-round-trip auto-execution for conflict-free, ready calendar & reminder ops

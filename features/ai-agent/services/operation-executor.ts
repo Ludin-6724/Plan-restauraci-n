@@ -106,7 +106,9 @@ export async function executeBosqueOperation(params: {
         userId,
         symbol: d.symbol!,
         optionType: d.option_type!,
+        strategyType: d.strategy_type ?? null,
         strike: d.strike!,
+        shortStrike: d.short_strike ?? null,
         expirationDate: d.expiration_date ?? null,
         contracts: d.contracts!,
         entryFillPrice: d.entry_fill_price!,
@@ -124,7 +126,12 @@ export async function executeBosqueOperation(params: {
       });
 
       const t = created.trade;
-      const strikeLabel = `$${t.long_strike}${t.strategy_type === "LONG_PUT" ? "P" : "C"}`;
+      const sideSuffix = t.direction === "BEARISH" ? "P" : "C";
+      const strikeLabel = t.short_strike
+        ? `${t.long_strike}/${t.short_strike}${sideSuffix}`
+        : `$${t.long_strike}${sideSuffix}`;
+      const isSpread =
+        t.strategy_type === "BEAR_PUT_SPREAD" || t.strategy_type === "BULL_CALL_SPREAD";
 
       // Mirror into legacy trading_entries so DailyScore, Tablero and Archivo credit today's session
       await admin
@@ -132,7 +139,7 @@ export async function executeBosqueOperation(params: {
         .insert({
           user_id: userId,
           date: operation.date || catalogs.today,
-          thesis: `${t.symbol} ${strikeLabel} (${t.contracts_opened} cts @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)})`,
+          thesis: `${t.symbol} ${strikeLabel}${isSpread ? ` (${t.strategy_type})` : ""} (${t.contracts_opened} cts @ $${(t.entry_fill_price ?? t.entry_limit_mid).toFixed(2)})`,
           emotion: 3,
           result: "Abierto via Colibrí",
           lesson: d.thesis_notes ?? "",

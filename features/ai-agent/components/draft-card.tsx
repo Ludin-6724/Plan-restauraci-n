@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type {
   AgentRoutineStatus,
+  AgentTradeStrategyType,
   BosqueOperation,
   CalendarAgentCategory,
 } from "../types/bosque-operations";
@@ -104,7 +105,7 @@ export function DraftCard({
   const tradeCreateNeedsCoreFields =
     op.operation_type === "TRADE_CREATE" &&
     draft.missingFields.some((f) =>
-      ["symbol", "option_type", "strike", "contracts", "entry_fill_price"].includes(f)
+      ["symbol", "option_type", "strike", "short_strike", "contracts", "entry_fill_price"].includes(f)
     );
   const [showAllTradeFields, setShowAllTradeFields] = useState(
     () => tradeCreateNeedsCoreFields
@@ -184,234 +185,391 @@ export function DraftCard({
         </div>
       )}
 
-      {/* Zero-Token Inline Quick-Edit Inputs for Direct IBKR Trade Creation */}
-      {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (
-        <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
-          {!tradeCreateNeedsCoreFields && (
-            <button
-              type="button"
-              onClick={() => setShowAllTradeFields((v) => !v)}
-              className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary-bright hover:underline"
-            >
-              {showAllTradeFields ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
-              <span>{showAllTradeFields ? "Ocultar datos del contrato" : "Editar símbolo, strike, contratos o prima"}</span>
-            </button>
-          )}
+      {/* Zero-Token Inline Quick-Edit Inputs for Direct IBKR Trade Creation (Simple & Spreads) */}
+      {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (() => {
+        const td = op.trade_create_data;
+        const resolvedStrategy: AgentTradeStrategyType | null =
+          td.strategy_type ??
+          (td.short_strike
+            ? td.option_type === "PUT"
+              ? "BEAR_PUT_SPREAD"
+              : td.option_type === "CALL"
+                ? "BULL_CALL_SPREAD"
+                : null
+            : td.option_type === "PUT"
+              ? "LONG_PUT"
+              : td.option_type === "CALL"
+                ? "LONG_CALL"
+                : null);
+        const isSpread =
+          resolvedStrategy === "BEAR_PUT_SPREAD" || resolvedStrategy === "BULL_CALL_SPREAD";
+        const isBearish =
+          resolvedStrategy === "BEAR_PUT_SPREAD" ||
+          resolvedStrategy === "LONG_PUT" ||
+          td.option_type === "PUT";
+        const effectiveSpot = td.underlying_price ?? draft.suggestedUnderlyingPrice ?? null;
+        const stopPresets: Array<{ label: string; price: number }> = [];
+        if (draft.suggestedStop && draft.suggestedStop.price > 0) {
+          stopPresets.push({
+            label: `${draft.suggestedStop.sourceLabel} ($${draft.suggestedStop.price.toFixed(2)})`,
+            price: draft.suggestedStop.price,
+          });
+        }
+        if (effectiveSpot && effectiveSpot > 0) {
+          for (const pct of [3, 5, 8]) {
+            const rawPx = isBearish
+              ? effectiveSpot * (1 + pct / 100)
+              : effectiveSpot * (1 - pct / 100);
+            const rounded = Math.round(rawPx * 2) / 2;
+            if (rounded > 0) {
+              stopPresets.push({
+                label: `${isBearish ? "+" : "-"}${pct}% ($${rounded.toFixed(2)})`,
+                price: rounded,
+              });
+            }
+          }
+        }
 
-          {(tradeCreateNeedsCoreFields || showAllTradeFields) && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                  Símbolo *
-                </span>
-                <input
-                  type="text"
-                  value={op.trade_create_data.symbol ?? ""}
-                  onChange={(e) => {
-                    const clean = e.target.value.toUpperCase().replace(/[^A-Z0-9./-]/g, "").slice(0, 12);
-                    onPatchDraft({
-                      ...op,
-                      trade_create_data: {
-                        ...op.trade_create_data!,
-                        symbol: clean || null,
-                      },
-                    });
-                  }}
-                  placeholder="Ej. AAPL"
-                  className="input-field min-h-10 !py-2 text-xs font-mono uppercase"
-                />
-              </label>
+        const strategyButtons: Array<{
+          value: AgentTradeStrategyType;
+          optionType: "CALL" | "PUT";
+          label: string;
+        }> = [
+          { value: "LONG_CALL", optionType: "CALL", label: "Call Simple" },
+          { value: "LONG_PUT", optionType: "PUT", label: "Put Simple" },
+          { value: "BULL_CALL_SPREAD", optionType: "CALL", label: "Bull Call Spread" },
+          { value: "BEAR_PUT_SPREAD", optionType: "PUT", label: "Bear Put Spread" },
+        ];
 
-              <div className="space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright block">
-                  Tipo *
+        return (
+          <div className="space-y-2.5 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+            {!tradeCreateNeedsCoreFields && (
+              <button
+                type="button"
+                onClick={() => setShowAllTradeFields((v) => !v)}
+                className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary-bright hover:underline"
+              >
+                {showAllTradeFields ? (
+                  <ChevronUp size={13} aria-hidden="true" />
+                ) : (
+                  <ChevronDown size={13} aria-hidden="true" />
+                )}
+                <span>
+                  {showAllTradeFields
+                    ? "Ocultar datos del contrato"
+                    : "Editar estrategia, strikes, contratos o prima"}
                 </span>
-                <div className="grid grid-cols-2 gap-1">
-                  {(["CALL", "PUT"] as const).map((side) => {
-                    const active = op.trade_create_data?.option_type === side;
-                    return (
-                      <button
-                        key={side}
-                        type="button"
-                        onClick={() =>
+              </button>
+            )}
+
+            {(tradeCreateNeedsCoreFields || showAllTradeFields) && (
+              <div className="space-y-2">
+                {/* 4-way Simple / Vertical Spread Strategy Picker */}
+                <div className="space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright block">
+                    Estrategia *
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {strategyButtons.map((btn) => {
+                      const active = resolvedStrategy === btn.value;
+                      const nextIsSpread =
+                        btn.value === "BEAR_PUT_SPREAD" || btn.value === "BULL_CALL_SPREAD";
+                      return (
+                        <button
+                          key={btn.value}
+                          type="button"
+                          onClick={() =>
+                            onPatchDraft({
+                              ...op,
+                              trade_create_data: {
+                                ...td,
+                                strategy_type: btn.value,
+                                option_type: btn.optionType,
+                                short_strike: nextIsSpread ? td.short_strike : null,
+                              },
+                            })
+                          }
+                          className={`min-h-9 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                            active
+                              ? "border-primary bg-primary text-on-primary"
+                              : "border-line bg-surface-raised text-muted hover:text-ink"
+                          }`}
+                        >
+                          {btn.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Símbolo *
+                    </span>
+                    <input
+                      type="text"
+                      value={td.symbol ?? ""}
+                      onChange={(e) => {
+                        const clean = e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9./-]/g, "")
+                          .slice(0, 12);
+                        onPatchDraft({
+                          ...op,
+                          trade_create_data: {
+                            ...td,
+                            symbol: clean || null,
+                          },
+                        });
+                      }}
+                      placeholder="Ej. NFLX"
+                      className="input-field min-h-10 !py-2 text-xs font-mono uppercase"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      {isSpread ? "Strike comprado (Long) *" : "Strike ($) *"}
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.5"
+                      min="0.01"
+                      value={td.strike ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw ? Number(raw) : null;
+                        onPatchDraft({
+                          ...op,
+                          trade_create_data: {
+                            ...td,
+                            strike:
+                              parsed !== null && Number.isFinite(parsed) && parsed > 0
+                                ? parsed
+                                : null,
+                          },
+                        });
+                      }}
+                      placeholder={isSpread ? (isBearish ? "Ej. 64" : "Ej. 260") : "Ej. 59"}
+                      className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  {isSpread && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                        Strike vendido (Short) *
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.5"
+                        min="0.01"
+                        value={td.short_strike ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const parsed = raw ? Number(raw) : null;
                           onPatchDraft({
                             ...op,
                             trade_create_data: {
-                              ...op.trade_create_data!,
-                              option_type: side,
+                              ...td,
+                              short_strike:
+                                parsed !== null && Number.isFinite(parsed) && parsed > 0
+                                  ? parsed
+                                  : null,
                             },
-                          })
-                        }
-                        className={`min-h-10 rounded-lg border text-xs font-semibold transition ${
-                          active
-                            ? "border-primary bg-primary text-on-primary"
-                            : "border-line bg-surface-raised text-muted hover:text-ink"
-                        }`}
-                      >
-                        {side}
-                      </button>
-                    );
-                  })}
+                          });
+                        }}
+                        placeholder={isBearish ? "Ej. 62" : "Ej. 265"}
+                        className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                      />
+                    </label>
+                  )}
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Contratos *
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      step="1"
+                      min="1"
+                      value={td.contracts ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw ? Math.round(Number(raw)) : null;
+                        onPatchDraft({
+                          ...op,
+                          trade_create_data: {
+                            ...td,
+                            contracts:
+                              parsed !== null && Number.isFinite(parsed) && parsed >= 1
+                                ? parsed
+                                : null,
+                          },
+                        });
+                      }}
+                      placeholder="Ej. 12"
+                      className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      {isSpread ? "Débito neto ($) *" : "Prima entrada ($) *"}
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0.01"
+                      value={td.entry_fill_price ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw ? Number(raw) : null;
+                        onPatchDraft({
+                          ...op,
+                          trade_create_data: {
+                            ...td,
+                            entry_fill_price:
+                              parsed !== null && Number.isFinite(parsed) && parsed > 0
+                                ? parsed
+                                : null,
+                          },
+                        });
+                      }}
+                      placeholder={isSpread ? "Ej. 1.06" : "Ej. 0.66"}
+                      className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                      Vencimiento
+                    </span>
+                    <input
+                      type="date"
+                      value={td.expiration_date ?? ""}
+                      onChange={(e) =>
+                        onPatchDraft({
+                          ...op,
+                          trade_create_data: {
+                            ...td,
+                            expiration_date: e.target.value || null,
+                          },
+                        })
+                      }
+                      className="input-field min-h-10 !py-2 text-xs font-mono tabular-nums"
+                    />
+                  </label>
                 </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                    Stop técnico en {td.symbol || "acción"} ($) *
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    value={td.invalidation_underlying_price ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const parsed = raw ? Number(raw) : null;
+                      onPatchDraft({
+                        ...op,
+                        trade_create_data: {
+                          ...td,
+                          invalidation_underlying_price:
+                            parsed !== null && Number.isFinite(parsed) && parsed > 0
+                              ? parsed
+                              : null,
+                        },
+                      });
+                    }}
+                    placeholder={
+                      isBearish
+                        ? effectiveSpot
+                          ? `Encima de $${effectiveSpot.toFixed(2)}`
+                          : "Precio techo de invalidación"
+                        : effectiveSpot
+                          ? `Debajo de $${effectiveSpot.toFixed(2)}`
+                          : "Precio piso de invalidación"
+                    }
+                    className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                  />
+                </label>
+                {stopPresets.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {stopPresets.map((preset) => {
+                      const active =
+                        td.invalidation_underlying_price !== null &&
+                        Math.abs(td.invalidation_underlying_price - preset.price) < 0.01;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            onPatchDraft({
+                              ...op,
+                              trade_create_data: {
+                                ...td,
+                                invalidation_underlying_price: preset.price,
+                              },
+                            })
+                          }
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold transition ${
+                            active
+                              ? "border-primary bg-primary text-on-primary"
+                              : "border-line bg-surface-raised text-muted hover:border-primary hover:text-ink"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                  Strike ($) *
-                </span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.5"
-                  min="0.01"
-                  value={op.trade_create_data.strike ?? ""}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const parsed = raw ? Number(raw) : null;
-                    onPatchDraft({
-                      ...op,
-                      trade_create_data: {
-                        ...op.trade_create_data!,
-                        strike: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                      },
-                    });
-                  }}
-                  placeholder="Ej. 260"
-                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                  Contratos *
-                </span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  step="1"
-                  min="1"
-                  value={op.trade_create_data.contracts ?? ""}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const parsed = raw ? Math.round(Number(raw)) : null;
-                    onPatchDraft({
-                      ...op,
-                      trade_create_data: {
-                        ...op.trade_create_data!,
-                        contracts: parsed !== null && Number.isFinite(parsed) && parsed >= 1 ? parsed : null,
-                      },
-                    });
-                  }}
-                  placeholder="Ej. 1"
-                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                  Prima entrada ($) *
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  Target venta {isSpread ? "spread" : "opción"} ($)
                 </span>
                 <input
                   type="number"
                   inputMode="decimal"
                   step="0.01"
                   min="0.01"
-                  value={op.trade_create_data.entry_fill_price ?? ""}
+                  value={td.target_exit_price ?? ""}
                   onChange={(e) => {
                     const raw = e.target.value.trim();
                     const parsed = raw ? Number(raw) : null;
                     onPatchDraft({
                       ...op,
                       trade_create_data: {
-                        ...op.trade_create_data!,
-                        entry_fill_price:
+                        ...td,
+                        target_exit_price:
                           parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
                       },
                     });
                   }}
-                  placeholder="Ej. 4.20"
+                  placeholder="Opcional (+50% auto)"
                   className="input-field min-h-10 !py-2 text-xs tabular-nums"
                 />
               </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                  Vencimiento
-                </span>
-                <input
-                  type="date"
-                  value={op.trade_create_data.expiration_date ?? ""}
-                  onChange={(e) =>
-                    onPatchDraft({
-                      ...op,
-                      trade_create_data: {
-                        ...op.trade_create_data!,
-                        expiration_date: e.target.value || null,
-                      },
-                    })
-                  }
-                  className="input-field min-h-10 !py-2 text-xs font-mono tabular-nums"
-                />
-              </label>
             </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                Stop técnico en {op.trade_create_data.symbol || "acción"} ($) *
-              </span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                value={op.trade_create_data.invalidation_underlying_price ?? ""}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  const parsed = raw ? Number(raw) : null;
-                  onPatchDraft({
-                    ...op,
-                    trade_create_data: {
-                      ...op.trade_create_data!,
-                      invalidation_underlying_price:
-                        parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                    },
-                  });
-                }}
-                placeholder="Ej. 245.00"
-                className="input-field min-h-10 !py-2 text-xs tabular-nums"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                Target venta opción ($)
-              </span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                value={op.trade_create_data.target_exit_price ?? ""}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  const parsed = raw ? Number(raw) : null;
-                  onPatchDraft({
-                    ...op,
-                    trade_create_data: {
-                      ...op.trade_create_data!,
-                      target_exit_price:
-                        parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                    },
-                  });
-                }}
-                placeholder="Opcional (+50% auto)"
-                className="input-field min-h-10 !py-2 text-xs tabular-nums"
-              />
-            </label>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Zero-Token Inline Inputs for TRADE_UPDATE (Confirm Fill, Close, Update Planned) */}
       {op.operation_type === "TRADE_UPDATE" && op.trade_update_data && (

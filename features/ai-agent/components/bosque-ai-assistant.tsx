@@ -61,7 +61,7 @@ import { HummingbirdMascot } from "./hummingbird-mascot";
 import { MarkdownMessage } from "./markdown-message";
 import { VoiceListeningBar } from "./voice-listening-bar";
 
-const CLIENT_TIMEOUT_MS = 18_000;
+const CLIENT_TIMEOUT_MS = 24_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
@@ -101,11 +101,11 @@ function isColibriDebugEnabled(): boolean {
 }
 
 const IMAGE_CONTEXT_CHIPS = [
+  "Registrar trade IBKR",
+  "Revisar rentabilidad",
   "Agendar en calendario",
   "Guardar cita de libro",
   "Capturar idea",
-  "Registrar trade IBKR",
-  "Revisar rentabilidad",
 ] as const;
 
 export interface BosqueAiAssistantHandle {
@@ -1106,8 +1106,8 @@ export function BosqueAiAssistant({
     }
     try {
       const compressed = await compressImageForVision(file, {
-        maxDimension: 1280,
-        quality: 0.84,
+        maxDimension: 1800,
+        quality: 0.88,
       });
       setPendingImageDataUrl(compressed.dataUrl);
       const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
@@ -1479,7 +1479,16 @@ export function BosqueAiAssistant({
             </span>
             {openDraftMessages.map((m, idx) => {
               const active = m.id === resolvedActiveDraftId;
+              const td =
+                m.operation.operation_type === "TRADE_CREATE"
+                  ? m.operation.trade_create_data
+                  : null;
+              const tradePillLabel =
+                td?.symbol && td.strike
+                  ? `${td.symbol} ${td.short_strike ? `${td.strike}/${td.short_strike}` : td.strike}${td.option_type === "PUT" ? "P" : td.option_type === "CALL" ? "C" : ""}`
+                  : null;
               const label =
+                tradePillLabel ??
                 BOSQUE_OPERATION_LABELS[m.operation.operation_type] ??
                 m.operation.operation_type;
               return (
