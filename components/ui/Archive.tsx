@@ -8,6 +8,8 @@ export function SaveBanner({ msg, busy }: { msg?: string; busy?: boolean }) {
   const isError = msg?.includes("No se pudo") || msg?.includes("Error");
   return (
     <p
+      role="status"
+      aria-live="polite"
       className={`text-sm px-3 py-2 rounded-xl border ${
         isError
           ? "bg-warning-soft text-warning border-warning-line"

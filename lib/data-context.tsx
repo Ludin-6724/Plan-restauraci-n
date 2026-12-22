@@ -16,6 +16,8 @@ import type {
   AppData,
   Book,
   BookNote,
+  BookNoteKind,
+  BookStatus,
   CustomRoutineItem,
   ExerciseLog,
   HolinessLog,
@@ -100,11 +102,28 @@ interface DataContextValue {
   addTradingEntry: (e: Omit<TradingEntry, "id">) => void;
   deleteTradingEntry: (id: string) => void;
   updateReading: (book: ReadingProgress["book_key"], patch: Partial<ReadingProgress>) => void;
-  addBook: (title: string, author?: string) => void;
+  addBook: (title: string, author?: string) => string;
   updateBook: (id: string, patch: Partial<Book>) => void;
   deleteBook: (id: string) => void;
-  addBookNote: (bookId: string, content: string) => void;
+  restoreBook: (book: Book, notes: BookNote[], logs: ReadingLog[]) => void;
+  addBookNote: (
+    bookId: string,
+    input:
+      | string
+      | {
+          content: string;
+          title?: string;
+          kind?: BookNoteKind;
+          location?: string;
+          pinned?: boolean;
+        }
+  ) => string;
+  updateBookNote: (
+    id: string,
+    patch: Partial<Pick<BookNote, "content" | "title" | "kind" | "location" | "pinned">>
+  ) => void;
   deleteBookNote: (id: string) => void;
+  restoreBookNote: (note: BookNote) => void;
   saveStudyNote: (bookKey: string, chapter: number, content: string) => void;
   saveVerseMark: (mark: Omit<VerseMark, "id" | "created_at"> & { id?: string }) => void;
   deleteVerseMark: (id: string) => void;
@@ -117,6 +136,7 @@ interface DataContextValue {
   restoreSermonIdea: (idea: SermonIdea) => void;
   addReadingLog: (log: Omit<ReadingLog, "id">) => void;
   deleteReadingLog: (id: string) => void;
+  restoreReadingLog: (log: ReadingLog) => void;
   setBoardCell: (weekStart: string, day: string, pillar: string, checked: boolean, panicScore?: number | null) => void;
   toggleMilestone: (phase: number, key: string) => void;
   exportJson: () => string;
@@ -627,26 +647,40 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       },
 
       addBook: (title, author = "") => {
+        const id = uid();
         commit((prev) => ({
           ...prev,
           books: [
             ...(prev.books || []),
             {
-              id: uid(),
+              id,
               title,
               author,
               notes: "",
               active: true,
+              status: "reading" as BookStatus,
+              finished_at: null,
+              archived_at: null,
               sort_order: (prev.books?.length || 0) + 1,
             },
           ],
         }));
+        return id;
       },
 
       updateBook: (id, patch) => {
         commit((prev) => ({
           ...prev,
-          books: (prev.books || []).map((b) => (b.id === id ? { ...b, ...patch } : b)),
+          books: (prev.books || []).map((b) => {
+            if (b.id !== id) return b;
+            const nextPatch: Partial<Book> = { ...patch };
+            if (patch.status !== undefined) {
+              nextPatch.active = patch.status === "reading";
+            } else if (patch.active !== undefined && patch.status === undefined) {
+              nextPatch.status = patch.active ? "reading" : b.status === "finished" ? "finished" : "archived";
+            }
+            return { ...b, ...nextPatch };
+          }),
         }));
       },
 
@@ -660,16 +694,63 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         void deleteBookCascadeNow(id);
       },
 
-      addBookNote: (bookId, content) => {
+      restoreBook: (book, notes, logs) => {
+        commit((prev) => {
+          const existingBook = (prev.books || []).some((b) => b.id === book.id);
+          const existingNoteIds = new Set((prev.book_notes || []).map((n) => n.id));
+          const existingLogIds = new Set((prev.reading_logs || []).map((l) => l.id));
+          return {
+            ...prev,
+            books: existingBook ? prev.books : [...(prev.books || []), book],
+            book_notes: [
+              ...notes.filter((n) => !existingNoteIds.has(n.id)),
+              ...(prev.book_notes || []),
+            ],
+            reading_logs: [
+              ...logs.filter((l) => !existingLogIds.has(l.id)),
+              ...(prev.reading_logs || []),
+            ],
+          };
+        });
+      },
+
+      addBookNote: (bookId, input) => {
+        const id = uid();
+        const stamp = new Date().toISOString();
+        const payload = typeof input === "string" ? { content: input } : input;
         const note: BookNote = {
-          id: uid(),
+          id,
           book_id: bookId,
-          content: content.trim(),
-          created_at: new Date().toISOString(),
+          title: payload.title?.trim() ?? "",
+          kind: payload.kind ?? "note",
+          location: payload.location?.trim() ?? "",
+          pinned: Boolean(payload.pinned),
+          content: payload.content.trim(),
+          created_at: stamp,
+          updated_at: stamp,
         };
         commit((prev) => ({
           ...prev,
           book_notes: [note, ...(prev.book_notes || [])],
+        }));
+        return id;
+      },
+
+      updateBookNote: (id, patch) => {
+        const stamp = new Date().toISOString();
+        commit((prev) => ({
+          ...prev,
+          book_notes: (prev.book_notes || []).map((n) => {
+            if (n.id !== id) return n;
+            return {
+              ...n,
+              ...patch,
+              ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+              ...(patch.location !== undefined ? { location: patch.location.trim() } : {}),
+              ...(patch.content !== undefined ? { content: patch.content.trim() } : {}),
+              updated_at: stamp,
+            };
+          }),
         }));
       },
 
@@ -679,6 +760,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           book_notes: (prev.book_notes || []).filter((n) => n.id !== id),
         }));
         void deleteModuleRowNow("book_notes", id);
+      },
+
+      restoreBookNote: (note) => {
+        commit((prev) => {
+          const notes = prev.book_notes || [];
+          if (notes.some((n) => n.id === note.id)) return prev;
+          return { ...prev, book_notes: [note, ...notes] };
+        });
       },
 
       saveStudyNote: (bookKey, chapter, content) => {
@@ -804,6 +893,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           reading_logs: (prev.reading_logs || []).filter((l) => l.id !== id),
         }));
         void deleteModuleRowNow("reading_logs", id);
+      },
+
+      restoreReadingLog: (log) => {
+        commit((prev) => {
+          const logs = prev.reading_logs || [];
+          if (logs.some((l) => l.id === log.id)) return prev;
+          return { ...prev, reading_logs: [log, ...logs] };
+        });
       },
 
       logTruthSession: (slot, truthIds, reps) => {

@@ -28,9 +28,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const pathname = usePathname();
-  // Bible study and trading use wide layout; calendar uses full viewport width
+  // Bible study, reading library, and trading use wide layout; calendar uses full viewport width
   const fullWidth = pathname?.startsWith("/calendario") ?? false;
-  const wide = (pathname?.startsWith("/palabra") || pathname?.startsWith("/trading")) ?? false;
+  const wide =
+    (pathname?.startsWith("/palabra") ||
+      pathname?.startsWith("/lecturas") ||
+      pathname?.startsWith("/trading")) ??
+    false;
 
   const handleRetrySync = async () => {
     if (retrying) return;

@@ -236,13 +236,21 @@ export interface ReadingProgress {
   updated_at: string;
 }
 
+export type BookStatus = "reading" | "finished" | "archived";
+
+export type BookNoteKind = "note" | "quote" | "insight" | "reflection" | "action";
+
 export interface Book {
   id: string;
   title: string;
   author: string;
-  /** Resumen general del libro (opcional) */
+  /** Síntesis o cierre general del libro (Markdown) */
   notes: string;
+  /** Kept in sync: active === (status === "reading") for Colibri & legacy queries */
   active: boolean;
+  status?: BookStatus;
+  finished_at?: string | null;
+  archived_at?: string | null;
   sort_order: number;
 }
 
@@ -250,8 +258,14 @@ export interface Book {
 export interface BookNote {
   id: string;
   book_id: string;
+  title?: string;
+  kind?: BookNoteKind;
+  location?: string;
+  pinned?: boolean;
+  /** Contenido en Markdown */
   content: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface ReadingLog {

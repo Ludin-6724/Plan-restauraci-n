@@ -8,6 +8,10 @@ import { ArchiveItem, ArchiveSection, SaveBanner } from "@/components/ui/Archive
 import { usePersist } from "@/lib/use-persist";
 import { StudyArchiveSection } from "@/features/palabra/components/StudyArchiveSection";
 import { scriptureLogTitle } from "@/features/palabra/utils/scripture-log-title";
+import { markdownExcerpt } from "@/components/editor/markdown-excerpt";
+import { BOOK_NOTE_KIND_MAP, BOOK_STATUS_META } from "@/features/lecturas/constants";
+import { resolveBookStatus } from "@/features/lecturas/utils/book-lifecycle";
+import { resolveNoteKind } from "@/features/lecturas/utils/book-notes";
 import { format, parseISO, addDays } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -139,12 +143,21 @@ export default function ArchivoPage() {
               .slice(0, 20)
               .map((n) => {
                 const book = data.books?.find((b) => b.id === n.book_id);
+                const kindLabel = BOOK_NOTE_KIND_MAP[resolveNoteKind(n)].label;
+                const heading = [
+                  book?.title || "Libro",
+                  n.title?.trim() ? `· ${n.title.trim()}` : "",
+                  n.location?.trim() ? `(${n.location.trim()})` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
                 return (
                   <ArchiveItem
                     key={n.id}
                     date={n.created_at.slice(0, 16).replace("T", " · ")}
-                    title={book?.title || "Libro"}
-                    body={n.content}
+                    title={heading}
+                    body={markdownExcerpt(n.content, 240)}
+                    badge={n.pinned ? "Destacada" : kindLabel !== "Nota" ? kindLabel : undefined}
                   />
                 );
               })}
@@ -233,12 +246,21 @@ export default function ArchivoPage() {
               .sort((a, b) => b.created_at.localeCompare(a.created_at))
               .map((n) => {
                 const book = data.books?.find((b) => b.id === n.book_id);
+                const kindLabel = BOOK_NOTE_KIND_MAP[resolveNoteKind(n)].label;
+                const heading = [
+                  book?.title || "Libro",
+                  n.title?.trim() ? `· ${n.title.trim()}` : "",
+                  n.location?.trim() ? `(${n.location.trim()})` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
                 return (
                   <ArchiveItem
                     key={n.id}
                     date={n.created_at.slice(0, 16).replace("T", " · ")}
-                    title={book?.title || "Libro"}
-                    body={n.content}
+                    title={heading}
+                    body={markdownExcerpt(n.content, 240)}
+                    badge={n.pinned ? "Destacada" : kindLabel !== "Nota" ? kindLabel : undefined}
                   />
                 );
               })}
@@ -261,13 +283,17 @@ export default function ArchivoPage() {
           </ArchiveSection>
 
           <ArchiveSection title="Biblioteca" count={data.books?.length ?? 0}>
-            {(data.books ?? []).map((b) => (
-              <ArchiveItem
-                key={b.id}
-                title={b.title}
-                body={`${b.author || "Sin autor"} · ${(data.book_notes ?? []).filter((n) => n.book_id === b.id).length} notas`}
-              />
-            ))}
+            {(data.books ?? []).map((b) => {
+              const status = resolveBookStatus(b);
+              return (
+                <ArchiveItem
+                  key={b.id}
+                  title={b.title}
+                  badge={BOOK_STATUS_META[status].label}
+                  body={`${b.author || "Sin autor"} · ${(data.book_notes ?? []).filter((n) => n.book_id === b.id).length} notas`}
+                />
+              );
+            })}
           </ArchiveSection>
         </div>
       )}

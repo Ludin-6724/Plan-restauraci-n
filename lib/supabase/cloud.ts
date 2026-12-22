@@ -4,6 +4,8 @@ import type {
   AppData,
   Book,
   BookNote,
+  BookNoteKind,
+  BookStatus,
   ExerciseLog,
   ItemStatus,
   JournalEntry,
@@ -27,6 +29,36 @@ import {
   allRoutineItemsFor,
   type RoutineBlock,
 } from "@/lib/seeds/content";
+
+function parseBookStatus(raw: unknown, active: boolean, fallback?: BookStatus): BookStatus {
+  if (raw === "reading" || raw === "finished" || raw === "archived") return raw;
+  if (fallback) {
+    // Respect explicit active=false changes from external writers if local still thinks reading
+    if (!active && fallback === "reading") return "archived";
+    return fallback;
+  }
+  return active ? "reading" : "archived";
+}
+
+function parseBookNoteKind(raw: unknown, fallback?: BookNoteKind): BookNoteKind {
+  if (
+    raw === "note" ||
+    raw === "quote" ||
+    raw === "insight" ||
+    raw === "reflection" ||
+    raw === "action"
+  ) {
+    return raw;
+  }
+  return fallback ?? "note";
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("column") && (msg.includes("does not exist") || msg.includes("schema cache"));
+}
 
 function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
   const map = new Map<string, T>();
@@ -98,24 +130,45 @@ export async function pullCloudData(): Promise<AppData | null> {
     ]);
 
     if (booksRes.data?.length) {
-      const books: Book[] = booksRes.data.map((b) => ({
-        id: b.id,
-        title: b.title,
-        author: b.author ?? "",
-        notes: b.notes ?? "",
-        active: b.active ?? true,
-        sort_order: b.sort_order ?? 0,
-      }));
+      const existingById = new Map((app.books || []).map((b) => [b.id, b]));
+      const books: Book[] = booksRes.data.map((b) => {
+        const prev = existingById.get(String(b.id));
+        const active = b.active !== false;
+        const status = parseBookStatus(b.status, active, prev?.status);
+        return {
+          id: String(b.id),
+          title: String(b.title),
+          author: String(b.author ?? ""),
+          notes: String(b.notes ?? ""),
+          active: status === "reading",
+          status,
+          finished_at:
+            b.finished_at !== undefined ? (b.finished_at ? String(b.finished_at) : null) : (prev?.finished_at ?? null),
+          archived_at:
+            b.archived_at !== undefined ? (b.archived_at ? String(b.archived_at) : null) : (prev?.archived_at ?? null),
+          sort_order: Number(b.sort_order ?? 0),
+        };
+      });
       app = { ...app, books: mergeById(app.books || [], books) };
     }
 
     if (notesRes.data?.length) {
-      const book_notes: BookNote[] = notesRes.data.map((n) => ({
-        id: n.id,
-        book_id: n.book_id,
-        content: n.content ?? "",
-        created_at: n.created_at ?? new Date().toISOString(),
-      }));
+      const existingById = new Map((app.book_notes || []).map((n) => [n.id, n]));
+      const book_notes: BookNote[] = notesRes.data.map((n) => {
+        const prev = existingById.get(String(n.id));
+        const createdAt = String(n.created_at ?? new Date().toISOString());
+        return {
+          id: String(n.id),
+          book_id: String(n.book_id),
+          title: n.title !== undefined ? String(n.title ?? "") : (prev?.title ?? ""),
+          kind: parseBookNoteKind(n.kind, prev?.kind),
+          location: n.location !== undefined ? String(n.location ?? "") : (prev?.location ?? ""),
+          pinned: n.pinned !== undefined ? Boolean(n.pinned) : Boolean(prev?.pinned),
+          content: String(n.content ?? ""),
+          created_at: createdAt,
+          updated_at: n.updated_at !== undefined ? String(n.updated_at ?? createdAt) : (prev?.updated_at ?? createdAt),
+        };
+      });
       app = {
         ...app,
         book_notes: mergeById(app.book_notes || [], book_notes).sort((a, b) =>
@@ -498,29 +551,50 @@ export async function pullAuthoritativeActivities(
   }
 
   if (booksRes.data) {
+    const existingById = new Map((next.books || []).map((b) => [b.id, b]));
     next = {
       ...next,
-      books: booksRes.data.map((b) => ({
-        id: String(b.id),
-        title: String(b.title),
-        author: String(b.author ?? ""),
-        notes: String(b.notes ?? ""),
-        active: b.active !== false,
-        sort_order: Number(b.sort_order ?? 0),
-      })),
+      books: booksRes.data.map((b) => {
+        const prev = existingById.get(String(b.id));
+        const active = b.active !== false;
+        const status = parseBookStatus(b.status, active, prev?.status);
+        return {
+          id: String(b.id),
+          title: String(b.title),
+          author: String(b.author ?? ""),
+          notes: String(b.notes ?? ""),
+          active: status === "reading",
+          status,
+          finished_at:
+            b.finished_at !== undefined ? (b.finished_at ? String(b.finished_at) : null) : (prev?.finished_at ?? null),
+          archived_at:
+            b.archived_at !== undefined ? (b.archived_at ? String(b.archived_at) : null) : (prev?.archived_at ?? null),
+          sort_order: Number(b.sort_order ?? 0),
+        };
+      }),
     };
   }
 
   if (notesRes.data) {
+    const existingById = new Map((next.book_notes || []).map((n) => [n.id, n]));
     next = {
       ...next,
       book_notes: notesRes.data
-        .map((n) => ({
-          id: String(n.id),
-          book_id: String(n.book_id),
-          content: String(n.content ?? ""),
-          created_at: String(n.created_at ?? new Date().toISOString()),
-        }))
+        .map((n) => {
+          const prev = existingById.get(String(n.id));
+          const createdAt = String(n.created_at ?? new Date().toISOString());
+          return {
+            id: String(n.id),
+            book_id: String(n.book_id),
+            title: n.title !== undefined ? String(n.title ?? "") : (prev?.title ?? ""),
+            kind: parseBookNoteKind(n.kind, prev?.kind),
+            location: n.location !== undefined ? String(n.location ?? "") : (prev?.location ?? ""),
+            pinned: n.pinned !== undefined ? Boolean(n.pinned) : Boolean(prev?.pinned),
+            content: String(n.content ?? ""),
+            created_at: createdAt,
+            updated_at: n.updated_at !== undefined ? String(n.updated_at ?? createdAt) : (prev?.updated_at ?? createdAt),
+          };
+        })
         .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     };
   }
@@ -682,32 +756,72 @@ export async function pushCloudData(appData: AppData): Promise<{ ok: boolean; er
 async function upsertRows(
   table: string,
   rows: Record<string, unknown>[],
-  onConflict = "id"
+  onConflict = "id",
+  legacyRows?: Record<string, unknown>[]
 ) {
   if (!rows.length) return;
   const sb = tryCreateClient();
   if (!sb) return;
   const { error } = await sb.from(table).upsert(rows, { onConflict });
-  if (error) console.warn(`${table} upsert`, error.message);
+  if (error) {
+    if (legacyRows?.length && isMissingColumnError(error)) {
+      const { error: fallbackError } = await sb.from(table).upsert(legacyRows, { onConflict });
+      if (fallbackError) console.warn(`${table} upsert (legacy fallback)`, fallbackError.message);
+      return;
+    }
+    console.warn(`${table} upsert`, error.message);
+  }
 }
 
 async function syncAllModuleTables(userId: string, app: AppData) {
-  const books = (app.books ?? []).map((b) => ({
-    id: b.id,
-    user_id: userId,
-    title: b.title,
-    author: b.author || "",
-    notes: b.notes || "",
-    active: b.active !== false,
-    sort_order: b.sort_order ?? 0,
-    updated_at: new Date().toISOString(),
-  }));
+  const syncStamp = new Date().toISOString();
+  const books = (app.books ?? []).map((b) => {
+    const status = parseBookStatus(b.status, b.active !== false);
+    return {
+      id: b.id,
+      user_id: userId,
+      title: b.title,
+      author: b.author || "",
+      notes: b.notes || "",
+      active: status === "reading",
+      status,
+      finished_at: b.finished_at ?? null,
+      archived_at: b.archived_at ?? null,
+      sort_order: b.sort_order ?? 0,
+      updated_at: syncStamp,
+    };
+  });
+  const booksLegacy = (app.books ?? []).map((b) => {
+    const status = parseBookStatus(b.status, b.active !== false);
+    return {
+      id: b.id,
+      user_id: userId,
+      title: b.title,
+      author: b.author || "",
+      notes: b.notes || "",
+      active: status === "reading",
+      sort_order: b.sort_order ?? 0,
+      updated_at: syncStamp,
+    };
+  });
   const bookNotes = (app.book_notes ?? []).map((n) => ({
     id: n.id,
     user_id: userId,
     book_id: n.book_id,
+    title: n.title || "",
+    kind: parseBookNoteKind(n.kind),
+    location: n.location || "",
+    pinned: Boolean(n.pinned),
     content: n.content,
-    created_at: n.created_at || new Date().toISOString(),
+    created_at: n.created_at || syncStamp,
+    updated_at: n.updated_at || n.created_at || syncStamp,
+  }));
+  const bookNotesLegacy = (app.book_notes ?? []).map((n) => ({
+    id: n.id,
+    user_id: userId,
+    book_id: n.book_id,
+    content: n.content,
+    created_at: n.created_at || syncStamp,
   }));
 
   const readingLogs = (app.reading_logs ?? []).map((l) => ({
@@ -838,8 +952,8 @@ async function syncAllModuleTables(userId: string, app: AppData) {
   const dailyRoutines = [...routinesByKey.values()];
 
   const tasks: Promise<unknown>[] = [
-    upsertRows("books", books),
-    upsertRows("book_notes", bookNotes),
+    upsertRows("books", books, "id", booksLegacy),
+    upsertRows("book_notes", bookNotes, "id", bookNotesLegacy),
     upsertRows("reading_logs", readingLogs),
     upsertRows("software_sessions", softSess),
     upsertRows("software_weekly", softWeek),
