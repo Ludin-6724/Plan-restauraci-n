@@ -9,6 +9,7 @@ import type {
   ExerciseLog,
   ItemStatus,
   JournalEntry,
+  JournalMood,
   PanicEpisode,
   ReadingLog,
   RoutineEntry,
@@ -51,6 +52,20 @@ function parseBookNoteKind(raw: unknown, fallback?: BookNoteKind): BookNoteKind 
     return raw;
   }
   return fallback ?? "note";
+}
+
+function parseJournalMood(raw: unknown, fallback?: JournalMood): JournalMood {
+  if (
+    raw === "" ||
+    raw === "paz" ||
+    raw === "agradecido" ||
+    raw === "enfocado" ||
+    raw === "cansado" ||
+    raw === "inquieto"
+  ) {
+    return raw;
+  }
+  return fallback ?? "";
 }
 
 function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
@@ -250,14 +265,33 @@ export async function pullCloudData(): Promise<AppData | null> {
     }
 
     if (jourRes.data?.length) {
-      const journal_entries: JournalEntry[] = jourRes.data.map((j) => ({
-        id: j.id,
-        date: j.date,
-        gracias: j.gracias ?? "",
-        verdad: j.verdad ?? "",
-        manana_hare: j.manana_hare ?? "",
-        weekly_notes: j.weekly_notes ?? "",
-      }));
+      const existingByDate = new Map((app.journal_entries || []).map((j) => [j.date, j]));
+      const journal_entries: JournalEntry[] = jourRes.data.map((j) => {
+        const dateStr = String(j.date);
+        const prev = existingByDate.get(dateStr);
+        return {
+          id: String(j.id),
+          date: dateStr,
+          title: j.title !== undefined ? String(j.title ?? "") : (prev?.title ?? ""),
+          mood:
+            j.mood !== undefined
+              ? parseJournalMood(j.mood, prev?.mood)
+              : (prev?.mood ?? ""),
+          gracias: String(j.gracias ?? ""),
+          verdad: String(j.verdad ?? ""),
+          manana_hare: String(j.manana_hare ?? ""),
+          reflection:
+            j.reflection !== undefined
+              ? String(j.reflection ?? "")
+              : (prev?.reflection ?? ""),
+          weekly_notes: String(j.weekly_notes ?? ""),
+          pinned: j.pinned !== undefined ? Boolean(j.pinned) : Boolean(prev?.pinned),
+          updated_at:
+            j.updated_at !== undefined
+              ? String(j.updated_at ?? "")
+              : (prev?.updated_at ?? undefined),
+        };
+      });
       // merge by date
       const map = new Map<string, JournalEntry>();
       (app.journal_entries || []).forEach((j) => map.set(j.date, j));
@@ -324,18 +358,30 @@ export async function pullCloudData(): Promise<AppData | null> {
     }
 
     if (sermonRes.data?.length) {
-      const ideas: SermonIdea[] = sermonRes.data.map((s) => ({
-        id: String(s.id),
-        title: String(s.title),
-        book_key: String(s.book_key ?? ""),
-        chapter: Number(s.chapter ?? 1),
-        verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
-        verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
-        content: String(s.content ?? ""),
-        status: (s.status as SermonIdea["status"]) || "seed",
-        created_at: String(s.created_at ?? new Date().toISOString()),
-        updated_at: String(s.updated_at ?? new Date().toISOString()),
-      }));
+      const existingById = new Map((app.sermon_ideas || []).map((s) => [s.id, s]));
+      const ideas: SermonIdea[] = sermonRes.data.map((s) => {
+        const prev = existingById.get(String(s.id));
+        return {
+          id: String(s.id),
+          title: String(s.title),
+          book_key: String(s.book_key ?? ""),
+          chapter: Number(s.chapter ?? 1),
+          verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
+          verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
+          content: String(s.content ?? ""),
+          status: (s.status as SermonIdea["status"]) || "seed",
+          source_journal_id:
+            s.source_journal_id !== undefined
+              ? (s.source_journal_id ? String(s.source_journal_id) : null)
+              : (prev?.source_journal_id ?? null),
+          source_journal_date:
+            s.source_journal_date !== undefined
+              ? (s.source_journal_date ? String(s.source_journal_date) : null)
+              : (prev?.source_journal_date ?? null),
+          created_at: String(s.created_at ?? new Date().toISOString()),
+          updated_at: String(s.updated_at ?? new Date().toISOString()),
+        };
+      });
       app = {
         ...app,
         sermon_ideas: mergeById(app.sermon_ideas || [], ideas).sort((a, b) =>
@@ -516,16 +562,35 @@ export async function pullAuthoritativeActivities(
   }
 
   if (jourRes.data) {
+    const existingByDate = new Map((next.journal_entries || []).map((j) => [j.date, j]));
     next = {
       ...next,
-      journal_entries: jourRes.data.map((j) => ({
-        id: String(j.id),
-        date: String(j.date),
-        gracias: String(j.gracias ?? ""),
-        verdad: String(j.verdad ?? ""),
-        manana_hare: String(j.manana_hare ?? ""),
-        weekly_notes: String(j.weekly_notes ?? ""),
-      })),
+      journal_entries: jourRes.data.map((j) => {
+        const dateStr = String(j.date);
+        const prev = existingByDate.get(dateStr);
+        return {
+          id: String(j.id),
+          date: dateStr,
+          title: j.title !== undefined ? String(j.title ?? "") : (prev?.title ?? ""),
+          mood:
+            j.mood !== undefined
+              ? parseJournalMood(j.mood, prev?.mood)
+              : (prev?.mood ?? ""),
+          gracias: String(j.gracias ?? ""),
+          verdad: String(j.verdad ?? ""),
+          manana_hare: String(j.manana_hare ?? ""),
+          reflection:
+            j.reflection !== undefined
+              ? String(j.reflection ?? "")
+              : (prev?.reflection ?? ""),
+          weekly_notes: String(j.weekly_notes ?? ""),
+          pinned: j.pinned !== undefined ? Boolean(j.pinned) : Boolean(prev?.pinned),
+          updated_at:
+            j.updated_at !== undefined
+              ? String(j.updated_at ?? "")
+              : (prev?.updated_at ?? undefined),
+        };
+      }),
     };
   }
 
@@ -629,18 +694,30 @@ export async function pullAuthoritativeActivities(
   }
 
   if (sermonRes.data) {
-    const remoteIdeas: SermonIdea[] = sermonRes.data.map((s) => ({
-      id: String(s.id),
-      title: String(s.title),
-      book_key: String(s.book_key ?? ""),
-      chapter: Number(s.chapter ?? 1),
-      verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
-      verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
-      content: String(s.content ?? ""),
-      status: (s.status as SermonIdea["status"]) || "seed",
-      created_at: String(s.created_at ?? new Date().toISOString()),
-      updated_at: String(s.updated_at ?? new Date().toISOString()),
-    }));
+    const existingById = new Map((next.sermon_ideas || []).map((s) => [s.id, s]));
+    const remoteIdeas: SermonIdea[] = sermonRes.data.map((s) => {
+      const prev = existingById.get(String(s.id));
+      return {
+        id: String(s.id),
+        title: String(s.title),
+        book_key: String(s.book_key ?? ""),
+        chapter: Number(s.chapter ?? 1),
+        verse_start: s.verse_start !== null && s.verse_start !== undefined ? Number(s.verse_start) : null,
+        verse_end: s.verse_end !== null && s.verse_end !== undefined ? Number(s.verse_end) : null,
+        content: String(s.content ?? ""),
+        status: (s.status as SermonIdea["status"]) || "seed",
+        source_journal_id:
+          s.source_journal_id !== undefined
+            ? (s.source_journal_id ? String(s.source_journal_id) : null)
+            : (prev?.source_journal_id ?? null),
+        source_journal_date:
+          s.source_journal_date !== undefined
+            ? (s.source_journal_date ? String(s.source_journal_date) : null)
+            : (prev?.source_journal_date ?? null),
+        created_at: String(s.created_at ?? new Date().toISOString()),
+        updated_at: String(s.updated_at ?? new Date().toISOString()),
+      };
+    });
     next = {
       ...next,
       sermon_ideas: remoteIdeas.sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
@@ -874,8 +951,25 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     notes: e.notes || "",
   }));
 
-  const journal = (app.journal_entries ?? []).map((j) => ({
-    id: j.id,
+  const journalByDate = new Map<string, JournalEntry>();
+  for (const j of app.journal_entries ?? []) {
+    journalByDate.set(j.date, j);
+  }
+  const uniqueJournals = [...journalByDate.values()];
+  const journal = uniqueJournals.map((j) => ({
+    user_id: userId,
+    date: j.date,
+    title: j.title || "",
+    mood: parseJournalMood(j.mood),
+    gracias: j.gracias || "",
+    verdad: j.verdad || "",
+    manana_hare: j.manana_hare || "",
+    reflection: j.reflection || "",
+    weekly_notes: j.weekly_notes || "",
+    pinned: Boolean(j.pinned),
+    updated_at: j.updated_at || syncStamp,
+  }));
+  const journalLegacy = uniqueJournals.map((j) => ({
     user_id: userId,
     date: j.date,
     gracias: j.gracias || "",
@@ -897,6 +991,21 @@ async function syncAllModuleTables(userId: string, app: AppData) {
   }));
 
   const sermonIdeas = (app.sermon_ideas ?? []).map((s) => ({
+    id: s.id,
+    user_id: userId,
+    title: s.title,
+    book_key: s.book_key || "",
+    chapter: Math.max(1, s.chapter || 1),
+    verse_start: s.verse_start ?? null,
+    verse_end: s.verse_end ?? null,
+    content: s.content || "",
+    status: s.status || "seed",
+    source_journal_id: s.source_journal_id ?? null,
+    source_journal_date: s.source_journal_date ?? null,
+    created_at: s.created_at || new Date().toISOString(),
+    updated_at: s.updated_at || new Date().toISOString(),
+  }));
+  const sermonIdeasLegacy = (app.sermon_ideas ?? []).map((s) => ({
     id: s.id,
     user_id: userId,
     title: s.title,
@@ -959,9 +1068,9 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     upsertRows("software_weekly", softWeek),
     upsertRows("trading_entries", trading),
     upsertRows("exercise_logs", exercise),
-    upsertRows("journal_entries", journal),
+    upsertRows("journal_entries", journal, "user_id,date", journalLegacy),
     upsertRows("panic_episodes", panicEpisodes),
-    upsertRows("sermon_ideas", sermonIdeas),
+    upsertRows("sermon_ideas", sermonIdeas, "id", sermonIdeasLegacy),
     upsertRows("scripture_logs", scriptureLogs, "user_id,date"),
     upsertRows("routine_items", routineDefs, "user_id,item_key"),
     upsertRows("daily_routines", dailyRoutines, "user_id,date,item_key"),
@@ -1055,6 +1164,7 @@ export type DeletableModuleTable =
   | "panic_episodes"
   | "trading_entries"
   | "sermon_ideas"
+  | "journal_entries"
   | "truths";
 
 /** Immediately deletes a single row from a normalized Supabase table so reloads never resurrect it. */

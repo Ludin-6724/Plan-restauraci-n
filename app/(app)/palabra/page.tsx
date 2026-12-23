@@ -6,6 +6,11 @@ export default async function PalabraPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { tab } = await searchParams;
-  return <PalabraScreen initialTab={parsePalabraTab(tab)} />;
+  const { tab, idea } = await searchParams;
+  return (
+    <PalabraScreen
+      initialTab={parsePalabraTab(tab)}
+      initialIdeaId={typeof idea === "string" ? idea : null}
+    />
+  );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useData } from "@/lib/data-context";
 import { ArchiveItem, ArchiveSection } from "@/components/ui/Archive";
+import { formatJournalDateShort } from "@/features/diario/utils/journal-helpers";
 import { buildChapterIndex } from "../utils/notes-index";
 import { formatPassageRef } from "../utils/passage-ref";
 import { meaningfulLength } from "../utils/study-progress";
@@ -54,19 +55,26 @@ export function StudyArchiveSection() {
         </Link>
       </ArchiveSection>
       <ArchiveSection title="Ideas de prédica" count={ideas.length} empty="Sin ideas de prédica todavía.">
-        {ideas.slice(0, 8).map((idea) => (
-          <ArchiveItem
-            key={idea.id}
-            date={idea.updated_at.slice(0, 10)}
-            title={idea.title}
-            body={formatPassageRef({
-              bookKey: idea.book_key,
-              chapter: idea.chapter,
-              verseStart: idea.verse_start,
-              verseEnd: idea.verse_end,
-            })}
-          />
-        ))}
+        {ideas.slice(0, 8).map((idea) => {
+          const ref = formatPassageRef({
+            bookKey: idea.book_key,
+            chapter: idea.chapter,
+            verseStart: idea.verse_start,
+            verseEnd: idea.verse_end,
+          });
+          const origin = idea.source_journal_date
+            ? `Del diario · ${formatJournalDateShort(idea.source_journal_date)}`
+            : "";
+          return (
+            <ArchiveItem
+              key={idea.id}
+              date={idea.updated_at.slice(0, 10)}
+              title={idea.title}
+              body={[ref, origin].filter(Boolean).join(" · ") || "Idea libre"}
+              badge={idea.source_journal_date ? "Del diario" : undefined}
+            />
+          );
+        })}
         <Link
           href="/palabra?tab=ideas"
           className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 hover:text-primary-bright"

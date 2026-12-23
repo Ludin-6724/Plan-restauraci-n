@@ -56,7 +56,9 @@ export function evaluateAutoMilestone(data: AppData, key: string): boolean {
     case "bloques_trabajo":
       return data.software_sessions.length >= 3 || data.trading_entries.length >= 3;
     case "ie_practicar": {
-      const n = data.journal_entries.filter((j) => j.gracias || j.verdad).length;
+      const n = data.journal_entries.filter(
+        (j) => j.gracias || j.verdad || j.reflection
+      ).length;
       return n >= 3;
     }
     case "amigo":

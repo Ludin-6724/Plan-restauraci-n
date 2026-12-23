@@ -1,0 +1,543 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Archive, ArrowUpRight, Feather, Lightbulb } from "lucide-react";
+import { useData } from "@/lib/data-context";
+import { todayISO } from "@/lib/plan-calendar";
+import { usePersist } from "@/lib/use-persist";
+import type { JournalEntry, SermonIdea } from "@/lib/types";
+import { GlassCard, PageHeader } from "@/components/ui/Glass";
+import { useUndoToast } from "@/components/ui/UndoToast";
+import { SERMON_STATUS } from "@/features/palabra/constants";
+import { SermonIdeaSheet, type SermonIdeaDraft } from "@/features/palabra/components/SermonIdeaSheet";
+import { scriptureLogTitle } from "@/features/palabra/utils/scripture-log-title";
+import { parseDiarioDate, type DiarioTab, type JournalSermonBlock } from "../constants";
+import {
+  buildWeekRibbon,
+  computeJournalStreak,
+  formatJournalDateShort,
+  hasJournalContent,
+  indexIdeasByJournal,
+  shiftJournalDate,
+} from "../utils/journal-helpers";
+import { DayRibbon } from "./DayRibbon";
+import { JournalEditorPaper, type JournalFormState } from "./JournalEditorPaper";
+import { JournalTimeline } from "./JournalTimeline";
+import { JournalToSermonSheet } from "./JournalToSermonSheet";
+
+type Props = {
+  initialDate: string | null;
+  initialTab: DiarioTab;
+};
+
+type SowSession = {
+  key: string;
+  entry: Pick<
+    JournalEntry,
+    "date" | "title" | "gracias" | "verdad" | "manana_hare" | "reflection" | "weekly_notes"
+  > & { id?: string };
+  block: JournalSermonBlock;
+};
+
+type EditIdeaSession = {
+  key: string;
+  draft: SermonIdeaDraft;
+};
+
+function formFromEntry(entry: JournalEntry | undefined): JournalFormState {
+  return {
+    title: entry?.title ?? "",
+    mood: entry?.mood ?? "",
+    gracias: entry?.gracias ?? "",
+    verdad: entry?.verdad ?? "",
+    manana_hare: entry?.manana_hare ?? "",
+    reflection: entry?.reflection ?? "",
+    weekly_notes: entry?.weekly_notes ?? "",
+    pinned: Boolean(entry?.pinned),
+  };
+}
+
+function formSnapshot(f: JournalFormState): string {
+  return JSON.stringify([
+    f.title,
+    f.mood,
+    f.gracias,
+    f.verdad,
+    f.manana_hare,
+    f.reflection,
+    f.weekly_notes,
+    f.pinned,
+  ]);
+}
+
+export function DiarioScreen({ initialDate, initialTab }: Props) {
+  const router = useRouter();
+  const { data, saveJournal, toggleJournalPin, saveSermonIdea } = useData();
+  const { persist, busy } = usePersist();
+  const { showToast } = useUndoToast();
+
+  const today = todayISO();
+  const resolvedInitialDate = parseDiarioDate(initialDate, today);
+  const clampedInitialDate = resolvedInitialDate > today ? today : resolvedInitialDate;
+  const [selectedDate, setSelectedDateState] = useState(clampedInitialDate);
+  const [tab, setTabState] = useState<DiarioTab>(initialTab);
+
+  const entries = useMemo(() => data.journal_entries ?? [], [data.journal_entries]);
+  const sermonIdeas = useMemo(() => data.sermon_ideas ?? [], [data.sermon_ideas]);
+  const ideasByDate = useMemo(
+    () => indexIdeasByJournal(sermonIdeas, entries),
+    [sermonIdeas, entries]
+  );
+
+  const activeEntry = useMemo(
+    () => entries.find((e) => e.date === selectedDate),
+    [entries, selectedDate]
+  );
+
+  const [form, setForm] = useState<JournalFormState>(() => formFromEntry(activeEntry));
+  const [saveState, setSaveState] = useState<"idle" | "dirty" | "saving" | "saved">(() =>
+    activeEntry && hasJournalContent(activeEntry) ? "saved" : "idle"
+  );
+  const dirtyRef = useRef(false);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRemoteSnapRef = useRef<string>(formSnapshot(formFromEntry(activeEntry)));
+  const lastDateRef = useRef(selectedDate);
+
+  const [sowSession, setSowSession] = useState<SowSession | null>(null);
+  const [editIdeaSession, setEditIdeaSession] = useState<EditIdeaSession | null>(null);
+
+  const syncUrl = useCallback(
+    (next: { date?: string; tab?: DiarioTab }) => {
+      if (typeof window === "undefined") return;
+      const url = new URL(window.location.href);
+      const nextDate = next.date ?? selectedDate;
+      const nextTab = next.tab ?? tab;
+
+      if (nextDate === today) url.searchParams.delete("date");
+      else url.searchParams.set("date", nextDate);
+
+      if (nextTab === "escribir") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", nextTab);
+
+      window.history.replaceState(window.history.state, "", url);
+    },
+    [selectedDate, tab, today]
+  );
+
+  const flushFormToStore = useCallback(
+    (dateToSave: string, stateToSave: JournalFormState): string | undefined => {
+      const cleaned: JournalFormState = {
+        ...stateToSave,
+        title: stateToSave.title.trim(),
+        gracias: stateToSave.gracias.trim(),
+        verdad: stateToSave.verdad.trim(),
+        manana_hare: stateToSave.manana_hare.trim(),
+        reflection: stateToSave.reflection.trim(),
+        weekly_notes: stateToSave.weekly_notes.trim(),
+      };
+      if (!hasJournalContent(cleaned) && !cleaned.mood && !cleaned.pinned) {
+        return entries.find((e) => e.date === dateToSave)?.id;
+      }
+      const id = saveJournal({
+        date: dateToSave,
+        title: cleaned.title,
+        mood: cleaned.mood,
+        gracias: cleaned.gracias,
+        verdad: cleaned.verdad,
+        manana_hare: cleaned.manana_hare,
+        reflection: cleaned.reflection,
+        weekly_notes: cleaned.weekly_notes,
+        pinned: cleaned.pinned,
+      });
+      dirtyRef.current = false;
+      lastRemoteSnapRef.current = formSnapshot(cleaned);
+      setSaveState("saved");
+      return id;
+    },
+    [entries, saveJournal]
+  );
+
+  const selectDate = useCallback(
+    (nextDate: string) => {
+      if (nextDate > today || nextDate === selectedDate) return;
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (dirtyRef.current) {
+        flushFormToStore(selectedDate, form);
+      }
+      const nextEntry = entries.find((e) => e.date === nextDate);
+      const nextForm = formFromEntry(nextEntry);
+      lastDateRef.current = nextDate;
+      lastRemoteSnapRef.current = formSnapshot(nextForm);
+      dirtyRef.current = false;
+      setSelectedDateState(nextDate);
+      setForm(nextForm);
+      setSaveState(nextEntry && hasJournalContent(nextEntry) ? "saved" : "idle");
+      syncUrl({ date: nextDate });
+    },
+    [entries, flushFormToStore, form, selectedDate, syncUrl, today]
+  );
+
+  const setTab = useCallback(
+    (nextTab: DiarioTab) => {
+      setTabState(nextTab);
+      syncUrl({ tab: nextTab });
+    },
+    [syncUrl]
+  );
+
+  // Hydrate when cloud/local data updates for the currently selected date without clobbering active edits
+  useEffect(() => {
+    if (lastDateRef.current !== selectedDate) return;
+    if (dirtyRef.current) return;
+    const remoteForm = formFromEntry(activeEntry);
+    const snap = formSnapshot(remoteForm);
+    if (snap === lastRemoteSnapRef.current) return;
+    lastRemoteSnapRef.current = snap;
+    setForm(remoteForm);
+    setSaveState(activeEntry && hasJournalContent(activeEntry) ? "saved" : "idle");
+  }, [activeEntry, selectedDate]);
+
+  // Cleanup pending debounce on unmount
+  useEffect(() => {
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, []);
+
+  const handleFormChange = useCallback(
+    (patch: Partial<JournalFormState>) => {
+      setForm((prev) => {
+        const next = { ...prev, ...patch };
+        dirtyRef.current = true;
+        setSaveState("dirty");
+        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+        const dateCaptured = selectedDate;
+        autosaveTimerRef.current = setTimeout(() => {
+          autosaveTimerRef.current = null;
+          setSaveState("saving");
+          flushFormToStore(dateCaptured, next);
+        }, 900);
+        return next;
+      });
+    },
+    [flushFormToStore, selectedDate]
+  );
+
+  const handleSaveNow = useCallback(() => {
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    void persist(() => {
+      flushFormToStore(selectedDate, form);
+    }, "Entrada guardada.");
+  }, [flushFormToStore, form, persist, selectedDate]);
+
+  const openSowFromCurrent = useCallback(
+    (block: JournalSermonBlock) => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      const savedId = flushFormToStore(selectedDate, form) ?? activeEntry?.id;
+      setSowSession({
+        key: `sow-${selectedDate}-${block}-${Date.now()}`,
+        entry: {
+          id: savedId,
+          date: selectedDate,
+          title: form.title,
+          gracias: form.gracias,
+          verdad: form.verdad,
+          manana_hare: form.manana_hare,
+          reflection: form.reflection,
+          weekly_notes: form.weekly_notes,
+        },
+        block,
+      });
+    },
+    [activeEntry?.id, flushFormToStore, form, selectedDate]
+  );
+
+  const openSowFromArchive = useCallback((entry: JournalEntry) => {
+    setSowSession({
+      key: `sow-archive-${entry.date}-${Date.now()}`,
+      entry,
+      block: "all",
+    });
+  }, []);
+
+  const openEditIdea = useCallback((idea: SermonIdea) => {
+    const { created_at: _c, updated_at: _u, ...draft } = idea;
+    void _c;
+    void _u;
+    setEditIdeaSession({
+      key: `edit-idea-${idea.id}-${idea.updated_at}`,
+      draft,
+    });
+  }, []);
+
+  const streakStats = useMemo(() => computeJournalStreak(entries, today), [entries, today]);
+  const ribbonDays = useMemo(
+    () => buildWeekRibbon(selectedDate, today, entries, ideasByDate),
+    [entries, ideasByDate, selectedDate, today]
+  );
+
+  const activeDayIdeas = useMemo(
+    () => ideasByDate.get(selectedDate) ?? [],
+    [ideasByDate, selectedDate]
+  );
+
+  const recentJournalIdeas = useMemo(
+    () =>
+      sermonIdeas
+        .filter((i) => Boolean(i.source_journal_date || i.source_journal_id))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .slice(0, 5),
+    [sermonIdeas]
+  );
+
+  const scriptureForSelectedDay = useMemo(() => {
+    const log = (data.scripture_logs ?? []).find(
+      (s) => s.date === selectedDate && s.highlight_phrase?.trim()
+    );
+    if (!log) return null;
+    return {
+      passageLabel: scriptureLogTitle(log.passage_key) || "Palabra",
+      phrase: log.highlight_phrase.trim(),
+    };
+  }, [data.scripture_logs, selectedDate]);
+
+  const statusLabelFor = (status: SermonIdea["status"]) =>
+    SERMON_STATUS.find((s) => s.key === status)?.label ?? "Semilla";
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Diario"
+        subtitle="Cierra el día con gratitud, verdad y enfoque — y convierte lo que Dios te muestra en semillas de prédica."
+      />
+
+      {/* Top View Switcher */}
+      <div
+        role="tablist"
+        aria-label="Vistas del diario"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "escribir"}
+          onClick={() => setTab("escribir")}
+          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
+            tab === "escribir"
+              ? "border-primary bg-primary text-on-primary font-semibold"
+              : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
+          }`}
+        >
+          <Feather size={16} aria-hidden="true" />
+          Escribir
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "archivo"}
+          onClick={() => setTab("archivo")}
+          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
+            tab === "archivo"
+              ? "border-primary bg-primary text-on-primary font-semibold"
+              : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
+          }`}
+        >
+          <Archive size={16} aria-hidden="true" />
+          Archivo y semillas
+          <span
+            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] ${
+              tab === "archivo" ? "bg-on-primary-soft text-on-primary" : "bg-sunken text-subtle"
+            }`}
+          >
+            {streakStats.totalDays}
+          </span>
+        </button>
+      </div>
+
+      {tab === "escribir" ? (
+        <div className="space-y-4">
+          <DayRibbon
+            days={ribbonDays}
+            selectedDate={selectedDate}
+            today={today}
+            currentStreak={streakStats.currentStreak}
+            totalDays={streakStats.totalDays}
+            onSelectDate={selectDate}
+            onShiftDay={(delta) =>
+              selectDate(shiftJournalDate(selectedDate, delta, today))
+            }
+          />
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
+            <JournalEditorPaper
+              key={selectedDate}
+              date={selectedDate}
+              isToday={selectedDate === today}
+              form={form}
+              saveState={saveState}
+              busy={busy}
+              todayScripturePhrase={scriptureForSelectedDay}
+              onChange={handleFormChange}
+              onSaveNow={handleSaveNow}
+              onSowSermonIdea={openSowFromCurrent}
+            />
+
+            {/* Marginalia Rail: Sermon Seeds Born Here */}
+            <aside className="space-y-4" aria-label="Semillas de prédica del diario">
+              <GlassCard className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                      <Lightbulb size={15} aria-hidden="true" className="text-spiritual" />
+                      Ideas de este día
+                    </h3>
+                    <p className="text-xs text-subtle mt-0.5">
+                      Semillas que nacieron de esta entrada y viven también en /palabra.
+                    </p>
+                  </div>
+                  <span className="tag tag--accent tabular-nums">{activeDayIdeas.length}</span>
+                </div>
+
+                {activeDayIdeas.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-spiritual-line/70 bg-spiritual-soft/35 p-3 space-y-2">
+                    <p className="text-xs text-muted leading-relaxed">
+                      Cuando una verdad o reflexión te arda para compartirla, siémbrala aquí y quedará
+                      conectada con tu archivo de prédicas.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openSowFromCurrent("all")}
+                      className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition"
+                    >
+                      <Lightbulb size={13} aria-hidden="true" />
+                      Sembrar primera idea
+                    </button>
+                  </div>
+                ) : (
+                  <ul className="space-y-2">
+                    {activeDayIdeas.map((idea) => (
+                      <li key={idea.id}>
+                        <button
+                          type="button"
+                          onClick={() => openEditIdea(idea)}
+                          className="w-full text-left rounded-xl border border-spiritual-line/70 bg-spiritual-soft/45 hover:bg-spiritual-soft/75 p-2.5 space-y-1 transition-colors"
+                        >
+                          <p className="text-xs font-semibold text-ink leading-snug">
+                            {idea.title}
+                          </p>
+                          <p className="text-[11px] text-spiritual">
+                            {statusLabelFor(idea.status)} · Tocar para desarrollar
+                          </p>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <Link
+                  href="/palabra?tab=ideas"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-bright underline underline-offset-4 pt-1"
+                >
+                  Ir a todas mis ideas de prédica
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </Link>
+              </GlassCard>
+
+              {recentJournalIdeas.length > 0 && (
+                <GlassCard className="space-y-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    Últimas semillas del diario
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {recentJournalIdeas.map((idea) => (
+                      <li key={idea.id}>
+                        <button
+                          type="button"
+                          onClick={() => openEditIdea(idea)}
+                          className="w-full text-left rounded-xl border border-line/70 bg-surface-soft/50 hover:bg-hover px-2.5 py-2 transition-colors"
+                        >
+                          <p className="text-xs font-medium text-ink truncate">{idea.title}</p>
+                          <p className="text-[11px] text-subtle">
+                            {idea.source_journal_date
+                              ? formatJournalDateShort(idea.source_journal_date)
+                              : "Del diario"}{" "}
+                            · {statusLabelFor(idea.status)}
+                          </p>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </GlassCard>
+              )}
+            </aside>
+          </div>
+        </div>
+      ) : (
+        <JournalTimeline
+          entries={entries}
+          ideasByDate={ideasByDate}
+          onOpenDate={(d) => {
+            selectDate(d);
+            setTab("escribir");
+          }}
+          onTogglePin={(d) => toggleJournalPin(d)}
+          onSowFromEntry={openSowFromArchive}
+          onEditIdea={openEditIdea}
+        />
+      )}
+
+      {/* Sow Sermon Idea from Journal Sheet */}
+      {sowSession && (
+        <JournalToSermonSheet
+          key={sowSession.key}
+          entry={sowSession.entry}
+          initialBlock={sowSession.block}
+          onClose={() => setSowSession(null)}
+          onSave={(ideaInput) => {
+            const newId = saveSermonIdea(ideaInput);
+            showToast({
+              message: `Idea “${ideaInput.title}” sembrada en Palabra`,
+              undoLabel: "Abrir en Palabra",
+              onUndo: () => router.push(`/palabra?tab=ideas&idea=${newId}`),
+              durationMs: 6000,
+            });
+          }}
+        />
+      )}
+
+      {/* Edit Existing Linked Sermon Idea Sheet */}
+      {editIdeaSession && (
+        <SermonIdeaSheet
+          key={editIdeaSession.key}
+          draft={editIdeaSession.draft}
+          passageText=""
+          onClose={() => setEditIdeaSession(null)}
+          onGoToPassage={
+            editIdeaSession.draft.book_key
+              ? () => {
+                  router.push("/palabra");
+                  setEditIdeaSession(null);
+                }
+              : undefined
+          }
+          onSave={(idea) => {
+            const id = saveSermonIdea(idea);
+            setEditIdeaSession((s) => (s ? { ...s, draft: { ...idea, id } } : s));
+          }}
+        />
+      )}
+    </div>
+  );
+}

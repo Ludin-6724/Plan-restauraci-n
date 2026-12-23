@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Lightbulb, NotebookText } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import type { SermonIdea } from "@/lib/types";
@@ -22,13 +22,20 @@ const TABS: { key: PalabraTab; label: string; icon: typeof BookOpen }[] = [
 
 type IdeaSession = { key: string; draft: SermonIdeaDraft; passageText: string };
 
-export function PalabraScreen({ initialTab }: { initialTab: PalabraTab }) {
+export function PalabraScreen({
+  initialTab,
+  initialIdeaId = null,
+}: {
+  initialTab: PalabraTab;
+  initialIdeaId?: string | null;
+}) {
   const { data, saveSermonIdea } = useData();
   const { showToast } = useUndoToast();
   const reader = useReaderStorage();
   const [tab, setTabState] = useState<PalabraTab>(initialTab);
   const [focusMode, setFocusMode] = useState(false);
   const [ideaSession, setIdeaSession] = useState<IdeaSession | null>(null);
+  const openedInitialIdeaRef = useRef(false);
 
   const setTab = useCallback((next: PalabraTab) => {
     setTabState(next);
@@ -48,12 +55,42 @@ export function PalabraScreen({ initialTab }: { initialTab: PalabraTab }) {
     setIdeaSession({ key: draft.id ?? `new-${Date.now()}`, draft, passageText });
   };
 
-  const editIdea = (idea: SermonIdea) => {
+  const editIdea = useCallback((idea: SermonIdea) => {
     const { created_at: _c, updated_at: _u, ...draft } = idea;
     void _c;
     void _u;
     openIdea(draft, "");
-  };
+  }, []);
+
+  const openNewFreeIdea = useCallback(() => {
+    openIdea(
+      {
+        title: "",
+        book_key: "",
+        chapter: 1,
+        verse_start: null,
+        verse_end: null,
+        content: "",
+        status: "seed",
+        source_journal_id: null,
+        source_journal_date: null,
+      },
+      ""
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!initialIdeaId || openedInitialIdeaRef.current) return;
+    const match = (data.sermon_ideas ?? []).find((i) => i.id === initialIdeaId);
+    if (!match) return;
+    openedInitialIdeaRef.current = true;
+    editIdea(match);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("idea");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [data.sermon_ideas, editIdea, initialIdeaId]);
 
   const ideasCount = data.sermon_ideas?.length ?? 0;
   const book = getNTBook(reader.bookKey);
@@ -122,6 +159,7 @@ export function PalabraScreen({ initialTab }: { initialTab: PalabraTab }) {
             onEdit={editIdea}
             onGoToPassage={(idea) => openChapter(idea.book_key, idea.chapter)}
             onGoStudy={() => setTab("estudiar")}
+            onNewFreeIdea={openNewFreeIdea}
           />
         )}
       </div>
@@ -134,8 +172,11 @@ export function PalabraScreen({ initialTab }: { initialTab: PalabraTab }) {
           onClose={() => setIdeaSession(null)}
           onGoToPassage={
             tab !== "estudiar"
-              ? () => {
-                  openChapter(ideaSession.draft.book_key, ideaSession.draft.chapter);
+              ? (ref) => {
+                  const bk = ref?.bookKey ?? ideaSession.draft.book_key;
+                  const ch = ref?.chapter ?? ideaSession.draft.chapter;
+                  if (!bk) return;
+                  openChapter(bk, ch);
                   setIdeaSession(null);
                 }
               : undefined

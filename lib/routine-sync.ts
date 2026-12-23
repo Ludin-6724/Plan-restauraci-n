@@ -79,6 +79,7 @@ export function evidenceDoneKeys(data: AppData, date: string): Set<string> {
     (hasText(journal.gracias) ||
       hasText(journal.verdad) ||
       hasText(journal.manana_hare) ||
+      hasText(journal.reflection) ||
       hasText(journal.weekly_notes))
   ) {
     done.add("diario");

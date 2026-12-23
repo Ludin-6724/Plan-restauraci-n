@@ -90,7 +90,10 @@ interface DataContextValue {
   addPanicEpisode: (ep: Omit<PanicEpisode, "id">) => void;
   updatePanicEpisode: (id: string, patch: Partial<PanicEpisode>) => void;
   deletePanicEpisode: (id: string) => void;
-  saveJournal: (entry: Omit<JournalEntry, "id"> & { id?: string }) => void;
+  saveJournal: (entry: Omit<JournalEntry, "id"> & { id?: string }) => string;
+  toggleJournalPin: (date: string) => void;
+  deleteJournalEntry: (id: string) => void;
+  restoreJournalEntry: (entry: JournalEntry) => void;
   addHolinessLine: (text: string) => void;
   removeHolinessLine: (id: string) => void;
   addHolinessLog: (log: Omit<HolinessLog, "id">) => void;
@@ -973,6 +976,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       },
 
       saveJournal: (entry) => {
+        const existingBefore = (dataRef.current?.journal_entries ?? []).find(
+          (j) => j.date === entry.date
+        );
+        const resolvedId = existingBefore?.id ?? entry.id ?? uid();
+        const stamp = new Date().toISOString();
         commit((prev) => {
           const existing = prev.journal_entries.find((j) => j.date === entry.date);
           if (existing) {
@@ -982,10 +990,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                 j.date === entry.date
                   ? {
                       ...j,
+                      title: entry.title !== undefined ? entry.title : (j.title ?? ""),
+                      mood: entry.mood !== undefined ? entry.mood : (j.mood ?? ""),
                       gracias: entry.gracias,
                       verdad: entry.verdad,
                       manana_hare: entry.manana_hare,
+                      reflection:
+                        entry.reflection !== undefined ? entry.reflection : (j.reflection ?? ""),
                       weekly_notes: entry.weekly_notes,
+                      pinned: entry.pinned !== undefined ? entry.pinned : Boolean(j.pinned),
+                      updated_at: stamp,
                     }
                   : j
               ),
@@ -996,15 +1010,48 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             journal_entries: [
               ...prev.journal_entries,
               {
-                id: entry.id ?? uid(),
+                id: resolvedId,
                 date: entry.date,
+                title: entry.title ?? "",
+                mood: entry.mood ?? "",
                 gracias: entry.gracias,
                 verdad: entry.verdad,
                 manana_hare: entry.manana_hare,
+                reflection: entry.reflection ?? "",
                 weekly_notes: entry.weekly_notes,
+                pinned: Boolean(entry.pinned),
+                updated_at: stamp,
               },
             ],
           };
+        });
+        return resolvedId;
+      },
+
+      toggleJournalPin: (date) => {
+        const stamp = new Date().toISOString();
+        commit((prev) => ({
+          ...prev,
+          journal_entries: prev.journal_entries.map((j) =>
+            j.date === date ? { ...j, pinned: !j.pinned, updated_at: stamp } : j
+          ),
+        }));
+      },
+
+      deleteJournalEntry: (id) => {
+        commit((prev) => ({
+          ...prev,
+          journal_entries: prev.journal_entries.filter((j) => j.id !== id),
+        }));
+        void deleteModuleRowNow("journal_entries", id);
+      },
+
+      restoreJournalEntry: (entry) => {
+        commit((prev) => {
+          if (prev.journal_entries.some((j) => j.id === entry.id || j.date === entry.date)) {
+            return prev;
+          }
+          return { ...prev, journal_entries: [...prev.journal_entries, entry] };
         });
       },
 

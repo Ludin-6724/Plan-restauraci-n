@@ -163,13 +163,27 @@ export interface PanicEpisode {
   protocol_completed: boolean;
 }
 
+export type JournalMood =
+  | ""
+  | "paz"
+  | "agradecido"
+  | "enfocado"
+  | "cansado"
+  | "inquieto";
+
 export interface JournalEntry {
   id: string;
   date: string;
+  title?: string;
+  mood?: JournalMood;
   gracias: string;
   verdad: string;
   manana_hare: string;
+  /** Reflexión libre en Markdown (opcional) */
+  reflection?: string;
   weekly_notes: string;
+  pinned?: boolean;
+  updated_at?: string;
 }
 
 export interface HolinessLine {
@@ -301,7 +315,7 @@ export interface VerseMark {
 /** Lifecycle of a sermon idea captured while studying. */
 export type SermonIdeaStatus = "seed" | "developing" | "ready" | "preached";
 
-/** Sermon idea anchored to a Bible passage (/palabra). */
+/** Sermon idea anchored to a Bible passage (/palabra) and/or originated in /diario. */
 export interface SermonIdea {
   id: string;
   title: string;
@@ -312,6 +326,9 @@ export interface SermonIdea {
   /** Markdown body */
   content: string;
   status: SermonIdeaStatus;
+  /** Optional provenance when the idea was seeded from a journal entry */
+  source_journal_id?: string | null;
+  source_journal_date?: string | null;
   created_at: string;
   updated_at: string;
 }

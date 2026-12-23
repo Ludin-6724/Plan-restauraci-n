@@ -31,6 +31,11 @@ describe("formatPassageRef", () => {
     expect(formatPassageRef({ bookKey: "efesios", chapter: 2, verseStart: 10, verseEnd: 8 })).toBe("Efesios 2:8–10");
   });
 
+  it("returns empty string when bookKey is blank", () => {
+    expect(formatPassageRef({ bookKey: "", chapter: 1 })).toBe("");
+    expect(formatPassageRef({ bookKey: "   ", chapter: 3, verseStart: 16 })).toBe("");
+  });
+
   it("normalizes ranges", () => {
     expect(normalizeRange(10, 8)).toEqual({ start: 8, end: 10 });
     expect(inRange(9, { start: 8, end: 10 })).toBe(true);
@@ -98,6 +103,29 @@ describe("filterSermonIdeas", () => {
     expect(filterSermonIdeas(ideas, "").map((i) => i.id)).toEqual(["b", "a"]);
     expect(filterSermonIdeas(ideas, "salvacion").map((i) => i.id)).toEqual(["a"]);
     expect(filterSermonIdeas(ideas, "2:8")).toHaveLength(2);
+  });
+
+  it("filters journal-originated ideas without passage and supports sourceFilter", () => {
+    const fromJournal: SermonIdea = {
+      id: "j1",
+      title: "Soltar el control",
+      book_key: "",
+      chapter: 1,
+      verse_start: null,
+      verse_end: null,
+      content: "Nacida en el diario",
+      status: "seed",
+      created_at: "2026-12-22T10:00:00Z",
+      updated_at: "2026-12-22T10:00:00Z",
+      source_journal_id: "entry-1",
+      source_journal_date: "2026-12-22",
+    };
+    const fromPassage = idea("p1", "Gracia inmerecida", "2026-12-20T10:00:00Z");
+    const list = [fromPassage, fromJournal];
+
+    expect(filterSermonIdeas(list, "", "diario").map((i) => i.id)).toEqual(["j1"]);
+    expect(filterSermonIdeas(list, "", "pasaje").map((i) => i.id)).toEqual(["p1"]);
+    expect(filterSermonIdeas(list, "2026-12-22").map((i) => i.id)).toEqual(["j1"]);
   });
 });
 

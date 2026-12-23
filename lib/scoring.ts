@@ -120,7 +120,10 @@ export function computeDailyScore(data: AppData, date: string, prevScore?: numbe
 
   // Diario
   const journal = data.journal_entries.find((j) => j.date === date);
-  const diarioOk = !!(journal && (journal.gracias || journal.verdad || journal.manana_hare));
+  const diarioOk = !!(
+    journal &&
+    (journal.gracias || journal.verdad || journal.manana_hare || journal.reflection)
+  );
   breakdown.diario = diarioOk ? 1 : 0;
   if (diarioOk) reasons_up.push("Escribiste el diario de 3 líneas");
   else reasons_down.push("Falta el diario de 3 líneas");

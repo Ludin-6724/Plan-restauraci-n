@@ -11,9 +11,11 @@ export function bookName(bookKey: string): string {
   return NT_BOOKS.find((b) => b.key === bookKey)?.name ?? bookKey;
 }
 
-/** Formats "Efesios 2", "Efesios 2:8" or "Efesios 2:8–10". */
+/** Formats "Efesios 2", "Efesios 2:8" or "Efesios 2:8–10". Returns "" when bookKey is empty. */
 export function formatPassageRef(ref: PassageRef): string {
-  const base = `${bookName(ref.bookKey)} ${ref.chapter}`;
+  const key = ref.bookKey.trim();
+  if (!key) return "";
+  const base = `${bookName(key)} ${ref.chapter}`;
   const start = ref.verseStart ?? null;
   if (start == null) return base;
   const end = ref.verseEnd ?? null;

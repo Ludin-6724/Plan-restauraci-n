@@ -9,6 +9,7 @@ import { usePersist } from "@/lib/use-persist";
 import { StudyArchiveSection } from "@/features/palabra/components/StudyArchiveSection";
 import { scriptureLogTitle } from "@/features/palabra/utils/scripture-log-title";
 import { markdownExcerpt } from "@/components/editor/markdown-excerpt";
+import { JOURNAL_MOOD_MAP } from "@/features/diario/constants";
 import { BOOK_NOTE_KIND_MAP, BOOK_STATUS_META } from "@/features/lecturas/constants";
 import { resolveBookStatus } from "@/features/lecturas/utils/book-lifecycle";
 import { resolveNoteKind } from "@/features/lecturas/utils/book-notes";
@@ -179,13 +180,33 @@ export default function ArchivoPage() {
           <ArchiveSection title="Diario" count={counts.diario} empty="Sin entradas de diario.">
             {[...(data.journal_entries ?? [])]
               .sort((a, b) => b.date.localeCompare(a.date))
-              .map((j) => (
-                <ArchiveItem
-                  key={j.id}
-                  date={j.date}
-                  body={`Gracias: ${j.gracias || "—"}\nVerdad: ${j.verdad || "—"}\nMañana: ${j.manana_hare || "—"}`}
-                />
-              ))}
+              .map((j) => {
+                const moodLabel =
+                  j.mood && j.mood in JOURNAL_MOOD_MAP ? JOURNAL_MOOD_MAP[j.mood].label : "";
+                const parts = [
+                  j.gracias?.trim() && `Gracias: ${j.gracias.trim()}`,
+                  j.verdad?.trim() && `Verdad: ${j.verdad.trim()}`,
+                  j.manana_hare?.trim() && `Mañana: ${j.manana_hare.trim()}`,
+                  j.reflection?.trim() && `Reflexión: ${markdownExcerpt(j.reflection, 200)}`,
+                ].filter(Boolean);
+                const badge =
+                  [j.pinned ? "Destacada" : "", moodLabel].filter(Boolean).join(" · ") || undefined;
+                return (
+                  <ArchiveItem
+                    key={j.id}
+                    date={j.date}
+                    title={j.title?.trim() || undefined}
+                    badge={badge}
+                    body={parts.length > 0 ? parts.join("\n") : "—"}
+                  />
+                );
+              })}
+            <Link
+              href="/diario?tab=archivo"
+              className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 hover:text-primary-bright"
+            >
+              Abrir archivo completo del diario
+            </Link>
           </ArchiveSection>
           <ArchiveSection title="Palabra" count={counts.palabra} empty="Sin frases guardadas.">
             {[...(data.scripture_logs ?? [])]

@@ -26,7 +26,10 @@ function dayHasMente(data: AppData, date: string): boolean {
   const journal = data.journal_entries.find((j) => j.date === date);
   const journalOk = !!(
     journal &&
-    (hasText(journal.gracias) || hasText(journal.verdad) || hasText(journal.manana_hare))
+    (hasText(journal.gracias) ||
+      hasText(journal.verdad) ||
+      hasText(journal.manana_hare) ||
+      hasText(journal.reflection))
   );
   const note = (data.book_notes || []).some(
     (n) => hasText(n.content) && toLocalISODate(n.created_at) === date
