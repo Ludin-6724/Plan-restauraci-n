@@ -33,7 +33,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const wide =
     (pathname?.startsWith("/palabra") ||
       pathname?.startsWith("/lecturas") ||
-      pathname?.startsWith("/trading")) ??
+      pathname?.startsWith("/trading") ||
+      pathname?.startsWith("/diario")) ??
     false;
 
   const handleRetrySync = async () => {

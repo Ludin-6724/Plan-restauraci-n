@@ -31,6 +31,8 @@ export type LiveNotesEditorProps = {
   onSubmitShortcut?: () => void;
   /** Optional custom helper line below the editor; pass `null` to hide. */
   shortcutHint?: ReactNode;
+  /** Focus the editor at the end on mount / docKey change when true. */
+  autoFocus?: boolean;
 };
 
 type ToolButtonProps = {
@@ -74,6 +76,7 @@ export function LiveNotesEditor({
   toolbarExtra,
   onSubmitShortcut,
   shortcutHint,
+  autoFocus = false,
 }: LiveNotesEditorProps) {
   const lastMarkdownRef = useRef(value);
   const onChangeRef = useRef(onChange);
@@ -120,6 +123,9 @@ export function LiveNotesEditor({
     if (!editor) return;
     lastMarkdownRef.current = value;
     editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
+    if (autoFocus) {
+      editor.commands.focus("end");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on document switch
   }, [editor, docKey]);
 

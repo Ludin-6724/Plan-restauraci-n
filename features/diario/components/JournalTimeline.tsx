@@ -138,7 +138,7 @@ export function JournalTimeline({
         <EmptyHint>
           {hasFilters
             ? "No hay entradas que coincidan con los filtros actuales."
-            : "Aún no tienes entradas guardadas. Empieza hoy en la pestaña Escribir."}
+            : "Aún no tienes entradas guardadas. Empieza hoy en la pestaña Hoy."}
         </EmptyHint>
       ) : (
         groups.map((group) => (

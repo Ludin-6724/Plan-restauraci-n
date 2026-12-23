@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArrowUpRight, Feather, Lightbulb } from "lucide-react";
+import { Archive, ArrowUpRight, BookMarked, Lightbulb } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
 import { usePersist } from "@/lib/use-persist";
@@ -83,6 +83,8 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
   const clampedInitialDate = resolvedInitialDate > today ? today : resolvedInitialDate;
   const [selectedDate, setSelectedDateState] = useState(clampedInitialDate);
   const [tab, setTabState] = useState<DiarioTab>(initialTab);
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusRequestSeq, setFocusRequestSeq] = useState(0);
 
   const entries = useMemo(() => data.journal_entries ?? [], [data.journal_entries]);
   const sermonIdeas = useMemo(() => data.sermon_ideas ?? [], [data.sermon_ideas]);
@@ -100,6 +102,7 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
   const [saveState, setSaveState] = useState<"idle" | "dirty" | "saving" | "saved">(() =>
     activeEntry && hasJournalContent(activeEntry) ? "saved" : "idle"
   );
+  const formRef = useRef<JournalFormState>(form);
   const dirtyRef = useRef(false);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRemoteSnapRef = useRef<string>(formSnapshot(formFromEntry(activeEntry)));
@@ -138,6 +141,8 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
         weekly_notes: stateToSave.weekly_notes.trim(),
       };
       if (!hasJournalContent(cleaned) && !cleaned.mood && !cleaned.pinned) {
+        dirtyRef.current = false;
+        setSaveState("idle");
         return entries.find((e) => e.date === dateToSave)?.id;
       }
       const id = saveJournal({
@@ -159,35 +164,54 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
     [entries, saveJournal]
   );
 
+  const flushRef = useRef(flushFormToStore);
+  useEffect(() => {
+    flushRef.current = flushFormToStore;
+  }, [flushFormToStore]);
+
   const selectDate = useCallback(
-    (nextDate: string) => {
-      if (nextDate > today || nextDate === selectedDate) return;
+    (nextDate: string, requestFocus = false) => {
+      if (nextDate > today) return;
+      if (nextDate === selectedDate) {
+        if (requestFocus) setFocusRequestSeq((n) => n + 1);
+        return;
+      }
       if (autosaveTimerRef.current) {
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
       if (dirtyRef.current) {
-        flushFormToStore(selectedDate, form);
+        flushFormToStore(selectedDate, formRef.current);
       }
       const nextEntry = entries.find((e) => e.date === nextDate);
       const nextForm = formFromEntry(nextEntry);
       lastDateRef.current = nextDate;
       lastRemoteSnapRef.current = formSnapshot(nextForm);
       dirtyRef.current = false;
+      formRef.current = nextForm;
       setSelectedDateState(nextDate);
       setForm(nextForm);
       setSaveState(nextEntry && hasJournalContent(nextEntry) ? "saved" : "idle");
       syncUrl({ date: nextDate });
+      if (requestFocus) {
+        setFocusRequestSeq((n) => n + 1);
+      }
     },
-    [entries, flushFormToStore, form, selectedDate, syncUrl, today]
+    [entries, flushFormToStore, selectedDate, syncUrl, today]
   );
 
   const setTab = useCallback(
     (nextTab: DiarioTab) => {
+      if (nextTab === "escribir" && tab === "escribir") {
+        // Clicking the active journal tab puts cursor straight into writing
+        setFocusRequestSeq((n) => n + 1);
+        return;
+      }
+      if (nextTab === "archivo") setFocusMode(false);
       setTabState(nextTab);
       syncUrl({ tab: nextTab });
     },
-    [syncUrl]
+    [syncUrl, tab]
   );
 
   // Hydrate when cloud/local data updates for the currently selected date without clobbering active edits
@@ -198,34 +222,41 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
     const snap = formSnapshot(remoteForm);
     if (snap === lastRemoteSnapRef.current) return;
     lastRemoteSnapRef.current = snap;
+    formRef.current = remoteForm;
     setForm(remoteForm);
     setSaveState(activeEntry && hasJournalContent(activeEntry) ? "saved" : "idle");
   }, [activeEntry, selectedDate]);
 
-  // Cleanup pending debounce on unmount
+  // Flush pending autosave on unmount so navigating away never drops recent typing
   useEffect(() => {
     return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (dirtyRef.current) {
+        flushRef.current(lastDateRef.current, formRef.current);
+      }
     };
   }, []);
 
   const handleFormChange = useCallback(
     (patch: Partial<JournalFormState>) => {
-      setForm((prev) => {
-        const next = { ...prev, ...patch };
-        dirtyRef.current = true;
-        setSaveState("dirty");
-        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-        const dateCaptured = selectedDate;
-        autosaveTimerRef.current = setTimeout(() => {
-          autosaveTimerRef.current = null;
-          setSaveState("saving");
-          flushFormToStore(dateCaptured, next);
-        }, 900);
-        return next;
-      });
+      const next: JournalFormState = { ...formRef.current, ...patch };
+      formRef.current = next;
+      dirtyRef.current = true;
+      setForm(next);
+      setSaveState("dirty");
+
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      const dateCaptured = selectedDate;
+      autosaveTimerRef.current = setTimeout(() => {
+        autosaveTimerRef.current = null;
+        setSaveState("saving");
+        flushRef.current(dateCaptured, formRef.current);
+      }, 1000);
     },
-    [flushFormToStore, selectedDate]
+    [selectedDate]
   );
 
   const handleSaveNow = useCallback(() => {
@@ -234,9 +265,9 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
       autosaveTimerRef.current = null;
     }
     void persist(() => {
-      flushFormToStore(selectedDate, form);
+      flushFormToStore(selectedDate, formRef.current);
     }, "Entrada guardada.");
-  }, [flushFormToStore, form, persist, selectedDate]);
+  }, [flushFormToStore, persist, selectedDate]);
 
   const openSowFromCurrent = useCallback(
     (block: JournalSermonBlock) => {
@@ -244,23 +275,24 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
-      const savedId = flushFormToStore(selectedDate, form) ?? activeEntry?.id;
+      const snapshot = formRef.current;
+      const savedId = flushFormToStore(selectedDate, snapshot) ?? activeEntry?.id;
       setSowSession({
         key: `sow-${selectedDate}-${block}-${Date.now()}`,
         entry: {
           id: savedId,
           date: selectedDate,
-          title: form.title,
-          gracias: form.gracias,
-          verdad: form.verdad,
-          manana_hare: form.manana_hare,
-          reflection: form.reflection,
-          weekly_notes: form.weekly_notes,
+          title: snapshot.title,
+          gracias: snapshot.gracias,
+          verdad: snapshot.verdad,
+          manana_hare: snapshot.manana_hare,
+          reflection: snapshot.reflection,
+          weekly_notes: snapshot.weekly_notes,
         },
         block,
       });
     },
-    [activeEntry?.id, flushFormToStore, form, selectedDate]
+    [activeEntry?.id, flushFormToStore, selectedDate]
   );
 
   const openSowFromArchive = useCallback((entry: JournalEntry) => {
@@ -296,7 +328,7 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
     () =>
       sermonIdeas
         .filter((i) => Boolean(i.source_journal_date || i.source_journal_id))
-        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
         .slice(0, 5),
     [sermonIdeas]
   );
@@ -316,71 +348,85 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
     SERMON_STATUS.find((s) => s.key === status)?.label ?? "Semilla";
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Diario"
-        subtitle="Cierra el día con gratitud, verdad y enfoque — y convierte lo que Dios te muestra en semillas de prédica."
-      />
+    <div className="space-y-4">
+      {!focusMode && (
+        <PageHeader
+          title="Diario"
+          subtitle="Registra gratitud, verdad y enfoque — y convierte lo que Dios te muestra en semillas de prédica."
+        />
+      )}
 
-      {/* Top View Switcher */}
-      <div
-        role="tablist"
-        aria-label="Vistas del diario"
-        className="flex flex-wrap items-center gap-2"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "escribir"}
-          onClick={() => setTab("escribir")}
-          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
-            tab === "escribir"
-              ? "border-primary bg-primary text-on-primary font-semibold"
-              : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
-          }`}
+      {/* Clear Segmented Tab Bar (matches /palabra — never looks like a dead CTA button) */}
+      {!focusMode && (
+        <div
+          role="tablist"
+          aria-label="Secciones del diario"
+          className="flex gap-1 rounded-2xl border border-line bg-surface-soft p-1 max-w-md"
         >
-          <Feather size={16} aria-hidden="true" />
-          Escribir
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "archivo"}
-          onClick={() => setTab("archivo")}
-          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
-            tab === "archivo"
-              ? "border-primary bg-primary text-on-primary font-semibold"
-              : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
-          }`}
-        >
-          <Archive size={16} aria-hidden="true" />
-          Archivo y semillas
-          <span
-            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] ${
-              tab === "archivo" ? "bg-on-primary-soft text-on-primary" : "bg-sunken text-subtle"
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "escribir"}
+            onClick={() => setTab("escribir")}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-xl text-sm transition ${
+              tab === "escribir"
+                ? "bg-primary text-on-primary font-semibold shadow-sm"
+                : "text-ink hover:bg-hover"
             }`}
           >
-            {streakStats.totalDays}
-          </span>
-        </button>
-      </div>
+            <BookMarked size={15} aria-hidden="true" />
+            <span>{selectedDate === today ? "Hoy" : "Entrada"}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "archivo"}
+            onClick={() => setTab("archivo")}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-xl text-sm transition ${
+              tab === "archivo"
+                ? "bg-primary text-on-primary font-semibold shadow-sm"
+                : "text-ink hover:bg-hover"
+            }`}
+          >
+            <Archive size={15} aria-hidden="true" />
+            <span>Archivo</span>
+            {streakStats.totalDays > 0 && (
+              <span
+                className={`tabular-nums text-xs ${
+                  tab === "archivo" ? "text-on-primary" : "text-muted"
+                }`}
+              >
+                ({streakStats.totalDays})
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
       {tab === "escribir" ? (
         <div className="space-y-4">
-          <DayRibbon
-            days={ribbonDays}
-            selectedDate={selectedDate}
-            today={today}
-            currentStreak={streakStats.currentStreak}
-            totalDays={streakStats.totalDays}
-            onSelectDate={selectDate}
-            onShiftDay={(delta) =>
-              selectDate(shiftJournalDate(selectedDate, delta, today))
-            }
-          />
+          {!focusMode && (
+            <DayRibbon
+              days={ribbonDays}
+              selectedDate={selectedDate}
+              today={today}
+              currentStreak={streakStats.currentStreak}
+              totalDays={streakStats.totalDays}
+              onSelectDate={(d) => selectDate(d, false)}
+              onShiftDay={(delta) =>
+                selectDate(shiftJournalDate(selectedDate, delta, today), false)
+              }
+            />
+          )}
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] items-start">
+          <div
+            className={
+              focusMode
+                ? "max-w-3xl mx-auto"
+                : "grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] items-start"
+            }
+          >
             <JournalEditorPaper
               key={selectedDate}
               date={selectedDate}
@@ -388,100 +434,105 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
               form={form}
               saveState={saveState}
               busy={busy}
+              focusMode={focusMode}
+              focusRequestSeq={focusRequestSeq}
               todayScripturePhrase={scriptureForSelectedDay}
               onChange={handleFormChange}
               onSaveNow={handleSaveNow}
+              onToggleFocus={() => setFocusMode((f) => !f)}
               onSowSermonIdea={openSowFromCurrent}
             />
 
             {/* Marginalia Rail: Sermon Seeds Born Here */}
-            <aside className="space-y-4" aria-label="Semillas de prédica del diario">
-              <GlassCard className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
-                      <Lightbulb size={15} aria-hidden="true" className="text-spiritual" />
-                      Ideas de este día
-                    </h3>
-                    <p className="text-xs text-subtle mt-0.5">
-                      Semillas que nacieron de esta entrada y viven también en /palabra.
-                    </p>
+            {!focusMode && (
+              <aside className="space-y-4" aria-label="Semillas de prédica del diario">
+                <GlassCard className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                        <Lightbulb size={15} aria-hidden="true" className="text-spiritual" />
+                        Ideas de este día
+                      </h3>
+                      <p className="text-xs text-subtle mt-0.5">
+                        Semillas que nacieron aquí y viven también en /palabra.
+                      </p>
+                    </div>
+                    <span className="tag tag--accent tabular-nums">{activeDayIdeas.length}</span>
                   </div>
-                  <span className="tag tag--accent tabular-nums">{activeDayIdeas.length}</span>
-                </div>
 
-                {activeDayIdeas.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-spiritual-line/70 bg-spiritual-soft/35 p-3 space-y-2">
-                    <p className="text-xs text-muted leading-relaxed">
-                      Cuando una verdad o reflexión te arda para compartirla, siémbrala aquí y quedará
-                      conectada con tu archivo de prédicas.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => openSowFromCurrent("all")}
-                      className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition"
-                    >
-                      <Lightbulb size={13} aria-hidden="true" />
-                      Sembrar primera idea
-                    </button>
-                  </div>
-                ) : (
-                  <ul className="space-y-2">
-                    {activeDayIdeas.map((idea) => (
-                      <li key={idea.id}>
-                        <button
-                          type="button"
-                          onClick={() => openEditIdea(idea)}
-                          className="w-full text-left rounded-xl border border-spiritual-line/70 bg-spiritual-soft/45 hover:bg-spiritual-soft/75 p-2.5 space-y-1 transition-colors"
-                        >
-                          <p className="text-xs font-semibold text-ink leading-snug">
-                            {idea.title}
-                          </p>
-                          <p className="text-[11px] text-spiritual">
-                            {statusLabelFor(idea.status)} · Tocar para desarrollar
-                          </p>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                  {activeDayIdeas.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-spiritual-line/70 bg-spiritual-soft/35 p-3 space-y-2">
+                      <p className="text-xs text-muted leading-relaxed">
+                        Cuando una verdad o reflexión te arda para compartirla, siémbrala aquí y
+                        quedará conectada con tu archivo de prédicas.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openSowFromCurrent("all")}
+                        className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition"
+                      >
+                        <Lightbulb size={13} aria-hidden="true" />
+                        Sembrar primera idea
+                      </button>
+                    </div>
+                  ) : (
+                    <ul className="space-y-2">
+                      {activeDayIdeas.map((idea) => (
+                        <li key={idea.id}>
+                          <button
+                            type="button"
+                            onClick={() => openEditIdea(idea)}
+                            className="w-full text-left rounded-xl border border-spiritual-line/70 bg-spiritual-soft/45 hover:bg-spiritual-soft/75 p-2.5 space-y-1 transition-colors"
+                          >
+                            <p className="text-xs font-semibold text-ink leading-snug">
+                              {idea.title}
+                            </p>
+                            <p className="text-[11px] text-spiritual">
+                              {statusLabelFor(idea.status)} · Tocar para desarrollar
+                            </p>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
-                <Link
-                  href="/palabra?tab=ideas"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-bright underline underline-offset-4 pt-1"
-                >
-                  Ir a todas mis ideas de prédica
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </Link>
-              </GlassCard>
-
-              {recentJournalIdeas.length > 0 && (
-                <GlassCard className="space-y-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                    Últimas semillas del diario
-                  </h3>
-                  <ul className="space-y-1.5">
-                    {recentJournalIdeas.map((idea) => (
-                      <li key={idea.id}>
-                        <button
-                          type="button"
-                          onClick={() => openEditIdea(idea)}
-                          className="w-full text-left rounded-xl border border-line/70 bg-surface-soft/50 hover:bg-hover px-2.5 py-2 transition-colors"
-                        >
-                          <p className="text-xs font-medium text-ink truncate">{idea.title}</p>
-                          <p className="text-[11px] text-subtle">
-                            {idea.source_journal_date
-                              ? formatJournalDateShort(idea.source_journal_date)
-                              : "Del diario"}{" "}
-                            · {statusLabelFor(idea.status)}
-                          </p>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <Link
+                    href="/palabra?tab=ideas"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-bright underline underline-offset-4 pt-1"
+                  >
+                    Ir a todas mis ideas de prédica
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </Link>
                 </GlassCard>
-              )}
-            </aside>
+
+                {recentJournalIdeas.length > 0 && (
+                  <GlassCard className="space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                      Últimas semillas del diario
+                    </h3>
+                    <ul className="space-y-1.5">
+                      {recentJournalIdeas.map((idea) => (
+                        <li key={idea.id}>
+                          <button
+                            type="button"
+                            onClick={() => openEditIdea(idea)}
+                            className="w-full text-left rounded-xl border border-line/70 bg-surface-soft/50 hover:bg-hover px-2.5 py-2 transition-colors"
+                          >
+                            <p className="text-xs font-medium text-ink truncate">{idea.title}</p>
+                            <p className="text-[11px] text-subtle">
+                              {idea.source_journal_date
+                                ? formatJournalDateShort(idea.source_journal_date)
+                                : "Del diario"}{" "}
+                              · {statusLabelFor(idea.status)}
+                            </p>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </GlassCard>
+                )}
+              </aside>
+            )}
           </div>
         </div>
       ) : (
@@ -489,8 +540,9 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
           entries={entries}
           ideasByDate={ideasByDate}
           onOpenDate={(d) => {
-            selectDate(d);
-            setTab("escribir");
+            selectDate(d, true);
+            setTabState("escribir");
+            syncUrl({ date: d, tab: "escribir" });
           }}
           onTogglePin={(d) => toggleJournalPin(d)}
           onSowFromEntry={openSowFromArchive}
