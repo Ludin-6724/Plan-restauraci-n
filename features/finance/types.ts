@@ -1,0 +1,732 @@
+export const FINANCE_ACCOUNT_TYPES = [
+  "checking",
+  "savings",
+  "cash",
+  "credit_card",
+  "investment",
+  "loan",
+] as const;
+export type FinanceAccountType = (typeof FINANCE_ACCOUNT_TYPES)[number];
+
+export const FINANCE_ACCOUNT_TYPE_LABELS: Record<FinanceAccountType, string> = {
+  checking: "Cuenta monetaria / débito",
+  savings: "Cuenta de ahorro",
+  cash: "Efectivo",
+  credit_card: "Tarjeta de crédito",
+  investment: "Cuenta de inversión",
+  loan: "Préstamo / deuda",
+};
+
+export const FINANCE_TX_TYPES = [
+  "expense",
+  "income",
+  "transfer",
+  "card_payment",
+  "investment_buy",
+  "investment_sell",
+  "investment_yield",
+] as const;
+export type FinanceTxType = (typeof FINANCE_TX_TYPES)[number];
+
+export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
+  expense: "Gasto",
+  income: "Ingreso",
+  transfer: "Transferencia",
+  card_payment: "Pago de tarjeta",
+  investment_buy: "Aporte a inversión",
+  investment_sell: "Retiro de inversión",
+  investment_yield: "Ganancia de inversión",
+};
+
+export const FINANCE_RECURRING_KINDS = [
+  "subscription",
+  "bill",
+  "installment",
+  "income",
+] as const;
+export type FinanceRecurringKind = (typeof FINANCE_RECURRING_KINDS)[number];
+
+export const FINANCE_RECURRING_KIND_LABELS: Record<FinanceRecurringKind, string> = {
+  subscription: "Suscripción",
+  bill: "Servicio fijo",
+  installment: "Cuota / Visacuota",
+  income: "Ingreso recurrente",
+};
+
+export const FINANCE_RECURRING_FREQUENCIES = [
+  "weekly",
+  "biweekly",
+  "monthly",
+  "quarterly",
+  "yearly",
+] as const;
+export type FinanceRecurringFrequency = (typeof FINANCE_RECURRING_FREQUENCIES)[number];
+
+export const FINANCE_RECURRING_FREQUENCY_LABELS: Record<FinanceRecurringFrequency, string> = {
+  weekly: "Semanal",
+  biweekly: "Quincenal",
+  monthly: "Mensual",
+  quarterly: "Trimestral",
+  yearly: "Anual",
+};
+
+export const FINANCE_RECURRING_STATUSES = [
+  "active",
+  "paused",
+  "completed",
+  "cancelled",
+] as const;
+export type FinanceRecurringStatus = (typeof FINANCE_RECURRING_STATUSES)[number];
+
+export const FINANCE_INVESTMENT_ASSET_TYPES = [
+  "stock",
+  "etf",
+  "crypto",
+  "fixed_income",
+  "real_estate",
+  "business",
+  "fund",
+  "other",
+] as const;
+export type FinanceInvestmentAssetType = (typeof FINANCE_INVESTMENT_ASSET_TYPES)[number];
+
+export const FINANCE_ASSET_TYPE_LABELS: Record<FinanceInvestmentAssetType, string> = {
+  stock: "Acciones",
+  etf: "ETFs / Índices",
+  crypto: "Criptomonedas",
+  fixed_income: "Plazo fijo / Renta fija",
+  real_estate: "Bienes raíces",
+  business: "Negocio / Participación",
+  fund: "Fondo de inversión",
+  other: "Otra inversión",
+};
+
+export const FINANCE_TX_SOURCES = [
+  "MANUAL",
+  "AGENT",
+  "AGENT_OCR",
+  "RECURRING",
+] as const;
+export type FinanceTxSource = (typeof FINANCE_TX_SOURCES)[number];
+
+export const COMMON_CURRENCIES = ["GTQ", "USD", "MXN", "EUR"] as const;
+
+export interface FinanceCategoryDef {
+  slug: string;
+  name: string;
+  kind: "expense" | "income" | "investment";
+  keywords: string[];
+}
+
+export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
+  // Expenses
+  {
+    slug: "comida",
+    name: "Comida y restaurantes",
+    kind: "expense",
+    keywords: [
+      "comida",
+      "almuerzo",
+      "cena",
+      "desayuno",
+      "restaurante",
+      "pizza",
+      "hamburguesa",
+      "tacos",
+      "pollo",
+      "sushi",
+      "delivery",
+      "pedidosya",
+      "uber eats",
+      "mcdonalds",
+      "campero",
+      "shuco",
+    ],
+  },
+  {
+    slug: "supermercado",
+    name: "Supermercado",
+    kind: "expense",
+    keywords: [
+      "super",
+      "supermercado",
+      "despensa",
+      "walmart",
+      "paiz",
+      "la torre",
+      "pricesmart",
+      "mercado",
+      "verduras",
+      "frutas",
+      "abarrotes",
+    ],
+  },
+  {
+    slug: "cafe_antojos",
+    name: "Café y antojos",
+    kind: "expense",
+    keywords: [
+      "cafe",
+      "cafeteria",
+      "starbucks",
+      "barista",
+      "postre",
+      "helado",
+      "panaderia",
+      "snack",
+      "antojo",
+    ],
+  },
+  {
+    slug: "transporte",
+    name: "Transporte y gasolina",
+    kind: "expense",
+    keywords: [
+      "gasolina",
+      "combustible",
+      "diesel",
+      "uber",
+      "taxi",
+      "parqueo",
+      "estacionamiento",
+      "peaje",
+      "taller",
+      "llantas",
+      "aceite",
+      "carro",
+      "moto",
+      "bus",
+    ],
+  },
+  {
+    slug: "vivienda",
+    name: "Vivienda y servicios",
+    kind: "expense",
+    keywords: [
+      "alquiler",
+      "renta",
+      "hipoteca",
+      "luz",
+      "eegsa",
+      "energia",
+      "agua",
+      "gas",
+      "internet",
+      "tigo",
+      "claro",
+      "condominio",
+      "mantenimiento",
+    ],
+  },
+  {
+    slug: "suscripciones",
+    name: "Suscripciones y software",
+    kind: "expense",
+    keywords: [
+      "suscripcion",
+      "netflix",
+      "spotify",
+      "youtube",
+      "icloud",
+      "apple",
+      "google one",
+      "chatgpt",
+      "openai",
+      "claude",
+      "cursor",
+      "vercel",
+      "supabase",
+      "github",
+      "dominio",
+      "hosting",
+      "prime",
+      "disney",
+      "hbo",
+      "max",
+    ],
+  },
+  {
+    slug: "salud",
+    name: "Salud y farmacia",
+    kind: "expense",
+    keywords: [
+      "farmacia",
+      "medicina",
+      "medicamento",
+      "doctor",
+      "medico",
+      "consulta",
+      "dentista",
+      "laboratorio",
+      "psicologo",
+      "terapia",
+      "seguro medico",
+      "gimnasio",
+      "gym",
+      "suplemento",
+    ],
+  },
+  {
+    slug: "familia",
+    name: "Familia y hogar",
+    kind: "expense",
+    keywords: [
+      "familia",
+      "esposa",
+      "esposo",
+      "hijos",
+      "colegio",
+      "escuela",
+      "hogar",
+      "limpieza",
+      "mascota",
+    ],
+  },
+  {
+    slug: "generosidad",
+    name: "Diezmo y generosidad",
+    kind: "expense",
+    keywords: ["diezmo", "ofrenda", "iglesia", "donacion", "ayuda", "caridad", "regalo"],
+  },
+  {
+    slug: "educacion",
+    name: "Educación y libros",
+    kind: "expense",
+    keywords: ["curso", "libro", "libros", "universidad", "taller", "certificacion", "clase"],
+  },
+  {
+    slug: "entretenimiento",
+    name: "Entretenimiento y viajes",
+    kind: "expense",
+    keywords: ["cine", "concierto", "salida", "viaje", "hotel", "vuelo", "vacaciones", "juego"],
+  },
+  {
+    slug: "personal",
+    name: "Ropa y cuidado personal",
+    kind: "expense",
+    keywords: ["ropa", "zapatos", "barbero", "peluqueria", "corte de pelo", "perfume", "higiene"],
+  },
+  {
+    slug: "trabajo_negocio",
+    name: "Trabajo y negocio",
+    kind: "expense",
+    keywords: ["oficina", "equipo", "laptop", "herramienta", "publicidad", "contador", "cliente"],
+  },
+  {
+    slug: "impuestos_comisiones",
+    name: "Impuestos y comisiones",
+    kind: "expense",
+    keywords: ["impuesto", "sat", "iva", "isr", "comision", "anualidad", "interes", "mora"],
+  },
+  {
+    slug: "cuotas_deudas",
+    name: "Cuotas y préstamos",
+    kind: "expense",
+    keywords: ["cuota", "visacuota", "prestamo", "financiamiento", "abono"],
+  },
+  {
+    slug: "otros_gastos",
+    name: "Otros gastos",
+    kind: "expense",
+    keywords: [],
+  },
+  // Income
+  {
+    slug: "trabajo_proyecto",
+    name: "Trabajo / proyecto",
+    kind: "income",
+    keywords: [
+      "trabajo",
+      "proyecto",
+      "freelance",
+      "consultoria",
+      "desarrollo",
+      "software",
+      "cliente",
+      "honorarios",
+      "factura",
+      "pagina",
+      "app",
+    ],
+  },
+  {
+    slug: "salario",
+    name: "Salario / nómina",
+    kind: "income",
+    keywords: ["salario", "sueldo", "quincena", "nomina", "bono", "aguinaldo", "bono 14"],
+  },
+  {
+    slug: "ganancia_inversion",
+    name: "Ganancia de inversiones",
+    kind: "income",
+    keywords: [
+      "ganancia",
+      "inversion",
+      "inversiones",
+      "utilidad",
+      "trading",
+      "ibkr",
+      "acciones",
+      "etf",
+      "cripto",
+      "plusvalia",
+      "rendimiento",
+    ],
+  },
+  {
+    slug: "dividendos_intereses",
+    name: "Dividendos e intereses",
+    kind: "income",
+    keywords: ["dividendo", "dividendos", "interes", "intereses", "plazo fijo", "cupon"],
+  },
+  {
+    slug: "negocio_ventas",
+    name: "Negocio / ventas",
+    kind: "income",
+    keywords: ["venta", "ventas", "negocio", "tienda", "comision"],
+  },
+  {
+    slug: "reembolso",
+    name: "Reembolso",
+    kind: "income",
+    keywords: ["reembolso", "devolucion", "reintegro", "me devolvieron"],
+  },
+  {
+    slug: "otros_ingresos",
+    name: "Otros ingresos",
+    kind: "income",
+    keywords: [],
+  },
+  // Investment & Transfer internal types
+  {
+    slug: "aporte_inversion",
+    name: "Aporte a inversión",
+    kind: "investment",
+    keywords: ["aporte", "inverti", "compre acciones", "compre etf", "compre cripto"],
+  },
+  {
+    slug: "retiro_inversion",
+    name: "Retiro de inversión",
+    kind: "investment",
+    keywords: ["retiro", "vendi inversion", "rescate"],
+  },
+  {
+    slug: "pago_tarjeta",
+    name: "Pago de tarjeta",
+    kind: "investment",
+    keywords: ["pago tarjeta", "pague la tarjeta", "abono tarjeta"],
+  },
+  {
+    slug: "transferencia",
+    name: "Transferencia interna",
+    kind: "investment",
+    keywords: ["transferencia", "transferi", "pase dinero", "movi dinero"],
+  },
+];
+
+export const FINANCE_CATEGORY_MAP = new Map<string, FinanceCategoryDef>(
+  DEFAULT_FINANCE_CATEGORIES.map((c) => [c.slug, c])
+);
+
+export function getFinanceCategoryLabel(
+  slug: string,
+  customCategories?: Array<{ slug: string; name: string }>
+): string {
+  const custom = customCategories?.find((c) => c.slug === slug);
+  if (custom) return custom.name;
+  return FINANCE_CATEGORY_MAP.get(slug)?.name ?? slug.replace(/_/g, " ");
+}
+
+export interface FinancePreferences {
+  user_id: string;
+  base_currency: string;
+  fx_rates: Record<string, number>;
+  default_expense_account_id: string | null;
+  reminder_hour_local: string;
+  default_card_reminder_days: number[];
+  default_sub_reminder_days: number[];
+  sync_due_dates_to_calendar: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface FinanceAccount {
+  id: string;
+  user_id: string;
+  name: string;
+  account_type: FinanceAccountType;
+  institution: string;
+  last4: string;
+  currency: string;
+  current_balance: number;
+  credit_limit: number | null;
+  statement_balance: number | null;
+  minimum_payment: number | null;
+  cut_off_day: number | null;
+  payment_due_day: number | null;
+  reminder_days_before: number[];
+  cut_off_reminder_enabled: boolean;
+  last_paid_cycle_key: string;
+  notes: string;
+  is_default: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CardUrgency =
+  | "paid"
+  | "due_today"
+  | "urgent_48h"
+  | "upcoming_5d"
+  | "safe"
+  | "unconfigured";
+
+export interface CreditCardCycleStatus {
+  nextCutOffDate: string | null;
+  lastCutOffDate: string | null;
+  nextDueDate: string | null;
+  daysUntilCutOff: number | null;
+  daysUntilDue: number | null;
+  cycleKey: string | null;
+  isPaidThisCycle: boolean;
+  amountDueEstimate: number;
+  utilizationPct: number | null;
+  urgency: CardUrgency;
+  daysOfFinancingIfBuyToday: number | null;
+}
+
+export interface FinanceAccountWithCycle extends FinanceAccount {
+  cycle: CreditCardCycleStatus | null;
+  balanceInBase: number;
+}
+
+export interface FinanceCategoryRow {
+  id: string;
+  user_id: string;
+  slug: string;
+  name: string;
+  kind: "expense" | "income" | "investment";
+  monthly_budget: number | null;
+  is_archived: boolean;
+}
+
+export interface FinanceInvestment {
+  id: string;
+  user_id: string;
+  account_id: string | null;
+  name: string;
+  ticker: string;
+  asset_type: FinanceInvestmentAssetType;
+  platform: string;
+  currency: string;
+  quantity: number;
+  avg_cost_unit: number;
+  invested_capital: number;
+  current_value: number;
+  realized_gains: number;
+  dividends_received: number;
+  target_allocation_pct: number | null;
+  last_valued_at: string;
+  notes: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceInvestmentWithMetrics extends FinanceInvestment {
+  unrealizedGain: number;
+  totalReturn: number;
+  roiPct: number | null;
+  investedCapitalInBase: number;
+  currentValueInBase: number;
+  totalReturnInBase: number;
+}
+
+export interface FinanceRecurringItem {
+  id: string;
+  user_id: string;
+  account_id: string | null;
+  kind: FinanceRecurringKind;
+  name: string;
+  amount: number;
+  currency: string;
+  category_slug: string;
+  frequency: FinanceRecurringFrequency;
+  billing_day: number | null;
+  next_due_date: string;
+  reminder_days_before: number[];
+  auto_log: boolean;
+  total_installments: number | null;
+  paid_installments: number;
+  last_paid_date: string | null;
+  notes: string;
+  status: FinanceRecurringStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceRecurringWithMetrics extends FinanceRecurringItem {
+  daysUntilDue: number;
+  monthlyNormalizedInBase: number;
+  amountInBase: number;
+  accountLabel: string | null;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  user_id: string;
+  tx_type: FinanceTxType;
+  amount: number;
+  currency: string;
+  fx_rate_to_base: number;
+  amount_in_base: number;
+  tx_date: string;
+  account_id: string | null;
+  counterparty_account_id: string | null;
+  investment_id: string | null;
+  recurring_item_id: string | null;
+  category_slug: string;
+  merchant: string;
+  description: string;
+  tags: string[];
+  source: FinanceTxSource;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceCategoryAggregate {
+  slug: string;
+  name: string;
+  kind: "expense" | "income";
+  totalInBase: number;
+  txCount: number;
+  sharePct: number;
+  monthlyBudget: number | null;
+}
+
+export interface FinanceUpcomingObligation {
+  id: string;
+  kind: "card_payment" | "card_cutoff" | "recurring_due";
+  title: string;
+  subtitle: string;
+  dueDate: string;
+  daysUntil: number;
+  amount: number;
+  currency: string;
+  amountInBase: number;
+  urgency: "due_today" | "urgent_48h" | "upcoming_5d" | "safe";
+  isPaid: boolean;
+  targetId: string;
+  cycleKey: string | null;
+}
+
+export interface TradingBridgeSummary {
+  openTradesCount: number;
+  openPremiumUsd: number;
+  openPremiumInBase: number;
+  monthRealizedPnlUsd: number;
+  monthRealizedPnlInBase: number;
+  allTimeRealizedPnlUsd: number;
+  allTimeRealizedPnlInBase: number;
+}
+
+export interface FinanceOverviewPayload {
+  month: string; // YYYY-MM
+  today: string; // YYYY-MM-DD
+  preferences: FinancePreferences;
+  accounts: FinanceAccountWithCycle[];
+  categories: FinanceCategoryRow[];
+  transactions: FinanceTransaction[];
+  recurring: FinanceRecurringWithMetrics[];
+  investments: FinanceInvestmentWithMetrics[];
+  tradingBridge: TradingBridgeSummary;
+  upcomingObligations: FinanceUpcomingObligation[];
+  bestCardToday: {
+    accountId: string;
+    name: string;
+    last4: string;
+    daysOfFinancing: number;
+    nextCutOffDate: string;
+  } | null;
+  summary: {
+    monthIncomeInBase: number;
+    monthExpenseInBase: number;
+    monthInvestmentYieldInBase: number;
+    monthNetCashflowInBase: number;
+    liquidAssetsInBase: number;
+    totalCardDebtInBase: number;
+    totalLoanDebtInBase: number;
+    totalInvestmentsValueInBase: number;
+    totalInvestmentsCostInBase: number;
+    totalInvestmentsReturnInBase: number;
+    monthlyRecurringExpensesInBase: number;
+    monthlyRecurringIncomeInBase: number;
+    netWorthInBase: number;
+  };
+  expensesByCategory: FinanceCategoryAggregate[];
+  incomeByCategory: FinanceCategoryAggregate[];
+}
+
+export function normalizeCurrencyCode(raw?: string | null, fallback = "GTQ"): string {
+  const clean = (raw ?? "").trim().toUpperCase();
+  if (!clean) return fallback;
+  if (clean === "Q" || clean === "QUETZAL" || clean === "QUETZALES" || clean === "GTQ") {
+    return "GTQ";
+  }
+  if (clean === "$" || clean === "DOLAR" || clean === "DOLARES" || clean === "USD") {
+    return "USD";
+  }
+  if (clean === "MXN" || clean === "PESO" || clean === "PESOS") {
+    return "MXN";
+  }
+  if (clean === "EUR" || clean === "EURO" || clean === "EUROS" || clean === "€") {
+    return "EUR";
+  }
+  if (/^[A-Z]{3}$/.test(clean)) return clean;
+  return fallback;
+}
+
+export function currencySymbol(currency: string): string {
+  const code = currency.trim().toUpperCase();
+  if (code === "GTQ") return "Q";
+  if (code === "USD") return "$";
+  if (code === "MXN") return "MX$";
+  if (code === "EUR") return "€";
+  return `${code} `;
+}
+
+export function formatMoney(
+  amount: number,
+  currency = "GTQ",
+  options?: { signed?: boolean; compact?: boolean }
+): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const sign = safe < 0 ? "-" : options?.signed && safe > 0 ? "+" : "";
+  const abs = Math.abs(safe);
+  const sym = currencySymbol(currency);
+
+  if (options?.compact && abs >= 10_000) {
+    const formatted = new Intl.NumberFormat("es-GT", {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(abs);
+    return `${sign}${sym}${formatted}`;
+  }
+
+  const formatted = new Intl.NumberFormat("es-GT", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(abs);
+  return `${sign}${sym}${formatted}`;
+}
+
+export function formatAccountDisplayName(account: {
+  name: string;
+  last4?: string;
+}): string {
+  const last4 = (account.last4 ?? "").trim();
+  if (!last4) return account.name;
+  if (account.name.includes(last4)) return account.name;
+  return `${account.name} ••••${last4}`;
+}

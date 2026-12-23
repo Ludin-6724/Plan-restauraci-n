@@ -177,6 +177,46 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
       })
       .nullable(),
   }),
+  z.object({
+    kind: z.literal("FINANCE_TX_CREATED"),
+    txId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_TX_RESTORE"),
+    txId: z.string().uuid(),
+    existed: z.boolean(),
+    previousTx: z.record(z.string(), z.unknown()).nullable(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_ACCOUNT_CREATED"),
+    accountId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_ACCOUNT_RESTORE"),
+    accountId: z.string().uuid(),
+    previousPatch: z.record(z.string(), z.unknown()),
+    createdTxId: z.string().uuid().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_RECURRING_CREATED"),
+    recurringId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_RECURRING_RESTORE"),
+    recurringId: z.string().uuid(),
+    previousPatch: z.record(z.string(), z.unknown()),
+    createdTxId: z.string().uuid().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_INVESTMENT_CREATED"),
+    investmentId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_INVESTMENT_RESTORE"),
+    investmentId: z.string().uuid(),
+    previousPatch: z.record(z.string(), z.unknown()),
+    createdTxId: z.string().uuid().nullable().optional(),
+  }),
 ]);
 
 export async function POST(request: Request) {

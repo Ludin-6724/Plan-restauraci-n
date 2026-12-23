@@ -9,6 +9,7 @@ export interface MorningBriefInput {
   todayEvents: BriefingEventPreview[];
   weeklyDeliverable: string | null;
   pendingAlertsCount: number;
+  urgentFinancePaymentsCount?: number;
   isInviteeOnly: boolean;
 }
 
@@ -67,6 +68,10 @@ export function buildMorningBriefNotification(
     parts.push(
       `${input.pendingAlertsCount} ${input.pendingAlertsCount === 1 ? "alerta IBKR" : "alertas IBKR"} hoy`
     );
+  }
+  if ((input.urgentFinancePaymentsCount ?? 0) > 0) {
+    const c = input.urgentFinancePaymentsCount!;
+    parts.push(`${c} ${c === 1 ? "pago financiero" : "pagos financieros"} próximo${c === 1 ? "" : "s"}`);
   }
 
   const body =

@@ -478,7 +478,7 @@ export function AiAgentShellLauncher() {
         hasOpened={hasOpened}
         onClose={handleClose}
         title="Colibrí"
-        subtitle="Rutinas · Recordatorios · Trading"
+        subtitle="Finanzas · Agenda · Rutinas · Trading"
         headerActions={
           <>
             <ColibriSpendPill

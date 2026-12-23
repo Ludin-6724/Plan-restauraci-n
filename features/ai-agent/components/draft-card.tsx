@@ -826,6 +826,31 @@ export function DraftCard({
                       ...op,
                       partner_action_data: { ...op.partner_action_data, partner_ref: cand },
                     });
+                  } else if (op.operation_type === "FINANCE_TX" && op.finance_tx_data) {
+                    const patchField = draft.missingFields.includes("counterparty_account_ref")
+                      ? { counterparty_account_ref: cand }
+                      : draft.missingFields.includes("tx_ref")
+                        ? { tx_ref: cand }
+                        : { account_ref: cand };
+                    onPatchDraft({
+                      ...op,
+                      finance_tx_data: { ...op.finance_tx_data, ...patchField },
+                    });
+                  } else if (op.operation_type === "FINANCE_ACCOUNT" && op.finance_account_data) {
+                    onPatchDraft({
+                      ...op,
+                      finance_account_data: { ...op.finance_account_data, account_ref: cand },
+                    });
+                  } else if (op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) {
+                    onPatchDraft({
+                      ...op,
+                      finance_recurring_data: { ...op.finance_recurring_data, recurring_ref: cand },
+                    });
+                  } else if (op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data) {
+                    onPatchDraft({
+                      ...op,
+                      finance_investment_data: { ...op.finance_investment_data, investment_ref: cand },
+                    });
                   }
                 }}
                 className="min-h-9 rounded-full border border-primary/45 bg-primary/14 px-3 py-1 text-xs font-medium text-ink hover:bg-primary hover:text-on-primary transition"
@@ -1412,6 +1437,230 @@ export function DraftCard({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Inline quick-edit inputs for Finance drafts missing fields */}
+      {op.operation_type === "FINANCE_TX" && op.finance_tx_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Monto ({op.finance_tx_data.currency || "GTQ"}) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={op.finance_tx_data.amount ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_tx_data: {
+                    ...op.finance_tx_data!,
+                    amount: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 85.00"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Concepto / Comercio
+            </span>
+            <input
+              type="text"
+              value={op.finance_tx_data.merchant ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_tx_data: {
+                    ...op.finance_tx_data!,
+                    merchant: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. Almuerzo, Cliente X"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+        </div>
+      )}
+
+      {op.operation_type === "FINANCE_ACCOUNT" && op.finance_account_data && (
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-4">
+          <label className="col-span-2 block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Nombre / Banco *
+            </span>
+            <input
+              type="text"
+              value={op.finance_account_data.name ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_account_data: {
+                    ...op.finance_account_data!,
+                    name: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. BAC Visa"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Día corte
+            </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="31"
+              value={op.finance_account_data.cut_off_day ?? ""}
+              onChange={(e) => {
+                const n = e.target.value ? Math.max(1, Math.min(31, Number(e.target.value))) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_account_data: {
+                    ...op.finance_account_data!,
+                    cut_off_day: n,
+                  },
+                });
+              }}
+              placeholder="15"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Día pago
+            </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="31"
+              value={op.finance_account_data.payment_due_day ?? ""}
+              onChange={(e) => {
+                const n = e.target.value ? Math.max(1, Math.min(31, Number(e.target.value))) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_account_data: {
+                    ...op.finance_account_data!,
+                    payment_due_day: n,
+                  },
+                });
+              }}
+              placeholder="5"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
+        </div>
+      )}
+
+      {(op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Servicio / Cuota *
+            </span>
+            <input
+              type="text"
+              value={op.finance_recurring_data.name ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_recurring_data: {
+                    ...op.finance_recurring_data!,
+                    name: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. Netflix, Gimnasio"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Monto *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={op.finance_recurring_data.amount ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_recurring_data: {
+                    ...op.finance_recurring_data!,
+                    amount: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 99.00"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
+        </div>
+      )}
+
+      {op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Inversión / Activo *
+            </span>
+            <input
+              type="text"
+              value={op.finance_investment_data.name ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_investment_data: {
+                    ...op.finance_investment_data!,
+                    name: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. ETF VOO, Plazo fijo BI"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Monto ({op.finance_investment_data.currency || "USD"}) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={op.finance_investment_data.amount ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_investment_data: {
+                    ...op.finance_investment_data!,
+                    amount: parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 500.00"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
         </div>
       )}
 

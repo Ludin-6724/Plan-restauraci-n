@@ -56,7 +56,7 @@ export const FOCUS_AREAS: FocusArea[] = [
     label: "Propósito y trabajo",
     question: "Quiero avanzar en un proyecto (estudio, software, trading…)",
     hint: "Bloques de propósito + rutina + mente clara",
-    priorityHrefs: ["/calendario", "/software", "/trading", "/rutina", "/tablero"],
+    priorityHrefs: ["/calendario", "/finanzas", "/software", "/trading", "/rutina", "/tablero"],
   },
   {
     id: "cuerpo",
@@ -125,8 +125,8 @@ export const REGISTER_SECTIONS: NavSectionDef[] = [
   {
     id: "proposito",
     title: "Propósito",
-    subtitle: "Trabajo con sentido",
-    hrefs: ["/software", "/trading"],
+    subtitle: "Trabajo con sentido y finanzas",
+    hrefs: ["/software", "/finanzas", "/trading"],
   },
   {
     id: "estructura",

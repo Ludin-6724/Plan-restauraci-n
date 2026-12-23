@@ -24,6 +24,13 @@ import type {
 import type { AgentContextScope } from "../utils/context-scope";
 import { buildBosqueDynamicContextLines } from "../utils/prompt-and-schema";
 import { getCompactAiSpendSummary } from "./usage-service";
+import { getFinanceOverview } from "@/features/finance/services/finance-repository";
+import {
+  formatAccountDisplayName,
+  formatMoney,
+  getFinanceCategoryLabel,
+} from "@/features/finance/types";
+import type { HydratedFinanceCatalog } from "../types/bosque-operations";
 
 const PILLAR_SET = new Set<string>(MORNING_PILLAR_KEYS);
 
@@ -58,6 +65,7 @@ const FULL_SCOPE: AgentContextScope = {
   settings: true,
   progress: true,
   spend: false,
+  finance: true,
   compactOverview: false,
 };
 
@@ -110,6 +118,7 @@ export async function hydrateAgentContext(params: {
     memoryFactsRes,
     snapshotRes,
     spendSummary,
+    financeOverview,
   ] = await Promise.all([
     scope.trading
       ? admin
@@ -309,6 +318,9 @@ export async function hydrateAgentContext(params: {
           .maybeSingle()
       : Promise.resolve({ data: null }),
     scope.spend ? getCompactAiSpendSummary(userId) : Promise.resolve(null),
+    scope.finance
+      ? getFinanceOverview({ userId, today }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const circuitBreaker =
@@ -564,6 +576,174 @@ export async function hydrateAgentContext(params: {
     };
   });
 
+  let financeCatalog: HydratedFinanceCatalog | null = null;
+  if (scope.finance && financeOverview) {
+    const baseCur = financeOverview.preferences.base_currency;
+    const fx = financeOverview.preferences.fx_rates;
+    const accountLabelById = new Map(
+      financeOverview.accounts.map((a) => [a.id, formatAccountDisplayName(a)])
+    );
+    const s = financeOverview.summary;
+    const fxLine = Object.entries(fx)
+      .map(([code, rate]) => `1 ${code}=${rate} ${baseCur}`)
+      .join(", ");
+
+    const summaryLines: string[] = [
+      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | liquid=${formatMoney(s.liquidAssetsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
+    ];
+
+    if (financeOverview.tradingBridge.openTradesCount > 0 || financeOverview.tradingBridge.allTimeRealizedPnlUsd !== 0) {
+      const tb = financeOverview.tradingBridge;
+      summaryLines.push(
+        `FINANCE_IBKR_BRIDGE: open_options=${tb.openTradesCount} (${formatMoney(tb.openPremiumUsd, "USD")}) | month_pnl=${formatMoney(tb.monthRealizedPnlUsd, "USD", { signed: true })} | all_time_pnl=${formatMoney(tb.allTimeRealizedPnlUsd, "USD", { signed: true })}`
+      );
+    }
+
+    if (financeOverview.bestCardToday) {
+      const bc = financeOverview.bestCardToday;
+      summaryLines.push(
+        `BEST_CARD_TODAY: ${bc.name}${bc.last4 ? ` ••••${bc.last4}` : ""} (${bc.daysOfFinancing} días de financiamiento, próximo corte ${bc.nextCutOffDate})`
+      );
+    }
+
+    if (financeOverview.accounts.length > 0) {
+      const accLines = financeOverview.accounts.slice(0, scope.compactOverview ? 8 : 20).map((a) => {
+        const last4Part = a.last4 ? `|last4=${a.last4}` : "";
+        const cyclePart = a.cycle
+          ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, a.currency)}` : ""}`
+          : "";
+        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${cyclePart}`;
+      });
+      summaryLines.push(`FINANCE_ACCOUNTS:\n${accLines.join("\n")}`);
+    } else {
+      summaryLines.push("FINANCE_ACCOUNTS: none");
+    }
+
+    if (financeOverview.upcomingObligations.length > 0) {
+      const upLines = financeOverview.upcomingObligations
+        .filter((u) => !u.isPaid)
+        .slice(0, scope.compactOverview ? 5 : 10)
+        .map(
+          (u) =>
+            `- ${u.dueDate} (en ${u.daysUntil}d): ${u.title} · ${formatMoney(u.amount, u.currency)}`
+        );
+      if (upLines.length > 0) {
+        summaryLines.push(`FINANCE_UPCOMING_PAYMENTS:\n${upLines.join("\n")}`);
+      }
+    }
+
+    if (financeOverview.expensesByCategory.length > 0) {
+      const catLines = financeOverview.expensesByCategory
+        .slice(0, scope.compactOverview ? 6 : 12)
+        .map(
+          (c) =>
+            `${c.name}=${formatMoney(c.totalInBase, baseCur)} (${c.sharePct}%, ${c.txCount} mov)`
+        );
+      summaryLines.push(`FINANCE_MONTH_EXPENSES_BY_CATEGORY: ${catLines.join(" | ")}`);
+    }
+
+    if (financeOverview.incomeByCategory.length > 0) {
+      const incLines = financeOverview.incomeByCategory
+        .slice(0, scope.compactOverview ? 5 : 8)
+        .map((c) => `${c.name}=${formatMoney(c.totalInBase, baseCur)} (${c.txCount} mov)`);
+      summaryLines.push(`FINANCE_MONTH_INCOME_BY_CATEGORY: ${incLines.join(" | ")}`);
+    }
+
+    if (financeOverview.recurring.length > 0 && !scope.compactOverview) {
+      const recLines = financeOverview.recurring.slice(0, 15).map((r) => {
+        const inst = r.total_installments
+          ? ` cuotas=${r.paid_installments}/${r.total_installments}`
+          : "";
+        return `- [${r.id.slice(0, 8)}|${r.kind}|${r.status}] ${r.name}: ${formatMoney(r.amount, r.currency)}/${r.frequency} prox=${r.next_due_date}${r.accountLabel ? ` (${r.accountLabel})` : ""}${inst}`;
+      });
+      summaryLines.push(`FINANCE_RECURRING:\n${recLines.join("\n")}`);
+    }
+
+    if (financeOverview.investments.length > 0) {
+      const invLines = financeOverview.investments
+        .slice(0, scope.compactOverview ? 5 : 15)
+        .map(
+          (i) =>
+            `- [${i.id.slice(0, 8)}|${i.asset_type}] ${i.name}${i.ticker ? ` (${i.ticker})` : ""}: valor=${formatMoney(i.current_value, i.currency)} invertido=${formatMoney(i.invested_capital, i.currency)} ganancias=${formatMoney(i.realized_gains + i.dividends_received, i.currency)}${i.roiPct !== null ? ` ROI=${i.roiPct >= 0 ? "+" : ""}${i.roiPct}%` : ""}`
+        );
+      summaryLines.push(`FINANCE_INVESTMENTS:\n${invLines.join("\n")}`);
+    }
+
+    if (financeOverview.transactions.length > 0 && !scope.compactOverview) {
+      const recentTxLines = financeOverview.transactions.slice(0, 12).map((tx) => {
+        const acc = tx.account_id ? accountLabelById.get(tx.account_id) : null;
+        const cat = getFinanceCategoryLabel(tx.category_slug, financeOverview.categories);
+        const label = tx.merchant || tx.description || cat;
+        return `- [${tx.id.slice(0, 8)}|${tx.tx_type}] ${tx.tx_date} ${formatMoney(tx.amount, tx.currency)} · ${cat} · ${label}${acc ? ` (${acc})` : ""}`;
+      });
+      summaryLines.push(`FINANCE_RECENT_TX:\n${recentTxLines.join("\n")}`);
+    }
+
+    financeCatalog = {
+      baseCurrency: baseCur,
+      fxRates: fx,
+      accounts: financeOverview.accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        accountType: a.account_type,
+        institution: a.institution,
+        last4: a.last4,
+        currency: a.currency,
+        currentBalance: a.current_balance,
+        creditLimit: a.credit_limit,
+        statementBalance: a.statement_balance,
+        cutOffDay: a.cut_off_day,
+        paymentDueDay: a.payment_due_day,
+        nextDueDate: a.cycle?.nextDueDate ?? null,
+        daysUntilDue: a.cycle?.daysUntilDue ?? null,
+        isPaidThisCycle: a.cycle?.isPaidThisCycle ?? false,
+        isDefault: a.is_default,
+      })),
+      recurring: financeOverview.recurring.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        amount: r.amount,
+        currency: r.currency,
+        frequency: r.frequency,
+        nextDueDate: r.next_due_date,
+        daysUntilDue: r.daysUntilDue,
+        status: r.status,
+        accountLabel: r.accountLabel,
+        totalInstallments: r.total_installments,
+        paidInstallments: r.paid_installments,
+      })),
+      investments: financeOverview.investments.map((i) => ({
+        id: i.id,
+        name: i.name,
+        ticker: i.ticker,
+        assetType: i.asset_type,
+        platform: i.platform,
+        currency: i.currency,
+        investedCapital: i.invested_capital,
+        currentValue: i.current_value,
+        realizedGains: i.realized_gains,
+        dividendsReceived: i.dividends_received,
+        roiPct: i.roiPct,
+      })),
+      recentTransactions: financeOverview.transactions.slice(0, 15).map((tx) => ({
+        id: tx.id,
+        txType: tx.tx_type,
+        amount: tx.amount,
+        currency: tx.currency,
+        amountInBase: tx.amount_in_base,
+        txDate: tx.tx_date,
+        categorySlug: tx.category_slug,
+        merchant: tx.merchant,
+        description: tx.description,
+        accountId: tx.account_id,
+        accountLabel: tx.account_id ? accountLabelById.get(tx.account_id) ?? null : null,
+        createdAt: tx.created_at,
+      })),
+      summaryLines,
+    };
+  }
+
   const catalogs: AgentContextCatalogs = {
     today,
     trades,
@@ -575,6 +755,7 @@ export async function hydrateAgentContext(params: {
     partners,
     memoryFacts,
     pushPrefs,
+    finance: financeCatalog,
     coolOffActive: circuitBreaker.isCoolOffActive,
     coolOffReason: circuitBreaker.coolOffReason,
     maxRiskPerTradeUsd: riskConfig?.max_risk_per_trade_usd ?? 200,

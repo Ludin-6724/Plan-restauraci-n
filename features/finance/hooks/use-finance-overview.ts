@@ -1,0 +1,344 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type {
+  FinanceAccountType,
+  FinanceInvestmentAssetType,
+  FinanceOverviewPayload,
+  FinanceRecurringFrequency,
+  FinanceRecurringKind,
+  FinanceRecurringStatus,
+  FinanceTxType,
+} from "../types";
+
+export function notifyFinanceUpdated() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
+}
+
+export function openColibriForFinance(options?: { voice?: boolean }) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent("bosque:open-colibri", {
+      detail: { voice: Boolean(options?.voice) },
+    })
+  );
+}
+
+export function useFinanceOverview(params: { month: string; today: string }) {
+  const { month, today } = params;
+  const key = `${month}|${today}`;
+  const [overview, setOverview] = useState<FinanceOverviewPayload | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    const qs = new URLSearchParams({ month, today });
+    fetch(`/api/finance/overview?${qs.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          return { data: null, error: null };
+        }
+        const json = (await res.json().catch(() => ({}))) as FinanceOverviewPayload & {
+          error?: string;
+        };
+        if (!res.ok) {
+          return {
+            data: null,
+            error: json.error || "No se pudo cargar tu resumen financiero.",
+          };
+        }
+        return { data: json, error: null };
+      })
+      .then((result) => {
+        if (!active) return;
+        if (result.data) setOverview(result.data);
+        setError(result.error);
+        setLoadedKey(key);
+      })
+      .catch((err: unknown) => {
+        if (
+          !active ||
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError("Error de conexión al cargar finanzas.");
+        setLoadedKey(key);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [month, today, key, tick]);
+
+  useEffect(() => {
+    const onUpdated = () => setTick((n) => n + 1);
+    window.addEventListener("bosque:finance-updated", onUpdated);
+    return () => window.removeEventListener("bosque:finance-updated", onUpdated);
+  }, []);
+
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+  const loading = loadedKey !== key && !overview;
+
+  const mutate = useCallback(async (url: string, init: RequestInit) => {
+    setSaving(true);
+    try {
+      const res = await fetch(url, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(init.headers ?? {}),
+        },
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || "No se pudo completar la operación.");
+      }
+      notifyFinanceUpdated();
+      return json;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const createTransaction = useCallback(
+    (payload: {
+      tx_type: FinanceTxType;
+      amount: number;
+      currency?: string;
+      tx_date: string;
+      account_id?: string | null;
+      counterparty_account_id?: string | null;
+      investment_id?: string | null;
+      category_slug?: string | null;
+      merchant?: string;
+      description?: string;
+    }) => mutate("/api/finance/transactions", { method: "POST", body: JSON.stringify(payload) }),
+    [mutate]
+  );
+
+  const updateTransaction = useCallback(
+    (
+      id: string,
+      payload: Partial<{
+        tx_type: FinanceTxType;
+        amount: number;
+        currency: string;
+        tx_date: string;
+        account_id: string | null;
+        counterparty_account_id: string | null;
+        investment_id: string | null;
+        category_slug: string | null;
+        merchant: string;
+        description: string;
+      }>
+    ) =>
+      mutate(`/api/finance/transactions/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const deleteTransaction = useCallback(
+    (id: string) => mutate(`/api/finance/transactions/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
+  const createAccount = useCallback(
+    (payload: {
+      name: string;
+      account_type: FinanceAccountType;
+      institution?: string;
+      last4?: string;
+      currency?: string;
+      current_balance?: number;
+      credit_limit?: number | null;
+      statement_balance?: number | null;
+      minimum_payment?: number | null;
+      cut_off_day?: number | null;
+      payment_due_day?: number | null;
+      reminder_days_before?: number[];
+      cut_off_reminder_enabled?: boolean;
+      notes?: string;
+      is_default?: boolean;
+      today?: string;
+    }) =>
+      mutate("/api/finance/accounts", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, today }),
+      }),
+    [mutate, today]
+  );
+
+  const updateAccount = useCallback(
+    (id: string, payload: Record<string, unknown>) =>
+      mutate(`/api/finance/accounts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ...payload, today }),
+      }),
+    [mutate, today]
+  );
+
+  const markCardPaid = useCallback(
+    (id: string, opts?: { paid_amount?: number; from_account_id?: string | null }) =>
+      mutate(`/api/finance/accounts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "mark_paid",
+          paid_amount: opts?.paid_amount,
+          from_account_id: opts?.from_account_id ?? null,
+          today,
+        }),
+      }),
+    [mutate, today]
+  );
+
+  const deleteAccount = useCallback(
+    (id: string) => mutate(`/api/finance/accounts/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
+  const createRecurring = useCallback(
+    (payload: {
+      kind: FinanceRecurringKind;
+      name: string;
+      amount: number;
+      currency?: string;
+      category_slug?: string | null;
+      account_id?: string | null;
+      frequency?: FinanceRecurringFrequency;
+      billing_day?: number | null;
+      next_due_date?: string | null;
+      total_installments?: number | null;
+      paid_installments?: number;
+      auto_log?: boolean;
+      notes?: string;
+    }) =>
+      mutate("/api/finance/recurring", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, today }),
+      }),
+    [mutate, today]
+  );
+
+  const updateRecurring = useCallback(
+    (
+      id: string,
+      payload: Partial<{
+        name: string;
+        amount: number;
+        currency: string;
+        category_slug: string;
+        account_id: string | null;
+        frequency: FinanceRecurringFrequency;
+        billing_day: number | null;
+        next_due_date: string;
+        auto_log: boolean;
+        total_installments: number | null;
+        paid_installments: number;
+        status: FinanceRecurringStatus;
+        notes: string;
+      }>
+    ) =>
+      mutate(`/api/finance/recurring/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const markRecurringPaid = useCallback(
+    (id: string, logTransaction = true) =>
+      mutate(`/api/finance/recurring/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "mark_paid",
+          log_transaction: logTransaction,
+          today,
+        }),
+      }),
+    [mutate, today]
+  );
+
+  const deleteRecurring = useCallback(
+    (id: string) => mutate(`/api/finance/recurring/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
+  const createInvestment = useCallback(
+    (payload: {
+      name: string;
+      ticker?: string;
+      asset_type?: FinanceInvestmentAssetType;
+      platform?: string;
+      currency?: string;
+      invested_capital?: number;
+      current_value?: number;
+      quantity?: number;
+      notes?: string;
+    }) =>
+      mutate("/api/finance/investments", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const updateInvestment = useCallback(
+    (id: string, payload: Record<string, unknown>) =>
+      mutate(`/api/finance/investments/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ...payload, today }),
+      }),
+    [mutate, today]
+  );
+
+  const deleteInvestment = useCallback(
+    (id: string) => mutate(`/api/finance/investments/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
+  const updatePreferences = useCallback(
+    (payload: Record<string, unknown>) =>
+      mutate("/api/finance/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  return {
+    overview,
+    loading,
+    error,
+    saving,
+    refresh,
+    createTransaction,
+    updateTransaction,
+    deleteTransaction,
+    createAccount,
+    updateAccount,
+    markCardPaid,
+    deleteAccount,
+    createRecurring,
+    updateRecurring,
+    markRecurringPaid,
+    deleteRecurring,
+    createInvestment,
+    updateInvestment,
+    deleteInvestment,
+    updatePreferences,
+  };
+}

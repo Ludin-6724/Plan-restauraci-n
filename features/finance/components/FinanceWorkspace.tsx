@@ -1,0 +1,1648 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Bell,
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Download,
+  ExternalLink,
+  Landmark,
+  LineChart,
+  Mic,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  Search,
+  Settings2,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import { GlassCard, PageHeader, PrimaryButton } from "@/components/ui/Glass";
+import { todayISO } from "@/lib/plan-calendar";
+import {
+  FINANCE_ACCOUNT_TYPE_LABELS,
+  FINANCE_ASSET_TYPE_LABELS,
+  FINANCE_RECURRING_FREQUENCY_LABELS,
+  FINANCE_RECURRING_KIND_LABELS,
+  FINANCE_TX_TYPE_LABELS,
+  formatAccountDisplayName,
+  formatMoney,
+  getFinanceCategoryLabel,
+  type FinanceAccountWithCycle,
+  type FinanceInvestmentWithMetrics,
+  type FinanceRecurringWithMetrics,
+  type FinanceTransaction,
+  type FinanceTxType,
+} from "../types";
+import { shiftYearMonth } from "../engine/billing-cycle";
+import {
+  openColibriForFinance,
+  useFinanceOverview,
+} from "../hooks/use-finance-overview";
+import {
+  AccountFormModal,
+  FinancePrefsModal,
+  InvestmentFormModal,
+  RecurringFormModal,
+  TransactionFormModal,
+} from "./FinanceModals";
+
+type FinanceTab =
+  | "resumen"
+  | "movimientos"
+  | "tarjetas"
+  | "suscripciones"
+  | "inversiones";
+
+const TABS: Array<{ id: FinanceTab; label: string }> = [
+  { id: "resumen", label: "Resumen" },
+  { id: "movimientos", label: "Movimientos" },
+  { id: "tarjetas", label: "Tarjetas y cuentas" },
+  { id: "suscripciones", label: "Suscripciones y cuotas" },
+  { id: "inversiones", label: "Inversiones" },
+];
+
+const COLIBRI_VOICE_EXAMPLES = [
+  "«Gasté Q85 en almuerzo con la 4532»",
+  "«Tengo deuda de Q4,200 en Visa BAC terminación 4532, corta el 15 y paga el 5»",
+  "«Me entraron Q3,500 por un trabajo de desarrollo en mi cuenta BI»",
+  "«Me llegaron $240 de ganancia de inversiones»",
+  "«Agrega suscripción de Netflix de $12 el día 18 en la 4532»",
+  "«Ya pagué la tarjeta 4532»",
+];
+
+function formatMonthLabelEs(monthYm: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthYm);
+  if (!m) return monthYm;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15));
+  return new Intl.DateTimeFormat("es-GT", {
+    timeZone: "UTC",
+    month: "long",
+    year: "numeric",
+  }).format(dt);
+}
+
+function txDirectionTone(txType: FinanceTxType): {
+  sign: string;
+  colorClass: string;
+  badgeClass: string;
+} {
+  if (txType === "income" || txType === "investment_yield" || txType === "investment_sell") {
+    return {
+      sign: "+",
+      colorClass: "text-success",
+      badgeClass: "bg-success-soft text-success border-success-line",
+    };
+  }
+  if (txType === "expense" || txType === "investment_buy") {
+    return {
+      sign: "-",
+      colorClass: "text-ink",
+      badgeClass: "bg-surface-soft text-muted border-line",
+    };
+  }
+  return {
+    sign: "",
+    colorClass: "text-primary-bright",
+    badgeClass: "bg-primary/14 text-primary-bright border-primary/40",
+  };
+}
+
+function downloadTransactionsCsv(
+  transactions: FinanceTransaction[],
+  accountMap: Map<string, FinanceAccountWithCycle>,
+  month: string
+) {
+  const headers = [
+    "Fecha",
+    "Tipo",
+    "Monto",
+    "Moneda",
+    "Equivalente Base",
+    "Categoría",
+    "Concepto",
+    "Cuenta",
+    "Nota",
+  ];
+  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const rows = transactions.map((tx) => {
+    const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+    return [
+      tx.tx_date,
+      FINANCE_TX_TYPE_LABELS[tx.tx_type],
+      tx.amount.toFixed(2),
+      tx.currency,
+      tx.amount_in_base.toFixed(2),
+      getFinanceCategoryLabel(tx.category_slug),
+      tx.merchant,
+      acc ? formatAccountDisplayName(acc) : "",
+      tx.description,
+    ]
+      .map(escape)
+      .join(",");
+  });
+  const csv = [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `finanzas-${month}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function FinanceWorkspace() {
+  const searchParams = useSearchParams();
+  const today = todayISO();
+  const initialTabParam = searchParams.get("tab") as FinanceTab | null;
+  const validInitialTab: FinanceTab =
+    initialTabParam && TABS.some((t) => t.id === initialTabParam)
+      ? initialTabParam
+      : "resumen";
+
+  const [tab, setTab] = useState<FinanceTab>(validInitialTab);
+  const [month, setMonth] = useState<string>(today.slice(0, 7));
+
+  // Modal states
+  const [txModal, setTxModal] = useState<{
+    open: boolean;
+    editing: FinanceTransaction | null;
+  }>({ open: false, editing: null });
+  const [accountModal, setAccountModal] = useState<{
+    open: boolean;
+    editing: FinanceAccountWithCycle | null;
+  }>({ open: false, editing: null });
+  const [recurringModal, setRecurringModal] = useState<{
+    open: boolean;
+    editing: FinanceRecurringWithMetrics | null;
+  }>({ open: false, editing: null });
+  const [investmentModal, setInvestmentModal] = useState<{
+    open: boolean;
+    editing: FinanceInvestmentWithMetrics | null;
+  }>({ open: false, editing: null });
+  const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+
+  // Quick inline action modal for an investment (contribute / record_yield / update_value)
+  const [quickInvAction, setQuickInvAction] = useState<{
+    investment: FinanceInvestmentWithMetrics;
+    mode: "contribute" | "record_yield" | "update_value";
+  } | null>(null);
+  const [quickInvAmount, setQuickInvAmount] = useState("");
+  const [quickInvIsDividend, setQuickInvIsDividend] = useState(false);
+
+  // Movement filters
+  const [txSearch, setTxSearch] = useState("");
+  const [txTypeFilter, setTxTypeFilter] = useState<string>("all");
+  const [txAccountFilter, setTxAccountFilter] = useState<string>("all");
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const {
+    overview,
+    loading,
+    error,
+    saving,
+    createTransaction,
+    updateTransaction,
+    deleteTransaction,
+    createAccount,
+    updateAccount,
+    markCardPaid,
+    deleteAccount,
+    createRecurring,
+    updateRecurring,
+    markRecurringPaid,
+    deleteRecurring,
+    createInvestment,
+    updateInvestment,
+    deleteInvestment,
+    updatePreferences,
+  } = useFinanceOverview({ month, today });
+
+  const baseCur = overview?.preferences.base_currency ?? "GTQ";
+  const accounts = useMemo(() => overview?.accounts ?? [], [overview]);
+  const accountMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts]
+  );
+
+  const creditCards = useMemo(
+    () => accounts.filter((a) => a.account_type === "credit_card"),
+    [accounts]
+  );
+  const otherAccounts = useMemo(
+    () => accounts.filter((a) => a.account_type !== "credit_card"),
+    [accounts]
+  );
+
+  const filteredTransactions = useMemo(() => {
+    const list = overview?.transactions ?? [];
+    const q = txSearch.trim().toLowerCase();
+    return list.filter((tx) => {
+      if (txTypeFilter !== "all" && tx.tx_type !== txTypeFilter) return false;
+      if (
+        txAccountFilter !== "all" &&
+        tx.account_id !== txAccountFilter &&
+        tx.counterparty_account_id !== txAccountFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const cat = getFinanceCategoryLabel(tx.category_slug, overview?.categories).toLowerCase();
+      const acc = tx.account_id
+        ? formatAccountDisplayName(accountMap.get(tx.account_id) ?? { name: "" }).toLowerCase()
+        : "";
+      return (
+        tx.merchant.toLowerCase().includes(q) ||
+        tx.description.toLowerCase().includes(q) ||
+        cat.includes(q) ||
+        acc.includes(q)
+      );
+    });
+  }, [overview, txSearch, txTypeFilter, txAccountFilter, accountMap]);
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => setActionToast((cur) => (cur === msg ? null : cur)), 3200);
+  };
+
+  const shiftMonth = (delta: number) => {
+    const [y, m] = month.split("-").map(Number);
+    const next = shiftYearMonth(y!, m!, delta);
+    setMonth(`${next.year}-${String(next.month).padStart(2, "0")}`);
+  };
+
+  const handleQuickInvSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickInvAction) return;
+    const amt = Number(quickInvAmount);
+    if (!Number.isFinite(amt) || amt < 0 || (quickInvAction.mode !== "update_value" && amt <= 0)) {
+      return;
+    }
+    const { investment, mode } = quickInvAction;
+    if (mode === "update_value") {
+      await updateInvestment(investment.id, { action: "update", current_value: amt });
+      showToast(`Valor de ${investment.name} actualizado.`);
+    } else {
+      await updateInvestment(investment.id, {
+        action: mode,
+        amount: amt,
+        currency: investment.currency,
+        is_dividend: quickInvIsDividend,
+      });
+      showToast(
+        mode === "contribute"
+          ? `Aporte registrado en ${investment.name}.`
+          : `Rendimiento registrado en ${investment.name}.`
+      );
+    }
+    setQuickInvAction(null);
+    setQuickInvAmount("");
+    setQuickInvIsDividend(false);
+  };
+
+  const summary = overview?.summary;
+  const upcoming = overview?.upcomingObligations ?? [];
+
+  return (
+    <div className="space-y-5 pb-10">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <PageHeader
+          title="Finanzas personales"
+          subtitle="Díselo a Colibrí por voz, texto o foto de recibo y controla tus tarjetas, gastos e inversiones."
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-xl border border-line bg-surface-raised px-1 py-1">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Mes anterior"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="px-2.5 text-xs font-semibold capitalize text-ink min-w-[126px] text-center">
+              {formatMonthLabelEs(month)}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Mes siguiente"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <PrimaryButton
+            onClick={() => openColibriForFinance({ voice: true })}
+            className="!py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+          >
+            <Mic size={14} aria-hidden="true" />
+            <span>Dictar a Colibrí</span>
+          </PrimaryButton>
+
+          <button
+            type="button"
+            onClick={() => setTxModal({ open: true, editing: null })}
+            className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>Movimiento</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPrefsModalOpen(true)}
+            aria-label="Preferencias financieras"
+            title="Moneda, tipo de cambio y recordatorios"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:border-primary/50 hover:text-ink"
+          >
+            <Settings2 size={15} />
+          </button>
+        </div>
+      </div>
+
+      {actionToast && (
+        <div
+          role="status"
+          className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success flex items-center justify-between"
+        >
+          <span>{actionToast}</span>
+          <button
+            type="button"
+            onClick={() => setActionToast(null)}
+            className="text-xs underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <GlassCard className="border-danger-line bg-danger-soft/40 text-xs text-danger-text">
+          {error}
+        </GlassCard>
+      )}
+
+      {/* Executive KPI Strip (4 core metrics) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <GlassCard className="space-y-1 !p-3.5">
+          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+            Flujo del mes
+          </p>
+          <p
+            className={`text-lg sm:text-2xl font-bold tabular-nums ${
+              (summary?.monthNetCashflowInBase ?? 0) >= 0 ? "text-success" : "text-danger-text"
+            }`}
+          >
+            {loading || !summary
+              ? "—"
+              : formatMoney(summary.monthNetCashflowInBase, baseCur, { signed: true })}
+          </p>
+          {summary && (
+            <p className="text-[11px] text-muted tabular-nums">
+              +{formatMoney(summary.monthIncomeInBase, baseCur, { compact: true })} · -
+              {formatMoney(summary.monthExpenseInBase, baseCur, { compact: true })}
+            </p>
+          )}
+        </GlassCard>
+
+        <GlassCard className="space-y-1 !p-3.5">
+          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+            Deuda en tarjetas
+          </p>
+          <p
+            className={`text-lg sm:text-2xl font-bold tabular-nums ${
+              (summary?.totalCardDebtInBase ?? 0) > 0 ? "text-warning" : "text-ink"
+            }`}
+          >
+            {loading || !summary ? "—" : formatMoney(summary.totalCardDebtInBase, baseCur)}
+          </p>
+          <p className="text-[11px] text-muted truncate">
+            {creditCards.length === 0
+              ? "Sin tarjetas registradas"
+              : `${creditCards.length} ${creditCards.length === 1 ? "tarjeta activa" : "tarjetas activas"}`}
+          </p>
+        </GlassCard>
+
+        <GlassCard className="space-y-1 !p-3.5">
+          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+            Inversiones y patrimonio
+          </p>
+          <p className="text-lg sm:text-2xl font-bold text-primary-bright tabular-nums">
+            {loading || !summary
+              ? "—"
+              : formatMoney(
+                  summary.totalInvestmentsValueInBase +
+                    (overview?.tradingBridge.openPremiumInBase ?? 0),
+                  baseCur
+                )}
+          </p>
+          {summary && (
+            <p className="text-[11px] text-muted tabular-nums">
+              Patrimonio neto: {formatMoney(summary.netWorthInBase, baseCur, { compact: true })}
+            </p>
+          )}
+        </GlassCard>
+
+        <GlassCard className="space-y-1 !p-3.5">
+          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+            Fijos / mes
+          </p>
+          <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
+            {loading || !summary
+              ? "—"
+              : formatMoney(summary.monthlyRecurringExpensesInBase, baseCur)}
+          </p>
+          <p className="text-[11px] text-muted">
+            {(overview?.recurring ?? []).filter((r) => r.status === "active" && r.kind !== "income")
+              .length}{" "}
+            suscripciones y cuotas
+          </p>
+        </GlassCard>
+      </div>
+
+      {/* Signature Strip: Radar de Tarjetas y Pagos Próximos */}
+      {(upcoming.length > 0 || overview?.bestCardToday) && (
+        <GlassCard className="border-primary/35 space-y-3 !p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bell size={15} className="text-primary-bright" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-ink">
+                Radar de pagos y tarjetas (próximos 30 días)
+              </h2>
+            </div>
+            {overview?.bestCardToday && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-medium text-primary-bright">
+                <Sparkles size={12} aria-hidden="true" />
+                Mejor tarjeta hoy:{" "}
+                <strong className="text-ink">
+                  {overview.bestCardToday.name}
+                  {overview.bestCardToday.last4 ? ` ••••${overview.bestCardToday.last4}` : ""}
+                </strong>{" "}
+                ({overview.bestCardToday.daysOfFinancing}d financiamiento)
+              </span>
+            )}
+          </div>
+
+          {upcoming.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {upcoming.slice(0, 6).map((ob) => {
+                const badgeTone = ob.isPaid
+                  ? "border-success-line bg-success-soft text-success"
+                  : ob.daysUntil <= 1
+                    ? "border-danger-line bg-danger-soft text-danger-text"
+                    : ob.daysUntil <= 5
+                      ? "border-warning-line bg-warning-soft text-warning"
+                      : "border-line bg-surface-soft text-muted";
+                return (
+                  <div
+                    key={ob.id}
+                    className="rounded-xl border border-line bg-surface-soft/50 p-3 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                        >
+                          {ob.isPaid
+                            ? "Pagado"
+                            : ob.daysUntil <= 0
+                              ? "Vence hoy"
+                              : ob.daysUntil === 1
+                                ? "Mañana"
+                                : `En ${ob.daysUntil}d`}
+                        </span>
+                        <span className="text-[10px] font-mono text-subtle">{ob.dueDate}</span>
+                      </div>
+                      <p className="text-xs font-semibold text-ink truncate">{ob.title}</p>
+                      <p className="text-[11px] text-subtle truncate">{ob.subtitle}</p>
+                    </div>
+                    <div className="text-right shrink-0 space-y-1.5">
+                      <p className="text-xs font-bold text-ink tabular-nums">
+                        {formatMoney(ob.amount, ob.currency)}
+                      </p>
+                      {!ob.isPaid && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            if (ob.kind === "card_payment") {
+                              await markCardPaid(ob.targetId, { paid_amount: ob.amount });
+                              showToast(`Pago registrado para ${ob.title}.`);
+                            } else if (ob.kind === "recurring_due") {
+                              await markRecurringPaid(ob.targetId, true);
+                              showToast(`Cobro registrado para ${ob.title}.`);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                        >
+                          <Check size={11} />
+                          Pagar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Secciones de finanzas"
+        className="flex items-center gap-1.5 overflow-x-auto pb-1"
+      >
+        {TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              onClick={() => setTab(t.id)}
+              className={`shrink-0 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                active
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/40"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: RESUMEN */}
+      {tab === "resumen" && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink">Gastos del mes por categoría</h3>
+                <span className="text-xs font-semibold text-muted tabular-nums">
+                  {summary ? formatMoney(summary.monthExpenseInBase, baseCur) : "—"}
+                </span>
+              </div>
+
+              {(overview?.expensesByCategory ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-line bg-surface-soft/35 p-4 text-center space-y-2">
+                  <p className="text-xs font-medium text-ink">
+                    Aún no hay gastos registrados en {formatMonthLabelEs(month)}.
+                  </p>
+                  <p className="text-[11px] text-subtle">
+                    Solo presiona «Dictar a Colibrí» y di: «Gasté 65 en almuerzo».
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {overview!.expensesByCategory.map((cat) => {
+                    const overBudget =
+                      cat.monthlyBudget !== null && cat.totalInBase > cat.monthlyBudget;
+                    return (
+                      <div key={cat.slug} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-ink truncate">
+                            {cat.name}{" "}
+                            <span className="text-[11px] text-subtle">({cat.txCount})</span>
+                          </span>
+                          <span className="tabular-nums font-semibold text-ink shrink-0">
+                            {formatMoney(cat.totalInBase, baseCur)}{" "}
+                            <span className="text-[11px] text-subtle font-normal">
+                              {cat.sharePct}%
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              overBudget ? "bg-danger-solid" : "bg-primary"
+                            }`}
+                            style={{ width: `${Math.max(4, Math.min(100, cat.sharePct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </GlassCard>
+
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink">Ingresos del mes por fuente</h3>
+                <span className="text-xs font-semibold text-success tabular-nums">
+                  {summary ? formatMoney(summary.monthIncomeInBase, baseCur, { signed: true }) : "—"}
+                </span>
+              </div>
+
+              {(overview?.incomeByCategory ?? []).length === 0 ? (
+                <p className="text-xs text-subtle">
+                  Sin ingresos anotados en este mes. Di a Colibrí: «Me entraron Q2,500 por un proyecto».
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {overview!.incomeByCategory.map((cat) => (
+                    <div key={cat.slug} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-ink truncate">
+                          {cat.name}{" "}
+                          <span className="text-[11px] text-subtle">({cat.txCount})</span>
+                        </span>
+                        <span className="tabular-nums font-semibold text-success shrink-0">
+                          {formatMoney(cat.totalInBase, baseCur, { signed: true })}{" "}
+                          <span className="text-[11px] text-subtle font-normal">
+                            {cat.sharePct}%
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-success"
+                          style={{ width: `${Math.max(4, Math.min(100, cat.sharePct))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+
+          <div className="space-y-4 lg:col-span-5">
+            {/* Voice-first cheat sheet for forgetful users */}
+            <GlassCard className="border-primary/30 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
+                  <Mic size={13} aria-hidden="true" /> Modo práctico con Colibrí
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openColibriForFinance({ voice: true })}
+                  className="text-xs font-semibold text-primary-bright hover:underline"
+                >
+                  Hablar ahora →
+                </button>
+              </div>
+              <p className="text-xs text-muted">
+                Solo dicta, escribe o comparte la foto de un recibo. Colibrí guarda al instante y siempre incluye botón Deshacer.
+              </p>
+              <ul className="space-y-1.5">
+                {COLIBRI_VOICE_EXAMPLES.map((ex) => (
+                  <li
+                    key={ex}
+                    className="rounded-lg border border-line bg-surface-soft/50 px-2.5 py-1.5 text-[11px] text-ink"
+                  >
+                    {ex}
+                  </li>
+                ))}
+              </ul>
+            </GlassCard>
+
+            {/* Recent transactions snapshot */}
+            <GlassCard className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink">Últimos movimientos</h3>
+                <button
+                  type="button"
+                  onClick={() => setTab("movimientos")}
+                  className="text-xs text-primary-bright hover:underline"
+                >
+                  Ver todos
+                </button>
+              </div>
+
+              {(overview?.transactions ?? []).length === 0 ? (
+                <p className="text-xs text-subtle">Todavía no hay movimientos este mes.</p>
+              ) : (
+                <div className="divide-y divide-line">
+                  {overview!.transactions.slice(0, 7).map((tx) => {
+                    const tone = txDirectionTone(tx.tx_type);
+                    const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+                    return (
+                      <div
+                        key={tx.id}
+                        className="py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-ink truncate">
+                            {tx.merchant ||
+                              getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
+                          </p>
+                          <p className="text-[11px] text-subtle truncate">
+                            {tx.tx_date} ·{" "}
+                            {getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
+                            {acc ? ` · ${formatAccountDisplayName(acc)}` : ""}
+                          </p>
+                        </div>
+                        <p className={`font-semibold tabular-nums shrink-0 ${tone.colorClass}`}>
+                          {tone.sign}
+                          {formatMoney(tx.amount, tx.currency)}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: MOVIMIENTOS */}
+      {tab === "movimientos" && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[180px]">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="Buscar comercio, categoría, tarjeta…"
+                  className="input-field !pl-8 !py-2 text-xs"
+                />
+              </div>
+
+              <select
+                value={txTypeFilter}
+                onChange={(e) => setTxTypeFilter(e.target.value)}
+                aria-label="Filtrar por tipo"
+                className="input-field !w-auto !py-2 text-xs"
+              >
+                <option value="all">Todos los tipos</option>
+                <option value="expense">Gastos</option>
+                <option value="income">Ingresos</option>
+                <option value="card_payment">Pagos de tarjeta</option>
+                <option value="transfer">Transferencias</option>
+                <option value="investment_yield">Ganancias inversión</option>
+                <option value="investment_buy">Aportes inversión</option>
+                <option value="investment_sell">Retiros inversión</option>
+              </select>
+
+              <select
+                value={txAccountFilter}
+                onChange={(e) => setTxAccountFilter(e.target.value)}
+                aria-label="Filtrar por cuenta"
+                className="input-field !w-auto !py-2 text-xs"
+              >
+                <option value="all">Todas las cuentas</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {formatAccountDisplayName(a)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={filteredTransactions.length === 0}
+                onClick={() => downloadTransactionsCsv(filteredTransactions, accountMap, month)}
+                className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Download size={13} />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setTxModal({ open: true, editing: null })}
+                className="btn-primary !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus size={13} />
+                Nuevo
+              </button>
+            </div>
+          </div>
+
+          {filteredTransactions.length === 0 ? (
+            <p className="py-8 text-center text-xs text-subtle">
+              No hay movimientos que coincidan con el filtro en {formatMonthLabelEs(month)}.
+            </p>
+          ) : (
+            <div className="divide-y divide-line">
+              {filteredTransactions.map((tx) => {
+                const tone = txDirectionTone(tx.tx_type);
+                const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+                const cpAcc = tx.counterparty_account_id
+                  ? accountMap.get(tx.counterparty_account_id)
+                  : null;
+                const catName = getFinanceCategoryLabel(tx.category_slug, overview?.categories);
+                return (
+                  <div
+                    key={tx.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span
+                        className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${tone.badgeClass}`}
+                      >
+                        {tx.tx_type === "income" || tx.tx_type === "investment_yield" ? (
+                          <ArrowDownLeft size={14} />
+                        ) : tx.tx_type === "expense" ? (
+                          <ArrowUpRight size={14} />
+                        ) : (
+                          <ArrowLeftRight size={14} />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-ink truncate">
+                            {tx.merchant || catName}
+                          </span>
+                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
+                            {catName}
+                          </span>
+                          {tx.source === "AGENT" || tx.source === "AGENT_OCR" ? (
+                            <span className="rounded-full bg-primary/14 px-2 py-0.5 text-[10px] font-medium text-primary-bright">
+                              Colibrí
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-[11px] text-subtle mt-0.5 truncate">
+                          {tx.tx_date}
+                          {acc ? ` · ${formatAccountDisplayName(acc)}` : ""}
+                          {cpAcc ? ` → ${formatAccountDisplayName(cpAcc)}` : ""}
+                          {tx.description ? ` · ${tx.description}` : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right tabular-nums">
+                        <p className={`font-bold ${tone.colorClass}`}>
+                          {tone.sign}
+                          {formatMoney(tx.amount, tx.currency)}
+                        </p>
+                        {tx.currency !== baseCur && (
+                          <p className="text-[10px] text-subtle">
+                            ≈ {formatMoney(tx.amount_in_base, baseCur)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTxModal({ open: true, editing: tx })}
+                        aria-label="Editar movimiento"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteTransaction(tx.id);
+                          showToast("Movimiento eliminado y saldos ajustados.");
+                        }}
+                        aria-label="Eliminar movimiento"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* TAB 3: TARJETAS Y CUENTAS */}
+      {tab === "tarjetas" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Tarjetas de crédito</h3>
+              <p className="text-xs text-subtle">
+                Avisos automáticos 5 días antes, 2 días antes y el día límite de pago.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAccountModal({ open: true, editing: null })}
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              Agregar tarjeta o cuenta
+            </button>
+          </div>
+
+          {creditCards.length === 0 ? (
+            <GlassCard className="text-center py-8 space-y-2">
+              <CreditCard size={24} className="mx-auto text-subtle" />
+              <p className="text-sm font-medium text-ink">Sin tarjetas configuradas aún</p>
+              <p className="text-xs text-subtle max-w-md mx-auto">
+                Dile a Colibrí: «Tengo una deuda de Q4,200 en mi tarjeta Visa terminación 4532, corta el 15 y fecha de pago es el 5».
+              </p>
+            </GlassCard>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {creditCards.map((card) => {
+                const cyc = card.cycle;
+                const util = cyc?.utilizationPct ?? null;
+                return (
+                  <GlassCard key={card.id} className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <CreditCard size={16} className="text-primary-bright shrink-0" />
+                          <h4 className="text-sm font-semibold text-ink truncate">
+                            {formatAccountDisplayName(card)}
+                          </h4>
+                        </div>
+                        <p className="text-[11px] text-subtle mt-0.5">
+                          {card.institution || "Tarjeta de crédito"} · {card.currency}
+                          {card.is_default ? " · Principal" : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAccountModal({ open: true, editing: card })}
+                          aria-label="Editar tarjeta"
+                          className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            await deleteAccount(card.id);
+                            showToast("Tarjeta eliminada.");
+                          }}
+                          aria-label="Eliminar tarjeta"
+                          className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                          Deuda actual
+                        </p>
+                        <p className="text-base font-bold text-ink tabular-nums">
+                          {formatMoney(card.current_balance, card.currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                          Próximo pago
+                        </p>
+                        <p className="text-xs font-semibold text-ink mt-0.5">
+                          {cyc?.isPaidThisCycle
+                            ? "✓ Ciclo pagado"
+                            : cyc?.nextDueDate
+                              ? `${cyc.nextDueDate} (${cyc.daysUntilDue === 0 ? "hoy" : `en ${cyc.daysUntilDue}d`})`
+                              : "Sin fecha de pago"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {util !== null && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-subtle tabular-nums">
+                          <span>Uso de límite: {util}%</span>
+                          <span>Límite: {formatMoney(card.credit_limit!, card.currency)}</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              util >= 70
+                                ? "bg-danger-solid"
+                                : util >= 30
+                                  ? "bg-warning"
+                                  : "bg-success"
+                            }`}
+                            style={{ width: `${Math.min(100, util)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
+                      <span className="text-subtle inline-flex items-center gap-1.5">
+                        <CalendarClock size={13} />
+                        Corte día {card.cut_off_day ?? "—"} · Pago día{" "}
+                        {card.payment_due_day ?? "—"}
+                      </span>
+
+                      {!cyc?.isPaidThisCycle && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            await markCardPaid(card.id, {
+                              paid_amount: cyc?.amountDueEstimate ?? card.current_balance,
+                            });
+                            showToast(`Ciclo pagado en ${formatAccountDisplayName(card)}.`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                        >
+                          <Check size={13} />
+                          Marcar pagada
+                        </button>
+                      )}
+                    </div>
+                  </GlassCard>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Other Accounts (Checking, Savings, Cash, Investment Accounts, Loans) */}
+          <GlassCard className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+                <Landmark size={15} className="text-primary-bright" />
+                Cuentas bancarias, efectivo y préstamos
+              </h3>
+            </div>
+
+            {otherAccounts.length === 0 ? (
+              <p className="text-xs text-subtle">
+                Agrega tu cuenta bancaria, efectivo o préstamos para calcular tu liquidez y patrimonio neto.
+              </p>
+            ) : (
+              <div className="divide-y divide-line">
+                {otherAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">
+                        {formatAccountDisplayName(acc)}
+                      </p>
+                      <p className="text-[11px] text-subtle">
+                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
+                        {acc.institution ? ` · ${acc.institution}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-bold text-ink tabular-nums">
+                        {formatMoney(acc.current_balance, acc.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAccountModal({ open: true, editing: acc })}
+                        aria-label="Editar cuenta"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteAccount(acc.id);
+                          showToast("Cuenta eliminada.");
+                        }}
+                        aria-label="Eliminar cuenta"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+        </div>
+      )}
+
+      {/* TAB 4: SUSCRIPCIONES Y CUOTAS */}
+      {tab === "suscripciones" && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Suscripciones, fijos y cuotas</h3>
+              <p className="text-xs text-subtle">
+                Compromiso mensual normalizado:{" "}
+                <strong className="text-ink tabular-nums">
+                  {summary ? formatMoney(summary.monthlyRecurringExpensesInBase, baseCur) : "—"}
+                </strong>
+                /mes
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRecurringModal({ open: true, editing: null })}
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              Nueva suscripción / cuota
+            </button>
+          </div>
+
+          {(overview?.recurring ?? []).length === 0 ? (
+            <div className="py-8 text-center space-y-2">
+              <Repeat size={24} className="mx-auto text-subtle" />
+              <p className="text-sm font-medium text-ink">Sin compromisos recurrentes</p>
+              <p className="text-xs text-subtle">
+                Di a Colibrí: «Agrega suscripción de Netflix de $12 el día 18 en la 4532».
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-line">
+              {overview!.recurring.map((rec) => {
+                const paused = rec.status === "paused";
+                return (
+                  <div
+                    key={rec.id}
+                    className={`py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                      paused ? "opacity-60" : ""
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-ink">{rec.name}</span>
+                        <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
+                          {FINANCE_RECURRING_KIND_LABELS[rec.kind]} ·{" "}
+                          {FINANCE_RECURRING_FREQUENCY_LABELS[rec.frequency]}
+                        </span>
+                        {paused && (
+                          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
+                            Pausada
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-subtle">
+                        Próx. cobro: <strong className="text-ink">{rec.next_due_date}</strong> (
+                        {rec.daysUntilDue <= 0
+                          ? "hoy"
+                          : `en ${rec.daysUntilDue}d`}
+                        ){rec.accountLabel ? ` · ${rec.accountLabel}` : ""}
+                        {rec.total_installments
+                          ? ` · Cuota ${rec.paid_installments}/${rec.total_installments}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right tabular-nums">
+                        <p className="font-bold text-ink">
+                          {formatMoney(rec.amount, rec.currency)}
+                        </p>
+                        {rec.frequency !== "monthly" && (
+                          <p className="text-[10px] text-subtle">
+                            ≈ {formatMoney(rec.monthlyNormalizedInBase, baseCur)}/mes
+                          </p>
+                        )}
+                      </div>
+
+                      {!paused && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            await markRecurringPaid(rec.id, true);
+                            showToast(`Cobro registrado para ${rec.name}.`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                        >
+                          <Check size={12} />
+                          Pagar
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await updateRecurring(rec.id, {
+                            status: paused ? "active" : "paused",
+                          });
+                          showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
+                        }}
+                        aria-label={paused ? "Reactivar" : "Pausar"}
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        {paused ? <Play size={13} /> : <Pause size={13} />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setRecurringModal({ open: true, editing: rec })}
+                        aria-label="Editar compromiso"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteRecurring(rec.id);
+                          showToast("Compromiso eliminado.");
+                        }}
+                        aria-label="Eliminar compromiso"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
+      {/* TAB 5: INVERSIONES */}
+      {tab === "inversiones" && (
+        <div className="space-y-4">
+          {/* Live Bridge Card to /trading (IBKR Options) */}
+          {overview && (
+            <GlassCard className="border-primary/35 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">
+                  <LineChart size={13} aria-hidden="true" /> Puente en vivo · Opciones IBKR (/trading)
+                </p>
+                <div className="flex flex-wrap items-baseline gap-4 text-xs tabular-nums">
+                  <span>
+                    Posiciones abiertas:{" "}
+                    <strong className="text-ink">
+                      {overview.tradingBridge.openTradesCount} (
+                      {formatMoney(overview.tradingBridge.openPremiumUsd, "USD")})
+                    </strong>
+                  </span>
+                  <span>
+                    PnL del mes:{" "}
+                    <strong
+                      className={
+                        overview.tradingBridge.monthRealizedPnlUsd >= 0
+                          ? "text-success"
+                          : "text-danger-text"
+                      }
+                    >
+                      {formatMoney(overview.tradingBridge.monthRealizedPnlUsd, "USD", {
+                        signed: true,
+                      })}
+                    </strong>
+                  </span>
+                  <span>
+                    PnL acumulado:{" "}
+                    <strong
+                      className={
+                        overview.tradingBridge.allTimeRealizedPnlUsd >= 0
+                          ? "text-success"
+                          : "text-danger-text"
+                      }
+                    >
+                      {formatMoney(overview.tradingBridge.allTimeRealizedPnlUsd, "USD", {
+                        signed: true,
+                      })}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+              <Link
+                href="/trading"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-2 text-xs font-medium text-ink hover:border-primary/50"
+              >
+                <span>Abrir /trading</span>
+                <ExternalLink size={12} />
+              </Link>
+            </GlassCard>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Portafolio de inversiones</h3>
+              {summary && (
+                <p className="text-xs text-subtle tabular-nums">
+                  Capital invertido: {formatMoney(summary.totalInvestmentsCostInBase, baseCur)} ·
+                  Rendimiento total:{" "}
+                  <strong
+                    className={
+                      summary.totalInvestmentsReturnInBase >= 0
+                        ? "text-success"
+                        : "text-danger-text"
+                    }
+                  >
+                    {formatMoney(summary.totalInvestmentsReturnInBase, baseCur, { signed: true })}
+                  </strong>
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setInvestmentModal({ open: true, editing: null })}
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              Nueva inversión
+            </button>
+          </div>
+
+          {quickInvAction && (
+            <GlassCard className="border-primary/50 space-y-2.5">
+              <p className="text-xs font-semibold text-ink">
+                {quickInvAction.mode === "contribute"
+                  ? `Registrar aporte en ${quickInvAction.investment.name}`
+                  : quickInvAction.mode === "record_yield"
+                    ? `Registrar ganancia / dividendo en ${quickInvAction.investment.name}`
+                    : `Actualizar valor actual de ${quickInvAction.investment.name}`}
+              </p>
+              <form
+                onSubmit={(e) => void handleQuickInvSubmit(e)}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={quickInvAmount}
+                  onChange={(e) => setQuickInvAmount(e.target.value)}
+                  placeholder={`Monto (${quickInvAction.investment.currency})`}
+                  className="input-field !w-44 !py-2 text-xs tabular-nums"
+                  required
+                />
+                {quickInvAction.mode === "record_yield" && (
+                  <label className="flex items-center gap-1.5 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      checked={quickInvIsDividend}
+                      onChange={(e) => setQuickInvIsDividend(e.target.checked)}
+                    />
+                    Es dividendo / interés
+                  </label>
+                )}
+                <button type="submit" disabled={saving} className="btn-primary !py-2 !px-3 text-xs">
+                  Guardar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickInvAction(null)}
+                  className="btn-secondary !py-2 !px-3 text-xs"
+                >
+                  Cancelar
+                </button>
+              </form>
+            </GlassCard>
+          )}
+
+          {(overview?.investments ?? []).length === 0 ? (
+            <GlassCard className="text-center py-8 space-y-2">
+              <TrendingUp size={24} className="mx-auto text-subtle" />
+              <p className="text-sm font-medium text-ink">Sin posiciones registradas aún</p>
+              <p className="text-xs text-subtle max-w-md mx-auto">
+                Registra ETFs, acciones, cripto, plazos fijos o negocios, o dile a Colibrí: «Agrega mi inversión en ETF VOO en IBKR con $2,000».
+              </p>
+            </GlassCard>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {overview!.investments.map((inv) => (
+                <GlassCard key={inv.id} className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h4 className="text-sm font-semibold text-ink truncate">{inv.name}</h4>
+                        {inv.ticker && (
+                          <span className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-bright">
+                            {inv.ticker}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-subtle">
+                        {FINANCE_ASSET_TYPE_LABELS[inv.asset_type]}
+                        {inv.platform ? ` · ${inv.platform}` : ""} · {inv.currency}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setInvestmentModal({ open: true, editing: inv })}
+                        aria-label="Editar inversión"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteInvestment(inv.id);
+                          showToast("Inversión eliminada.");
+                        }}
+                        aria-label="Eliminar inversión"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                    <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
+                      <p className="text-[10px] text-subtle">Valor actual</p>
+                      <p className="font-bold text-ink mt-0.5">
+                        {formatMoney(inv.current_value, inv.currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
+                      <p className="text-[10px] text-subtle">Invertido</p>
+                      <p className="font-semibold text-muted mt-0.5">
+                        {formatMoney(inv.invested_capital, inv.currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
+                      <p className="text-[10px] text-subtle">Retorno total</p>
+                      <p
+                        className={`font-bold mt-0.5 ${
+                          inv.totalReturn >= 0 ? "text-success" : "text-danger-text"
+                        }`}
+                      >
+                        {formatMoney(inv.totalReturn, inv.currency, { signed: true })}
+                        {inv.roiPct !== null ? ` (${inv.roiPct >= 0 ? "+" : ""}${inv.roiPct}%)` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-line">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickInvAction({ investment: inv, mode: "contribute" });
+                        setQuickInvAmount("");
+                      }}
+                      className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
+                    >
+                      + Aporte
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickInvAction({ investment: inv, mode: "record_yield" });
+                        setQuickInvAmount("");
+                      }}
+                      className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success"
+                    >
+                      + Ganancia / Dividendo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickInvAction({ investment: inv, mode: "update_value" });
+                        setQuickInvAmount(String(inv.current_value));
+                      }}
+                      className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink"
+                    >
+                      Actualizar valor
+                    </button>
+                  </div>
+                </GlassCard>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modals */}
+      {txModal.open && (
+        <TransactionFormModal
+          initial={txModal.editing}
+          defaultDate={today}
+          baseCurrency={baseCur}
+          accounts={accounts}
+          investments={overview?.investments ?? []}
+          saving={saving}
+          onClose={() => setTxModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (txModal.editing) {
+              await updateTransaction(txModal.editing.id, payload);
+              showToast("Movimiento actualizado.");
+            } else {
+              await createTransaction(payload);
+              showToast("Movimiento registrado.");
+            }
+          }}
+        />
+      )}
+
+      {accountModal.open && (
+        <AccountFormModal
+          initial={accountModal.editing}
+          baseCurrency={baseCur}
+          saving={saving}
+          onClose={() => setAccountModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (accountModal.editing) {
+              await updateAccount(accountModal.editing.id, payload);
+              showToast("Cuenta / tarjeta actualizada.");
+            } else {
+              await createAccount(payload);
+              showToast("Cuenta / tarjeta guardada.");
+            }
+          }}
+        />
+      )}
+
+      {recurringModal.open && (
+        <RecurringFormModal
+          initial={recurringModal.editing}
+          baseCurrency={baseCur}
+          accounts={accounts}
+          saving={saving}
+          onClose={() => setRecurringModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (recurringModal.editing) {
+              await updateRecurring(recurringModal.editing.id, {
+                name: payload.name,
+                amount: payload.amount,
+                currency: payload.currency,
+                frequency: payload.frequency,
+                billing_day: payload.billing_day,
+                ...(payload.next_due_date ? { next_due_date: payload.next_due_date } : {}),
+                account_id: payload.account_id,
+                total_installments: payload.total_installments,
+                paid_installments: payload.paid_installments,
+                auto_log: payload.auto_log,
+                notes: payload.notes,
+              });
+              showToast("Compromiso actualizado.");
+            } else {
+              await createRecurring(payload);
+              showToast("Compromiso guardado con recordatorios automáticos.");
+            }
+          }}
+        />
+      )}
+
+      {investmentModal.open && (
+        <InvestmentFormModal
+          initial={investmentModal.editing}
+          saving={saving}
+          onClose={() => setInvestmentModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (investmentModal.editing) {
+              await updateInvestment(investmentModal.editing.id, {
+                action: "update",
+                ...payload,
+              });
+              showToast("Inversión actualizada.");
+            } else {
+              await createInvestment(payload);
+              showToast("Inversión agregada al portafolio.");
+            }
+          }}
+        />
+      )}
+
+      {prefsModalOpen && overview && (
+        <FinancePrefsModal
+          preferences={overview.preferences}
+          saving={saving}
+          onClose={() => setPrefsModalOpen(false)}
+          onSubmit={async (payload) => {
+            await updatePreferences(payload);
+            showToast("Preferencias financieras guardadas.");
+          }}
+        />
+      )}
+
+      {/* Subtle footer hint */}
+      <div className="flex items-center justify-center gap-1.5 text-[11px] text-subtle pt-2">
+        <Wallet size={12} aria-hidden="true" />
+        <span>
+          Moneda base: {baseCur} · 1 USD = {overview?.preferences.fx_rates.USD ?? 7.75} {baseCur}
+        </span>
+      </div>
+    </div>
+  );
+}

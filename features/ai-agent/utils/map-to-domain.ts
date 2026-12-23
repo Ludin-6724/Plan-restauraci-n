@@ -4,10 +4,24 @@ import type {
   HydratedAlertItem,
   HydratedBookItem,
   HydratedCalendarEventItem,
+  HydratedFinanceAccountItem,
+  HydratedFinanceInvestmentItem,
+  HydratedFinanceRecentTxItem,
+  HydratedFinanceRecurringItem,
   HydratedPartnerItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
+import {
+  FINANCE_ACCOUNT_TYPE_LABELS,
+  FINANCE_ASSET_TYPE_LABELS,
+  FINANCE_RECURRING_FREQUENCY_LABELS,
+  FINANCE_RECURRING_KIND_LABELS,
+  FINANCE_TX_TYPE_LABELS,
+  formatAccountDisplayName,
+  formatMoney,
+  getFinanceCategoryLabel,
+} from "@/features/finance/types";
 import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
@@ -26,6 +40,11 @@ export interface MappedBosqueDraft {
   resolvedBook: HydratedBookItem | null;
   resolvedCalendarEvent: HydratedCalendarEventItem | null;
   resolvedPartner: HydratedPartnerItem | null;
+  resolvedFinanceAccount?: HydratedFinanceAccountItem | null;
+  resolvedFinanceCounterpartyAccount?: HydratedFinanceAccountItem | null;
+  resolvedFinanceRecurring?: HydratedFinanceRecurringItem | null;
+  resolvedFinanceInvestment?: HydratedFinanceInvestmentItem | null;
+  resolvedFinanceTx?: HydratedFinanceRecentTxItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
   isReadyToConfirm: boolean;
@@ -286,6 +305,156 @@ function formatShortLocalDateEs(ymd: string): string {
   }).format(dt);
 }
 
+export function resolveFinanceAccountReference(
+  rawRef: string | null | undefined,
+  accounts: HydratedFinanceAccountItem[],
+  options?: { preferCreditCards?: boolean }
+): {
+  account: HydratedFinanceAccountItem | null;
+  ambiguous: HydratedFinanceAccountItem[];
+} {
+  if (accounts.length === 0) return { account: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref) return { account: null, ambiguous: [] };
+
+  const refLower = ref.toLowerCase();
+  const byId = accounts.find(
+    (a) => a.id.toLowerCase() === refLower || a.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { account: byId, ambiguous: [] };
+
+  // Match exact last 4 digits (e.g. "4532", "terminacion 4532", "••••4532")
+  const digitsMatch = /(\d{4})\b/.exec(ref);
+  if (digitsMatch) {
+    const byLast4 = accounts.filter((a) => a.last4 && a.last4 === digitsMatch[1]);
+    if (byLast4.length === 1) return { account: byLast4[0]!, ambiguous: [] };
+    if (byLast4.length > 1) return { account: null, ambiguous: byLast4.slice(0, 4) };
+  }
+
+  const normRef = normalizeVoiceText(ref);
+  const pool =
+    options?.preferCreditCards && accounts.some((a) => a.accountType === "credit_card")
+      ? accounts.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
+      : accounts;
+
+  const exact = pool.find((a) => normalizeVoiceText(a.name) === normRef);
+  if (exact) return { account: exact, ambiguous: [] };
+
+  const matches = accounts.filter((a) => {
+    const hay = normalizeVoiceText(`${a.name} ${a.institution} ${a.last4} ${a.accountType}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(a.name));
+  });
+  if (matches.length === 1) return { account: matches[0]!, ambiguous: [] };
+  if (matches.length > 1) {
+    const filtered = options?.preferCreditCards
+      ? matches.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
+      : matches;
+    if (filtered.length === 1) return { account: filtered[0]!, ambiguous: [] };
+    return { account: null, ambiguous: (filtered.length > 0 ? filtered : matches).slice(0, 4) };
+  }
+
+  // Cash synonym matching ("efectivo", "cash", "billetera")
+  if (/\b(efectivo|cash|billetera|mano)\b/.test(normRef)) {
+    const cashAccs = accounts.filter((a) => a.accountType === "cash");
+    if (cashAccs.length === 1) return { account: cashAccs[0]!, ambiguous: [] };
+  }
+
+  return { account: null, ambiguous: [] };
+}
+
+function resolveFinanceInvestmentReference(
+  rawRef: string | null | undefined,
+  investments: HydratedFinanceInvestmentItem[]
+): {
+  investment: HydratedFinanceInvestmentItem | null;
+  ambiguous: HydratedFinanceInvestmentItem[];
+} {
+  if (investments.length === 0) return { investment: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    if (investments.length === 1) return { investment: investments[0]!, ambiguous: [] };
+    return { investment: null, ambiguous: investments.slice(0, 4) };
+  }
+  const refLower = ref.toLowerCase();
+  const byId = investments.find(
+    (i) => i.id.toLowerCase() === refLower || i.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { investment: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const exact = investments.find(
+    (i) =>
+      normalizeVoiceText(i.name) === normRef ||
+      (i.ticker && normalizeVoiceText(i.ticker) === normRef)
+  );
+  if (exact) return { investment: exact, ambiguous: [] };
+
+  const matches = investments.filter((i) => {
+    const hay = normalizeVoiceText(`${i.name} ${i.ticker} ${i.platform}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(i.name));
+  });
+  if (matches.length === 1) return { investment: matches[0]!, ambiguous: [] };
+  if (matches.length > 1) return { investment: null, ambiguous: matches.slice(0, 4) };
+  return { investment: null, ambiguous: [] };
+}
+
+function resolveFinanceRecurringReference(
+  rawRef: string | null | undefined,
+  items: HydratedFinanceRecurringItem[]
+): {
+  item: HydratedFinanceRecurringItem | null;
+  ambiguous: HydratedFinanceRecurringItem[];
+} {
+  if (items.length === 0) return { item: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    if (items.length === 1) return { item: items[0]!, ambiguous: [] };
+    return { item: null, ambiguous: items.slice(0, 4) };
+  }
+  const refLower = ref.toLowerCase();
+  const byId = items.find(
+    (r) => r.id.toLowerCase() === refLower || r.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { item: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const matches = items.filter((r) => {
+    const hay = normalizeVoiceText(r.name);
+    return hay.includes(normRef) || normRef.includes(hay);
+  });
+  if (matches.length === 1) return { item: matches[0]!, ambiguous: [] };
+  if (matches.length > 1) return { item: null, ambiguous: matches.slice(0, 4) };
+  return { item: null, ambiguous: [] };
+}
+
+function resolveFinanceTxReference(
+  rawRef: string | null | undefined,
+  txs: HydratedFinanceRecentTxItem[]
+): {
+  tx: HydratedFinanceRecentTxItem | null;
+  ambiguous: HydratedFinanceRecentTxItem[];
+} {
+  if (txs.length === 0) return { tx: null, ambiguous: [] };
+  const ref = (rawRef ?? "").trim();
+  if (!ref || /\b(ultimo|ultima|reciente|anterior)\b/.test(normalizeVoiceText(ref))) {
+    return { tx: txs[0]!, ambiguous: [] };
+  }
+  const refLower = ref.toLowerCase();
+  const byId = txs.find(
+    (t) => t.id.toLowerCase() === refLower || t.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { tx: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const matches = txs.filter((t) => {
+    const hay = normalizeVoiceText(`${t.merchant} ${t.description} ${t.categorySlug} ${t.amount}`);
+    return hay.includes(normRef);
+  });
+  if (matches.length === 1) return { tx: matches[0]!, ambiguous: [] };
+  if (matches.length > 1) return { tx: null, ambiguous: matches.slice(0, 4) };
+  return { tx: null, ambiguous: [] };
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -308,6 +477,11 @@ export function buildBosqueActionDraft(
   let resolvedBook: HydratedBookItem | null = null;
   let resolvedCalendarEvent: HydratedCalendarEventItem | null = null;
   let resolvedPartner: HydratedPartnerItem | null = null;
+  let resolvedFinanceAccount: HydratedFinanceAccountItem | null = null;
+  let resolvedFinanceCounterpartyAccount: HydratedFinanceAccountItem | null = null;
+  let resolvedFinanceRecurring: HydratedFinanceRecurringItem | null = null;
+  let resolvedFinanceInvestment: HydratedFinanceInvestmentItem | null = null;
+  let resolvedFinanceTx: HydratedFinanceRecentTxItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
   let subtitle = op.date || today;
@@ -1521,6 +1695,380 @@ export function buildBosqueActionDraft(
       subtitle = d?.fact_key || "Contexto personal";
       break;
     }
+
+    case "FINANCE_TX": {
+      manualHref = "/finanzas?tab=movimientos";
+      const d = op.finance_tx_data;
+      const fin = catalogs.finance;
+      const accounts = fin?.accounts ?? [];
+      const investments = fin?.investments ?? [];
+      const recentTxs = fin?.recentTransactions ?? [];
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const sub = d?.sub_action ?? "CREATE";
+      const txType = d?.tx_type ?? "expense";
+      const cur = d?.currency || baseCur;
+
+      if (sub === "UPDATE" || sub === "DELETE") {
+        badgeLabel = sub === "DELETE" ? "Eliminar movimiento" : "Corregir movimiento";
+        const match = resolveFinanceTxReference(d?.tx_ref, recentTxs);
+        resolvedFinanceTx = match.tx;
+        if (!resolvedFinanceTx) {
+          missingFields.add("tx_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map(
+              (t) => `${t.merchant || getFinanceCategoryLabel(t.categorySlug)} ${formatMoney(t.amount, t.currency)}`
+            );
+            fallbackQuestion = `¿Cuál movimiento deseas ${sub === "DELETE" ? "borrar" : "editar"}: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "No encontré el movimiento reciente que mencionas.";
+          }
+        } else {
+          detailRows.push({
+            label: "Movimiento",
+            value: `${resolvedFinanceTx.merchant || getFinanceCategoryLabel(resolvedFinanceTx.categorySlug)} · ${formatMoney(resolvedFinanceTx.amount, resolvedFinanceTx.currency)}`,
+          });
+        }
+        if (d?.amount) detailRows.push({ label: "Nuevo monto", value: formatMoney(d.amount, cur) });
+        title =
+          sub === "DELETE"
+            ? `Eliminar ${resolvedFinanceTx?.merchant || "movimiento"}`
+            : `Actualizar ${resolvedFinanceTx?.merchant || "movimiento"}`;
+        subtitle = resolvedFinanceTx?.txDate ?? op.date;
+        break;
+      }
+
+      badgeLabel = FINANCE_TX_TYPE_LABELS[txType] ?? "Movimiento";
+      if (!d?.amount || d.amount <= 0) {
+        missingFields.add("amount");
+        fallbackQuestion = fallbackQuestion || "¿Cuál fue el monto exacto del movimiento?";
+      }
+
+      if (d?.account_ref) {
+        const accRes = resolveFinanceAccountReference(d.account_ref, accounts);
+        if (accRes.account) {
+          resolvedFinanceAccount = accRes.account;
+        } else if (accRes.ambiguous.length > 1) {
+          missingFields.add("account_ref");
+          ambiguousCandidates = accRes.ambiguous.map((a) => formatAccountDisplayName(a));
+          fallbackQuestion = `¿Con cuál cuenta o tarjeta fue: ${ambiguousCandidates.join(", ")}?`;
+        }
+      } else if (txType === "expense" && accounts.length > 0) {
+        const defAcc = accounts.find((a) => a.isDefault);
+        if (defAcc) resolvedFinanceAccount = defAcc;
+      }
+
+      if (d?.counterparty_account_ref) {
+        const cpRes = resolveFinanceAccountReference(d.counterparty_account_ref, accounts, {
+          preferCreditCards: txType === "card_payment",
+        });
+        if (cpRes.account) {
+          resolvedFinanceCounterpartyAccount = cpRes.account;
+        } else if (cpRes.ambiguous.length > 1) {
+          missingFields.add("counterparty_account_ref");
+          ambiguousCandidates = cpRes.ambiguous.map((a) => formatAccountDisplayName(a));
+          fallbackQuestion = `¿A qué tarjeta o cuenta destino aplica: ${ambiguousCandidates.join(", ")}?`;
+        }
+      }
+
+      if (d?.investment_ref && investments.length > 0) {
+        const invRes = resolveFinanceInvestmentReference(d.investment_ref, investments);
+        if (invRes.investment) resolvedFinanceInvestment = invRes.investment;
+      }
+
+      const effectiveCur =
+        d?.currency ||
+        resolvedFinanceCounterpartyAccount?.currency ||
+        resolvedFinanceAccount?.currency ||
+        baseCur;
+      const catLabel = getFinanceCategoryLabel(d?.category_slug ?? "otros_gastos");
+
+      // Duplicate entry guardrail: warn if identical movement was logged in the last 5 minutes
+      if (d?.amount && recentTxs.length > 0) {
+        const nowMs = Date.now();
+        const dup = recentTxs.find((t) => {
+          const ageMs = nowMs - Date.parse(t.createdAt);
+          return (
+            Number.isFinite(ageMs) &&
+            ageMs >= 0 &&
+            ageMs <= 5 * 60_000 &&
+            t.txType === txType &&
+            Math.abs(t.amount - d.amount!) < 0.01 &&
+            t.txDate === (op.date || today) &&
+            (t.accountId ?? null) === (resolvedFinanceAccount?.id ?? null)
+          );
+        });
+        if (dup) {
+          warnings.push(
+            `Posible duplicado: ya registraste ${formatMoney(dup.amount, dup.currency)} hace menos de 5 min. Confirma solo si es otro movimiento.`
+          );
+        }
+      }
+
+      const labelText = d?.merchant || d?.description || catLabel;
+      title = d?.amount
+        ? `${FINANCE_TX_TYPE_LABELS[txType]} · ${formatMoney(d.amount, effectiveCur)}`
+        : `${FINANCE_TX_TYPE_LABELS[txType]} · ${labelText}`;
+      subtitle = `${op.date || today} · ${catLabel}`;
+
+      if (d?.amount) detailRows.push({ label: "Monto", value: formatMoney(d.amount, effectiveCur) });
+      detailRows.push({ label: "Categoría", value: catLabel });
+      if (d?.merchant) detailRows.push({ label: "Concepto", value: d.merchant });
+      if (resolvedFinanceAccount) {
+        detailRows.push({
+          label: txType === "transfer" || txType === "card_payment" ? "Origen" : "Cuenta / Tarjeta",
+          value: formatAccountDisplayName(resolvedFinanceAccount),
+        });
+      }
+      if (resolvedFinanceCounterpartyAccount) {
+        detailRows.push({
+          label: txType === "card_payment" ? "Tarjeta pagada" : "Destino",
+          value: formatAccountDisplayName(resolvedFinanceCounterpartyAccount),
+        });
+      }
+      if (resolvedFinanceInvestment) {
+        detailRows.push({ label: "Inversión", value: resolvedFinanceInvestment.name });
+      }
+      break;
+    }
+
+    case "FINANCE_ACCOUNT": {
+      manualHref = "/finanzas?tab=tarjetas";
+      const d = op.finance_account_data;
+      const fin = catalogs.finance;
+      const accounts = fin?.accounts ?? [];
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const sub = d?.sub_action ?? "CREATE";
+
+      if (sub === "UPDATE" || sub === "SET_BALANCE" || sub === "MARK_CARD_PAID") {
+        const match = resolveFinanceAccountReference(
+          d?.account_ref || d?.last4 || d?.name,
+          accounts,
+          { preferCreditCards: sub === "MARK_CARD_PAID" }
+        );
+        resolvedFinanceAccount = match.account;
+        if (!resolvedFinanceAccount) {
+          missingFields.add("account_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map((a) => formatAccountDisplayName(a));
+            fallbackQuestion = `¿A cuál tarjeta o cuenta te refieres: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "¿Qué tarjeta o cuenta deseas actualizar (indica nombre o últimos 4 dígitos)?";
+          }
+        }
+        if (d?.from_account_ref) {
+          const fromRes = resolveFinanceAccountReference(d.from_account_ref, accounts);
+          if (fromRes.account) resolvedFinanceCounterpartyAccount = fromRes.account;
+        }
+
+        badgeLabel =
+          sub === "MARK_CARD_PAID"
+            ? "Marcar Tarjeta Pagada"
+            : sub === "SET_BALANCE"
+              ? "Actualizar Saldo"
+              : "Actualizar Cuenta";
+        const cur = d?.currency || resolvedFinanceAccount?.currency || baseCur;
+        title = resolvedFinanceAccount
+          ? `${badgeLabel} · ${formatAccountDisplayName(resolvedFinanceAccount)}`
+          : badgeLabel;
+        subtitle = resolvedFinanceAccount
+          ? FINANCE_ACCOUNT_TYPE_LABELS[resolvedFinanceAccount.accountType]
+          : "Cuentas y tarjetas";
+
+        if (d?.current_balance !== null && d?.current_balance !== undefined) {
+          detailRows.push({ label: "Nuevo saldo/deuda", value: formatMoney(d.current_balance, cur) });
+        }
+        if (d?.paid_amount) {
+          detailRows.push({ label: "Monto pagado", value: formatMoney(d.paid_amount, cur) });
+        }
+        if (d?.cut_off_day) detailRows.push({ label: "Día de corte", value: `Día ${d.cut_off_day}` });
+        if (d?.payment_due_day) detailRows.push({ label: "Día de pago", value: `Día ${d.payment_due_day}` });
+        if (d?.credit_limit !== null && d?.credit_limit !== undefined) {
+          detailRows.push({ label: "Límite", value: formatMoney(d.credit_limit, cur) });
+        }
+        break;
+      }
+
+      // CREATE account / credit card
+      const accType = d?.account_type ?? "credit_card";
+      const cur = d?.currency || baseCur;
+      badgeLabel = accType === "credit_card" ? "Nueva Tarjeta" : "Nueva Cuenta";
+      const derivedName =
+        d?.name?.trim() ||
+        (d?.institution && d?.last4
+          ? `${d.institution} ••••${d.last4}`
+          : d?.last4
+            ? `Tarjeta ••••${d.last4}`
+            : null);
+
+      if (!derivedName) {
+        missingFields.add("name");
+        fallbackQuestion = fallbackQuestion || "¿Qué nombre o banco tiene la tarjeta o cuenta?";
+      }
+
+      title = derivedName
+        ? formatAccountDisplayName({ name: derivedName, last4: d?.last4 ?? "" })
+        : badgeLabel;
+      subtitle = FINANCE_ACCOUNT_TYPE_LABELS[accType];
+
+      if (d?.current_balance !== null && d?.current_balance !== undefined) {
+        detailRows.push({
+          label: accType === "credit_card" || accType === "loan" ? "Deuda actual" : "Saldo inicial",
+          value: formatMoney(d.current_balance, cur),
+        });
+      }
+      if (d?.credit_limit !== null && d?.credit_limit !== undefined) {
+        detailRows.push({ label: "Límite de crédito", value: formatMoney(d.credit_limit, cur) });
+      }
+      if (d?.cut_off_day) detailRows.push({ label: "Fecha de corte", value: `Día ${d.cut_off_day}` });
+      if (d?.payment_due_day) {
+        detailRows.push({ label: "Fecha de pago", value: `Día ${d.payment_due_day} (avisos automáticos)` });
+      }
+      break;
+    }
+
+    case "FINANCE_RECURRING": {
+      manualHref = "/finanzas?tab=suscripciones";
+      const d = op.finance_recurring_data;
+      const fin = catalogs.finance;
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const sub = d?.sub_action ?? "CREATE";
+
+      if (sub !== "CREATE") {
+        const match = resolveFinanceRecurringReference(
+          d?.recurring_ref || d?.name,
+          fin?.recurring ?? []
+        );
+        resolvedFinanceRecurring = match.item;
+        if (!resolvedFinanceRecurring) {
+          missingFields.add("recurring_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map((r) => r.name);
+            fallbackQuestion = `¿A cuál suscripción o cuota te refieres: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "¿Qué suscripción o pago recurrente deseas gestionar?";
+          }
+        }
+        const subLabels = {
+          UPDATE: "Actualizar suscripción",
+          PAUSE: "Pausar suscripción",
+          CANCEL: "Cancelar suscripción",
+          MARK_PAID: "Marcar cobro pagado",
+        } as const;
+        badgeLabel = subLabels[sub];
+        title = resolvedFinanceRecurring
+          ? `${badgeLabel} · ${resolvedFinanceRecurring.name}`
+          : badgeLabel;
+        subtitle = resolvedFinanceRecurring
+          ? `${formatMoney(resolvedFinanceRecurring.amount, resolvedFinanceRecurring.currency)} · Próx ${resolvedFinanceRecurring.nextDueDate}`
+          : "Suscripciones y cuotas";
+        break;
+      }
+
+      const kind = d?.kind ?? "subscription";
+      const cur = d?.currency || baseCur;
+      badgeLabel = FINANCE_RECURRING_KIND_LABELS[kind];
+      if (!d?.name?.trim()) {
+        missingFields.add("name");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el nombre de la suscripción o servicio?";
+      }
+      if (!d?.amount || d.amount <= 0) {
+        missingFields.add("amount");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el monto de cada cobro?";
+      }
+      if (d?.account_ref) {
+        const accRes = resolveFinanceAccountReference(d.account_ref, fin?.accounts ?? []);
+        if (accRes.account) resolvedFinanceAccount = accRes.account;
+      }
+
+      title = d?.name ? `${d.name}${d.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}` : badgeLabel;
+      subtitle = `${FINANCE_RECURRING_FREQUENCY_LABELS[d?.frequency ?? "monthly"]}${d?.billing_day ? ` · Día ${d.billing_day}` : ""}`;
+      if (d?.amount) detailRows.push({ label: "Monto", value: formatMoney(d.amount, cur) });
+      detailRows.push({
+        label: "Frecuencia",
+        value: FINANCE_RECURRING_FREQUENCY_LABELS[d?.frequency ?? "monthly"],
+      });
+      if (d?.billing_day) detailRows.push({ label: "Día de cobro", value: `Día ${d.billing_day}` });
+      if (d?.total_installments) {
+        detailRows.push({
+          label: "Cuotas",
+          value: `${d.paid_installments ?? 0}/${d.total_installments}`,
+        });
+      }
+      if (resolvedFinanceAccount) {
+        detailRows.push({ label: "Tarjeta / Cuenta", value: formatAccountDisplayName(resolvedFinanceAccount) });
+      }
+      break;
+    }
+
+    case "FINANCE_INVESTMENT": {
+      manualHref = "/finanzas?tab=inversiones";
+      const d = op.finance_investment_data;
+      const fin = catalogs.finance;
+      const sub = d?.sub_action ?? "CREATE";
+      const cur = d?.currency || "USD";
+
+      if (d?.account_ref) {
+        const accRes = resolveFinanceAccountReference(d.account_ref, fin?.accounts ?? []);
+        if (accRes.account) resolvedFinanceAccount = accRes.account;
+      }
+
+      if (sub !== "CREATE") {
+        const match = resolveFinanceInvestmentReference(
+          d?.investment_ref || d?.ticker || d?.name,
+          fin?.investments ?? []
+        );
+        resolvedFinanceInvestment = match.investment;
+        if (!resolvedFinanceInvestment && sub !== "RECORD_YIELD") {
+          missingFields.add("investment_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map((i) => i.name);
+            fallbackQuestion = `¿A cuál inversión te refieres: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "¿Qué inversión de tu portafolio deseas actualizar?";
+          }
+        }
+        if (d?.amount === null || d?.amount === undefined || (sub !== "UPDATE_VALUE" && d.amount <= 0)) {
+          missingFields.add("amount");
+          fallbackQuestion =
+            fallbackQuestion ||
+            (sub === "UPDATE_VALUE"
+              ? "¿Cuál es el nuevo valor actual de la inversión?"
+              : "¿Cuál fue el monto de la operación?");
+        }
+        const subLabels = {
+          UPDATE_VALUE: "Actualizar valoración",
+          CONTRIBUTE: "Aporte a inversión",
+          WITHDRAW: "Retiro de inversión",
+          RECORD_YIELD: d?.is_dividend ? "Dividendo / Interés" : "Ganancia de inversión",
+        } as const;
+        badgeLabel = subLabels[sub];
+        const invCur = d?.currency || resolvedFinanceInvestment?.currency || cur;
+        title = `${badgeLabel}${resolvedFinanceInvestment ? ` · ${resolvedFinanceInvestment.name}` : d?.name ? ` · ${d.name}` : ""}`;
+        subtitle = d?.amount !== null && d?.amount !== undefined ? formatMoney(d.amount, invCur) : "Inversiones";
+        if (d?.amount !== null && d?.amount !== undefined) {
+          detailRows.push({
+            label: sub === "UPDATE_VALUE" ? "Nuevo valor" : "Monto",
+            value: formatMoney(d.amount, invCur),
+          });
+        }
+        if (resolvedFinanceAccount) {
+          detailRows.push({ label: "Cuenta", value: formatAccountDisplayName(resolvedFinanceAccount) });
+        }
+        break;
+      }
+
+      badgeLabel = "Nueva Inversión";
+      if (!d?.name?.trim() && !d?.ticker?.trim()) {
+        missingFields.add("name");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el nombre o ticker de la inversión?";
+      }
+      const invName = d?.name?.trim() || d?.ticker?.trim() || "Inversión";
+      title = `${invName}${d?.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}`;
+      subtitle = FINANCE_ASSET_TYPE_LABELS[d?.asset_type ?? "other"];
+      if (d?.amount) detailRows.push({ label: "Capital inicial", value: formatMoney(d.amount, cur) });
+      if (d?.platform) detailRows.push({ label: "Plataforma", value: d.platform });
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -1542,6 +2090,11 @@ export function buildBosqueActionDraft(
     resolvedBook,
     resolvedCalendarEvent,
     resolvedPartner,
+    resolvedFinanceAccount,
+    resolvedFinanceCounterpartyAccount,
+    resolvedFinanceRecurring,
+    resolvedFinanceInvestment,
+    resolvedFinanceTx,
     ambiguousCandidates,
     detailRows,
     isReadyToConfirm,
@@ -1587,6 +2140,31 @@ export function isAutoExecutableOperation(
     op.operation_type === "BOOK_NOTE"
   ) {
     return true;
+  }
+
+  // Zero-friction personal finance auto-execution (always backed by 1-click Undo & duplicate guard)
+  if (op.operation_type === "FINANCE_TX") {
+    const sub = op.finance_tx_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "UPDATE";
+  }
+
+  if (op.operation_type === "FINANCE_ACCOUNT") {
+    return true;
+  }
+
+  if (op.operation_type === "FINANCE_RECURRING") {
+    const sub = op.finance_recurring_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "UPDATE" || sub === "PAUSE" || sub === "MARK_PAID";
+  }
+
+  if (op.operation_type === "FINANCE_INVESTMENT") {
+    const sub = op.finance_investment_data?.sub_action ?? "CREATE";
+    return (
+      sub === "CREATE" ||
+      sub === "UPDATE_VALUE" ||
+      sub === "CONTRIBUTE" ||
+      sub === "RECORD_YIELD"
+    );
   }
 
   return false;

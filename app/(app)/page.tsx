@@ -30,6 +30,7 @@ import { MorningCompassCard } from "@/features/morning-ritual/components/Morning
 import { AddHabitModal } from "@/features/morning-ritual/components/AddHabitModal";
 import { CalendarQuickCard } from "@/features/calendar/components/CalendarQuickCard";
 import { syncMorningActionToCalendar } from "@/features/calendar/hooks/use-calendar-events";
+import { FinanceQuickCard } from "@/features/finance/components/FinanceQuickCard";
 import { SoftwareQuickCard } from "@/features/software/components/SoftwareQuickCard";
 import {
   ArrowRight,
@@ -390,6 +391,7 @@ export default function DashboardPage() {
       )}
 
       {/* Quick access cards */}
+      <FinanceQuickCard />
       <CalendarQuickCard />
       <SoftwareQuickCard />
 

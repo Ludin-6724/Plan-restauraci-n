@@ -26,6 +26,7 @@ import {
   Sunrise,
   TreePine,
   TrendingUp,
+  Wallet,
   X,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
@@ -68,6 +69,7 @@ const NAV_BY_HREF: Record<string, NavItem> = {
   "/ejercicio": { href: "/ejercicio", label: "Cuerpo", icon: Dumbbell, hint: "Ejercicio / caminata" },
   "/panico": { href: "/panico", label: "Pánico", icon: HeartPulse, hint: "Protocolo y registro" },
   "/software": { href: "/software", label: "Software", icon: Code2, hint: "Sesión y meta semanal" },
+  "/finanzas": { href: "/finanzas", label: "Finanzas", icon: Wallet, hint: "Tarjetas, gastos e inversiones" },
   "/trading": { href: "/trading", label: "Trading", icon: LineChart, hint: "Analizador visual de opciones" },
   "/lecturas": { href: "/lecturas", label: "Lecturas", icon: Brain, hint: "Libros y notas" },
   "/tablero": { href: "/tablero", label: "Tablero", icon: LayoutGrid, hint: "Pilares de la semana" },
@@ -185,6 +187,12 @@ function buildFlatRegisterTasks(tradingEnabled: boolean, purposeLabel: string): 
   }
 
   tasks.push(
+    {
+      href: "/finanzas",
+      label: "Finanzas personales",
+      icon: Wallet,
+      hint: "Gastos, ingresos, tarjetas e inversiones",
+    },
     {
       href: "/calendario",
       label: "Agendar en calendario",
@@ -338,6 +346,7 @@ export function AppNav() {
   // Warm secondary routes during browser idle time
   useEffect(() => {
     const rest = [
+      "/finanzas",
       "/calendario",
       "/palabra",
       "/ejercicio",

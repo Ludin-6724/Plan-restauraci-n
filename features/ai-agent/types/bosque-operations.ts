@@ -23,6 +23,10 @@ export const BOSQUE_OPERATION_TYPES = [
   "PARTNER_ACTION",
   "PUSH_PREFS_UPDATE",
   "MEMORY_SAVE",
+  "FINANCE_TX",
+  "FINANCE_ACCOUNT",
+  "FINANCE_RECURRING",
+  "FINANCE_INVESTMENT",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
 
@@ -43,6 +47,10 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   PARTNER_ACTION: "Acompañar",
   PUSH_PREFS_UPDATE: "Notificaciones",
   MEMORY_SAVE: "Memoria",
+  FINANCE_TX: "Movimiento",
+  FINANCE_ACCOUNT: "Tarjeta / Cuenta",
+  FINANCE_RECURRING: "Suscripción / Cuota",
+  FINANCE_INVESTMENT: "Inversión",
 };
 
 export const TRADE_REMINDER_SUB_ACTIONS = [
@@ -149,6 +157,86 @@ export type AgentTradeStrategyType = (typeof TRADE_STRATEGY_TYPES)[number];
 
 export const TRADE_HORIZONS = ["INTRADAY", "SHORT", "SWING"] as const;
 export type AgentTradeHorizon = (typeof TRADE_HORIZONS)[number];
+
+export const FINANCE_TX_SUB_ACTIONS = ["CREATE", "UPDATE", "DELETE"] as const;
+export type FinanceTxSubAction = (typeof FINANCE_TX_SUB_ACTIONS)[number];
+
+export const FINANCE_TX_AGENT_TYPES = [
+  "expense",
+  "income",
+  "transfer",
+  "card_payment",
+  "investment_buy",
+  "investment_sell",
+  "investment_yield",
+] as const;
+export type FinanceTxAgentType = (typeof FINANCE_TX_AGENT_TYPES)[number];
+
+export const FINANCE_ACCOUNT_SUB_ACTIONS = [
+  "CREATE",
+  "UPDATE",
+  "SET_BALANCE",
+  "MARK_CARD_PAID",
+] as const;
+export type FinanceAccountSubAction = (typeof FINANCE_ACCOUNT_SUB_ACTIONS)[number];
+
+export const FINANCE_ACCOUNT_AGENT_TYPES = [
+  "checking",
+  "savings",
+  "cash",
+  "credit_card",
+  "investment",
+  "loan",
+] as const;
+export type FinanceAccountAgentType = (typeof FINANCE_ACCOUNT_AGENT_TYPES)[number];
+
+export const FINANCE_RECURRING_SUB_ACTIONS = [
+  "CREATE",
+  "UPDATE",
+  "PAUSE",
+  "CANCEL",
+  "MARK_PAID",
+] as const;
+export type FinanceRecurringSubAction = (typeof FINANCE_RECURRING_SUB_ACTIONS)[number];
+
+export const FINANCE_RECURRING_AGENT_KINDS = [
+  "subscription",
+  "bill",
+  "installment",
+  "income",
+] as const;
+export type FinanceRecurringAgentKind = (typeof FINANCE_RECURRING_AGENT_KINDS)[number];
+
+export const FINANCE_RECURRING_AGENT_FREQS = [
+  "weekly",
+  "biweekly",
+  "monthly",
+  "quarterly",
+  "yearly",
+] as const;
+export type FinanceRecurringAgentFreq = (typeof FINANCE_RECURRING_AGENT_FREQS)[number];
+
+export const FINANCE_INVESTMENT_SUB_ACTIONS = [
+  "CREATE",
+  "UPDATE_VALUE",
+  "CONTRIBUTE",
+  "WITHDRAW",
+  "RECORD_YIELD",
+] as const;
+export type FinanceInvestmentSubAction = (typeof FINANCE_INVESTMENT_SUB_ACTIONS)[number];
+
+export const FINANCE_INVESTMENT_AGENT_ASSET_TYPES = [
+  "stock",
+  "etf",
+  "crypto",
+  "fixed_income",
+  "real_estate",
+  "business",
+  "fund",
+  "other",
+] as const;
+export type FinanceInvestmentAgentAssetType =
+  (typeof FINANCE_INVESTMENT_AGENT_ASSET_TYPES)[number];
 
 export const tradeCreateDataSchema = z.object({
   symbol: z.string().nullable().optional().default(null),
@@ -322,6 +410,75 @@ export const memorySaveDataSchema = z.object({
   content: z.string().nullable().optional().default(null),
 });
 
+export const financeTxDataSchema = z.object({
+  sub_action: z.enum(FINANCE_TX_SUB_ACTIONS).optional().default("CREATE"),
+  tx_ref: z.string().nullable().optional().default(null),
+  tx_type: z.enum(FINANCE_TX_AGENT_TYPES).nullable().optional().default("expense"),
+  amount: z.number().positive().nullable().optional().default(null),
+  currency: z.string().nullable().optional().default(null),
+  category_slug: z.string().nullable().optional().default(null),
+  merchant: z.string().nullable().optional().default(null),
+  description: z.string().nullable().optional().default(null),
+  account_ref: z.string().nullable().optional().default(null),
+  counterparty_account_ref: z.string().nullable().optional().default(null),
+  investment_ref: z.string().nullable().optional().default(null),
+});
+
+export const financeAccountDataSchema = z.object({
+  sub_action: z.enum(FINANCE_ACCOUNT_SUB_ACTIONS).optional().default("CREATE"),
+  account_ref: z.string().nullable().optional().default(null),
+  name: z.string().nullable().optional().default(null),
+  account_type: z.enum(FINANCE_ACCOUNT_AGENT_TYPES).nullable().optional().default(null),
+  institution: z.string().nullable().optional().default(null),
+  last4: z.string().nullable().optional().default(null),
+  currency: z.string().nullable().optional().default(null),
+  current_balance: z.number().finite().nullable().optional().default(null),
+  credit_limit: z.number().nonnegative().nullable().optional().default(null),
+  statement_balance: z.number().nonnegative().nullable().optional().default(null),
+  minimum_payment: z.number().nonnegative().nullable().optional().default(null),
+  cut_off_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  payment_due_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  reminder_days_before: z.array(z.number().int().min(0).max(30)).nullable().optional().default(null),
+  cut_off_reminder_enabled: z.boolean().nullable().optional().default(null),
+  paid_amount: z.number().positive().nullable().optional().default(null),
+  from_account_ref: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+});
+
+export const financeRecurringDataSchema = z.object({
+  sub_action: z.enum(FINANCE_RECURRING_SUB_ACTIONS).optional().default("CREATE"),
+  recurring_ref: z.string().nullable().optional().default(null),
+  kind: z.enum(FINANCE_RECURRING_AGENT_KINDS).nullable().optional().default("subscription"),
+  name: z.string().nullable().optional().default(null),
+  amount: z.number().positive().nullable().optional().default(null),
+  currency: z.string().nullable().optional().default(null),
+  category_slug: z.string().nullable().optional().default(null),
+  account_ref: z.string().nullable().optional().default(null),
+  frequency: z.enum(FINANCE_RECURRING_AGENT_FREQS).nullable().optional().default("monthly"),
+  billing_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  next_due_date: z.string().nullable().optional().default(null),
+  total_installments: z.number().int().min(1).max(360).nullable().optional().default(null),
+  paid_installments: z.number().int().min(0).max(360).nullable().optional().default(null),
+  auto_log: z.boolean().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+});
+
+export const financeInvestmentDataSchema = z.object({
+  sub_action: z.enum(FINANCE_INVESTMENT_SUB_ACTIONS).optional().default("CREATE"),
+  investment_ref: z.string().nullable().optional().default(null),
+  name: z.string().nullable().optional().default(null),
+  ticker: z.string().nullable().optional().default(null),
+  asset_type: z.enum(FINANCE_INVESTMENT_AGENT_ASSET_TYPES).nullable().optional().default(null),
+  platform: z.string().nullable().optional().default(null),
+  currency: z.string().nullable().optional().default(null),
+  amount: z.number().nonnegative().nullable().optional().default(null),
+  quantity: z.number().nonnegative().nullable().optional().default(null),
+  unit_price: z.number().nonnegative().nullable().optional().default(null),
+  account_ref: z.string().nullable().optional().default(null),
+  is_dividend: z.boolean().nullable().optional().default(false),
+  notes: z.string().nullable().optional().default(null),
+});
+
 export const bosqueOperationSchema = z
   .object({
     state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
@@ -348,6 +505,10 @@ export const bosqueOperationSchema = z
     partner_action_data: partnerActionDataSchema.nullable().optional().default(null),
     push_prefs_data: pushPrefsDataSchema.nullable().optional().default(null),
     memory_save_data: memorySaveDataSchema.nullable().optional().default(null),
+    finance_tx_data: financeTxDataSchema.nullable().optional().default(null),
+    finance_account_data: financeAccountDataSchema.nullable().optional().default(null),
+    finance_recurring_data: financeRecurringDataSchema.nullable().optional().default(null),
+    finance_investment_data: financeInvestmentDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -367,6 +528,10 @@ export const bosqueOperationSchema = z
       PARTNER_ACTION: "partner_action_data",
       PUSH_PREFS_UPDATE: "push_prefs_data",
       MEMORY_SAVE: "memory_save_data",
+      FINANCE_TX: "finance_tx_data",
+      FINANCE_ACCOUNT: "finance_account_data",
+      FINANCE_RECURRING: "finance_recurring_data",
+      FINANCE_INVESTMENT: "finance_investment_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -486,6 +651,78 @@ export interface HydratedRecentAnalysisItem {
   createdAt: string;
 }
 
+export interface HydratedFinanceAccountItem {
+  id: string;
+  name: string;
+  accountType: FinanceAccountAgentType;
+  institution: string;
+  last4: string;
+  currency: string;
+  currentBalance: number;
+  creditLimit: number | null;
+  statementBalance: number | null;
+  cutOffDay: number | null;
+  paymentDueDay: number | null;
+  nextDueDate: string | null;
+  daysUntilDue: number | null;
+  isPaidThisCycle: boolean;
+  isDefault: boolean;
+}
+
+export interface HydratedFinanceRecurringItem {
+  id: string;
+  kind: FinanceRecurringAgentKind;
+  name: string;
+  amount: number;
+  currency: string;
+  frequency: FinanceRecurringAgentFreq;
+  nextDueDate: string;
+  daysUntilDue: number;
+  status: string;
+  accountLabel: string | null;
+  totalInstallments: number | null;
+  paidInstallments: number;
+}
+
+export interface HydratedFinanceInvestmentItem {
+  id: string;
+  name: string;
+  ticker: string;
+  assetType: FinanceInvestmentAgentAssetType;
+  platform: string;
+  currency: string;
+  investedCapital: number;
+  currentValue: number;
+  realizedGains: number;
+  dividendsReceived: number;
+  roiPct: number | null;
+}
+
+export interface HydratedFinanceRecentTxItem {
+  id: string;
+  txType: FinanceTxAgentType;
+  amount: number;
+  currency: string;
+  amountInBase: number;
+  txDate: string;
+  categorySlug: string;
+  merchant: string;
+  description: string;
+  accountId: string | null;
+  accountLabel: string | null;
+  createdAt: string;
+}
+
+export interface HydratedFinanceCatalog {
+  baseCurrency: string;
+  fxRates: Record<string, number>;
+  accounts: HydratedFinanceAccountItem[];
+  recurring: HydratedFinanceRecurringItem[];
+  investments: HydratedFinanceInvestmentItem[];
+  recentTransactions: HydratedFinanceRecentTxItem[];
+  summaryLines: string[];
+}
+
 export interface AgentContextCatalogs {
   today: string;
   trades: HydratedTradeItem[];
@@ -497,6 +734,7 @@ export interface AgentContextCatalogs {
   partners?: HydratedPartnerItem[];
   memoryFacts?: HydratedMemoryFactItem[];
   pushPrefs?: HydratedPushPrefs | null;
+  finance?: HydratedFinanceCatalog | null;
   coolOffActive: boolean;
   coolOffReason: string;
   maxRiskPerTradeUsd: number;

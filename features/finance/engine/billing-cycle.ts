@@ -1,0 +1,442 @@
+import {
+  DEFAULT_FINANCE_CATEGORIES,
+  FINANCE_CATEGORY_MAP,
+  normalizeCurrencyCode,
+  type CardUrgency,
+  type CreditCardCycleStatus,
+  type FinanceAccount,
+  type FinanceAccountWithCycle,
+  type FinanceInvestment,
+  type FinanceInvestmentWithMetrics,
+  type FinanceRecurringFrequency,
+  type FinanceTxType,
+} from "../types";
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function parseYmdParts(ymd: string): { year: number; month: number; day: number } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) {
+    const now = new Date();
+    return {
+      year: now.getUTCFullYear(),
+      month: now.getUTCMonth() + 1,
+      day: now.getUTCDate(),
+    };
+  }
+  return {
+    year: Number(m[1]),
+    month: Number(m[2]),
+    day: Number(m[3]),
+  };
+}
+
+export function daysInMonthUtc(year: number, month1Based: number): number {
+  return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+}
+
+export function clampDayOfMonth(year: number, month1Based: number, day: number): string {
+  const safeDay = Math.max(1, Math.min(daysInMonthUtc(year, month1Based), Math.round(day)));
+  return `${year}-${pad2(month1Based)}-${pad2(safeDay)}`;
+}
+
+export function shiftYearMonth(
+  year: number,
+  month1Based: number,
+  deltaMonths: number
+): { year: number; month: number } {
+  const zeroBased = year * 12 + (month1Based - 1) + deltaMonths;
+  const nextYear = Math.floor(zeroBased / 12);
+  const nextMonth = ((zeroBased % 12) + 12) % 12 + 1;
+  return { year: nextYear, month: nextMonth };
+}
+
+export function diffDaysYmd(fromYmd: string, toYmd: string): number {
+  const a = parseYmdParts(fromYmd);
+  const b = parseYmdParts(toYmd);
+  const aMs = Date.UTC(a.year, a.month - 1, a.day);
+  const bMs = Date.UTC(b.year, b.month - 1, b.day);
+  return Math.round((bMs - aMs) / 86_400_000);
+}
+
+export function addDaysYmd(ymd: string, deltaDays: number): string {
+  const { year, month, day } = parseYmdParts(ymd);
+  const dt = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+export function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Finds the next occurrence of a monthly day-of-month >= `todayYmd`.
+ * Handles month lengths (28/29/30/31) and year rollovers cleanly.
+ */
+export function nextMonthlyDayOccurrence(todayYmd: string, dayOfMonth: number): string {
+  const { year, month } = parseYmdParts(todayYmd);
+  const thisMonthDate = clampDayOfMonth(year, month, dayOfMonth);
+  if (thisMonthDate >= todayYmd) {
+    return thisMonthDate;
+  }
+  const next = shiftYearMonth(year, month, 1);
+  return clampDayOfMonth(next.year, next.month, dayOfMonth);
+}
+
+/**
+ * Finds the most recent occurrence of a monthly day-of-month <= `todayYmd`.
+ */
+export function lastMonthlyDayOccurrence(todayYmd: string, dayOfMonth: number): string {
+  const { year, month } = parseYmdParts(todayYmd);
+  const thisMonthDate = clampDayOfMonth(year, month, dayOfMonth);
+  if (thisMonthDate <= todayYmd) {
+    return thisMonthDate;
+  }
+  const prev = shiftYearMonth(year, month, -1);
+  return clampDayOfMonth(prev.year, prev.month, dayOfMonth);
+}
+
+/**
+ * Computes the payment due date that follows a specific cut-off date.
+ * Example: cut-off on the 15th, due on the 5th -> due date is 5th of NEXT month.
+ * Example: cut-off on the 5th, due on the 25th -> due date is 25th of SAME month.
+ */
+export function paymentDueDateAfterCutOff(cutOffYmd: string, paymentDueDay: number): string {
+  const { year, month } = parseYmdParts(cutOffYmd);
+  const sameMonthDue = clampDayOfMonth(year, month, paymentDueDay);
+  if (sameMonthDue > cutOffYmd) {
+    return sameMonthDue;
+  }
+  const next = shiftYearMonth(year, month, 1);
+  return clampDayOfMonth(next.year, next.month, paymentDueDay);
+}
+
+/**
+ * Deterministic credit card & loan billing cycle calculator:
+ * - Next cut-off date & days remaining
+ * - Next payment due date & cycleKey (`YYYY-MM` of due date)
+ * - Paid-this-cycle detection (silences remaining due reminders automatically)
+ * - Credit utilization %
+ * - Interest-free financing days if making a purchase today
+ */
+export function computeCreditCardCycle(
+  account: Pick<
+    FinanceAccount,
+    | "account_type"
+    | "current_balance"
+    | "credit_limit"
+    | "statement_balance"
+    | "cut_off_day"
+    | "payment_due_day"
+    | "last_paid_cycle_key"
+  >,
+  todayYmd: string
+): CreditCardCycleStatus | null {
+  if (account.account_type !== "credit_card" && account.account_type !== "loan") {
+    return null;
+  }
+
+  const cutOffDay = account.cut_off_day;
+  const dueDay = account.payment_due_day;
+
+  const nextCutOffDate = cutOffDay ? nextMonthlyDayOccurrence(todayYmd, cutOffDay) : null;
+  const lastCutOffDate = cutOffDay ? lastMonthlyDayOccurrence(todayYmd, cutOffDay) : null;
+  const nextDueDate = dueDay ? nextMonthlyDayOccurrence(todayYmd, dueDay) : null;
+
+  const daysUntilCutOff = nextCutOffDate ? diffDaysYmd(todayYmd, nextCutOffDate) : null;
+  const daysUntilDue = nextDueDate ? diffDaysYmd(todayYmd, nextDueDate) : null;
+  const cycleKey = nextDueDate ? nextDueDate.slice(0, 7) : null;
+
+  const currentDebt = Math.max(0, Number(account.current_balance) || 0);
+  const stmtBal =
+    account.statement_balance !== null && account.statement_balance !== undefined
+      ? Math.max(0, Number(account.statement_balance))
+      : null;
+  const amountDueEstimate = stmtBal !== null && stmtBal > 0 ? round2(stmtBal) : round2(currentDebt);
+
+  const isPaidThisCycle = Boolean(
+    (cycleKey && account.last_paid_cycle_key === cycleKey) ||
+      (currentDebt <= 0.009 && (stmtBal === null || stmtBal <= 0.009))
+  );
+
+  const utilizationPct =
+    account.credit_limit && account.credit_limit > 0
+      ? Math.round((currentDebt / account.credit_limit) * 1000) / 10
+      : null;
+
+  let urgency: CardUrgency = "unconfigured";
+  if (nextDueDate && daysUntilDue !== null) {
+    if (isPaidThisCycle) {
+      urgency = "paid";
+    } else if (daysUntilDue <= 0) {
+      urgency = "due_today";
+    } else if (daysUntilDue <= 2) {
+      urgency = "urgent_48h";
+    } else if (daysUntilDue <= 5) {
+      urgency = "upcoming_5d";
+    } else {
+      urgency = "safe";
+    }
+  }
+
+  let daysOfFinancingIfBuyToday: number | null = null;
+  if (account.account_type === "credit_card" && cutOffDay && dueDay) {
+    // A purchase made TODAY closes on the next cut-off date STRICTLY AFTER today if today === cutOff,
+    // or on nextCutOffDate if today < cutOff (most banks include purchases made up to cut-off day in current cycle;
+    // purchases the day AFTER cut-off roll to the next cycle).
+    const closingForPurchase = nextCutOffDate!;
+    const purchaseDueDate = paymentDueDateAfterCutOff(closingForPurchase, dueDay);
+    daysOfFinancingIfBuyToday = Math.max(0, diffDaysYmd(todayYmd, purchaseDueDate));
+  }
+
+  return {
+    nextCutOffDate,
+    lastCutOffDate,
+    nextDueDate,
+    daysUntilCutOff,
+    daysUntilDue,
+    cycleKey,
+    isPaidThisCycle,
+    amountDueEstimate,
+    utilizationPct,
+    urgency,
+    daysOfFinancingIfBuyToday,
+  };
+}
+
+/**
+ * Recommends which active credit card gives the maximum interest-free financing window today
+ * (tie-breaking by lower credit utilization).
+ */
+export function recommendBestCardForToday(
+  accounts: FinanceAccountWithCycle[]
+): {
+  accountId: string;
+  name: string;
+  last4: string;
+  daysOfFinancing: number;
+  nextCutOffDate: string;
+} | null {
+  const candidates = accounts.filter(
+    (a) =>
+      a.is_active &&
+      a.account_type === "credit_card" &&
+      a.cycle?.daysOfFinancingIfBuyToday !== null &&
+      a.cycle?.daysOfFinancingIfBuyToday !== undefined &&
+      Boolean(a.cycle?.nextCutOffDate)
+  );
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => {
+    const daysDiff =
+      (b.cycle?.daysOfFinancingIfBuyToday ?? 0) - (a.cycle?.daysOfFinancingIfBuyToday ?? 0);
+    if (daysDiff !== 0) return daysDiff;
+    return (a.cycle?.utilizationPct ?? 0) - (b.cycle?.utilizationPct ?? 0);
+  });
+
+  const best = candidates[0]!;
+  return {
+    accountId: best.id,
+    name: best.name,
+    last4: best.last4,
+    daysOfFinancing: best.cycle!.daysOfFinancingIfBuyToday!,
+    nextCutOffDate: best.cycle!.nextCutOffDate!,
+  };
+}
+
+/**
+ * Advances a recurring subscription/bill/installment due date by one cadence step
+ * while preserving the configured `billingDay` cleanly across short months.
+ */
+export function advanceRecurringDueDate(
+  currentDueDateYmd: string,
+  frequency: FinanceRecurringFrequency,
+  billingDay?: number | null
+): string {
+  const { year, month, day } = parseYmdParts(currentDueDateYmd);
+  const anchorDay = billingDay ?? day;
+
+  switch (frequency) {
+    case "weekly":
+      return addDaysYmd(currentDueDateYmd, 7);
+    case "biweekly":
+      return addDaysYmd(currentDueDateYmd, 14);
+    case "monthly": {
+      const next = shiftYearMonth(year, month, 1);
+      return clampDayOfMonth(next.year, next.month, anchorDay);
+    }
+    case "quarterly": {
+      const next = shiftYearMonth(year, month, 3);
+      return clampDayOfMonth(next.year, next.month, anchorDay);
+    }
+    case "yearly":
+      return clampDayOfMonth(year + 1, month, anchorDay);
+  }
+}
+
+/**
+ * Normalizes any recurring cadence to an exact monthly run-rate (KPI dashboard best practice).
+ */
+export function normalizeMonthlyAmount(
+  amount: number,
+  frequency: FinanceRecurringFrequency
+): number {
+  const safe = Math.max(0, Number(amount) || 0);
+  switch (frequency) {
+    case "weekly":
+      return round2((safe * 52) / 12);
+    case "biweekly":
+      return round2((safe * 26) / 12);
+    case "monthly":
+      return round2(safe);
+    case "quarterly":
+      return round2(safe / 3);
+    case "yearly":
+      return round2(safe / 12);
+  }
+}
+
+const DEFAULT_FALLBACK_RATES_TO_GTQ: Record<string, number> = {
+  GTQ: 1,
+  USD: 7.75,
+  EUR: 8.45,
+  MXN: 0.41,
+};
+
+/**
+ * Converts an amount from native `currency` into `baseCurrency` (default GTQ)
+ * using user-configured `fxRates` (where fxRates[CODE] = units of baseCurrency per 1 CODE).
+ */
+export function convertToBaseCurrency(
+  amount: number,
+  currency: string,
+  baseCurrency = "GTQ",
+  fxRates: Record<string, number> = {}
+): { fxRateToBase: number; amountInBase: number } {
+  const src = normalizeCurrencyCode(currency, baseCurrency);
+  const base = normalizeCurrencyCode(baseCurrency, "GTQ");
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+
+  if (src === base) {
+    return { fxRateToBase: 1, amountInBase: round2(safeAmount) };
+  }
+
+  const direct = fxRates[src];
+  if (typeof direct === "number" && Number.isFinite(direct) && direct > 0) {
+    return {
+      fxRateToBase: Math.round(direct * 1_000_000) / 1_000_000,
+      amountInBase: round2(safeAmount * direct),
+    };
+  }
+
+  // Fallback cross-rate via GTQ reference table so conversions never divide by zero or return NaN
+  const srcToGtq = DEFAULT_FALLBACK_RATES_TO_GTQ[src] ?? 1;
+  const baseToGtq = DEFAULT_FALLBACK_RATES_TO_GTQ[base] ?? 1;
+  const cross = baseToGtq > 0 ? srcToGtq / baseToGtq : 1;
+  return {
+    fxRateToBase: Math.round(cross * 1_000_000) / 1_000_000,
+    amountInBase: round2(safeAmount * cross),
+  };
+}
+
+/**
+ * Deterministic investment return calculator (unrealized + realized + dividends + base-currency rollups).
+ */
+export function computeInvestmentMetrics(
+  inv: FinanceInvestment,
+  baseCurrency: string,
+  fxRates: Record<string, number>
+): FinanceInvestmentWithMetrics {
+  const invested = Math.max(0, Number(inv.invested_capital) || 0);
+  const current = Math.max(0, Number(inv.current_value) || 0);
+  const realized = Number(inv.realized_gains) || 0;
+  const dividends = Math.max(0, Number(inv.dividends_received) || 0);
+
+  const unrealizedGain = round2(current - invested);
+  const totalReturn = round2(unrealizedGain + realized + dividends);
+  const roiPct =
+    invested > 0 ? Math.round((totalReturn / invested) * 1000) / 10 : null;
+
+  const { amountInBase: investedCapitalInBase } = convertToBaseCurrency(
+    invested,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
+  const { amountInBase: currentValueInBase } = convertToBaseCurrency(
+    current,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
+  const { amountInBase: totalReturnInBase } = convertToBaseCurrency(
+    totalReturn,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
+
+  return {
+    ...inv,
+    unrealizedGain,
+    totalReturn,
+    roiPct,
+    investedCapitalInBase,
+    currentValueInBase,
+    totalReturnInBase,
+  };
+}
+
+function normalizeSearchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Deterministic Spanish keyword classifier for transactions when no explicit category_slug
+ * was provided or when an unmapped label needs normalization.
+ */
+export function inferFinanceCategorySlug(
+  rawText: string,
+  txType: FinanceTxType,
+  explicitSlug?: string | null
+): string {
+  const cleanExplicit = (explicitSlug ?? "").trim().toLowerCase();
+  if (cleanExplicit && FINANCE_CATEGORY_MAP.has(cleanExplicit)) {
+    return cleanExplicit;
+  }
+
+  if (txType === "card_payment") return "pago_tarjeta";
+  if (txType === "transfer") return "transferencia";
+  if (txType === "investment_buy") return "aporte_inversion";
+  if (txType === "investment_sell") return "retiro_inversion";
+  if (txType === "investment_yield") {
+    const norm = normalizeSearchText(rawText);
+    if (/\b(dividendo|dividendos|interes|intereses|plazo fijo)\b/.test(norm)) {
+      return "dividendos_intereses";
+    }
+    return "ganancia_inversion";
+  }
+
+  const desiredKind = txType === "income" ? "income" : "expense";
+  const norm = normalizeSearchText(rawText);
+
+  if (norm) {
+    for (const cat of DEFAULT_FINANCE_CATEGORIES) {
+      if (cat.kind !== desiredKind) continue;
+      if (cat.keywords.some((kw) => norm.includes(kw))) {
+        return cat.slug;
+      }
+    }
+  }
+
+  return desiredKind === "income" ? "otros_ingresos" : "otros_gastos";
+}

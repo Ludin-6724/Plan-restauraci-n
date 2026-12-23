@@ -69,25 +69,25 @@ function getTimeAwareStarterPrompts(): string[] {
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 11) {
     return [
-      "☀️ Arranque del día: agenda, pilares y meta semanal",
-      "Agenda un recordatorio en media hora",
-      "¿Cómo voy con mi puntaje y racha?",
+      "☀️ Arranque del día: agenda, pagos y pilares",
+      "💳 ¿Qué tarjeta o pago vence pronto?",
+      "💸 Gasté Q45 en café y desayuno",
       "¿Qué tickets de trading tengo abiertos?",
     ];
   }
   if (hour >= 19 || hour < 5) {
     return [
-      "🌙 Cierre del día: diario de 3 líneas y santuario",
-      "¿Qué me falta hoy para subir mi puntaje?",
+      "🌙 Cierre del día: diario, gastos de hoy y santuario",
+      "📊 ¿Cuánto llevo gastado este mes por categoría?",
+      "💳 ¿Con qué tarjeta me conviene comprar hoy?",
       "¿Qué reuniones tengo mañana?",
-      "Anota una idea de prédica",
     ];
   }
   return [
+    "💸 Anotar un gasto o ingreso rápido",
+    "💳 ¿Qué tarjeta vence pronto y cuánto debo?",
     "⚡ Resumen de mi agenda y pendientes hoy",
-    "Agenda un recordatorio en media hora",
-    "¿Cómo voy con mi puntaje y rutinas hoy?",
-    "¿Qué tickets de trading tengo abiertos?",
+    "📈 ¿Cómo van mis inversiones y trading?",
   ];
 }
 
@@ -101,11 +101,11 @@ function isColibriDebugEnabled(): boolean {
 }
 
 const IMAGE_CONTEXT_CHIPS = [
+  "Registrar gasto / recibo",
   "Registrar trade IBKR",
   "Revisar rentabilidad",
   "Agendar en calendario",
   "Guardar cita de libro",
-  "Capturar idea",
 ] as const;
 
 export interface BosqueAiAssistantHandle {
@@ -228,6 +228,32 @@ function applyLocalPatchToOperation(
         ends_at_iso: endsAtIso,
       },
     };
+  }
+  if (patch.financeAmount !== undefined) {
+    if (op.operation_type === "FINANCE_TX" && op.finance_tx_data) {
+      return {
+        ...op,
+        finance_tx_data: { ...op.finance_tx_data, amount: patch.financeAmount },
+      };
+    }
+    if (op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) {
+      return {
+        ...op,
+        finance_recurring_data: {
+          ...op.finance_recurring_data,
+          amount: patch.financeAmount,
+        },
+      };
+    }
+    if (op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data) {
+      return {
+        ...op,
+        finance_investment_data: {
+          ...op.finance_investment_data,
+          amount: patch.financeAmount,
+        },
+      };
+    }
   }
   return op;
 }
@@ -422,11 +448,13 @@ export function BosqueAiAssistant({
   }, []);
 
   const notifyDomainUpdated = useCallback(
-    async (domain: "trading" | "activities" | "calendar") => {
+    async (domain: "trading" | "activities" | "calendar" | "finance") => {
       if (domain === "trading") {
         window.dispatchEvent(new CustomEvent("bosque:trading-updated"));
       } else if (domain === "calendar") {
         window.dispatchEvent(new CustomEvent("bosque:calendar-updated"));
+      } else if (domain === "finance") {
+        window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
       } else {
         await onActivitiesMutated();
       }
@@ -460,7 +488,7 @@ export function BosqueAiAssistant({
           receiptDetail?: string;
           detailLines?: string[];
           undoTarget?: ReceiptUndoTarget;
-          domainRefresh?: "trading" | "activities" | "calendar";
+          domainRefresh?: "trading" | "activities" | "calendar" | "finance";
           domainHref?: string;
           catalogs?: AgentContextCatalogs;
           advisorUsage?: AiRequestUsageMeta;
@@ -555,7 +583,7 @@ export function BosqueAiAssistant({
         const payload = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
-          domainRefresh?: "trading" | "activities" | "calendar";
+          domainRefresh?: "trading" | "activities" | "calendar" | "finance";
         };
         if (!res.ok) {
           setMessages((prev) => [
@@ -691,7 +719,7 @@ export function BosqueAiAssistant({
       localEditedRef.current = true;
       const effectiveMessage =
         text ||
-        "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (captura IBKR para trading, invitación/cita/vuelo para calendario, página o cita para libro, o pasaje/bosquejo para idea de prédica).";
+        "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).";
 
       setVoiceError(null);
       setInputText("");
@@ -813,7 +841,7 @@ export function BosqueAiAssistant({
             receiptDetail: string;
             detailLines: string[];
             undoTarget: ReceiptUndoTarget;
-            domainRefresh: "trading" | "activities" | "calendar";
+            domainRefresh: "trading" | "activities" | "calendar" | "finance";
             domainHref: string;
           }>;
           catalogs?: AgentContextCatalogs;

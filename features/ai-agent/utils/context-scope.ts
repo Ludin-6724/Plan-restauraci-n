@@ -12,6 +12,7 @@ export interface AgentContextScope {
   settings: boolean;
   progress: boolean;
   spend: boolean;
+  finance: boolean;
   compactOverview: boolean;
 }
 
@@ -43,7 +44,13 @@ const PROGRESS_RE =
   /\b(puntaje|puntos|score|racha|fase|hitos|progreso|avance|tablero|estadisticas|como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|arranque del dia|cierre del dia|brief)\b/;
 
 const SPEND_RE =
-  /\b(gastado|gasto|gastos|gaste|costo|costos|token|tokens|credito|creditos|presupuesto|cache|consumo|cuanto llevo|cuanto he gastado|cuanto cuesta|gemini|api|saldo|dolares|quetzales|factura)\b/;
+  /\b(token|tokens|credito|creditos|cache|gemini|api|ia)\b/;
+
+const FINANCE_SPECIFIC_RE =
+  /\b(finanza|finanzas|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|netflix|spotify|youtube|icloud|chatgpt|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
+
+const FINANCE_RE =
+  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|netflix|spotify|youtube|icloud|chatgpt|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
 
 const OVERVIEW_RE =
   /\b(como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|hoy|esta semana|arranque|brief|cierre)\b/;
@@ -75,6 +82,11 @@ function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentConte
       return { settings: true };
     case "MEMORY_SAVE":
       return {};
+    case "FINANCE_TX":
+    case "FINANCE_ACCOUNT":
+    case "FINANCE_RECURRING":
+    case "FINANCE_INVESTMENT":
+      return { finance: true };
   }
 }
 
@@ -99,6 +111,7 @@ export function resolveContextScope(input: {
     settings: false,
     progress: false,
     spend: false,
+    finance: false,
     compactOverview: false,
   };
 
@@ -112,6 +125,7 @@ export function resolveContextScope(input: {
     if (patch.palabra) scope.palabra = true;
     if (patch.partner) scope.partner = true;
     if (patch.settings) scope.settings = true;
+    if (patch.finance) scope.finance = true;
   }
 
   const combined = normalizeVoiceText(
@@ -129,14 +143,19 @@ export function resolveContextScope(input: {
   if (SETTINGS_RE.test(combined)) scope.settings = true;
   if (PROGRESS_RE.test(combined)) scope.progress = true;
   if (SPEND_RE.test(combined)) scope.spend = true;
+  if (FINANCE_RE.test(combined)) scope.finance = true;
+  if (scope.spend && !FINANCE_SPECIFIC_RE.test(combined)) {
+    scope.finance = false;
+  }
 
   // Universal multimodal capture: when an image is shared without explicit domain keywords,
-  // hydrate compact trading + calendar + reflection + palabra catalogs instead of assuming IBKR only
+  // hydrate compact trading + finance + calendar + reflection + palabra catalogs
   if (input.hasImage) {
     const explicitDomain =
-      scope.trading || scope.calendar || scope.reflection || scope.palabra;
+      scope.trading || scope.finance || scope.calendar || scope.reflection || scope.palabra;
     if (!explicitDomain) {
       scope.trading = true;
+      scope.finance = true;
       scope.calendar = true;
       scope.reflection = true;
       scope.palabra = true;
@@ -152,7 +171,8 @@ export function resolveContextScope(input: {
     scope.calendar ||
     scope.palabra ||
     scope.partner ||
-    scope.settings;
+    scope.settings ||
+    scope.finance;
 
   if (
     /\b(como voy hoy|resumen del dia|resumen de hoy|que tengo pendiente|que me falta hoy|arranque del dia|cierre del dia|brief de hoy|brief del dia)\b/.test(
@@ -165,6 +185,7 @@ export function resolveContextScope(input: {
     scope.reflection = true;
     scope.calendar = true;
     scope.palabra = true;
+    scope.finance = true;
     scope.progress = true;
     scope.compactOverview = true;
     return scope;
@@ -177,6 +198,7 @@ export function resolveContextScope(input: {
     scope.reflection = true;
     scope.calendar = true;
     scope.palabra = true;
+    scope.finance = true;
     scope.progress = true;
     scope.compactOverview = true;
     return scope;
@@ -184,9 +206,6 @@ export function resolveContextScope(input: {
 
   // Pure AI spend question does not need all unrelated tables
   if (scope.spend && !matchedAnyDomain && !scope.progress) {
-    if (/\b(gastado|gaste|llevo)\b/.test(normMsg)) {
-      scope.trading = true;
-    }
     return scope;
   }
 
@@ -198,6 +217,7 @@ export function resolveContextScope(input: {
     scope.reflection = true;
     scope.calendar = true;
     scope.palabra = true;
+    scope.finance = true;
     scope.progress = true;
     scope.compactOverview = true;
   }
@@ -216,6 +236,7 @@ export function scopeForSingleOperation(opType: BosqueOperationType): AgentConte
     palabra: Boolean(patch.palabra),
     partner: Boolean(patch.partner),
     settings: Boolean(patch.settings),
+    finance: Boolean(patch.finance),
     progress: false,
     spend: false,
     compactOverview: false,

@@ -1,0 +1,1950 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
+import {
+  DEFAULT_FINANCE_CATEGORIES,
+  formatAccountDisplayName,
+  formatMoney,
+  getFinanceCategoryLabel,
+  normalizeCurrencyCode,
+  type FinanceAccount,
+  type FinanceAccountType,
+  type FinanceAccountWithCycle,
+  type FinanceCategoryAggregate,
+  type FinanceCategoryRow,
+  type FinanceInvestment,
+  type FinanceInvestmentAssetType,
+  type FinanceInvestmentWithMetrics,
+  type FinanceOverviewPayload,
+  type FinancePreferences,
+  type FinanceRecurringFrequency,
+  type FinanceRecurringItem,
+  type FinanceRecurringKind,
+  type FinanceRecurringStatus,
+  type FinanceRecurringWithMetrics,
+  type FinanceTransaction,
+  type FinanceTxSource,
+  type FinanceTxType,
+  type FinanceUpcomingObligation,
+  type TradingBridgeSummary,
+} from "../types";
+import {
+  advanceRecurringDueDate,
+  computeCreditCardCycle,
+  computeInvestmentMetrics,
+  convertToBaseCurrency,
+  diffDaysYmd,
+  inferFinanceCategorySlug,
+  nextMonthlyDayOccurrence,
+  normalizeMonthlyAmount,
+  recommendBestCardForToday,
+  round2,
+} from "../engine/billing-cycle";
+
+function num(v: unknown, fallback = 0): number {
+  if (v === null || v === undefined || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function nullableNum(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function numArray(v: unknown, fallback: number[]): number[] {
+  if (!Array.isArray(v)) return fallback;
+  const cleaned = v
+    .map((x) => Math.round(Number(x)))
+    .filter((x) => Number.isFinite(x) && x >= 0 && x <= 30);
+  return cleaned.length > 0 ? [...new Set(cleaned)].sort((a, b) => b - a) : fallback;
+}
+
+function mapPreferences(userId: string, row: Record<string, unknown> | null): FinancePreferences {
+  const rawRates = (row?.fx_rates ?? { USD: 7.75 }) as Record<string, unknown>;
+  const fxRates: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawRates)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) {
+      fxRates[k.trim().toUpperCase()] = n;
+    }
+  }
+  if (!fxRates.USD) fxRates.USD = 7.75;
+
+  return {
+    user_id: userId,
+    base_currency: normalizeCurrencyCode(String(row?.base_currency ?? "GTQ"), "GTQ"),
+    fx_rates: fxRates,
+    default_expense_account_id: row?.default_expense_account_id
+      ? String(row.default_expense_account_id)
+      : null,
+    reminder_hour_local: String(row?.reminder_hour_local ?? "08:30"),
+    default_card_reminder_days: numArray(row?.default_card_reminder_days, [5, 2, 0]),
+    default_sub_reminder_days: numArray(row?.default_sub_reminder_days, [2, 0]),
+    sync_due_dates_to_calendar:
+      row?.sync_due_dates_to_calendar !== undefined
+        ? Boolean(row.sync_due_dates_to_calendar)
+        : true,
+    created_at: row?.created_at ? String(row.created_at) : undefined,
+    updated_at: row?.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
+function mapAccount(row: Record<string, unknown>): FinanceAccount {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    name: String(row.name),
+    account_type: row.account_type as FinanceAccountType,
+    institution: String(row.institution ?? ""),
+    last4: String(row.last4 ?? ""),
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    current_balance: round2(num(row.current_balance)),
+    credit_limit: nullableNum(row.credit_limit),
+    statement_balance: nullableNum(row.statement_balance),
+    minimum_payment: nullableNum(row.minimum_payment),
+    cut_off_day: nullableNum(row.cut_off_day),
+    payment_due_day: nullableNum(row.payment_due_day),
+    reminder_days_before: numArray(row.reminder_days_before, [5, 2, 0]),
+    cut_off_reminder_enabled: Boolean(row.cut_off_reminder_enabled ?? true),
+    last_paid_cycle_key: String(row.last_paid_cycle_key ?? ""),
+    notes: String(row.notes ?? ""),
+    is_default: Boolean(row.is_default),
+    is_active: row.is_active !== false,
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function mapCategory(row: Record<string, unknown>): FinanceCategoryRow {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    slug: String(row.slug),
+    name: String(row.name),
+    kind: row.kind as FinanceCategoryRow["kind"],
+    monthly_budget: nullableNum(row.monthly_budget),
+    is_archived: Boolean(row.is_archived),
+  };
+}
+
+function mapInvestment(row: Record<string, unknown>): FinanceInvestment {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    account_id: row.account_id ? String(row.account_id) : null,
+    name: String(row.name),
+    ticker: String(row.ticker ?? ""),
+    asset_type: (row.asset_type as FinanceInvestmentAssetType) ?? "other",
+    platform: String(row.platform ?? ""),
+    currency: normalizeCurrencyCode(String(row.currency ?? "USD"), "USD"),
+    quantity: num(row.quantity),
+    avg_cost_unit: num(row.avg_cost_unit),
+    invested_capital: round2(num(row.invested_capital)),
+    current_value: round2(num(row.current_value)),
+    realized_gains: round2(num(row.realized_gains)),
+    dividends_received: round2(num(row.dividends_received)),
+    target_allocation_pct: nullableNum(row.target_allocation_pct),
+    last_valued_at: String(row.last_valued_at ?? row.updated_at ?? ""),
+    notes: String(row.notes ?? ""),
+    is_active: row.is_active !== false,
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function mapRecurring(row: Record<string, unknown>): FinanceRecurringItem {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    account_id: row.account_id ? String(row.account_id) : null,
+    kind: (row.kind as FinanceRecurringKind) ?? "subscription",
+    name: String(row.name),
+    amount: round2(num(row.amount)),
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    category_slug: String(row.category_slug ?? "suscripciones"),
+    frequency: (row.frequency as FinanceRecurringFrequency) ?? "monthly",
+    billing_day: nullableNum(row.billing_day),
+    next_due_date: String(row.next_due_date),
+    reminder_days_before: numArray(row.reminder_days_before, [2, 0]),
+    auto_log: Boolean(row.auto_log),
+    total_installments: nullableNum(row.total_installments),
+    paid_installments: Math.max(0, Math.round(num(row.paid_installments))),
+    last_paid_date: row.last_paid_date ? String(row.last_paid_date) : null,
+    notes: String(row.notes ?? ""),
+    status: (row.status as FinanceRecurringStatus) ?? "active",
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    tx_type: row.tx_type as FinanceTxType,
+    amount: round2(num(row.amount)),
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    fx_rate_to_base: num(row.fx_rate_to_base, 1),
+    amount_in_base: round2(num(row.amount_in_base)),
+    tx_date: String(row.tx_date),
+    account_id: row.account_id ? String(row.account_id) : null,
+    counterparty_account_id: row.counterparty_account_id
+      ? String(row.counterparty_account_id)
+      : null,
+    investment_id: row.investment_id ? String(row.investment_id) : null,
+    recurring_item_id: row.recurring_item_id ? String(row.recurring_item_id) : null,
+    category_slug: String(row.category_slug ?? "otros_gastos"),
+    merchant: String(row.merchant ?? ""),
+    description: String(row.description ?? ""),
+    tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+    source: (row.source as FinanceTxSource) ?? "MANUAL",
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export function convertBetweenCurrencies(
+  amount: number,
+  fromCurrency: string,
+  toCurrency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number>
+): number {
+  const src = normalizeCurrencyCode(fromCurrency, baseCurrency);
+  const dst = normalizeCurrencyCode(toCurrency, baseCurrency);
+  if (src === dst) return round2(amount);
+  const inBase = convertToBaseCurrency(amount, src, baseCurrency, fxRates).amountInBase;
+  const dstPerUnit = convertToBaseCurrency(1, dst, baseCurrency, fxRates).fxRateToBase;
+  if (dstPerUnit <= 0) return round2(inBase);
+  return round2(inBase / dstPerUnit);
+}
+
+export function sanitizeLast4(raw?: string | null): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : "";
+}
+
+export async function getOrInitFinancePreferences(
+  userId: string
+): Promise<FinancePreferences> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("finance_preferences")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (data) {
+    return mapPreferences(userId, data as Record<string, unknown>);
+  }
+
+  const { data: inserted } = await admin
+    .from("finance_preferences")
+    .upsert(
+      {
+        user_id: userId,
+        base_currency: "GTQ",
+        fx_rates: { USD: 7.75 },
+        reminder_hour_local: "08:30",
+        default_card_reminder_days: [5, 2, 0],
+        default_sub_reminder_days: [2, 0],
+        sync_due_dates_to_calendar: true,
+      },
+      { onConflict: "user_id" }
+    )
+    .select("*")
+    .maybeSingle();
+
+  return mapPreferences(userId, (inserted as Record<string, unknown> | null) ?? null);
+}
+
+export async function updateFinancePreferences(
+  userId: string,
+  patch: Partial<{
+    base_currency: string;
+    fx_rates: Record<string, number>;
+    default_expense_account_id: string | null;
+    reminder_hour_local: string;
+    default_card_reminder_days: number[];
+    default_sub_reminder_days: number[];
+    sync_due_dates_to_calendar: boolean;
+  }>
+): Promise<FinancePreferences> {
+  const current = await getOrInitFinancePreferences(userId);
+  const nextBase = patch.base_currency
+    ? normalizeCurrencyCode(patch.base_currency, current.base_currency)
+    : current.base_currency;
+  const nextRates = patch.fx_rates
+    ? { ...current.fx_rates, ...patch.fx_rates }
+    : current.fx_rates;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_preferences")
+    .upsert(
+      {
+        user_id: userId,
+        base_currency: nextBase,
+        fx_rates: nextRates,
+        default_expense_account_id:
+          patch.default_expense_account_id !== undefined
+            ? patch.default_expense_account_id
+            : current.default_expense_account_id,
+        reminder_hour_local: patch.reminder_hour_local ?? current.reminder_hour_local,
+        default_card_reminder_days:
+          patch.default_card_reminder_days ?? current.default_card_reminder_days,
+        default_sub_reminder_days:
+          patch.default_sub_reminder_days ?? current.default_sub_reminder_days,
+        sync_due_dates_to_calendar:
+          patch.sync_due_dates_to_calendar !== undefined
+            ? patch.sync_due_dates_to_calendar
+            : current.sync_due_dates_to_calendar,
+      },
+      { onConflict: "user_id" }
+    )
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudieron actualizar las preferencias financieras: ${error?.message ?? "error"}`);
+  }
+  return mapPreferences(userId, data as Record<string, unknown>);
+}
+
+/**
+ * Mirrors an upcoming credit card or recurring payment date as a visual-only all-day
+ * event in `/calendario` (`category = 'finanzas'`, `reminder_minutes_before = null`)
+ * so payment deadlines appear next to meetings without duplicating push alerts.
+ */
+async function syncFinancialDueDateToCalendar(params: {
+  userId: string;
+  sourceRef: string;
+  title: string;
+  dueDateYmd: string;
+  notes: string;
+  status?: "CONFIRMED" | "COMPLETED" | "CANCELLED";
+}): Promise<void> {
+  try {
+    const startsAtIso = `${params.dueDateYmd}T06:00:00.000Z`;
+    const endsAtIso = `${params.dueDateYmd}T23:59:00.000Z`;
+    await upsertCalendarEventBySourceRef({
+      userId: params.userId,
+      sourceRef: params.sourceRef,
+      input: {
+        title: params.title,
+        startsAtIso,
+        endsAtIso,
+        allDay: true,
+        category: "finanzas",
+        location: "/finanzas",
+        notes: params.notes,
+        status: params.status ?? "CONFIRMED",
+        reminderMinutesBefore: null,
+        source: "AGENT",
+      },
+    });
+  } catch {
+    // Non-blocking mirror: never fail core financial mutations if calendar mirror fails
+  }
+}
+
+export interface CreateFinanceAccountInput {
+  name: string;
+  account_type: FinanceAccountType;
+  institution?: string;
+  last4?: string;
+  currency?: string;
+  current_balance?: number;
+  credit_limit?: number | null;
+  statement_balance?: number | null;
+  minimum_payment?: number | null;
+  cut_off_day?: number | null;
+  payment_due_day?: number | null;
+  reminder_days_before?: number[];
+  cut_off_reminder_enabled?: boolean;
+  notes?: string;
+  is_default?: boolean;
+}
+
+export async function listFinanceAccounts(
+  userId: string,
+  includeInactive = false
+): Promise<FinanceAccount[]> {
+  const admin = createAdminClient();
+  let q = admin
+    .from("finance_accounts")
+    .select("*")
+    .eq("user_id", userId)
+    .order("is_default", { ascending: false })
+    .order("created_at", { ascending: true });
+  if (!includeInactive) q = q.eq("is_active", true);
+  const { data, error } = await q;
+  if (error) throw new Error(`No se pudieron cargar las cuentas: ${error.message}`);
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapAccount);
+}
+
+export async function getFinanceAccountById(
+  userId: string,
+  accountId: string
+): Promise<FinanceAccount | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_accounts")
+    .select("*")
+    .eq("id", accountId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo consultar la cuenta: ${error.message}`);
+  return data ? mapAccount(data as Record<string, unknown>) : null;
+}
+
+export async function createFinanceAccount(
+  userId: string,
+  input: CreateFinanceAccountInput,
+  todayYmd?: string
+): Promise<FinanceAccount> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const admin = createAdminClient();
+
+  if (input.is_default) {
+    await admin
+      .from("finance_accounts")
+      .update({ is_default: false })
+      .eq("user_id", userId)
+      .eq("is_default", true);
+  }
+
+  const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
+  const last4 = sanitizeLast4(input.last4);
+  const reminderDays =
+    input.reminder_days_before && input.reminder_days_before.length > 0
+      ? input.reminder_days_before
+      : prefs.default_card_reminder_days;
+
+  const { data, error } = await admin
+    .from("finance_accounts")
+    .insert({
+      user_id: userId,
+      name: input.name.trim().slice(0, 120),
+      account_type: input.account_type,
+      institution: (input.institution ?? "").trim().slice(0, 100),
+      last4,
+      currency,
+      current_balance: round2(input.current_balance ?? 0),
+      credit_limit:
+        input.credit_limit !== undefined && input.credit_limit !== null
+          ? round2(Math.max(0, input.credit_limit))
+          : null,
+      statement_balance:
+        input.statement_balance !== undefined && input.statement_balance !== null
+          ? round2(Math.max(0, input.statement_balance))
+          : null,
+      minimum_payment:
+        input.minimum_payment !== undefined && input.minimum_payment !== null
+          ? round2(Math.max(0, input.minimum_payment))
+          : null,
+      cut_off_day: input.cut_off_day ?? null,
+      payment_due_day: input.payment_due_day ?? null,
+      reminder_days_before: reminderDays,
+      cut_off_reminder_enabled: input.cut_off_reminder_enabled ?? true,
+      notes: (input.notes ?? "").trim().slice(0, 1000),
+      is_default: Boolean(input.is_default),
+      is_active: true,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear la cuenta: ${error?.message ?? "error"}`);
+  }
+
+  const created = mapAccount(data as Record<string, unknown>);
+  const today = todayYmd ?? new Date().toISOString().slice(0, 10);
+  if (
+    prefs.sync_due_dates_to_calendar &&
+    (created.account_type === "credit_card" || created.account_type === "loan") &&
+    created.payment_due_day
+  ) {
+    const cycle = computeCreditCardCycle(created, today);
+    if (cycle?.nextDueDate && cycle.cycleKey) {
+      await syncFinancialDueDateToCalendar({
+        userId,
+        sourceRef: `fin:card:${created.id}:${cycle.cycleKey}`,
+        title: `💳 Pago ${formatAccountDisplayName(created)}`,
+        dueDateYmd: cycle.nextDueDate,
+        notes: `Saldo estimado: ${formatMoney(cycle.amountDueEstimate, created.currency)} · Corte día ${created.cut_off_day ?? "—"} · Pago día ${created.payment_due_day}`,
+        status: cycle.isPaidThisCycle ? "COMPLETED" : "CONFIRMED",
+      });
+    }
+  }
+
+  return created;
+}
+
+export async function updateFinanceAccount(
+  userId: string,
+  accountId: string,
+  patch: Partial<CreateFinanceAccountInput> & {
+    last_paid_cycle_key?: string;
+    is_active?: boolean;
+  },
+  todayYmd?: string
+): Promise<{ account: FinanceAccount; previous: FinanceAccount }> {
+  const previous = await getFinanceAccountById(userId, accountId);
+  if (!previous) {
+    throw new Error("No se encontró la cuenta o tarjeta seleccionada.");
+  }
+
+  const admin = createAdminClient();
+  if (patch.is_default) {
+    await admin
+      .from("finance_accounts")
+      .update({ is_default: false })
+      .eq("user_id", userId)
+      .neq("id", accountId);
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 120) } : {}),
+    ...(patch.account_type !== undefined ? { account_type: patch.account_type } : {}),
+    ...(patch.institution !== undefined ? { institution: patch.institution.trim().slice(0, 100) } : {}),
+    ...(patch.last4 !== undefined ? { last4: sanitizeLast4(patch.last4) } : {}),
+    ...(patch.currency !== undefined
+      ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
+      : {}),
+    ...(patch.current_balance !== undefined
+      ? { current_balance: round2(patch.current_balance) }
+      : {}),
+    ...(patch.credit_limit !== undefined
+      ? {
+          credit_limit:
+            patch.credit_limit === null ? null : round2(Math.max(0, patch.credit_limit)),
+        }
+      : {}),
+    ...(patch.statement_balance !== undefined
+      ? {
+          statement_balance:
+            patch.statement_balance === null
+              ? null
+              : round2(Math.max(0, patch.statement_balance)),
+        }
+      : {}),
+    ...(patch.minimum_payment !== undefined
+      ? {
+          minimum_payment:
+            patch.minimum_payment === null
+              ? null
+              : round2(Math.max(0, patch.minimum_payment)),
+        }
+      : {}),
+    ...(patch.cut_off_day !== undefined ? { cut_off_day: patch.cut_off_day } : {}),
+    ...(patch.payment_due_day !== undefined ? { payment_due_day: patch.payment_due_day } : {}),
+    ...(patch.reminder_days_before !== undefined
+      ? { reminder_days_before: patch.reminder_days_before }
+      : {}),
+    ...(patch.cut_off_reminder_enabled !== undefined
+      ? { cut_off_reminder_enabled: patch.cut_off_reminder_enabled }
+      : {}),
+    ...(patch.last_paid_cycle_key !== undefined
+      ? { last_paid_cycle_key: patch.last_paid_cycle_key }
+      : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes.trim().slice(0, 1000) } : {}),
+    ...(patch.is_default !== undefined ? { is_default: patch.is_default } : {}),
+    ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),
+  };
+
+  const { data, error } = await admin
+    .from("finance_accounts")
+    .update(updatePayload)
+    .eq("id", accountId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo actualizar la cuenta: ${error?.message ?? "error"}`);
+  }
+
+  const account = mapAccount(data as Record<string, unknown>);
+  const prefs = await getOrInitFinancePreferences(userId);
+  const today = todayYmd ?? new Date().toISOString().slice(0, 10);
+  if (
+    prefs.sync_due_dates_to_calendar &&
+    account.is_active &&
+    (account.account_type === "credit_card" || account.account_type === "loan") &&
+    account.payment_due_day
+  ) {
+    const cycle = computeCreditCardCycle(account, today);
+    if (cycle?.nextDueDate && cycle.cycleKey) {
+      await syncFinancialDueDateToCalendar({
+        userId,
+        sourceRef: `fin:card:${account.id}:${cycle.cycleKey}`,
+        title: `💳 Pago ${formatAccountDisplayName(account)}`,
+        dueDateYmd: cycle.nextDueDate,
+        notes: `Saldo estimado: ${formatMoney(cycle.amountDueEstimate, account.currency)} · Corte día ${account.cut_off_day ?? "—"} · Pago día ${account.payment_due_day}`,
+        status: cycle.isPaidThisCycle ? "COMPLETED" : "CONFIRMED",
+      });
+    }
+  }
+
+  return { account, previous };
+}
+
+export async function deleteFinanceAccount(
+  userId: string,
+  accountId: string
+): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_accounts")
+    .delete()
+    .eq("id", accountId)
+    .eq("user_id", userId);
+  if (error) throw new Error(`No se pudo eliminar la cuenta: ${error.message}`);
+}
+
+export interface AccountBalanceSnapshot {
+  accountId: string;
+  previousBalance: number;
+  previousStatementBalance: number | null;
+  previousLastPaidCycleKey: string;
+}
+
+export interface InvestmentSnapshot {
+  investmentId: string;
+  previousInvestedCapital: number;
+  previousCurrentValue: number;
+  previousRealizedGains: number;
+  previousDividendsReceived: number;
+}
+
+export interface CreateFinanceTransactionInput {
+  tx_type: FinanceTxType;
+  amount: number;
+  currency?: string;
+  tx_date: string;
+  account_id?: string | null;
+  counterparty_account_id?: string | null;
+  investment_id?: string | null;
+  recurring_item_id?: string | null;
+  category_slug?: string | null;
+  merchant?: string;
+  description?: string;
+  tags?: string[];
+  source?: FinanceTxSource;
+}
+
+export interface CreateTransactionMutationResult {
+  transaction: FinanceTransaction;
+  accountSnapshots: AccountBalanceSnapshot[];
+  investmentSnapshot: InvestmentSnapshot | null;
+}
+
+export async function findRecentDuplicateTransaction(params: {
+  userId: string;
+  txType: FinanceTxType;
+  amount: number;
+  txDate: string;
+  accountId: string | null;
+  categorySlug: string;
+}): Promise<FinanceTransaction | null> {
+  const admin = createAdminClient();
+  const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  let q = admin
+    .from("finance_transactions")
+    .select("*")
+    .eq("user_id", params.userId)
+    .eq("tx_type", params.txType)
+    .eq("amount", round2(params.amount))
+    .eq("tx_date", params.txDate)
+    .eq("category_slug", params.categorySlug)
+    .gte("created_at", fiveMinutesAgo)
+    .limit(1);
+
+  if (params.accountId) {
+    q = q.eq("account_id", params.accountId);
+  } else {
+    q = q.is("account_id", null);
+  }
+
+  const { data } = await q;
+  if (!data || data.length === 0) return null;
+  return mapTransaction(data[0] as Record<string, unknown>);
+}
+
+async function applyTransactionEffects(params: {
+  userId: string;
+  tx: FinanceTransaction;
+  prefs: FinancePreferences;
+  direction: 1 | -1; // 1 = apply, -1 = reverse
+}): Promise<{
+  accountSnapshots: AccountBalanceSnapshot[];
+  investmentSnapshot: InvestmentSnapshot | null;
+}> {
+  const { userId, tx, prefs, direction } = params;
+  const admin = createAdminClient();
+  const accountSnapshots: AccountBalanceSnapshot[] = [];
+  let investmentSnapshot: InvestmentSnapshot | null = null;
+
+  const adjustAccount = async (
+    accountId: string,
+    deltaInTxCurrency: number,
+    options?: { markCardCyclePaidIfCovered?: boolean; isLiabilityIncrease?: boolean }
+  ) => {
+    const acc = await getFinanceAccountById(userId, accountId);
+    if (!acc) return;
+
+    accountSnapshots.push({
+      accountId: acc.id,
+      previousBalance: acc.current_balance,
+      previousStatementBalance: acc.statement_balance,
+      previousLastPaidCycleKey: acc.last_paid_cycle_key,
+    });
+
+    const convertedDelta = convertBetweenCurrencies(
+      Math.abs(deltaInTxCurrency),
+      tx.currency,
+      acc.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    );
+    const signedDelta = deltaInTxCurrency >= 0 ? convertedDelta : -convertedDelta;
+    const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
+
+    let nextBalance = round2(acc.current_balance + signedDelta * direction);
+    if (isLiability && nextBalance < 0) nextBalance = 0;
+
+    let nextStatement = acc.statement_balance;
+    let nextPaidCycle = acc.last_paid_cycle_key;
+
+    if (direction === 1 && options?.markCardCyclePaidIfCovered && isLiability) {
+      const paidAmt = Math.abs(convertedDelta);
+      if (nextStatement !== null) {
+        nextStatement = round2(Math.max(0, nextStatement - paidAmt));
+      }
+      const cycle = computeCreditCardCycle(acc, tx.tx_date);
+      if (cycle?.cycleKey) {
+        const coveredStatement =
+          acc.statement_balance !== null && acc.statement_balance > 0
+            ? paidAmt >= acc.statement_balance * 0.98
+            : nextBalance <= 0.01 || paidAmt >= acc.current_balance * 0.9;
+        if (coveredStatement) {
+          nextPaidCycle = cycle.cycleKey;
+        }
+      }
+    }
+
+    await admin
+      .from("finance_accounts")
+      .update({
+        current_balance: nextBalance,
+        statement_balance: nextStatement,
+        last_paid_cycle_key: nextPaidCycle,
+      })
+      .eq("id", acc.id)
+      .eq("user_id", userId);
+
+    if (
+      direction === 1 &&
+      prefs.sync_due_dates_to_calendar &&
+      isLiability &&
+      acc.payment_due_day &&
+      nextPaidCycle
+    ) {
+      const updatedCycle = computeCreditCardCycle(
+        {
+          ...acc,
+          current_balance: nextBalance,
+          statement_balance: nextStatement,
+          last_paid_cycle_key: nextPaidCycle,
+        },
+        tx.tx_date
+      );
+      if (updatedCycle?.nextDueDate && updatedCycle.cycleKey) {
+        await syncFinancialDueDateToCalendar({
+          userId,
+          sourceRef: `fin:card:${acc.id}:${updatedCycle.cycleKey}`,
+          title: `💳 Pago ${formatAccountDisplayName(acc)}`,
+          dueDateYmd: updatedCycle.nextDueDate,
+          notes: updatedCycle.isPaidThisCycle
+            ? `Ciclo pagado (${formatMoney(tx.amount, tx.currency)})`
+            : `Saldo restante: ${formatMoney(updatedCycle.amountDueEstimate, acc.currency)}`,
+          status: updatedCycle.isPaidThisCycle ? "COMPLETED" : "CONFIRMED",
+        });
+      }
+    }
+  };
+
+  switch (tx.tx_type) {
+    case "expense": {
+      if (tx.account_id) {
+        const acc = await getFinanceAccountById(userId, tx.account_id);
+        if (acc) {
+          const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
+          // Expense on credit card INCREASES debt; expense on cash/checking DECREASES balance
+          await adjustAccount(tx.account_id, isLiability ? tx.amount : -tx.amount);
+        }
+      }
+      break;
+    }
+
+    case "income": {
+      if (tx.account_id) {
+        const acc = await getFinanceAccountById(userId, tx.account_id);
+        if (acc) {
+          const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
+          await adjustAccount(tx.account_id, isLiability ? -tx.amount : tx.amount);
+        }
+      }
+      break;
+    }
+
+    case "card_payment": {
+      // Source bank/cash decreases; destination credit card/loan debt decreases (NEVER counted as expense)
+      if (tx.account_id) {
+        const srcAcc = await getFinanceAccountById(userId, tx.account_id);
+        if (srcAcc) {
+          const srcIsLiability =
+            srcAcc.account_type === "credit_card" || srcAcc.account_type === "loan";
+          if (srcIsLiability && !tx.counterparty_account_id) {
+            // User specified only the card being paid -> reduce card debt
+            await adjustAccount(tx.account_id, -tx.amount, {
+              markCardCyclePaidIfCovered: true,
+            });
+          } else {
+            await adjustAccount(tx.account_id, -tx.amount);
+          }
+        }
+      }
+      if (tx.counterparty_account_id) {
+        await adjustAccount(tx.counterparty_account_id, -tx.amount, {
+          markCardCyclePaidIfCovered: true,
+        });
+      }
+      break;
+    }
+
+    case "transfer": {
+      if (tx.account_id) {
+        await adjustAccount(tx.account_id, -tx.amount);
+      }
+      if (tx.counterparty_account_id) {
+        const dstAcc = await getFinanceAccountById(userId, tx.counterparty_account_id);
+        if (dstAcc) {
+          const dstIsLiability =
+            dstAcc.account_type === "credit_card" || dstAcc.account_type === "loan";
+          await adjustAccount(
+            tx.counterparty_account_id,
+            dstIsLiability ? -tx.amount : tx.amount,
+            { markCardCyclePaidIfCovered: dstIsLiability }
+          );
+        }
+      }
+      break;
+    }
+
+    case "investment_buy": {
+      if (tx.account_id) {
+        await adjustAccount(tx.account_id, -tx.amount);
+      }
+      if (tx.investment_id) {
+        const { data: invRow } = await admin
+          .from("finance_investments")
+          .select("*")
+          .eq("id", tx.investment_id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (invRow) {
+          const inv = mapInvestment(invRow as Record<string, unknown>);
+          investmentSnapshot = {
+            investmentId: inv.id,
+            previousInvestedCapital: inv.invested_capital,
+            previousCurrentValue: inv.current_value,
+            previousRealizedGains: inv.realized_gains,
+            previousDividendsReceived: inv.dividends_received,
+          };
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            inv.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          await admin
+            .from("finance_investments")
+            .update({
+              invested_capital: round2(Math.max(0, inv.invested_capital + delta * direction)),
+              current_value: round2(Math.max(0, inv.current_value + delta * direction)),
+              last_valued_at: new Date().toISOString(),
+            })
+            .eq("id", inv.id)
+            .eq("user_id", userId);
+        }
+      }
+      break;
+    }
+
+    case "investment_sell": {
+      if (tx.account_id) {
+        await adjustAccount(tx.account_id, tx.amount);
+      }
+      if (tx.investment_id) {
+        const { data: invRow } = await admin
+          .from("finance_investments")
+          .select("*")
+          .eq("id", tx.investment_id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (invRow) {
+          const inv = mapInvestment(invRow as Record<string, unknown>);
+          investmentSnapshot = {
+            investmentId: inv.id,
+            previousInvestedCapital: inv.invested_capital,
+            previousCurrentValue: inv.current_value,
+            previousRealizedGains: inv.realized_gains,
+            previousDividendsReceived: inv.dividends_received,
+          };
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            inv.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          await admin
+            .from("finance_investments")
+            .update({
+              current_value: round2(Math.max(0, inv.current_value - delta * direction)),
+              invested_capital: round2(Math.max(0, inv.invested_capital - delta * direction)),
+              last_valued_at: new Date().toISOString(),
+            })
+            .eq("id", inv.id)
+            .eq("user_id", userId);
+        }
+      }
+      break;
+    }
+
+    case "investment_yield": {
+      if (tx.account_id) {
+        await adjustAccount(tx.account_id, tx.amount);
+      }
+      if (tx.investment_id) {
+        const { data: invRow } = await admin
+          .from("finance_investments")
+          .select("*")
+          .eq("id", tx.investment_id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (invRow) {
+          const inv = mapInvestment(invRow as Record<string, unknown>);
+          investmentSnapshot = {
+            investmentId: inv.id,
+            previousInvestedCapital: inv.invested_capital,
+            previousCurrentValue: inv.current_value,
+            previousRealizedGains: inv.realized_gains,
+            previousDividendsReceived: inv.dividends_received,
+          };
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            inv.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          const isDividend = tx.category_slug === "dividendos_intereses";
+          await admin
+            .from("finance_investments")
+            .update(
+              isDividend
+                ? {
+                    dividends_received: round2(
+                      Math.max(0, inv.dividends_received + delta * direction)
+                    ),
+                  }
+                : {
+                    realized_gains: round2(inv.realized_gains + delta * direction),
+                  }
+            )
+            .eq("id", inv.id)
+            .eq("user_id", userId);
+        }
+      }
+      break;
+    }
+  }
+
+  return { accountSnapshots, investmentSnapshot };
+}
+
+export async function createFinanceTransaction(
+  userId: string,
+  input: CreateFinanceTransactionInput
+): Promise<CreateTransactionMutationResult> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const amount = round2(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("El monto del movimiento debe ser mayor a cero.");
+  }
+
+  const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
+  const { fxRateToBase, amountInBase } = convertToBaseCurrency(
+    amount,
+    currency,
+    prefs.base_currency,
+    prefs.fx_rates
+  );
+
+  const categorySlug = inferFinanceCategorySlug(
+    `${input.merchant ?? ""} ${input.description ?? ""}`,
+    input.tx_type,
+    input.category_slug
+  );
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_transactions")
+    .insert({
+      user_id: userId,
+      tx_type: input.tx_type,
+      amount,
+      currency,
+      fx_rate_to_base: fxRateToBase,
+      amount_in_base: amountInBase,
+      tx_date: input.tx_date,
+      account_id: input.account_id ?? null,
+      counterparty_account_id: input.counterparty_account_id ?? null,
+      investment_id: input.investment_id ?? null,
+      recurring_item_id: input.recurring_item_id ?? null,
+      category_slug: categorySlug,
+      merchant: (input.merchant ?? "").trim().slice(0, 140),
+      description: (input.description ?? "").trim().slice(0, 500),
+      tags: (input.tags ?? []).slice(0, 8),
+      source: input.source ?? "MANUAL",
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo registrar el movimiento: ${error?.message ?? "error"}`);
+  }
+
+  const transaction = mapTransaction(data as Record<string, unknown>);
+  const { accountSnapshots, investmentSnapshot } = await applyTransactionEffects({
+    userId,
+    tx: transaction,
+    prefs,
+    direction: 1,
+  });
+
+  return { transaction, accountSnapshots, investmentSnapshot };
+}
+
+export async function getFinanceTransactionById(
+  userId: string,
+  txId: string
+): Promise<FinanceTransaction | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_transactions")
+    .select("*")
+    .eq("id", txId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo consultar el movimiento: ${error.message}`);
+  return data ? mapTransaction(data as Record<string, unknown>) : null;
+}
+
+export async function updateFinanceTransaction(
+  userId: string,
+  txId: string,
+  patch: Partial<CreateFinanceTransactionInput>
+): Promise<{ transaction: FinanceTransaction; previous: FinanceTransaction }> {
+  const previous = await getFinanceTransactionById(userId, txId);
+  if (!previous) {
+    throw new Error("No se encontró el movimiento seleccionado.");
+  }
+  const prefs = await getOrInitFinancePreferences(userId);
+
+  // Reverse prior balance/investment effects cleanly before applying updated transaction
+  await applyTransactionEffects({ userId, tx: previous, prefs, direction: -1 });
+
+  const nextType = patch.tx_type ?? previous.tx_type;
+  const nextAmount = patch.amount !== undefined ? round2(patch.amount) : previous.amount;
+  const nextCurrency = patch.currency
+    ? normalizeCurrencyCode(patch.currency, prefs.base_currency)
+    : previous.currency;
+  const { fxRateToBase, amountInBase } = convertToBaseCurrency(
+    nextAmount,
+    nextCurrency,
+    prefs.base_currency,
+    prefs.fx_rates
+  );
+  const nextMerchant =
+    patch.merchant !== undefined ? patch.merchant.trim().slice(0, 140) : previous.merchant;
+  const nextDescription =
+    patch.description !== undefined
+      ? patch.description.trim().slice(0, 500)
+      : previous.description;
+  const nextCategory =
+    patch.category_slug !== undefined
+      ? inferFinanceCategorySlug(
+          `${nextMerchant} ${nextDescription}`,
+          nextType,
+          patch.category_slug
+        )
+      : previous.category_slug;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_transactions")
+    .update({
+      tx_type: nextType,
+      amount: nextAmount,
+      currency: nextCurrency,
+      fx_rate_to_base: fxRateToBase,
+      amount_in_base: amountInBase,
+      tx_date: patch.tx_date ?? previous.tx_date,
+      account_id: patch.account_id !== undefined ? patch.account_id : previous.account_id,
+      counterparty_account_id:
+        patch.counterparty_account_id !== undefined
+          ? patch.counterparty_account_id
+          : previous.counterparty_account_id,
+      investment_id:
+        patch.investment_id !== undefined ? patch.investment_id : previous.investment_id,
+      category_slug: nextCategory,
+      merchant: nextMerchant,
+      description: nextDescription,
+      tags: patch.tags !== undefined ? patch.tags.slice(0, 8) : previous.tags,
+    })
+    .eq("id", txId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    // Re-apply previous effects if DB update failed
+    await applyTransactionEffects({ userId, tx: previous, prefs, direction: 1 });
+    throw new Error(`No se pudo actualizar el movimiento: ${error?.message ?? "error"}`);
+  }
+
+  const transaction = mapTransaction(data as Record<string, unknown>);
+  await applyTransactionEffects({ userId, tx: transaction, prefs, direction: 1 });
+  return { transaction, previous };
+}
+
+export async function deleteFinanceTransaction(
+  userId: string,
+  txId: string
+): Promise<FinanceTransaction | null> {
+  const existing = await getFinanceTransactionById(userId, txId);
+  if (!existing) return null;
+  const prefs = await getOrInitFinancePreferences(userId);
+  await applyTransactionEffects({ userId, tx: existing, prefs, direction: -1 });
+
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_transactions")
+    .delete()
+    .eq("id", txId)
+    .eq("user_id", userId);
+  if (error) {
+    throw new Error(`No se pudo eliminar el movimiento: ${error.message}`);
+  }
+  return existing;
+}
+
+export interface CreateFinanceRecurringInput {
+  kind: FinanceRecurringKind;
+  name: string;
+  amount: number;
+  currency?: string;
+  category_slug?: string | null;
+  account_id?: string | null;
+  frequency?: FinanceRecurringFrequency;
+  billing_day?: number | null;
+  next_due_date?: string | null;
+  reminder_days_before?: number[];
+  auto_log?: boolean;
+  total_installments?: number | null;
+  paid_installments?: number;
+  notes?: string;
+}
+
+export async function getFinanceRecurringById(
+  userId: string,
+  recurringId: string
+): Promise<FinanceRecurringItem | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_recurring_items")
+    .select("*")
+    .eq("id", recurringId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo consultar el pago recurrente: ${error.message}`);
+  return data ? mapRecurring(data as Record<string, unknown>) : null;
+}
+
+export async function createFinanceRecurringItem(
+  userId: string,
+  input: CreateFinanceRecurringInput,
+  todayYmd?: string
+): Promise<FinanceRecurringItem> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const today = todayYmd ?? new Date().toISOString().slice(0, 10);
+  const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
+  const frequency = input.frequency ?? "monthly";
+  const billingDay =
+    input.billing_day ??
+    (input.next_due_date ? Number(input.next_due_date.slice(8, 10)) : Number(today.slice(8, 10)));
+  const nextDueDate =
+    input.next_due_date && /^\d{4}-\d{2}-\d{2}$/.test(input.next_due_date)
+      ? input.next_due_date
+      : nextMonthlyDayOccurrence(today, Math.max(1, Math.min(31, billingDay)));
+
+  const defaultCat =
+    input.kind === "income"
+      ? "trabajo_proyecto"
+      : input.kind === "installment"
+        ? "cuotas_deudas"
+        : input.kind === "bill"
+          ? "vivienda"
+          : "suscripciones";
+
+  const categorySlug = inferFinanceCategorySlug(
+    input.name,
+    input.kind === "income" ? "income" : "expense",
+    input.category_slug ?? defaultCat
+  );
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_recurring_items")
+    .insert({
+      user_id: userId,
+      account_id: input.account_id ?? null,
+      kind: input.kind,
+      name: input.name.trim().slice(0, 140),
+      amount: round2(input.amount),
+      currency,
+      category_slug: categorySlug,
+      frequency,
+      billing_day: billingDay,
+      next_due_date: nextDueDate,
+      reminder_days_before:
+        input.reminder_days_before && input.reminder_days_before.length > 0
+          ? input.reminder_days_before
+          : prefs.default_sub_reminder_days,
+      auto_log: Boolean(input.auto_log),
+      total_installments: input.total_installments ?? null,
+      paid_installments: Math.max(0, Math.round(input.paid_installments ?? 0)),
+      notes: (input.notes ?? "").trim().slice(0, 1000),
+      status: "active",
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear el compromiso recurrente: ${error?.message ?? "error"}`);
+  }
+
+  const created = mapRecurring(data as Record<string, unknown>);
+  if (prefs.sync_due_dates_to_calendar && created.kind !== "income") {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:rec:${created.id}`,
+      title: `🔁 ${created.name} (${formatMoney(created.amount, created.currency)})`,
+      dueDateYmd: created.next_due_date,
+      notes: `Compromiso recurrente (${created.frequency})`,
+      status: "CONFIRMED",
+    });
+  }
+
+  return created;
+}
+
+export async function updateFinanceRecurringItem(
+  userId: string,
+  recurringId: string,
+  patch: Partial<CreateFinanceRecurringInput> & {
+    status?: FinanceRecurringStatus;
+    last_paid_date?: string | null;
+  }
+): Promise<{ item: FinanceRecurringItem; previous: FinanceRecurringItem }> {
+  const previous = await getFinanceRecurringById(userId, recurringId);
+  if (!previous) {
+    throw new Error("No se encontró la suscripción o compromiso seleccionado.");
+  }
+
+  const admin = createAdminClient();
+  const updatePayload: Record<string, unknown> = {
+    ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+    ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 140) } : {}),
+    ...(patch.amount !== undefined ? { amount: round2(patch.amount) } : {}),
+    ...(patch.currency !== undefined
+      ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
+      : {}),
+    ...(patch.category_slug !== undefined ? { category_slug: patch.category_slug } : {}),
+    ...(patch.account_id !== undefined ? { account_id: patch.account_id } : {}),
+    ...(patch.frequency !== undefined ? { frequency: patch.frequency } : {}),
+    ...(patch.billing_day !== undefined ? { billing_day: patch.billing_day } : {}),
+    ...(patch.next_due_date !== undefined ? { next_due_date: patch.next_due_date } : {}),
+    ...(patch.reminder_days_before !== undefined
+      ? { reminder_days_before: patch.reminder_days_before }
+      : {}),
+    ...(patch.auto_log !== undefined ? { auto_log: patch.auto_log } : {}),
+    ...(patch.total_installments !== undefined
+      ? { total_installments: patch.total_installments }
+      : {}),
+    ...(patch.paid_installments !== undefined
+      ? { paid_installments: Math.max(0, Math.round(patch.paid_installments)) }
+      : {}),
+    ...(patch.last_paid_date !== undefined ? { last_paid_date: patch.last_paid_date } : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes.trim().slice(0, 1000) } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+  };
+
+  const { data, error } = await admin
+    .from("finance_recurring_items")
+    .update(updatePayload)
+    .eq("id", recurringId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo actualizar el compromiso: ${error?.message ?? "error"}`);
+  }
+
+  const item = mapRecurring(data as Record<string, unknown>);
+  const prefs = await getOrInitFinancePreferences(userId);
+  if (prefs.sync_due_dates_to_calendar && item.kind !== "income") {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:rec:${item.id}`,
+      title: `🔁 ${item.name} (${formatMoney(item.amount, item.currency)})`,
+      dueDateYmd: item.next_due_date,
+      notes: `Compromiso recurrente (${item.frequency})`,
+      status:
+        item.status === "cancelled"
+          ? "CANCELLED"
+          : item.status === "completed"
+            ? "COMPLETED"
+            : "CONFIRMED",
+    });
+  }
+
+  return { item, previous };
+}
+
+export async function markRecurringItemPaid(params: {
+  userId: string;
+  recurringId: string;
+  paidDateYmd: string;
+  logTransaction?: boolean;
+  source?: FinanceTxSource;
+}): Promise<{
+  item: FinanceRecurringItem;
+  previous: FinanceRecurringItem;
+  createdTx: CreateTransactionMutationResult | null;
+}> {
+  const existing = await getFinanceRecurringById(params.userId, params.recurringId);
+  if (!existing) {
+    throw new Error("No se encontró el compromiso recurrente.");
+  }
+
+  const nextPaidCount = existing.paid_installments + 1;
+  const reachedTotal =
+    existing.total_installments !== null && nextPaidCount >= existing.total_installments;
+  const nextDueDate = reachedTotal
+    ? existing.next_due_date
+    : advanceRecurringDueDate(
+        existing.next_due_date,
+        existing.frequency,
+        existing.billing_day
+      );
+
+  const { item, previous } = await updateFinanceRecurringItem(
+    params.userId,
+    params.recurringId,
+    {
+      next_due_date: nextDueDate,
+      paid_installments: nextPaidCount,
+      last_paid_date: params.paidDateYmd,
+      status: reachedTotal ? "completed" : existing.status,
+    }
+  );
+
+  let createdTx: CreateTransactionMutationResult | null = null;
+  if (params.logTransaction !== false) {
+    createdTx = await createFinanceTransaction(params.userId, {
+      tx_type: existing.kind === "income" ? "income" : "expense",
+      amount: existing.amount,
+      currency: existing.currency,
+      tx_date: params.paidDateYmd,
+      account_id: existing.account_id,
+      recurring_item_id: existing.id,
+      category_slug: existing.category_slug,
+      merchant: existing.name,
+      description:
+        existing.total_installments !== null
+          ? `Cuota ${nextPaidCount}/${existing.total_installments} · ${existing.name}`
+          : `Cargo recurrente · ${existing.name}`,
+      source: params.source ?? "RECURRING",
+    });
+  }
+
+  return { item, previous, createdTx };
+}
+
+export async function deleteFinanceRecurringItem(
+  userId: string,
+  recurringId: string
+): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_recurring_items")
+    .delete()
+    .eq("id", recurringId)
+    .eq("user_id", userId);
+  if (error) throw new Error(`No se pudo eliminar el compromiso: ${error.message}`);
+}
+
+export interface CreateFinanceInvestmentInput {
+  name: string;
+  ticker?: string;
+  asset_type?: FinanceInvestmentAssetType;
+  platform?: string;
+  currency?: string;
+  account_id?: string | null;
+  quantity?: number;
+  avg_cost_unit?: number;
+  invested_capital?: number;
+  current_value?: number;
+  realized_gains?: number;
+  dividends_received?: number;
+  target_allocation_pct?: number | null;
+  notes?: string;
+}
+
+export async function getFinanceInvestmentById(
+  userId: string,
+  investmentId: string
+): Promise<FinanceInvestment | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_investments")
+    .select("*")
+    .eq("id", investmentId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo consultar la inversión: ${error.message}`);
+  return data ? mapInvestment(data as Record<string, unknown>) : null;
+}
+
+export async function createFinanceInvestment(
+  userId: string,
+  input: CreateFinanceInvestmentInput
+): Promise<FinanceInvestment> {
+  const invested = round2(Math.max(0, input.invested_capital ?? input.current_value ?? 0));
+  const current = round2(Math.max(0, input.current_value ?? invested));
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_investments")
+    .insert({
+      user_id: userId,
+      account_id: input.account_id ?? null,
+      name: input.name.trim().slice(0, 140),
+      ticker: (input.ticker ?? "").trim().toUpperCase().slice(0, 20),
+      asset_type: input.asset_type ?? "other",
+      platform: (input.platform ?? "").trim().slice(0, 80),
+      currency: normalizeCurrencyCode(input.currency, "USD"),
+      quantity: Math.max(0, input.quantity ?? 0),
+      avg_cost_unit: Math.max(0, input.avg_cost_unit ?? 0),
+      invested_capital: invested,
+      current_value: current,
+      realized_gains: round2(input.realized_gains ?? 0),
+      dividends_received: round2(Math.max(0, input.dividends_received ?? 0)),
+      target_allocation_pct:
+        input.target_allocation_pct !== undefined ? input.target_allocation_pct : null,
+      last_valued_at: new Date().toISOString(),
+      notes: (input.notes ?? "").trim().slice(0, 1000),
+      is_active: true,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear la inversión: ${error?.message ?? "error"}`);
+  }
+  return mapInvestment(data as Record<string, unknown>);
+}
+
+export async function updateFinanceInvestment(
+  userId: string,
+  investmentId: string,
+  patch: Partial<CreateFinanceInvestmentInput> & { is_active?: boolean }
+): Promise<{ investment: FinanceInvestment; previous: FinanceInvestment }> {
+  const previous = await getFinanceInvestmentById(userId, investmentId);
+  if (!previous) {
+    throw new Error("No se encontró la inversión seleccionada.");
+  }
+
+  const admin = createAdminClient();
+  const updatePayload: Record<string, unknown> = {
+    ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 140) } : {}),
+    ...(patch.ticker !== undefined
+      ? { ticker: patch.ticker.trim().toUpperCase().slice(0, 20) }
+      : {}),
+    ...(patch.asset_type !== undefined ? { asset_type: patch.asset_type } : {}),
+    ...(patch.platform !== undefined ? { platform: patch.platform.trim().slice(0, 80) } : {}),
+    ...(patch.currency !== undefined
+      ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
+      : {}),
+    ...(patch.account_id !== undefined ? { account_id: patch.account_id } : {}),
+    ...(patch.quantity !== undefined ? { quantity: Math.max(0, patch.quantity) } : {}),
+    ...(patch.avg_cost_unit !== undefined
+      ? { avg_cost_unit: Math.max(0, patch.avg_cost_unit) }
+      : {}),
+    ...(patch.invested_capital !== undefined
+      ? { invested_capital: round2(Math.max(0, patch.invested_capital)) }
+      : {}),
+    ...(patch.current_value !== undefined
+      ? {
+          current_value: round2(Math.max(0, patch.current_value)),
+          last_valued_at: new Date().toISOString(),
+        }
+      : {}),
+    ...(patch.realized_gains !== undefined
+      ? { realized_gains: round2(patch.realized_gains) }
+      : {}),
+    ...(patch.dividends_received !== undefined
+      ? { dividends_received: round2(Math.max(0, patch.dividends_received)) }
+      : {}),
+    ...(patch.target_allocation_pct !== undefined
+      ? { target_allocation_pct: patch.target_allocation_pct }
+      : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes.trim().slice(0, 1000) } : {}),
+    ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),
+  };
+
+  const { data, error } = await admin
+    .from("finance_investments")
+    .update(updatePayload)
+    .eq("id", investmentId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo actualizar la inversión: ${error?.message ?? "error"}`);
+  }
+  return { investment: mapInvestment(data as Record<string, unknown>), previous };
+}
+
+export async function deleteFinanceInvestment(
+  userId: string,
+  investmentId: string
+): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_investments")
+    .delete()
+    .eq("id", investmentId)
+    .eq("user_id", userId);
+  if (error) throw new Error(`No se pudo eliminar la inversión: ${error.message}`);
+}
+
+function monthRange(monthYm: string): { fromDate: string; toDate: string } {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthYm.trim());
+  const now = new Date();
+  const y = m ? Number(m[1]) : now.getUTCFullYear();
+  const mo = m ? Number(m[2]) : now.getUTCMonth() + 1;
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const mm = String(mo).padStart(2, "0");
+  return {
+    fromDate: `${y}-${mm}-01`,
+    toDate: `${y}-${mm}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+/**
+ * Full deterministic personal finance overview for `/finanzas` and Home quick cards,
+ * including a live read-only bridge to `/trading` (`options_trades`).
+ */
+export async function getFinanceOverview(params: {
+  userId: string;
+  month?: string;
+  today: string;
+}): Promise<FinanceOverviewPayload> {
+  const { userId, today } = params;
+  const month =
+    params.month && /^\d{4}-\d{2}$/.test(params.month)
+      ? params.month
+      : today.slice(0, 7);
+  const { fromDate, toDate } = monthRange(month);
+  const admin = createAdminClient();
+
+  const [
+    prefs,
+    accountsRes,
+    categoriesRes,
+    txRes,
+    recurringRes,
+    investmentsRes,
+    optionsTradesRes,
+  ] = await Promise.all([
+    getOrInitFinancePreferences(userId),
+    admin
+      .from("finance_accounts")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .order("is_default", { ascending: false })
+      .order("created_at", { ascending: true }),
+    admin
+      .from("finance_categories")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_archived", false)
+      .order("name", { ascending: true }),
+    admin
+      .from("finance_transactions")
+      .select("*")
+      .eq("user_id", userId)
+      .gte("tx_date", fromDate)
+      .lte("tx_date", toDate)
+      .order("tx_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(500),
+    admin
+      .from("finance_recurring_items")
+      .select("*")
+      .eq("user_id", userId)
+      .in("status", ["active", "paused"])
+      .order("next_due_date", { ascending: true }),
+    admin
+      .from("finance_investments")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .order("current_value", { ascending: false }),
+    admin
+      .from("options_trades")
+      .select(
+        "status, contracts_opened, partial_contracts_closed, entry_fill_price, entry_limit_mid, realized_pnl_usd, closed_at"
+      )
+      .eq("user_id", userId)
+      .in("status", ["OPEN", "CLOSED"])
+      .limit(300),
+  ]);
+
+  const rawAccounts = ((accountsRes.data ?? []) as Array<Record<string, unknown>>).map(mapAccount);
+  const categories = ((categoriesRes.data ?? []) as Array<Record<string, unknown>>).map(mapCategory);
+  const transactions = ((txRes.data ?? []) as Array<Record<string, unknown>>).map(mapTransaction);
+  const rawRecurring = ((recurringRes.data ?? []) as Array<Record<string, unknown>>).map(mapRecurring);
+  const rawInvestments = ((investmentsRes.data ?? []) as Array<Record<string, unknown>>).map(
+    mapInvestment
+  );
+
+  const accounts: FinanceAccountWithCycle[] = rawAccounts.map((acc) => ({
+    ...acc,
+    cycle: computeCreditCardCycle(acc, today),
+    balanceInBase: convertToBaseCurrency(
+      acc.current_balance,
+      acc.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase,
+  }));
+
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+
+  const recurring: FinanceRecurringWithMetrics[] = rawRecurring.map((rec) => {
+    const acc = rec.account_id ? accountById.get(rec.account_id) : null;
+    const amountInBase = convertToBaseCurrency(
+      rec.amount,
+      rec.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    return {
+      ...rec,
+      daysUntilDue: diffDaysYmd(today, rec.next_due_date),
+      amountInBase,
+      monthlyNormalizedInBase: normalizeMonthlyAmount(amountInBase, rec.frequency),
+      accountLabel: acc ? formatAccountDisplayName(acc) : null,
+    };
+  });
+
+  const investments: FinanceInvestmentWithMetrics[] = rawInvestments.map((inv) =>
+    computeInvestmentMetrics(inv, prefs.base_currency, prefs.fx_rates)
+  );
+
+  // Live read-only bridge from /trading (options_trades)
+  let openTradesCount = 0;
+  let openPremiumUsd = 0;
+  let monthRealizedPnlUsd = 0;
+  let allTimeRealizedPnlUsd = 0;
+
+  for (const t of (optionsTradesRes.data ?? []) as Array<Record<string, unknown>>) {
+    if (t.status === "OPEN") {
+      openTradesCount += 1;
+      const rem = Math.max(0, num(t.contracts_opened) - num(t.partial_contracts_closed));
+      const px = num(t.entry_fill_price, num(t.entry_limit_mid));
+      openPremiumUsd += rem * px * 100;
+    } else if (t.status === "CLOSED" && t.realized_pnl_usd !== null) {
+      const pnl = num(t.realized_pnl_usd);
+      allTimeRealizedPnlUsd += pnl;
+      const closedMonth = String(t.closed_at ?? "").slice(0, 7);
+      if (closedMonth === month) {
+        monthRealizedPnlUsd += pnl;
+      }
+    }
+  }
+
+  const tradingBridge: TradingBridgeSummary = {
+    openTradesCount,
+    openPremiumUsd: round2(openPremiumUsd),
+    openPremiumInBase: convertToBaseCurrency(
+      openPremiumUsd,
+      "USD",
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase,
+    monthRealizedPnlUsd: round2(monthRealizedPnlUsd),
+    monthRealizedPnlInBase: convertToBaseCurrency(
+      monthRealizedPnlUsd,
+      "USD",
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase,
+    allTimeRealizedPnlUsd: round2(allTimeRealizedPnlUsd),
+    allTimeRealizedPnlInBase: convertToBaseCurrency(
+      allTimeRealizedPnlUsd,
+      "USD",
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase,
+  };
+
+  // Monthly cashflow & category breakdown (strictly excluding card_payment & internal transfers!)
+  let monthIncomeInBase = 0;
+  let monthExpenseInBase = 0;
+  let monthInvestmentYieldInBase = 0;
+
+  const expenseMap = new Map<string, { total: number; count: number }>();
+  const incomeMap = new Map<string, { total: number; count: number }>();
+
+  for (const tx of transactions) {
+    if (tx.tx_type === "expense") {
+      monthExpenseInBase += tx.amount_in_base;
+      const cur = expenseMap.get(tx.category_slug) ?? { total: 0, count: 0 };
+      cur.total += tx.amount_in_base;
+      cur.count += 1;
+      expenseMap.set(tx.category_slug, cur);
+    } else if (tx.tx_type === "income" || tx.tx_type === "investment_yield") {
+      monthIncomeInBase += tx.amount_in_base;
+      if (tx.tx_type === "investment_yield") {
+        monthInvestmentYieldInBase += tx.amount_in_base;
+      }
+      const cur = incomeMap.get(tx.category_slug) ?? { total: 0, count: 0 };
+      cur.total += tx.amount_in_base;
+      cur.count += 1;
+      incomeMap.set(tx.category_slug, cur);
+    }
+  }
+
+  const budgetBySlug = new Map(
+    categories
+      .filter((c) => c.monthly_budget !== null)
+      .map((c) => [c.slug, c.monthly_budget!])
+  );
+
+  const expensesByCategory: FinanceCategoryAggregate[] = [...expenseMap.entries()]
+    .map(([slug, agg]) => ({
+      slug,
+      name: getFinanceCategoryLabel(slug, categories),
+      kind: "expense" as const,
+      totalInBase: round2(agg.total),
+      txCount: agg.count,
+      sharePct:
+        monthExpenseInBase > 0
+          ? Math.round((agg.total / monthExpenseInBase) * 1000) / 10
+          : 0,
+      monthlyBudget: budgetBySlug.get(slug) ?? null,
+    }))
+    .sort((a, b) => b.totalInBase - a.totalInBase);
+
+  const incomeByCategory: FinanceCategoryAggregate[] = [...incomeMap.entries()]
+    .map(([slug, agg]) => ({
+      slug,
+      name: getFinanceCategoryLabel(slug, categories),
+      kind: "income" as const,
+      totalInBase: round2(agg.total),
+      txCount: agg.count,
+      sharePct:
+        monthIncomeInBase > 0
+          ? Math.round((agg.total / monthIncomeInBase) * 1000) / 10
+          : 0,
+      monthlyBudget: null,
+    }))
+    .sort((a, b) => b.totalInBase - a.totalInBase);
+
+  // Asset, debt, investment, and recurring rollups
+  const liquidAssetsInBase = round2(
+    accounts
+      .filter((a) => a.account_type === "checking" || a.account_type === "savings" || a.account_type === "cash")
+      .reduce((sum, a) => sum + a.balanceInBase, 0)
+  );
+  const investmentAccountCashInBase = round2(
+    accounts
+      .filter((a) => a.account_type === "investment")
+      .reduce((sum, a) => sum + a.balanceInBase, 0)
+  );
+  const totalCardDebtInBase = round2(
+    accounts
+      .filter((a) => a.account_type === "credit_card")
+      .reduce((sum, a) => sum + Math.max(0, a.balanceInBase), 0)
+  );
+  const totalLoanDebtInBase = round2(
+    accounts
+      .filter((a) => a.account_type === "loan")
+      .reduce((sum, a) => sum + Math.max(0, a.balanceInBase), 0)
+  );
+  const totalInvestmentsValueInBase = round2(
+    investments.reduce((sum, i) => sum + i.currentValueInBase, 0) + investmentAccountCashInBase
+  );
+  const totalInvestmentsCostInBase = round2(
+    investments.reduce((sum, i) => sum + i.investedCapitalInBase, 0)
+  );
+  const totalInvestmentsReturnInBase = round2(
+    investments.reduce((sum, i) => sum + i.totalReturnInBase, 0)
+  );
+  const monthlyRecurringExpensesInBase = round2(
+    recurring
+      .filter((r) => r.status === "active" && r.kind !== "income")
+      .reduce((sum, r) => sum + r.monthlyNormalizedInBase, 0)
+  );
+  const monthlyRecurringIncomeInBase = round2(
+    recurring
+      .filter((r) => r.status === "active" && r.kind === "income")
+      .reduce((sum, r) => sum + r.monthlyNormalizedInBase, 0)
+  );
+
+  const netWorthInBase = round2(
+    liquidAssetsInBase +
+      totalInvestmentsValueInBase +
+      tradingBridge.openPremiumInBase -
+      totalCardDebtInBase -
+      totalLoanDebtInBase
+  );
+
+  // Upcoming obligations radar (next 30 days)
+  const upcomingObligations: FinanceUpcomingObligation[] = [];
+  for (const acc of accounts) {
+    if (!acc.cycle) continue;
+    if (acc.cycle.nextDueDate && acc.cycle.daysUntilDue !== null && acc.cycle.daysUntilDue <= 30) {
+      const amount = acc.cycle.amountDueEstimate;
+      upcomingObligations.push({
+        id: `card-due:${acc.id}`,
+        kind: "card_payment",
+        title: `Pago ${formatAccountDisplayName(acc)}`,
+        subtitle: acc.cycle.isPaidThisCycle
+          ? "Ciclo pagado"
+          : `Vence día ${acc.payment_due_day}${acc.cut_off_day ? ` · Corte día ${acc.cut_off_day}` : ""}`,
+        dueDate: acc.cycle.nextDueDate,
+        daysUntil: acc.cycle.daysUntilDue,
+        amount,
+        currency: acc.currency,
+        amountInBase: convertToBaseCurrency(
+          amount,
+          acc.currency,
+          prefs.base_currency,
+          prefs.fx_rates
+        ).amountInBase,
+        urgency:
+          acc.cycle.urgency === "due_today" ||
+          acc.cycle.urgency === "urgent_48h" ||
+          acc.cycle.urgency === "upcoming_5d"
+            ? acc.cycle.urgency
+            : "safe",
+        isPaid: acc.cycle.isPaidThisCycle,
+        targetId: acc.id,
+        cycleKey: acc.cycle.cycleKey,
+      });
+    }
+  }
+
+  for (const rec of recurring) {
+    if (rec.status !== "active" || rec.kind === "income") continue;
+    if (rec.daysUntilDue <= 30) {
+      const urgency: FinanceUpcomingObligation["urgency"] =
+        rec.daysUntilDue <= 0
+          ? "due_today"
+          : rec.daysUntilDue <= 2
+            ? "urgent_48h"
+            : rec.daysUntilDue <= 5
+              ? "upcoming_5d"
+              : "safe";
+      upcomingObligations.push({
+        id: `rec-due:${rec.id}`,
+        kind: "recurring_due",
+        title: rec.name,
+        subtitle: rec.accountLabel ? `Cargo en ${rec.accountLabel}` : "Compromiso recurrente",
+        dueDate: rec.next_due_date,
+        daysUntil: rec.daysUntilDue,
+        amount: rec.amount,
+        currency: rec.currency,
+        amountInBase: rec.amountInBase,
+        urgency,
+        isPaid: false,
+        targetId: rec.id,
+        cycleKey: rec.next_due_date.slice(0, 7),
+      });
+    }
+  }
+
+  upcomingObligations.sort((a, b) => {
+    if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1;
+    return a.daysUntil - b.daysUntil;
+  });
+
+  return {
+    month,
+    today,
+    preferences: prefs,
+    accounts,
+    categories,
+    transactions,
+    recurring,
+    investments,
+    tradingBridge,
+    upcomingObligations,
+    bestCardToday: recommendBestCardForToday(accounts),
+    summary: {
+      monthIncomeInBase: round2(monthIncomeInBase),
+      monthExpenseInBase: round2(monthExpenseInBase),
+      monthInvestmentYieldInBase: round2(monthInvestmentYieldInBase),
+      monthNetCashflowInBase: round2(monthIncomeInBase - monthExpenseInBase),
+      liquidAssetsInBase,
+      totalCardDebtInBase,
+      totalLoanDebtInBase,
+      totalInvestmentsValueInBase,
+      totalInvestmentsCostInBase,
+      totalInvestmentsReturnInBase,
+      monthlyRecurringExpensesInBase,
+      monthlyRecurringIncomeInBase,
+      netWorthInBase,
+    },
+    expensesByCategory,
+    incomeByCategory,
+  };
+}
+
+export function getDefaultFinanceCategories() {
+  return DEFAULT_FINANCE_CATEGORIES;
+}

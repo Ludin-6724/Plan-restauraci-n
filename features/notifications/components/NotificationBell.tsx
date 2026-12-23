@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCheck,
   CheckCircle2,
+  CreditCard,
   Handshake,
   MessageSquareHeart,
   Sparkles,
@@ -28,7 +29,8 @@ type NotificationCategory =
   | "accepted"
   | "reminder"
   | "trading"
-  | "calendar";
+  | "calendar"
+  | "finance";
 
 interface AppNotificationItem {
   id: string;
@@ -124,7 +126,8 @@ export function NotificationBell({
     if (!sb) return;
 
     const calendarCutoffIso = new Date(Date.now() - 72 * 60 * 60_000).toISOString();
-    const [invRes, intRes, tradingRes, calendarRes] = await Promise.all([
+    const financeCutoffIso = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString();
+    const [invRes, intRes, tradingRes, calendarRes, financeRes] = await Promise.all([
       sb
         .from("routine_invitations")
         .select(
@@ -157,6 +160,16 @@ export function NotificationBell({
             .eq("reminder_status", "SENT")
             .gte("reminded_at", calendarCutoffIso)
             .order("reminded_at", { ascending: false })
+            .limit(15)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+      scope === "app"
+        ? sb
+            .from("finance_reminder_log")
+            .select("id, title, body, action_url, sent_at")
+            .eq("user_id", user.id)
+            .eq("status", "SENT")
+            .gte("sent_at", financeCutoffIso)
+            .order("sent_at", { ascending: false })
             .limit(15)
         : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     ]);
@@ -274,6 +287,17 @@ export function NotificationBell({
           createdAt: String(ev.reminded_at || ev.starts_at || new Date().toISOString()),
         });
       }
+
+      for (const fin of financeRes.data ?? []) {
+        list.push({
+          id: `fin:${String(fin.id)}`,
+          category: "finance",
+          title: String(fin.title ?? "Aviso financiero"),
+          body: String(fin.body ?? ""),
+          href: String(fin.action_url || "/finanzas"),
+          createdAt: String(fin.sent_at || new Date().toISOString()),
+        });
+      }
     }
 
     list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -337,6 +361,18 @@ export function NotificationBell({
           event: "UPDATE",
           schema: "public",
           table: "calendar_events",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          if (active) void fetchNotifications();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "finance_reminder_log",
           filter: `user_id=eq.${user.id}`,
         },
         () => {
@@ -608,6 +644,8 @@ function CategoryIcon({ category }: { category: NotificationCategory }) {
       return <TrendingUp size={16} className="text-warning" />;
     case "calendar":
       return <CalendarClock size={16} className="text-primary-bright" />;
+    case "finance":
+      return <CreditCard size={16} className="text-warning" />;
     default:
       return <Sunrise size={16} className="text-primary-bright" />;
   }

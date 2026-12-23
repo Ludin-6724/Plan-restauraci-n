@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+  advanceRecurringDueDate,
+  clampDayOfMonth,
+  computeCreditCardCycle,
+  computeInvestmentMetrics,
+  convertToBaseCurrency,
+  inferFinanceCategorySlug,
+  normalizeMonthlyAmount,
+  paymentDueDateAfterCutOff,
+  recommendBestCardForToday,
+} from "../billing-cycle";
+import type { FinanceAccountWithCycle, FinanceInvestment } from "../../types";
+
+describe("billing-cycle engine", () => {
+  it("clamps day 31 safely across February (leap & non-leap) and 30-day months", () => {
+    expect(clampDayOfMonth(2026, 2, 31)).toBe("2026-02-28");
+    expect(clampDayOfMonth(2028, 2, 31)).toBe("2028-02-29");
+    expect(clampDayOfMonth(2026, 4, 31)).toBe("2026-04-30");
+    expect(clampDayOfMonth(2026, 12, 31)).toBe("2026-12-31");
+  });
+
+  it("handles year rollover when cut-off is in December and payment due day is early January", () => {
+    expect(paymentDueDateAfterCutOff("2026-12-15", 5)).toBe("2027-01-05");
+    expect(paymentDueDateAfterCutOff("2026-12-05", 25)).toBe("2026-12-25");
+  });
+
+  it("computes credit card cycle dates, utilization, urgency, and paid silencing", () => {
+    const baseCard = {
+      account_type: "credit_card" as const,
+      current_balance: 4200,
+      credit_limit: 10000,
+      statement_balance: 3000,
+      cut_off_day: 15,
+      payment_due_day: 5,
+      last_paid_cycle_key: "",
+    };
+
+    const unpaid = computeCreditCardCycle(baseCard, "2027-01-03");
+    expect(unpaid).not.toBeNull();
+    expect(unpaid!.nextDueDate).toBe("2027-01-05");
+    expect(unpaid!.daysUntilDue).toBe(2);
+    expect(unpaid!.cycleKey).toBe("2027-01");
+    expect(unpaid!.isPaidThisCycle).toBe(false);
+    expect(unpaid!.urgency).toBe("urgent_48h");
+    expect(unpaid!.utilizationPct).toBe(42);
+    expect(unpaid!.amountDueEstimate).toBe(3000);
+
+    const paid = computeCreditCardCycle(
+      { ...baseCard, last_paid_cycle_key: "2027-01" },
+      "2027-01-03"
+    );
+    expect(paid!.isPaidThisCycle).toBe(true);
+    expect(paid!.urgency).toBe("paid");
+  });
+
+  it("recommends the credit card that maximizes interest-free financing days today", () => {
+    const today = "2026-12-16";
+    // Card A cut yesterday (15th) -> purchase today closes Jan 15 -> paid Feb 5 (~51 days)
+    const cardA: FinanceAccountWithCycle = {
+      id: "card-a",
+      user_id: "u1",
+      name: "BAC Visa",
+      account_type: "credit_card",
+      institution: "BAC",
+      last4: "4532",
+      currency: "GTQ",
+      current_balance: 1000,
+      credit_limit: 10000,
+      statement_balance: null,
+      minimum_payment: null,
+      cut_off_day: 15,
+      payment_due_day: 5,
+      reminder_days_before: [5, 2, 0],
+      cut_off_reminder_enabled: true,
+      last_paid_cycle_key: "",
+      notes: "",
+      is_default: false,
+      is_active: true,
+      created_at: "",
+      updated_at: "",
+      balanceInBase: 1000,
+      cycle: null,
+    };
+    cardA.cycle = computeCreditCardCycle(cardA, today);
+
+    // Card B cuts in 2 days (18th) -> purchase today closes Dec 18 -> paid Jan 8 (~23 days)
+    const cardB: FinanceAccountWithCycle = {
+      ...cardA,
+      id: "card-b",
+      name: "BI Mastercard",
+      last4: "8899",
+      cut_off_day: 18,
+      payment_due_day: 8,
+      cycle: null,
+    };
+    cardB.cycle = computeCreditCardCycle(cardB, today);
+
+    const best = recommendBestCardForToday([cardB, cardA]);
+    expect(best?.accountId).toBe("card-a");
+    expect(best?.last4).toBe("4532");
+    expect(best!.daysOfFinancing).toBeGreaterThan(45);
+  });
+
+  it("advances recurring due dates accurately and normalizes cadences to monthly run-rate", () => {
+    expect(advanceRecurringDueDate("2026-01-31", "monthly", 31)).toBe("2026-02-28");
+    expect(advanceRecurringDueDate("2026-02-28", "monthly", 31)).toBe("2026-03-31");
+    expect(advanceRecurringDueDate("2026-12-15", "yearly", 15)).toBe("2027-12-15");
+
+    expect(normalizeMonthlyAmount(1200, "yearly")).toBe(100);
+    expect(normalizeMonthlyAmount(300, "quarterly")).toBe(100);
+    expect(normalizeMonthlyAmount(100, "monthly")).toBe(100);
+  });
+
+  it("converts USD to GTQ base currency and computes investment total return & ROI", () => {
+    const conv = convertToBaseCurrency(200, "USD", "GTQ", { USD: 7.75 });
+    expect(conv.fxRateToBase).toBe(7.75);
+    expect(conv.amountInBase).toBe(1550);
+
+    const inv: FinanceInvestment = {
+      id: "inv-1",
+      user_id: "u1",
+      account_id: null,
+      name: "S&P 500",
+      ticker: "VOO",
+      asset_type: "etf",
+      platform: "IBKR",
+      currency: "USD",
+      quantity: 4,
+      avg_cost_unit: 500,
+      invested_capital: 2000,
+      current_value: 2300,
+      realized_gains: 100,
+      dividends_received: 50,
+      target_allocation_pct: null,
+      last_valued_at: "",
+      notes: "",
+      is_active: true,
+      created_at: "",
+      updated_at: "",
+    };
+
+    const metrics = computeInvestmentMetrics(inv, "GTQ", { USD: 7.75 });
+    expect(metrics.unrealizedGain).toBe(300);
+    expect(metrics.totalReturn).toBe(450);
+    expect(metrics.roiPct).toBe(22.5);
+    expect(metrics.currentValueInBase).toBe(17825);
+  });
+
+  it("classifies natural Spanish descriptions deterministically", () => {
+    expect(inferFinanceCategorySlug("Almuerzo en Pollo Campero", "expense")).toBe("comida");
+    expect(inferFinanceCategorySlug("Gasolina Shell", "expense")).toBe("transporte");
+    expect(inferFinanceCategorySlug("Pago por proyecto de software", "income")).toBe(
+      "trabajo_proyecto"
+    );
+    expect(inferFinanceCategorySlug("Dividendo trimestral ETF", "investment_yield")).toBe(
+      "dividendos_intereses"
+    );
+    expect(inferFinanceCategorySlug("Pago tarjeta BAC", "card_payment")).toBe("pago_tarjeta");
+  });
+});

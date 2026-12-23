@@ -10,6 +10,15 @@ import {
   CALENDAR_AGENT_CATEGORIES,
   CALENDAR_EVENT_SUB_ACTIONS,
   CALENDAR_RECURRENCE_FREQS,
+  FINANCE_ACCOUNT_AGENT_TYPES,
+  FINANCE_ACCOUNT_SUB_ACTIONS,
+  FINANCE_INVESTMENT_AGENT_ASSET_TYPES,
+  FINANCE_INVESTMENT_SUB_ACTIONS,
+  FINANCE_RECURRING_AGENT_FREQS,
+  FINANCE_RECURRING_AGENT_KINDS,
+  FINANCE_RECURRING_SUB_ACTIONS,
+  FINANCE_TX_AGENT_TYPES,
+  FINANCE_TX_SUB_ACTIONS,
   MEMORY_FACT_CATEGORIES,
   MEMORY_SAVE_SUB_ACTIONS,
   PARTNER_ACTION_SUB_ACTIONS,
@@ -38,6 +47,8 @@ import {
   extractSpanishDateTimeFallback,
   localDateTimeToUtcIso,
 } from "./spanish-datetime-parser";
+import { normalizeCurrencyCode } from "@/features/finance/types";
+import { inferFinanceCategorySlug } from "@/features/finance/engine/billing-cycle";
 
 /**
  * 100% STATIC PREFIX FOR GEMINI PROMPT EFFICIENCY.
@@ -104,8 +115,29 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
   * sub_action="SEND_CHEER" (ánimo con body/emoji), "SEND_NUDGE" (empujón amable con item_key opcional y body), o "VERIFY_PILLAR" (dar OK ✓ a un pilar del acompañante con item_key).
 - "PUSH_PREFS_UPDATE": Ajustar horarios de notificaciones diarias en push_prefs_data (morning_enabled, morning_time "HH:MM", night_enabled, night_time "HH:MM", partner_rescue_enabled, partner_rescue_time "HH:MM").
 - "MEMORY_SAVE": Guardar o borrar un dato personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." sobre personas/preferencias/contexto ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|routine|business|general, fact_key (slug corto único), content.
+- "FINANCE_TX": Finanzas personales — gastos, ingresos, transferencias, pagos de tarjeta y rendimientos de inversión en finance_tx_data:
+  * Moneda por defecto: GTQ (Quetzales guatemaltecos) salvo que diga "dólares"/"USD"/"$" o la cuenta sea USD.
+  * sub_action="CREATE": registrar movimiento rápido sin hacer preguntas innecesarias (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
+    - Gasto ("gasté 85 en almuerzo con la 4532", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="4532" (opcional; si no menciona tarjeta/cuenta, deja account_ref=null), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
+    - Ingreso ("me entraron 3,500 por un trabajo de software", "cobré 1,200"): tx_type="income", category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
+    - Ganancia o dividendo de inversión ("me llegaron 200 dólares de ganancia de inversiones"): tx_type="investment_yield", currency="USD", category_slug="ganancia_inversion"|"dividendos_intereses", investment_ref opcional.
+    - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta origen opcional), counterparty_account_ref="4532" (tarjeta destino; si solo menciona la tarjeta ponla en counterparty_account_ref). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
+    - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
+  * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
+- "FINANCE_ACCOUNT": Crear o actualizar tarjetas de crédito, cuentas bancarias, efectivo o préstamos en finance_account_data:
+  * sub_action="CREATE": alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance opcional. Si menciona varias tarjetas en un mensaje, emite UNA operación FINANCE_ACCOUNT por tarjeta (hasta 5). Los avisos de pago (5d, 2d y día de pago) se programan automáticamente.
+  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/deuda, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
+  * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo).
+- "FINANCE_RECURRING": Suscripciones (Netflix, Spotify, ChatGPT, internet, alquiler), servicios fijos, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
+  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency, account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31), next_due_date opcional, total_installments (si es visacuota/cuota).
+  * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": gestionar compromiso existente de FINANCE_RECURRING (recurring_ref).
+- "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data:
+  * sub_action="CREATE": registrar posición nueva (name, ticker opcional, asset_type en stock|etf|crypto|fixed_income|real_estate|business|fund|other, platform, currency default USD o la indicada, amount=capital invertido/valor inicial, quantity opcional).
+  * sub_action="UPDATE_VALUE": actualizar valor de mercado actual de una inversión existente (investment_ref, amount=nuevo valor total).
+  * sub_action="CONTRIBUTE"|"WITHDRAW"|"RECORD_YIELD": registrar aporte, retiro o ganancia/dividendo ligado a una inversión (investment_ref, amount, currency, account_ref opcional, is_dividend).
+  * Para preguntas financieras ("¿cuánto gasté en comida?", "¿cuánto debo en tarjetas?", "¿qué tarjeta me conviene usar hoy?", "¿cómo van mis inversiones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE los totales ya calculados en FINANCE_SUMMARY / FINANCE_ACCOUNTS / FINANCE_MONTH_EXPENSES_BY_CATEGORY / BEST_CARD_TODAY.
 
-MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
 CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
 `.trim();
@@ -370,6 +402,87 @@ const operationResponseSchema: Schema = {
         content: { type: Type.STRING, nullable: true },
       },
     },
+    finance_tx_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_TX_SUB_ACTIONS] },
+        tx_ref: { type: Type.STRING, nullable: true },
+        tx_type: { type: Type.STRING, enum: [...FINANCE_TX_AGENT_TYPES], nullable: true },
+        amount: { type: Type.NUMBER, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        category_slug: { type: Type.STRING, nullable: true },
+        merchant: { type: Type.STRING, nullable: true },
+        description: { type: Type.STRING, nullable: true },
+        account_ref: { type: Type.STRING, nullable: true },
+        counterparty_account_ref: { type: Type.STRING, nullable: true },
+        investment_ref: { type: Type.STRING, nullable: true },
+      },
+    },
+    finance_account_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_ACCOUNT_SUB_ACTIONS] },
+        account_ref: { type: Type.STRING, nullable: true },
+        name: { type: Type.STRING, nullable: true },
+        account_type: { type: Type.STRING, enum: [...FINANCE_ACCOUNT_AGENT_TYPES], nullable: true },
+        institution: { type: Type.STRING, nullable: true },
+        last4: { type: Type.STRING, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        current_balance: { type: Type.NUMBER, nullable: true },
+        credit_limit: { type: Type.NUMBER, nullable: true },
+        statement_balance: { type: Type.NUMBER, nullable: true },
+        minimum_payment: { type: Type.NUMBER, nullable: true },
+        cut_off_day: { type: Type.INTEGER, nullable: true },
+        payment_due_day: { type: Type.INTEGER, nullable: true },
+        reminder_days_before: { type: Type.ARRAY, items: { type: Type.INTEGER }, nullable: true },
+        cut_off_reminder_enabled: { type: Type.BOOLEAN, nullable: true },
+        paid_amount: { type: Type.NUMBER, nullable: true },
+        from_account_ref: { type: Type.STRING, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
+    finance_recurring_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_RECURRING_SUB_ACTIONS] },
+        recurring_ref: { type: Type.STRING, nullable: true },
+        kind: { type: Type.STRING, enum: [...FINANCE_RECURRING_AGENT_KINDS], nullable: true },
+        name: { type: Type.STRING, nullable: true },
+        amount: { type: Type.NUMBER, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        category_slug: { type: Type.STRING, nullable: true },
+        account_ref: { type: Type.STRING, nullable: true },
+        frequency: { type: Type.STRING, enum: [...FINANCE_RECURRING_AGENT_FREQS], nullable: true },
+        billing_day: { type: Type.INTEGER, nullable: true },
+        next_due_date: { type: Type.STRING, nullable: true },
+        total_installments: { type: Type.INTEGER, nullable: true },
+        paid_installments: { type: Type.INTEGER, nullable: true },
+        auto_log: { type: Type.BOOLEAN, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
+    finance_investment_data: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_INVESTMENT_SUB_ACTIONS] },
+        investment_ref: { type: Type.STRING, nullable: true },
+        name: { type: Type.STRING, nullable: true },
+        ticker: { type: Type.STRING, nullable: true },
+        asset_type: { type: Type.STRING, enum: [...FINANCE_INVESTMENT_AGENT_ASSET_TYPES], nullable: true },
+        platform: { type: Type.STRING, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        amount: { type: Type.NUMBER, nullable: true },
+        quantity: { type: Type.NUMBER, nullable: true },
+        unit_price: { type: Type.NUMBER, nullable: true },
+        account_ref: { type: Type.STRING, nullable: true },
+        is_dividend: { type: Type.BOOLEAN, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
   },
 };
 
@@ -457,6 +570,10 @@ export function normalizeBosqueOperation(
     partner_action_data: null,
     push_prefs_data: null,
     memory_save_data: null,
+    finance_tx_data: null,
+    finance_account_data: null,
+    finance_recurring_data: null,
+    finance_investment_data: null,
   };
 
   switch (op.operation_type) {
@@ -952,6 +1069,176 @@ export function normalizeBosqueOperation(
           }
         : null;
       break;
+    case "FINANCE_TX": {
+      const raw = op.finance_tx_data;
+      if (!raw) {
+        base.finance_tx_data = null;
+        break;
+      }
+      const txType = raw.tx_type ?? "expense";
+      const merchant = raw.merchant?.trim().slice(0, 140) || null;
+      const description = raw.description?.trim().slice(0, 500) || null;
+      const categorySlug = inferFinanceCategorySlug(
+        `${merchant ?? ""} ${description ?? ""} ${ctx?.rawMessage ?? ""}`,
+        txType,
+        raw.category_slug
+      );
+      base.finance_tx_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        tx_ref: raw.tx_ref?.trim() || null,
+        tx_type: txType,
+        amount:
+          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount > 0
+            ? Math.round(raw.amount * 100) / 100
+            : null,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        category_slug: categorySlug,
+        merchant,
+        description,
+        account_ref: raw.account_ref?.trim() || null,
+        counterparty_account_ref: raw.counterparty_account_ref?.trim() || null,
+        investment_ref: raw.investment_ref?.trim() || null,
+      };
+      break;
+    }
+    case "FINANCE_ACCOUNT": {
+      const raw = op.finance_account_data;
+      if (!raw) {
+        base.finance_account_data = null;
+        break;
+      }
+      const cleanLast4 = raw.last4
+        ? raw.last4.replace(/\D/g, "").slice(-4) || null
+        : null;
+      const clampDay = (v: number | null | undefined) =>
+        v !== null && v !== undefined && Number.isFinite(v)
+          ? Math.max(1, Math.min(31, Math.round(v)))
+          : null;
+      const inferredType =
+        raw.account_type ??
+        (cleanLast4 || raw.cut_off_day || raw.payment_due_day || raw.credit_limit
+          ? "credit_card"
+          : null);
+      base.finance_account_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        account_ref: raw.account_ref?.trim() || null,
+        name: raw.name?.trim().slice(0, 120) || null,
+        account_type: inferredType,
+        institution: raw.institution?.trim().slice(0, 100) || null,
+        last4: cleanLast4,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        current_balance:
+          raw.current_balance !== null && raw.current_balance !== undefined && Number.isFinite(raw.current_balance)
+            ? Math.round(raw.current_balance * 100) / 100
+            : null,
+        credit_limit:
+          raw.credit_limit !== null && raw.credit_limit !== undefined && Number.isFinite(raw.credit_limit)
+            ? Math.max(0, Math.round(raw.credit_limit * 100) / 100)
+            : null,
+        statement_balance:
+          raw.statement_balance !== null && raw.statement_balance !== undefined && Number.isFinite(raw.statement_balance)
+            ? Math.max(0, Math.round(raw.statement_balance * 100) / 100)
+            : null,
+        minimum_payment:
+          raw.minimum_payment !== null && raw.minimum_payment !== undefined && Number.isFinite(raw.minimum_payment)
+            ? Math.max(0, Math.round(raw.minimum_payment * 100) / 100)
+            : null,
+        cut_off_day: clampDay(raw.cut_off_day),
+        payment_due_day: clampDay(raw.payment_due_day),
+        reminder_days_before: Array.isArray(raw.reminder_days_before)
+          ? raw.reminder_days_before
+              .map((n) => Math.max(0, Math.min(30, Math.round(Number(n)))))
+              .filter(Number.isFinite)
+          : null,
+        cut_off_reminder_enabled:
+          raw.cut_off_reminder_enabled === null || raw.cut_off_reminder_enabled === undefined
+            ? null
+            : Boolean(raw.cut_off_reminder_enabled),
+        paid_amount:
+          raw.paid_amount !== null && raw.paid_amount !== undefined && Number.isFinite(raw.paid_amount) && raw.paid_amount > 0
+            ? Math.round(raw.paid_amount * 100) / 100
+            : null,
+        from_account_ref: raw.from_account_ref?.trim() || null,
+        notes: raw.notes?.trim().slice(0, 1000) || null,
+      };
+      break;
+    }
+    case "FINANCE_RECURRING": {
+      const raw = op.finance_recurring_data;
+      if (!raw) {
+        base.finance_recurring_data = null;
+        break;
+      }
+      const kind = raw.kind ?? (raw.total_installments ? "installment" : "subscription");
+      const billingDay =
+        raw.billing_day !== null && raw.billing_day !== undefined && Number.isFinite(raw.billing_day)
+          ? Math.max(1, Math.min(31, Math.round(raw.billing_day)))
+          : null;
+      base.finance_recurring_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        recurring_ref: raw.recurring_ref?.trim() || null,
+        kind,
+        name: raw.name?.trim().slice(0, 140) || null,
+        amount:
+          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount > 0
+            ? Math.round(raw.amount * 100) / 100
+            : null,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        category_slug: inferFinanceCategorySlug(
+          raw.name ?? "",
+          kind === "income" ? "income" : "expense",
+          raw.category_slug ?? (kind === "installment" ? "cuotas_deudas" : "suscripciones")
+        ),
+        account_ref: raw.account_ref?.trim() || null,
+        frequency: raw.frequency ?? "monthly",
+        billing_day: billingDay,
+        next_due_date: sanitizeLocalDate(raw.next_due_date),
+        total_installments:
+          raw.total_installments !== null && raw.total_installments !== undefined && raw.total_installments >= 1
+            ? Math.round(raw.total_installments)
+            : null,
+        paid_installments:
+          raw.paid_installments !== null && raw.paid_installments !== undefined && raw.paid_installments >= 0
+            ? Math.round(raw.paid_installments)
+            : null,
+        auto_log:
+          raw.auto_log === null || raw.auto_log === undefined ? null : Boolean(raw.auto_log),
+        notes: raw.notes?.trim().slice(0, 1000) || null,
+      };
+      break;
+    }
+    case "FINANCE_INVESTMENT": {
+      const raw = op.finance_investment_data;
+      if (!raw) {
+        base.finance_investment_data = null;
+        break;
+      }
+      base.finance_investment_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        investment_ref: raw.investment_ref?.trim() || null,
+        name: raw.name?.trim().slice(0, 140) || null,
+        ticker: raw.ticker ? raw.ticker.trim().toUpperCase().slice(0, 20) : null,
+        asset_type: raw.asset_type ?? null,
+        platform: raw.platform?.trim().slice(0, 80) || null,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "USD") : null,
+        amount:
+          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount >= 0
+            ? Math.round(raw.amount * 100) / 100
+            : null,
+        quantity:
+          raw.quantity !== null && raw.quantity !== undefined && Number.isFinite(raw.quantity) && raw.quantity >= 0
+            ? raw.quantity
+            : null,
+        unit_price:
+          raw.unit_price !== null && raw.unit_price !== undefined && Number.isFinite(raw.unit_price) && raw.unit_price >= 0
+            ? raw.unit_price
+            : null,
+        account_ref: raw.account_ref?.trim() || null,
+        is_dividend: Boolean(raw.is_dividend),
+        notes: raw.notes?.trim().slice(0, 1000) || null,
+      };
+      break;
+    }
   }
 
   return base;
@@ -991,6 +1278,7 @@ export function buildBosqueDynamicContextLines(params: {
   const includePalabra = scope ? scope.palabra : true;
   const includePartner = scope ? scope.partner : false;
   const includeSettings = scope ? scope.settings : false;
+  const includeFinance = scope ? scope.finance : Boolean(catalogs.finance);
   const compact = Boolean(scope?.compactOverview);
 
   const roundedUtc = `${params.nowIso.slice(0, 16)}Z`;
@@ -1205,6 +1493,10 @@ export function buildBosqueDynamicContextLines(params: {
     } else {
       lines.push("UPCOMING_CALENDAR_EVENTS: none");
     }
+  }
+
+  if (includeFinance && catalogs.finance && catalogs.finance.summaryLines.length > 0) {
+    lines.push(...catalogs.finance.summaryLines);
   }
 
   return lines;

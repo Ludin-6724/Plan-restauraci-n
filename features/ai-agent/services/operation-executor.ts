@@ -29,6 +29,30 @@ import {
   formatIsoWithClientOffset,
 } from "@/features/calendar/utils/calendar-math";
 import { sendPushToUser } from "@/lib/push/web-push";
+import {
+  createFinanceAccount,
+  createFinanceInvestment,
+  createFinanceRecurringItem,
+  createFinanceTransaction,
+  deleteFinanceAccount,
+  deleteFinanceInvestment,
+  deleteFinanceRecurringItem,
+  deleteFinanceTransaction,
+  getFinanceAccountById,
+  markRecurringItemPaid,
+  updateFinanceAccount,
+  updateFinanceInvestment,
+  updateFinanceRecurringItem,
+  updateFinanceTransaction,
+} from "@/features/finance/services/finance-repository";
+import {
+  FINANCE_TX_TYPE_LABELS,
+  formatAccountDisplayName,
+  formatMoney,
+  getFinanceCategoryLabel,
+  type FinanceTxType,
+} from "@/features/finance/types";
+import { computeCreditCardCycle } from "@/features/finance/engine/billing-cycle";
 
 function formatCalendarReceiptTime(iso: string, offsetMin: number): string {
   const local = formatIsoWithClientOffset(iso, offsetMin);
@@ -62,7 +86,7 @@ export interface ExecutionReceiptResult {
   receiptDetail: string;
   detailLines: string[];
   undoTarget: ReceiptUndoTarget;
-  domainRefresh: "trading" | "activities" | "calendar";
+  domainRefresh: "trading" | "activities" | "calendar" | "finance";
   domainHref: string;
   advisorUsage?: AiRequestUsageMeta;
 }
@@ -1496,6 +1520,559 @@ export async function executeBosqueOperation(params: {
         domainHref: "/ajustes#memoria",
       };
     }
+
+    case "FINANCE_TX": {
+      const d = operation.finance_tx_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+
+      if (sub === "DELETE") {
+        const target = mapped.resolvedFinanceTx!;
+        const deleted = await deleteFinanceTransaction(userId, target.id);
+        return {
+          ok: true,
+          receiptTitle: `Movimiento eliminado · ${formatMoney(target.amount, target.currency)}`,
+          receiptDetail: target.merchant || getFinanceCategoryLabel(target.categorySlug),
+          detailLines: ["Saldo de la cuenta ajustado automáticamente."],
+          undoTarget: {
+            kind: "FINANCE_TX_RESTORE",
+            txId: target.id,
+            existed: false,
+            previousTx: deleted
+              ? {
+                  tx_type: deleted.tx_type,
+                  amount: deleted.amount,
+                  currency: deleted.currency,
+                  tx_date: deleted.tx_date,
+                  account_id: deleted.account_id,
+                  counterparty_account_id: deleted.counterparty_account_id,
+                  investment_id: deleted.investment_id,
+                  category_slug: deleted.category_slug,
+                  merchant: deleted.merchant,
+                  description: deleted.description,
+                  tags: deleted.tags,
+                  source: deleted.source,
+                }
+              : null,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=movimientos",
+        };
+      }
+
+      if (sub === "UPDATE") {
+        const target = mapped.resolvedFinanceTx!;
+        const { transaction, previous } = await updateFinanceTransaction(userId, target.id, {
+          ...(d.amount ? { amount: d.amount } : {}),
+          ...(d.currency ? { currency: d.currency } : {}),
+          ...(d.tx_type ? { tx_type: d.tx_type } : {}),
+          ...(d.category_slug ? { category_slug: d.category_slug } : {}),
+          ...(d.merchant ? { merchant: d.merchant } : {}),
+          ...(d.description ? { description: d.description } : {}),
+          ...(mapped.resolvedFinanceAccount ? { account_id: mapped.resolvedFinanceAccount.id } : {}),
+        });
+        return {
+          ok: true,
+          receiptTitle: `Movimiento actualizado · ${formatMoney(transaction.amount, transaction.currency)}`,
+          receiptDetail: transaction.merchant || getFinanceCategoryLabel(transaction.category_slug),
+          detailLines: [`Fecha ${transaction.tx_date} · Saldos recalculados.`],
+          undoTarget: {
+            kind: "FINANCE_TX_RESTORE",
+            txId: transaction.id,
+            existed: true,
+            previousTx: {
+              tx_type: previous.tx_type,
+              amount: previous.amount,
+              currency: previous.currency,
+              tx_date: previous.tx_date,
+              account_id: previous.account_id,
+              counterparty_account_id: previous.counterparty_account_id,
+              investment_id: previous.investment_id,
+              category_slug: previous.category_slug,
+              merchant: previous.merchant,
+              description: previous.description,
+              tags: previous.tags,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=movimientos",
+        };
+      }
+
+      // CREATE
+      const txType = (d.tx_type ?? "expense") as FinanceTxType;
+      const effectiveCur =
+        d.currency ||
+        mapped.resolvedFinanceCounterpartyAccount?.currency ||
+        mapped.resolvedFinanceAccount?.currency ||
+        baseCur;
+      const res = await createFinanceTransaction(userId, {
+        tx_type: txType,
+        amount: d.amount!,
+        currency: effectiveCur,
+        tx_date: operation.date || catalogs.today,
+        account_id: mapped.resolvedFinanceAccount?.id ?? null,
+        counterparty_account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
+        investment_id: mapped.resolvedFinanceInvestment?.id ?? null,
+        category_slug: d.category_slug ?? undefined,
+        merchant: d.merchant ?? "",
+        description: d.description ?? "",
+        source: "AGENT",
+      });
+
+      const tx = res.transaction;
+      const catLabel = getFinanceCategoryLabel(tx.category_slug);
+      const detailLines: string[] = [
+        `${catLabel} · ${tx.tx_date}${tx.currency !== baseCur ? ` (≈ ${formatMoney(tx.amount_in_base, baseCur)})` : ""}`,
+      ];
+
+      if (mapped.resolvedFinanceCounterpartyAccount) {
+        const updatedCp = await getFinanceAccountById(
+          userId,
+          mapped.resolvedFinanceCounterpartyAccount.id
+        );
+        if (updatedCp) {
+          detailLines.push(
+            `${formatAccountDisplayName(updatedCp)}: ${updatedCp.account_type === "credit_card" || updatedCp.account_type === "loan" ? "deuda actual" : "saldo"} ${formatMoney(updatedCp.current_balance, updatedCp.currency)}`
+          );
+        }
+      } else if (mapped.resolvedFinanceAccount) {
+        const updatedAcc = await getFinanceAccountById(
+          userId,
+          mapped.resolvedFinanceAccount.id
+        );
+        if (updatedAcc) {
+          detailLines.push(
+            `${formatAccountDisplayName(updatedAcc)}: ${updatedAcc.account_type === "credit_card" || updatedAcc.account_type === "loan" ? "deuda actual" : "saldo"} ${formatMoney(updatedAcc.current_balance, updatedAcc.currency)}`
+          );
+        }
+      }
+
+      const signPrefix =
+        tx.tx_type === "expense" ? "-" : tx.tx_type === "income" || tx.tx_type === "investment_yield" ? "+" : "";
+
+      return {
+        ok: true,
+        receiptTitle: `${FINANCE_TX_TYPE_LABELS[tx.tx_type]} · ${signPrefix}${formatMoney(tx.amount, tx.currency)}`,
+        receiptDetail: tx.merchant || tx.description || catLabel,
+        detailLines,
+        undoTarget: {
+          kind: "FINANCE_TX_CREATED",
+          txId: tx.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas",
+      };
+    }
+
+    case "FINANCE_ACCOUNT": {
+      const d = operation.finance_account_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+
+      if (sub === "MARK_CARD_PAID") {
+        const card = mapped.resolvedFinanceAccount!;
+        const liveCard = await getFinanceAccountById(userId, card.id);
+        if (!liveCard) throw new Error("No se encontró la tarjeta seleccionada.");
+        const cycle = computeCreditCardCycle(liveCard, catalogs.today);
+        const payAmount = d.paid_amount ?? cycle?.amountDueEstimate ?? liveCard.current_balance;
+        let createdTxId: string | null = null;
+
+        if (payAmount > 0) {
+          const txRes = await createFinanceTransaction(userId, {
+            tx_type: "card_payment",
+            amount: payAmount,
+            currency: d.currency || liveCard.currency,
+            tx_date: operation.date || catalogs.today,
+            account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
+            counterparty_account_id: liveCard.id,
+            category_slug: "pago_tarjeta",
+            merchant: liveCard.name,
+            description: `Pago ${formatAccountDisplayName(liveCard)}`,
+            source: "AGENT",
+          });
+          createdTxId = txRes.transaction.id;
+        }
+
+        const { account, previous } = await updateFinanceAccount(
+          userId,
+          liveCard.id,
+          { last_paid_cycle_key: cycle?.cycleKey ?? catalogs.today.slice(0, 7) },
+          catalogs.today
+        );
+
+        return {
+          ok: true,
+          receiptTitle: `Tarjeta marcada pagada · ${formatAccountDisplayName(account)}`,
+          receiptDetail:
+            payAmount > 0
+              ? `Pago ${formatMoney(payAmount, account.currency)} · Deuda ahora ${formatMoney(account.current_balance, account.currency)}`
+              : "Recordatorios del ciclo silenciados",
+          detailLines: [
+            "Se registró como pago de tarjeta (sin duplicar gasto del mes).",
+            "Los avisos de vencimiento de este ciclo quedaron silenciados.",
+          ],
+          undoTarget: {
+            kind: "FINANCE_ACCOUNT_RESTORE",
+            accountId: account.id,
+            previousPatch: {
+              current_balance: liveCard.current_balance,
+              statement_balance: liveCard.statement_balance,
+              last_paid_cycle_key: previous.last_paid_cycle_key,
+            },
+            createdTxId,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=tarjetas",
+        };
+      }
+
+      if (sub === "UPDATE" || sub === "SET_BALANCE") {
+        const target = mapped.resolvedFinanceAccount!;
+        const { account, previous } = await updateFinanceAccount(
+          userId,
+          target.id,
+          {
+            ...(d.name ? { name: d.name } : {}),
+            ...(d.institution ? { institution: d.institution } : {}),
+            ...(d.last4 ? { last4: d.last4 } : {}),
+            ...(d.currency ? { currency: d.currency } : {}),
+            ...(d.current_balance !== null && d.current_balance !== undefined
+              ? { current_balance: d.current_balance }
+              : {}),
+            ...(d.credit_limit !== null && d.credit_limit !== undefined
+              ? { credit_limit: d.credit_limit }
+              : {}),
+            ...(d.statement_balance !== null && d.statement_balance !== undefined
+              ? { statement_balance: d.statement_balance }
+              : {}),
+            ...(d.minimum_payment !== null && d.minimum_payment !== undefined
+              ? { minimum_payment: d.minimum_payment }
+              : {}),
+            ...(d.cut_off_day ? { cut_off_day: d.cut_off_day } : {}),
+            ...(d.payment_due_day ? { payment_due_day: d.payment_due_day } : {}),
+            ...(d.reminder_days_before ? { reminder_days_before: d.reminder_days_before } : {}),
+            ...(d.cut_off_reminder_enabled !== null && d.cut_off_reminder_enabled !== undefined
+              ? { cut_off_reminder_enabled: d.cut_off_reminder_enabled }
+              : {}),
+            ...(d.notes ? { notes: d.notes } : {}),
+          },
+          catalogs.today
+        );
+
+        return {
+          ok: true,
+          receiptTitle: `Cuenta actualizada · ${formatAccountDisplayName(account)}`,
+          receiptDetail: `${account.account_type === "credit_card" || account.account_type === "loan" ? "Deuda" : "Saldo"} ${formatMoney(account.current_balance, account.currency)}`,
+          detailLines: [
+            ...(account.cut_off_day || account.payment_due_day
+              ? [`Corte día ${account.cut_off_day ?? "—"} · Pago día ${account.payment_due_day ?? "—"}`]
+              : []),
+          ],
+          undoTarget: {
+            kind: "FINANCE_ACCOUNT_RESTORE",
+            accountId: account.id,
+            previousPatch: {
+              name: previous.name,
+              institution: previous.institution,
+              last4: previous.last4,
+              currency: previous.currency,
+              current_balance: previous.current_balance,
+              credit_limit: previous.credit_limit,
+              statement_balance: previous.statement_balance,
+              minimum_payment: previous.minimum_payment,
+              cut_off_day: previous.cut_off_day,
+              payment_due_day: previous.payment_due_day,
+              reminder_days_before: previous.reminder_days_before,
+              cut_off_reminder_enabled: previous.cut_off_reminder_enabled,
+              notes: previous.notes,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=tarjetas",
+        };
+      }
+
+      // CREATE account / credit card
+      const accType = d.account_type ?? "credit_card";
+      const derivedName =
+        d.name?.trim() ||
+        (d.institution && d.last4
+          ? `${d.institution} ••••${d.last4}`
+          : d.last4
+            ? `Tarjeta ••••${d.last4}`
+            : "Cuenta");
+
+      const created = await createFinanceAccount(
+        userId,
+        {
+          name: derivedName,
+          account_type: accType,
+          institution: d.institution ?? "",
+          last4: d.last4 ?? "",
+          currency: d.currency || baseCur,
+          current_balance: d.current_balance ?? 0,
+          credit_limit: d.credit_limit ?? null,
+          statement_balance: d.statement_balance ?? null,
+          minimum_payment: d.minimum_payment ?? null,
+          cut_off_day: d.cut_off_day ?? null,
+          payment_due_day: d.payment_due_day ?? null,
+          reminder_days_before: d.reminder_days_before ?? undefined,
+          cut_off_reminder_enabled: d.cut_off_reminder_enabled ?? true,
+          notes: d.notes ?? "",
+        },
+        catalogs.today
+      );
+
+      const cycle = computeCreditCardCycle(created, catalogs.today);
+      const detailLines: string[] = [];
+      if (created.cut_off_day || created.payment_due_day) {
+        detailLines.push(
+          `Corte día ${created.cut_off_day ?? "—"} · Pago día ${created.payment_due_day ?? "—"}${cycle?.nextDueDate ? ` (próx. ${cycle.nextDueDate})` : ""}`
+        );
+        detailLines.push(
+          `Avisos automáticos activados (${created.reminder_days_before.map((n) => (n === 0 ? "el día" : `${n}d antes`)).join(", ")}).`
+        );
+      }
+
+      return {
+        ok: true,
+        receiptTitle: `${accType === "credit_card" ? "Tarjeta guardada" : "Cuenta guardada"} · ${formatAccountDisplayName(created)}`,
+        receiptDetail: `${accType === "credit_card" || accType === "loan" ? "Deuda" : "Saldo"} ${formatMoney(created.current_balance, created.currency)}`,
+        detailLines,
+        undoTarget: {
+          kind: "FINANCE_ACCOUNT_CREATED",
+          accountId: created.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas?tab=tarjetas",
+      };
+    }
+
+    case "FINANCE_RECURRING": {
+      const d = operation.finance_recurring_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+
+      if (sub === "MARK_PAID") {
+        const target = mapped.resolvedFinanceRecurring!;
+        const res = await markRecurringItemPaid({
+          userId,
+          recurringId: target.id,
+          paidDateYmd: operation.date || catalogs.today,
+          logTransaction: true,
+          source: "AGENT",
+        });
+        return {
+          ok: true,
+          receiptTitle: `Pago recurrente registrado · ${res.item.name}`,
+          receiptDetail: `${formatMoney(res.item.amount, res.item.currency)} · Próx. ${res.item.next_due_date}`,
+          detailLines: [
+            res.item.total_installments
+              ? `Cuota ${res.item.paid_installments}/${res.item.total_installments} completada.`
+              : `Próximo cobro movido al ${res.item.next_due_date}.`,
+          ],
+          undoTarget: {
+            kind: "FINANCE_RECURRING_RESTORE",
+            recurringId: res.item.id,
+            previousPatch: {
+              next_due_date: res.previous.next_due_date,
+              paid_installments: res.previous.paid_installments,
+              last_paid_date: res.previous.last_paid_date,
+              status: res.previous.status,
+            },
+            createdTxId: res.createdTx?.transaction.id ?? null,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=suscripciones",
+        };
+      }
+
+      if (sub === "UPDATE" || sub === "PAUSE" || sub === "CANCEL") {
+        const target = mapped.resolvedFinanceRecurring!;
+        const nextStatus =
+          sub === "PAUSE" ? "paused" : sub === "CANCEL" ? "cancelled" : undefined;
+        const { item, previous } = await updateFinanceRecurringItem(userId, target.id, {
+          ...(d.name ? { name: d.name } : {}),
+          ...(d.amount ? { amount: d.amount } : {}),
+          ...(d.currency ? { currency: d.currency } : {}),
+          ...(d.frequency ? { frequency: d.frequency } : {}),
+          ...(d.billing_day ? { billing_day: d.billing_day } : {}),
+          ...(d.next_due_date ? { next_due_date: d.next_due_date } : {}),
+          ...(mapped.resolvedFinanceAccount ? { account_id: mapped.resolvedFinanceAccount.id } : {}),
+          ...(nextStatus ? { status: nextStatus } : {}),
+        });
+        return {
+          ok: true,
+          receiptTitle: `${sub === "PAUSE" ? "Suscripción pausada" : sub === "CANCEL" ? "Suscripción cancelada" : "Suscripción actualizada"} · ${item.name}`,
+          receiptDetail: `${formatMoney(item.amount, item.currency)} · ${item.status}`,
+          detailLines: [`Próximo vencimiento: ${item.next_due_date}`],
+          undoTarget: {
+            kind: "FINANCE_RECURRING_RESTORE",
+            recurringId: item.id,
+            previousPatch: {
+              name: previous.name,
+              amount: previous.amount,
+              currency: previous.currency,
+              frequency: previous.frequency,
+              billing_day: previous.billing_day,
+              next_due_date: previous.next_due_date,
+              account_id: previous.account_id,
+              status: previous.status,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=suscripciones",
+        };
+      }
+
+      // CREATE
+      const created = await createFinanceRecurringItem(
+        userId,
+        {
+          kind: d.kind ?? "subscription",
+          name: d.name!,
+          amount: d.amount!,
+          currency: d.currency || baseCur,
+          category_slug: d.category_slug ?? undefined,
+          account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          frequency: d.frequency ?? "monthly",
+          billing_day: d.billing_day ?? null,
+          next_due_date: d.next_due_date ?? null,
+          total_installments: d.total_installments ?? null,
+          paid_installments: d.paid_installments ?? 0,
+          auto_log: Boolean(d.auto_log),
+          notes: d.notes ?? "",
+        },
+        catalogs.today
+      );
+
+      return {
+        ok: true,
+        receiptTitle: `Compromiso guardado · ${created.name}`,
+        receiptDetail: `${formatMoney(created.amount, created.currency)} · Próx. cobro ${created.next_due_date}`,
+        detailLines: [
+          "Avisos automáticos activados 2 días antes y el día del cobro.",
+          ...(created.total_installments
+            ? [`Plan de ${created.total_installments} cuotas (${created.paid_installments} pagadas).`]
+            : []),
+        ],
+        undoTarget: {
+          kind: "FINANCE_RECURRING_CREATED",
+          recurringId: created.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas?tab=suscripciones",
+      };
+    }
+
+    case "FINANCE_INVESTMENT": {
+      const d = operation.finance_investment_data!;
+      const sub = d.sub_action ?? "CREATE";
+
+      if (sub === "UPDATE_VALUE") {
+        const target = mapped.resolvedFinanceInvestment!;
+        const { investment, previous } = await updateFinanceInvestment(userId, target.id, {
+          current_value: d.amount!,
+          ...(d.quantity !== null && d.quantity !== undefined ? { quantity: d.quantity } : {}),
+        });
+        return {
+          ok: true,
+          receiptTitle: `Valoración actualizada · ${investment.name}`,
+          receiptDetail: `Nuevo valor: ${formatMoney(investment.current_value, investment.currency)}`,
+          detailLines: [
+            `Antes: ${formatMoney(previous.current_value, previous.currency)} · Capital invertido: ${formatMoney(investment.invested_capital, investment.currency)}`,
+          ],
+          undoTarget: {
+            kind: "FINANCE_INVESTMENT_RESTORE",
+            investmentId: investment.id,
+            previousPatch: {
+              current_value: previous.current_value,
+              quantity: previous.quantity,
+              last_valued_at: previous.last_valued_at,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=inversiones",
+        };
+      }
+
+      if (sub === "CONTRIBUTE" || sub === "WITHDRAW" || sub === "RECORD_YIELD") {
+        const target = mapped.resolvedFinanceInvestment ?? null;
+        const txType: FinanceTxType =
+          sub === "CONTRIBUTE"
+            ? "investment_buy"
+            : sub === "WITHDRAW"
+              ? "investment_sell"
+              : "investment_yield";
+        const cur = d.currency || target?.currency || "USD";
+        const txRes = await createFinanceTransaction(userId, {
+          tx_type: txType,
+          amount: d.amount!,
+          currency: cur,
+          tx_date: operation.date || catalogs.today,
+          account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          investment_id: target?.id ?? null,
+          category_slug:
+            sub === "CONTRIBUTE"
+              ? "aporte_inversion"
+              : sub === "WITHDRAW"
+                ? "retiro_inversion"
+                : d.is_dividend
+                  ? "dividendos_intereses"
+                  : "ganancia_inversion",
+          merchant: target?.name ?? d.name ?? "Inversión",
+          description: d.notes ?? `${FINANCE_TX_TYPE_LABELS[txType]} ${target?.name ?? d.name ?? ""}`.trim(),
+          source: "AGENT",
+        });
+
+        return {
+          ok: true,
+          receiptTitle: `${FINANCE_TX_TYPE_LABELS[txType]} · ${formatMoney(txRes.transaction.amount, txRes.transaction.currency)}`,
+          receiptDetail: target?.name ?? d.name ?? "Portafolio de inversiones",
+          detailLines: [
+            `Registrado el ${txRes.transaction.tx_date} · Portafolio y saldos actualizados.`,
+          ],
+          undoTarget: {
+            kind: "FINANCE_TX_CREATED",
+            txId: txRes.transaction.id,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=inversiones",
+        };
+      }
+
+      // CREATE investment holding
+      const invName = d.name?.trim() || d.ticker?.trim() || "Inversión";
+      const created = await createFinanceInvestment(userId, {
+        name: invName,
+        ticker: d.ticker ?? "",
+        asset_type: d.asset_type ?? "other",
+        platform: d.platform ?? "",
+        currency: d.currency || "USD",
+        account_id: mapped.resolvedFinanceAccount?.id ?? null,
+        quantity: d.quantity ?? 0,
+        avg_cost_unit: d.unit_price ?? 0,
+        invested_capital: d.amount ?? 0,
+        current_value: d.amount ?? 0,
+        notes: d.notes ?? "",
+      });
+
+      return {
+        ok: true,
+        receiptTitle: `Inversión agregada · ${created.name}`,
+        receiptDetail: `${formatMoney(created.current_value, created.currency)}${created.platform ? ` · ${created.platform}` : ""}`,
+        detailLines: [
+          `Tipo: ${created.asset_type}${created.ticker ? ` · Ticker ${created.ticker}` : ""}`,
+        ],
+        undoTarget: {
+          kind: "FINANCE_INVESTMENT_CREATED",
+          investmentId: created.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas?tab=inversiones",
+      };
+    }
   }
 }
 
@@ -1505,7 +2082,7 @@ export async function executeBosqueOperation(params: {
 export async function undoBosqueOperation(params: {
   userId: string;
   undoTarget: ReceiptUndoTarget;
-}): Promise<{ ok: true; domainRefresh: "trading" | "activities" | "calendar" }> {
+}): Promise<{ ok: true; domainRefresh: "trading" | "activities" | "calendar" | "finance" }> {
   const { userId, undoTarget } = params;
   const admin = createAdminClient();
 
@@ -1813,6 +2390,102 @@ export async function undoBosqueOperation(params: {
           .eq("user_id", userId);
       }
       return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "FINANCE_TX_CREATED": {
+      await deleteFinanceTransaction(userId, undoTarget.txId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_TX_RESTORE": {
+      if (undoTarget.existed && undoTarget.previousTx) {
+        const prev = undoTarget.previousTx;
+        await updateFinanceTransaction(userId, undoTarget.txId, {
+          tx_type: prev.tx_type as FinanceTxType,
+          amount: Number(prev.amount),
+          currency: String(prev.currency ?? "GTQ"),
+          tx_date: String(prev.tx_date),
+          account_id: (prev.account_id as string | null) ?? null,
+          counterparty_account_id: (prev.counterparty_account_id as string | null) ?? null,
+          investment_id: (prev.investment_id as string | null) ?? null,
+          category_slug: String(prev.category_slug ?? "otros_gastos"),
+          merchant: String(prev.merchant ?? ""),
+          description: String(prev.description ?? ""),
+        });
+      } else if (undoTarget.previousTx) {
+        const prev = undoTarget.previousTx;
+        await createFinanceTransaction(userId, {
+          tx_type: prev.tx_type as FinanceTxType,
+          amount: Number(prev.amount),
+          currency: String(prev.currency ?? "GTQ"),
+          tx_date: String(prev.tx_date),
+          account_id: (prev.account_id as string | null) ?? null,
+          counterparty_account_id: (prev.counterparty_account_id as string | null) ?? null,
+          investment_id: (prev.investment_id as string | null) ?? null,
+          category_slug: String(prev.category_slug ?? "otros_gastos"),
+          merchant: String(prev.merchant ?? ""),
+          description: String(prev.description ?? ""),
+          source: "AGENT",
+        });
+      }
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_ACCOUNT_CREATED": {
+      await deleteFinanceAccount(userId, undoTarget.accountId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_ACCOUNT_RESTORE": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
+      if (Object.keys(undoTarget.previousPatch).length > 0) {
+        await admin
+          .from("finance_accounts")
+          .update(undoTarget.previousPatch)
+          .eq("id", undoTarget.accountId)
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_RECURRING_CREATED": {
+      await deleteFinanceRecurringItem(userId, undoTarget.recurringId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_RECURRING_RESTORE": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
+      if (Object.keys(undoTarget.previousPatch).length > 0) {
+        await admin
+          .from("finance_recurring_items")
+          .update(undoTarget.previousPatch)
+          .eq("id", undoTarget.recurringId)
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_INVESTMENT_CREATED": {
+      await deleteFinanceInvestment(userId, undoTarget.investmentId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_INVESTMENT_RESTORE": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
+      if (Object.keys(undoTarget.previousPatch).length > 0) {
+        await admin
+          .from("finance_investments")
+          .update(undoTarget.previousPatch)
+          .eq("id", undoTarget.investmentId)
+          .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "finance" };
     }
   }
 }

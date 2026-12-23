@@ -219,4 +219,44 @@ export type ReceiptUndoTarget =
       kind: "CALENDAR_EVENT_RESTORE";
       eventId: string;
       previousPatch: Record<string, unknown>;
+    }
+  | {
+      kind: "FINANCE_TX_CREATED";
+      txId: string;
+    }
+  | {
+      kind: "FINANCE_TX_RESTORE";
+      txId: string;
+      existed: boolean;
+      previousTx: Record<string, unknown> | null;
+    }
+  | {
+      kind: "FINANCE_ACCOUNT_CREATED";
+      accountId: string;
+    }
+  | {
+      kind: "FINANCE_ACCOUNT_RESTORE";
+      accountId: string;
+      previousPatch: Record<string, unknown>;
+      createdTxId?: string | null;
+    }
+  | {
+      kind: "FINANCE_RECURRING_CREATED";
+      recurringId: string;
+    }
+  | {
+      kind: "FINANCE_RECURRING_RESTORE";
+      recurringId: string;
+      previousPatch: Record<string, unknown>;
+      createdTxId?: string | null;
+    }
+  | {
+      kind: "FINANCE_INVESTMENT_CREATED";
+      investmentId: string;
+    }
+  | {
+      kind: "FINANCE_INVESTMENT_RESTORE";
+      investmentId: string;
+      previousPatch: Record<string, unknown>;
+      createdTxId?: string | null;
     };

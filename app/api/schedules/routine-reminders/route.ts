@@ -8,6 +8,8 @@ import {
   buildNightClosureNotification,
   type BriefingEventPreview,
 } from "@/features/notifications/utils/briefing-copy";
+import { computeCreditCardCycle, diffDaysYmd } from "@/features/finance/engine/billing-cycle";
+import type { FinanceAccount } from "@/features/finance/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -179,7 +181,7 @@ export const POST = handleSchedule(async (metadata) => {
     const eventsToIso = new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString();
     const alertsToIso = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
 
-    const [routinesRes, eventsRes, weeklyRes, journalRes, alertsRes] = await Promise.all([
+    const [routinesRes, eventsRes, weeklyRes, journalRes, alertsRes, finCardsRes, finRecRes] = await Promise.all([
       admin
         .from("daily_routines")
         .select("user_id, date, item_key, status")
@@ -209,6 +211,20 @@ export const POST = handleSchedule(async (metadata) => {
         .in("user_id", subscribedUserIds)
         .eq("status", "PENDING")
         .lte("scheduled_for", alertsToIso),
+      admin
+        .from("finance_accounts")
+        .select(
+          "user_id, account_type, current_balance, credit_limit, statement_balance, cut_off_day, payment_due_day, last_paid_cycle_key"
+        )
+        .in("user_id", subscribedUserIds)
+        .in("account_type", ["credit_card", "loan"])
+        .eq("is_active", true),
+      admin
+        .from("finance_recurring_items")
+        .select("user_id, kind, next_due_date")
+        .in("user_id", subscribedUserIds)
+        .eq("status", "active")
+        .neq("kind", "income"),
     ]);
 
     const routinesByUserDate = new Map<string, { item_key: string; status: string }[]>();
@@ -254,6 +270,22 @@ export const POST = handleSchedule(async (metadata) => {
       const list = alertsByUser.get(uid) ?? [];
       if (a.scheduled_for) list.push(String(a.scheduled_for));
       alertsByUser.set(uid, list);
+    }
+
+    const finCardsByUser = new Map<string, Array<Record<string, unknown>>>();
+    for (const c of (finCardsRes.data ?? []) as Array<Record<string, unknown>>) {
+      const uid = String(c.user_id);
+      const list = finCardsByUser.get(uid) ?? [];
+      list.push(c);
+      finCardsByUser.set(uid, list);
+    }
+
+    const finRecByUser = new Map<string, string[]>();
+    for (const r of (finRecRes.data ?? []) as Array<Record<string, unknown>>) {
+      const uid = String(r.user_id);
+      const list = finRecByUser.get(uid) ?? [];
+      if (r.next_due_date) list.push(String(r.next_due_date));
+      finRecByUser.set(uid, list);
     }
 
     for (const userId of allRelevantUserIds) {
@@ -324,11 +356,37 @@ export const POST = handleSchedule(async (metadata) => {
             return getLocalClock(dt, prefs.timezone).localDate === clock.localDate;
           }).length;
 
+          let urgentFinancePaymentsCount = 0;
+          for (const rawCard of finCardsByUser.get(userId) ?? []) {
+            const cyc = computeCreditCardCycle(
+              {
+                account_type: rawCard.account_type as FinanceAccount["account_type"],
+                current_balance: Number(rawCard.current_balance ?? 0),
+                credit_limit: rawCard.credit_limit !== null ? Number(rawCard.credit_limit) : null,
+                statement_balance:
+                  rawCard.statement_balance !== null ? Number(rawCard.statement_balance) : null,
+                cut_off_day: rawCard.cut_off_day !== null ? Number(rawCard.cut_off_day) : null,
+                payment_due_day:
+                  rawCard.payment_due_day !== null ? Number(rawCard.payment_due_day) : null,
+                last_paid_cycle_key: String(rawCard.last_paid_cycle_key ?? ""),
+              },
+              clock.localDate
+            );
+            if (cyc && !cyc.isPaidThisCycle && cyc.daysUntilDue !== null && cyc.daysUntilDue <= 2) {
+              urgentFinancePaymentsCount += 1;
+            }
+          }
+          for (const dueDate of finRecByUser.get(userId) ?? []) {
+            const d = diffDaysYmd(clock.localDate, dueDate);
+            if (d >= 0 && d <= 1) urgentFinancePaymentsCount += 1;
+          }
+
           const copy = buildMorningBriefNotification({
             pillarsDone,
             todayEvents,
             weeklyDeliverable: activeGoal,
             pendingAlertsCount: pendingAlertsToday,
+            urgentFinancePaymentsCount,
             isInviteeOnly,
           });
 

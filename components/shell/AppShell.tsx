@@ -34,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (pathname?.startsWith("/palabra") ||
       pathname?.startsWith("/lecturas") ||
       pathname?.startsWith("/trading") ||
+      pathname?.startsWith("/finanzas") ||
       pathname?.startsWith("/diario")) ??
     false;
 

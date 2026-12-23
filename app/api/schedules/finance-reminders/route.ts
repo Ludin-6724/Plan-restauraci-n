@@ -1,0 +1,384 @@
+import { handleSchedule } from "@vercel/schedules";
+import { metric } from "@vercel/functions";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
+import {
+  formatAccountDisplayName,
+  formatMoney,
+  type FinanceAccount,
+  type FinanceRecurringItem,
+} from "@/features/finance/types";
+import {
+  computeCreditCardCycle,
+  diffDaysYmd,
+} from "@/features/finance/engine/billing-cycle";
+import { markRecurringItemPaid } from "@/features/finance/services/finance-repository";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+interface LocalClock {
+  localDate: string; // YYYY-MM-DD
+  minutesOfDay: number;
+}
+
+function getLocalClock(now: Date, timeZone: string): LocalClock {
+  let tz = timeZone;
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone: tz });
+  } catch {
+    tz = "America/Guatemala";
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  const hourNum = Number(get("hour")) % 24;
+  const minNum = Number(get("minute"));
+  return {
+    localDate: `${get("year")}-${get("month")}-${get("day")}`,
+    minutesOfDay: hourNum * 60 + minNum,
+  };
+}
+
+function parseHHMM(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 8 * 60 + 30;
+  return h * 60 + m;
+}
+
+function inWindow(nowMin: number, targetHHMM: string, windowMins: number): boolean {
+  const diff = nowMin - parseHHMM(targetHHMM);
+  return diff >= 0 && diff <= windowMins;
+}
+
+async function claimFinanceReminderSlot(params: {
+  userId: string;
+  targetKind: "card_payment" | "card_cutoff" | "recurring_due";
+  targetId: string;
+  cycleKey: string;
+  daysBefore: number;
+  title: string;
+  body: string;
+  actionUrl: string;
+  executionId: string;
+}): Promise<boolean> {
+  const admin = createAdminClient();
+  const { error } = await admin.from("finance_reminder_log").insert({
+    user_id: params.userId,
+    target_kind: params.targetKind,
+    target_id: params.targetId,
+    cycle_key: params.cycleKey,
+    days_before: params.daysBefore,
+    title: params.title,
+    body: params.body,
+    action_url: params.actionUrl,
+    status: "SENT",
+    execution_id: params.executionId,
+  });
+
+  if (error) {
+    if (error.code === "23505") return false;
+    console.warn("[finance-reminders] claim slot error:", error.message);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Private Vercel Schedule sweep (`schedule/v1beta`, every 30 minutes) over active
+ * credit cards/loans and recurring subscriptions/installments.
+ * Evaluates in each user's local timezone at their configured `reminder_hour_local`
+ * (55-minute window absorbs Hobby jitter), claims idempotently via `finance_reminder_log`,
+ * sends Web Push + triggers Realtime NotificationBell, and executes `auto_log` charges.
+ */
+export const POST = handleSchedule(async (metadata) => {
+  const startedAt = performance.now();
+  const now = new Date();
+
+  if (now.getTime() - metadata.scheduledAt.getTime() > 50 * 60 * 1000) {
+    return;
+  }
+
+  let cardAlertsSent = 0;
+  let cutOffAlertsSent = 0;
+  let recurringAlertsSent = 0;
+  let autoLoggedCount = 0;
+
+  try {
+    const admin = createAdminClient();
+    const [cardsRes, recurringRes] = await Promise.all([
+      admin
+        .from("finance_accounts")
+        .select("*")
+        .in("account_type", ["credit_card", "loan"])
+        .eq("is_active", true),
+      admin
+        .from("finance_recurring_items")
+        .select("*")
+        .eq("status", "active"),
+    ]);
+
+    const cards = (cardsRes.data ?? []) as unknown as FinanceAccount[];
+    const recurringItems = (recurringRes.data ?? []) as unknown as FinanceRecurringItem[];
+
+    const userIds = [
+      ...new Set([
+        ...cards.map((c) => String(c.user_id)),
+        ...recurringItems.map((r) => String(r.user_id)),
+      ]),
+    ];
+
+    if (userIds.length === 0) {
+      metric("finance.reminders.swept", 0, { outcome: "empty" });
+      return;
+    }
+
+    const [pushPrefsRes, finPrefsRes] = await Promise.all([
+      admin.from("push_preferences").select("user_id, timezone").in("user_id", userIds),
+      admin
+        .from("finance_preferences")
+        .select("user_id, reminder_hour_local")
+        .in("user_id", userIds),
+    ]);
+
+    const tzByUser = new Map<string, string>();
+    for (const row of pushPrefsRes.data ?? []) {
+      if (row.user_id && row.timezone) {
+        tzByUser.set(String(row.user_id), String(row.timezone));
+      }
+    }
+
+    const reminderHourByUser = new Map<string, string>();
+    for (const row of finPrefsRes.data ?? []) {
+      if (row.user_id && row.reminder_hour_local) {
+        reminderHourByUser.set(String(row.user_id), String(row.reminder_hour_local));
+      }
+    }
+
+    const pushConfigured = isWebPushConfigured();
+
+    // Group records by userId so we evaluate local clock once per user
+    const cardsByUser = new Map<string, FinanceAccount[]>();
+    for (const c of cards) {
+      const uid = String(c.user_id);
+      const list = cardsByUser.get(uid) ?? [];
+      list.push({
+        ...c,
+        current_balance: Number(c.current_balance ?? 0),
+        credit_limit: c.credit_limit !== null ? Number(c.credit_limit) : null,
+        statement_balance: c.statement_balance !== null ? Number(c.statement_balance) : null,
+        minimum_payment: c.minimum_payment !== null ? Number(c.minimum_payment) : null,
+        cut_off_day: c.cut_off_day !== null ? Number(c.cut_off_day) : null,
+        payment_due_day: c.payment_due_day !== null ? Number(c.payment_due_day) : null,
+        reminder_days_before: Array.isArray(c.reminder_days_before)
+          ? c.reminder_days_before.map(Number)
+          : [5, 2, 0],
+      });
+      cardsByUser.set(uid, list);
+    }
+
+    const recByUser = new Map<string, FinanceRecurringItem[]>();
+    for (const r of recurringItems) {
+      const uid = String(r.user_id);
+      const list = recByUser.get(uid) ?? [];
+      list.push({
+        ...r,
+        amount: Number(r.amount ?? 0),
+        reminder_days_before: Array.isArray(r.reminder_days_before)
+          ? r.reminder_days_before.map(Number)
+          : [2, 0],
+      });
+      recByUser.set(uid, list);
+    }
+
+    for (const userId of userIds) {
+      const tz = tzByUser.get(userId) ?? "America/Guatemala";
+      const reminderHour = reminderHourByUser.get(userId) ?? "08:30";
+      const clock = getLocalClock(now, tz);
+
+      if (!inWindow(clock.minutesOfDay, reminderHour, 55)) {
+        continue;
+      }
+
+      // 1) Credit cards & loans reminders
+      for (const card of cardsByUser.get(userId) ?? []) {
+        const cycle = computeCreditCardCycle(card, clock.localDate);
+        if (!cycle) continue;
+        const cardLabel = formatAccountDisplayName(card);
+
+        // Payment due reminder (automatically silenced when paid for current cycle)
+        if (
+          !cycle.isPaidThisCycle &&
+          cycle.daysUntilDue !== null &&
+          cycle.cycleKey &&
+          card.reminder_days_before.includes(cycle.daysUntilDue)
+        ) {
+          const days = cycle.daysUntilDue;
+          const title =
+            days === 0
+              ? `🚨 Hoy vence pago: ${cardLabel}`
+              : days === 1
+                ? `⏰ Mañana vence pago: ${cardLabel}`
+                : `💳 Pago en ${days} días: ${cardLabel}`;
+          const body = `Saldo estimado ${formatMoney(cycle.amountDueEstimate, card.currency)} (vence ${cycle.nextDueDate}). Toca para registrar o marcar pagada.`;
+          const actionUrl = `/finanzas?tab=tarjetas&card=${card.id}`;
+
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "card_payment",
+            targetId: card.id,
+            cycleKey: cycle.cycleKey,
+            daysBefore: days,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-card-${card.id}-${cycle.cycleKey}-${days}`,
+                urgency: days <= 1 ? "high" : "normal",
+                actionLabel: "Ver tarjetas",
+              }).catch(() => undefined);
+            }
+            cardAlertsSent += 1;
+          }
+        }
+
+        // Cut-off day reminder
+        if (
+          card.cut_off_reminder_enabled &&
+          cycle.daysUntilCutOff === 0 &&
+          cycle.nextCutOffDate
+        ) {
+          const cutCycleKey = cycle.nextCutOffDate.slice(0, 7);
+          const title = `✂️ Hoy corta ${cardLabel}`;
+          const body = `Deuda acumulada ${formatMoney(card.current_balance, card.currency)}. Revisa tu saldo de contado; fecha de pago día ${card.payment_due_day ?? "—"}.`;
+          const actionUrl = `/finanzas?tab=tarjetas&card=${card.id}`;
+
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "card_cutoff",
+            targetId: card.id,
+            cycleKey: cutCycleKey,
+            daysBefore: 0,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-cutoff-${card.id}-${cutCycleKey}`,
+                urgency: "normal",
+                actionLabel: "Revisar corte",
+              }).catch(() => undefined);
+            }
+            cutOffAlertsSent += 1;
+          }
+        }
+      }
+
+      // 2) Subscriptions, fixed bills, and installments
+      for (const rec of recByUser.get(userId) ?? []) {
+        const daysUntil = diffDaysYmd(clock.localDate, rec.next_due_date);
+
+        // Optional auto-log on due date
+        if (rec.auto_log && daysUntil <= 0 && rec.last_paid_date !== rec.next_due_date) {
+          try {
+            await markRecurringItemPaid({
+              userId,
+              recurringId: rec.id,
+              paidDateYmd: clock.localDate,
+              logTransaction: true,
+              source: "RECURRING",
+            });
+            autoLoggedCount += 1;
+          } catch (err) {
+            console.warn("[finance-reminders] auto_log failed:", err);
+          }
+        }
+
+        if (rec.kind === "income") continue;
+        if (rec.reminder_days_before.includes(daysUntil)) {
+          const title =
+            daysUntil === 0
+              ? `🔁 Hoy se cobra: ${rec.name}`
+              : daysUntil === 1
+                ? `🔁 Mañana se cobra: ${rec.name}`
+                : `🔁 En ${daysUntil} días: ${rec.name}`;
+          const body = `${formatMoney(rec.amount, rec.currency)} · Fecha ${rec.next_due_date}${
+            rec.total_installments
+              ? ` · Cuota ${rec.paid_installments + 1}/${rec.total_installments}`
+              : ""
+          }`;
+          const actionUrl = "/finanzas?tab=suscripciones";
+
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "recurring_due",
+            targetId: rec.id,
+            cycleKey: rec.next_due_date,
+            daysBefore: daysUntil,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-rec-${rec.id}-${rec.next_due_date}-${daysUntil}`,
+                urgency: daysUntil === 0 ? "high" : "normal",
+                actionLabel: "Ver suscripciones",
+              }).catch(() => undefined);
+            }
+            recurringAlertsSent += 1;
+          }
+        }
+      }
+    }
+
+    metric("finance.reminders.swept", userIds.length, { outcome: "success" });
+    if (cardAlertsSent > 0) {
+      metric("finance.reminders.sent", cardAlertsSent, { kind: "card_payment" });
+    }
+    if (cutOffAlertsSent > 0) {
+      metric("finance.reminders.sent", cutOffAlertsSent, { kind: "card_cutoff" });
+    }
+    if (recurringAlertsSent > 0) {
+      metric("finance.reminders.sent", recurringAlertsSent, { kind: "recurring_due" });
+    }
+    if (autoLoggedCount > 0) {
+      metric("finance.reminders.auto_logged", autoLoggedCount);
+    }
+  } finally {
+    metric(
+      "finance.reminders.duration_ms",
+      Math.round(performance.now() - startedAt)
+    );
+  }
+});

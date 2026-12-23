@@ -24,6 +24,13 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "app/api/schedules/finance-reminders/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -39,6 +46,10 @@
     "calendar-reminders": {
       "schedule": "*/15 * * * *",
       "function": "api/schedules/calendar-reminders"
+    },
+    "finance-reminders": {
+      "schedule": "*/30 * * * *",
+      "function": "api/schedules/finance-reminders"
     }
   }
 }
