@@ -31,6 +31,13 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "app/api/schedules/finance-stewardship/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -50,6 +57,11 @@
     "finance-reminders": {
       "schedule": "*/30 * * * *",
       "function": "api/schedules/finance-reminders"
+    },
+    "finance-stewardship": {
+      "schedule": "30 7 * * 1,4",
+      "timezone": "America/Guatemala",
+      "function": "api/schedules/finance-stewardship"
     }
   }
 }

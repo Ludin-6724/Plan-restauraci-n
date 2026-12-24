@@ -25,6 +25,7 @@ import type { AgentContextScope } from "../utils/context-scope";
 import { buildBosqueDynamicContextLines } from "../utils/prompt-and-schema";
 import { getCompactAiSpendSummary } from "./usage-service";
 import { getFinanceOverview } from "@/features/finance/services/finance-repository";
+import { computeStewardshipSnapshot } from "@/features/finance/engine/stewardship-engine";
 import {
   formatAccountDisplayName,
   formatMoney,
@@ -606,6 +607,18 @@ export async function hydrateAgentContext(params: {
     const summaryLines: string[] = [
       `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)}${debtByCurLine}${cardDueSummary} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
     ];
+
+    const stewardship = computeStewardshipSnapshot(financeOverview);
+    const topQueueCompact = stewardship.priorityQueue
+      .slice(0, scope.compactOverview ? 3 : 6)
+      .map(
+        (q) =>
+          `${q.rank}.${q.label}=${formatMoney(q.amountInBase, baseCur)}${q.dueDate ? `(${q.dueDate})` : ""}`
+      )
+      .join(" | ");
+    summaryLines.push(
+      `FINANCE_STEWARDSHIP: stage=${stewardship.stage.stageNumber}/6 (${stewardship.stage.shortTitle}) | essential_month=${formatMoney(stewardship.monthlyEssentialExpenses, baseCur)} | oxygen_floor_15d=${formatMoney(stewardship.essentialReserveTargetInBase, baseCur)} | emergency_target=${formatMoney(stewardship.emergencyFundTargetInBase, baseCur)} | giving_pct_new_income=${stewardship.givingPct}% | obligations_14d=${formatMoney(stewardship.obligations14dInBase, baseCur)} | free_margin_14d=${formatMoney(stewardship.freeCashAbove14dInBase, baseCur)} | overlimit_cards=${stewardship.hasOverLimitCards} | investing_gate=${stewardship.investingGate.optionsRealCapitalUnlocked ? "OPTIONS_UNLOCKED" : stewardship.investingGate.etfStocksUnlocked ? "ETF_ONLY" : "LOCKED_PAPER_ONLY"} | next_milestone="${stewardship.nextStageMilestone}"${topQueueCompact ? ` | payment_queue=[${topQueueCompact}]` : ""}`
+    );
 
     if (financeOverview.tradingBridge.openTradesCount > 0 || financeOverview.tradingBridge.allTimeRealizedPnlUsd !== 0) {
       const tb = financeOverview.tradingBridge;

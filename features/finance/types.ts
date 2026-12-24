@@ -470,6 +470,10 @@ export interface FinancePreferences {
   default_card_reminder_days: number[];
   default_sub_reminder_days: number[];
   sync_due_dates_to_calendar: boolean;
+  monthly_essential_expenses?: number;
+  emergency_fund_months?: number;
+  giving_pct?: number;
+  stewardship_enabled?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -697,6 +701,150 @@ export interface FinanceCurrencyDebtBreakdown {
   nativeTotal: number;
   equivalentInBase: number;
   fxRateToBase: number;
+}
+
+export const STEWARDSHIP_STAGE_CODES = [
+  "CRISIS_STABILIZATION",
+  "CARD_ELIMINATION",
+  "PEOPLE_DEBTS",
+  "EMERGENCY_BUFFER",
+  "WEALTH_BUILDING",
+  "OPTIONS_TRADING_READY",
+] as const;
+export type StewardshipStageCode = (typeof STEWARDSHIP_STAGE_CODES)[number];
+
+export interface StewardshipStageMeta {
+  code: StewardshipStageCode;
+  stageNumber: 1 | 2 | 3 | 4 | 5 | 6;
+  title: string;
+  shortTitle: string;
+  goalSummary: string;
+}
+
+export interface PriorityPaymentItem {
+  id: string;
+  rank: number;
+  bucket:
+    | "card_minimum"
+    | "card_overlimit"
+    | "recurring_essential"
+    | "person_installment"
+    | "card_contado"
+    | "card_principal"
+    | "person_snowball";
+  targetKind: "card" | "debt" | "recurring";
+  targetId: string;
+  label: string;
+  amountInBase: number;
+  dueDate: string | null;
+  daysUntil: number | null;
+  reason: string;
+}
+
+export interface StewardshipInvestingGate {
+  etfStocksUnlocked: boolean;
+  optionsRealCapitalUnlocked: boolean;
+  paperTradingRecommended: boolean;
+  remainingDebtToUnlockInBase: number;
+  remainingEmergencyToUnlockInBase: number;
+  suggestedRealOptionsCapInBase: number;
+  overallProgressPct: number;
+  gateMessage: string;
+}
+
+export interface StewardshipSnapshot {
+  asOfDate: string;
+  baseCurrency: string;
+  stage: StewardshipStageMeta;
+  nextStageMilestone: string;
+  monthlyEssentialExpenses: number;
+  essentialReserveTargetInBase: number;
+  emergencyFundTargetInBase: number;
+  givingPct: number;
+  liquidAssetsInBase: number;
+  totalCardDebtInBase: number;
+  totalGeneralDebtInBase: number;
+  totalDebtInBase: number;
+  hasOverLimitCards: boolean;
+  obligations14dInBase: number;
+  unpaidCardMinimums30dInBase: number;
+  unpaidCardContado30dInBase: number;
+  freeCashAbove14dInBase: number;
+  priorityQueue: PriorityPaymentItem[];
+  investingGate: StewardshipInvestingGate;
+}
+
+export interface IncomeAllocationStep {
+  id: string;
+  order: number;
+  bucket:
+    | "giving"
+    | "essential_reserve"
+    | "card_minimum"
+    | "recurring_essential"
+    | "person_installment"
+    | "card_overlimit"
+    | "card_contado"
+    | "card_principal"
+    | "person_snowball"
+    | "emergency_fund"
+    | "etf_stocks"
+    | "options_capital";
+  label: string;
+  targetKind: "giving" | "reserve" | "card" | "debt" | "recurring" | "investment" | "options";
+  targetId: string | null;
+  allocatedInBase: number;
+  remainingCashAfterInBase: number;
+  impactNote: string;
+}
+
+export interface IncomeAllocationPlan {
+  incomingAmountInBase: number;
+  isNewIncome: boolean;
+  givingPctApplied: number;
+  totalAllocatedInBase: number;
+  unallocatedRemainderInBase: number;
+  steps: IncomeAllocationStep[];
+}
+
+export type SpendGuardVerdict =
+  | "NO_RECOMENDADO"
+  | "SOLO_SI_GENERA_INGRESO"
+  | "APROBADO_CON_CAUTELA";
+
+export interface SpendGuardResult {
+  amountInBase: number;
+  verdict: SpendGuardVerdict;
+  headline: string;
+  reason: string;
+  suggestedAlternative: string;
+  liquidBeforeInBase: number;
+  liquidAfterInBase: number;
+  obligations14dInBase: number;
+  safetyMarginAfterInBase: number;
+}
+
+export interface FinanceCoachBriefing {
+  headline: string;
+  stewardshipPerspective: string;
+  priorityActions: Array<{
+    title: string;
+    amountLabel: string;
+    why: string;
+  }>;
+  watchouts: string[];
+  incomeMilestone: string;
+}
+
+export interface FinanceCoachReport {
+  id: string;
+  user_id: string;
+  trigger_kind: "scheduled" | "manual" | "income_event";
+  stage_code: StewardshipStageCode;
+  execution_id: string | null;
+  snapshot: StewardshipSnapshot;
+  briefing: FinanceCoachBriefing;
+  created_at: string;
 }
 
 export interface TradingBridgeSummary {

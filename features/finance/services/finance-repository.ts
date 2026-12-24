@@ -11,6 +11,8 @@ import {
   type FinanceAccountWithCycle,
   type FinanceCategoryAggregate,
   type FinanceCategoryRow,
+  type FinanceCoachBriefing,
+  type FinanceCoachReport,
   type FinanceDebt,
   type FinanceDebtCategory,
   type FinanceDebtStatus,
@@ -29,6 +31,8 @@ import {
   type FinanceTxSource,
   type FinanceTxType,
   type FinanceUpcomingObligation,
+  type StewardshipSnapshot,
+  type StewardshipStageCode,
   type TradingBridgeSummary,
 } from "../types";
 import {
@@ -90,6 +94,18 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
     sync_due_dates_to_calendar:
       row?.sync_due_dates_to_calendar !== undefined
         ? Boolean(row.sync_due_dates_to_calendar)
+        : true,
+    monthly_essential_expenses: round2(
+      Math.max(0, num(row?.monthly_essential_expenses, 2500))
+    ),
+    emergency_fund_months: Math.max(
+      1,
+      Math.min(24, Math.round(num(row?.emergency_fund_months, 3)))
+    ),
+    giving_pct: round2(Math.max(0, Math.min(50, num(row?.giving_pct, 10)))),
+    stewardship_enabled:
+      row?.stewardship_enabled !== undefined
+        ? Boolean(row.stewardship_enabled)
         : true,
     created_at: row?.created_at ? String(row.created_at) : undefined,
     updated_at: row?.updated_at ? String(row.updated_at) : undefined,
@@ -309,6 +325,10 @@ export async function updateFinancePreferences(
     default_card_reminder_days: number[];
     default_sub_reminder_days: number[];
     sync_due_dates_to_calendar: boolean;
+    monthly_essential_expenses: number;
+    emergency_fund_months: number;
+    giving_pct: number;
+    stewardship_enabled: boolean;
   }>
 ): Promise<FinancePreferences> {
   const current = await getOrInitFinancePreferences(userId);
@@ -340,6 +360,22 @@ export async function updateFinancePreferences(
           patch.sync_due_dates_to_calendar !== undefined
             ? patch.sync_due_dates_to_calendar
             : current.sync_due_dates_to_calendar,
+        monthly_essential_expenses:
+          patch.monthly_essential_expenses !== undefined
+            ? round2(Math.max(0, patch.monthly_essential_expenses))
+            : current.monthly_essential_expenses ?? 2500,
+        emergency_fund_months:
+          patch.emergency_fund_months !== undefined
+            ? Math.max(1, Math.min(24, Math.round(patch.emergency_fund_months)))
+            : current.emergency_fund_months ?? 3,
+        giving_pct:
+          patch.giving_pct !== undefined
+            ? round2(Math.max(0, Math.min(50, patch.giving_pct)))
+            : current.giving_pct ?? 10,
+        stewardship_enabled:
+          patch.stewardship_enabled !== undefined
+            ? Boolean(patch.stewardship_enabled)
+            : current.stewardship_enabled ?? true,
       },
       { onConflict: "user_id" }
     )
@@ -2782,4 +2818,66 @@ export async function getFinanceOverview(params: {
 
 export function getDefaultFinanceCategories() {
   return DEFAULT_FINANCE_CATEGORIES;
+}
+
+function mapCoachReport(row: Record<string, unknown>): FinanceCoachReport {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    trigger_kind:
+      row.trigger_kind === "scheduled" || row.trigger_kind === "income_event"
+        ? row.trigger_kind
+        : "manual",
+    stage_code: String(row.stage_code) as StewardshipStageCode,
+    execution_id: row.execution_id ? String(row.execution_id) : null,
+    snapshot: row.snapshot_json as StewardshipSnapshot,
+    briefing: row.briefing_json as FinanceCoachBriefing,
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+export async function listFinanceCoachReports(
+  userId: string,
+  limit = 6
+): Promise<FinanceCoachReport[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_coach_reports")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(Math.max(1, Math.min(20, limit)));
+
+  if (error) {
+    throw new Error(`No se pudo cargar el historial del Coach IA: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapCoachReport);
+}
+
+export async function saveFinanceCoachReport(params: {
+  userId: string;
+  triggerKind: "scheduled" | "manual" | "income_event";
+  snapshot: StewardshipSnapshot;
+  briefing: FinanceCoachBriefing;
+  executionId?: string | null;
+}): Promise<FinanceCoachReport | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_coach_reports")
+    .insert({
+      user_id: params.userId,
+      trigger_kind: params.triggerKind,
+      stage_code: params.snapshot.stage.code,
+      execution_id: params.executionId ?? null,
+      snapshot_json: params.snapshot,
+      briefing_json: params.briefing,
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    if (error.code === "23505") return null;
+    throw new Error(`No se pudo guardar el reporte del Coach IA: ${error.message}`);
+  }
+  return mapCoachReport(data as Record<string, unknown>);
 }

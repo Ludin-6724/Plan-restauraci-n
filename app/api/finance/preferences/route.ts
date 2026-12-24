@@ -21,6 +21,10 @@ const patchPrefsSchema = z.object({
   default_card_reminder_days: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   default_sub_reminder_days: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   sync_due_dates_to_calendar: z.boolean().optional(),
+  monthly_essential_expenses: z.number().finite().nonnegative().max(1_000_000).optional(),
+  emergency_fund_months: z.number().int().min(1).max(24).optional(),
+  giving_pct: z.number().finite().min(0).max(50).optional(),
+  stewardship_enabled: z.boolean().optional(),
 });
 
 export async function GET() {

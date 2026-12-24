@@ -4,6 +4,7 @@ export const AI_FEATURE_SOURCES = [
   "options_fill_ocr",
   "options_health_advisor",
   "finance_statement_ocr",
+  "finance_stewardship_coach",
 ] as const;
 
 export type AiFeatureSource = (typeof AI_FEATURE_SOURCES)[number];
@@ -14,6 +15,7 @@ export const AI_FEATURE_SOURCE_LABELS: Record<AiFeatureSource, string> = {
   options_fill_ocr: "OCR Compras / cotizaciones",
   options_health_advisor: "Asesor rentabilidad trade",
   finance_statement_ocr: "OCR Estados de cuenta / tarjetas",
+  finance_stewardship_coach: "Coach y plan financiero IA",
 };
 
 export interface GeminiTokenUsage {

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
 import type {
   FinanceAccountType,
+  FinanceCoachBriefing,
+  FinanceCoachReport,
   FinanceDebtCategory,
   FinanceDebtStatus,
   FinanceInvestmentAssetType,
@@ -12,6 +14,7 @@ import type {
   FinanceRecurringKind,
   FinanceRecurringStatus,
   FinanceTxType,
+  StewardshipSnapshot,
 } from "../types";
 
 export interface StatementOcrResponse {
@@ -444,6 +447,61 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate]
   );
 
+  const fetchStewardshipReports = useCallback(async (): Promise<{
+    snapshot: StewardshipSnapshot;
+    reports: FinanceCoachReport[];
+  }> => {
+    const qs = new URLSearchParams({ today });
+    const res = await fetch(`/api/finance/stewardship?${qs.toString()}`, {
+      cache: "no-store",
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      snapshot?: StewardshipSnapshot;
+      reports?: FinanceCoachReport[];
+      error?: string;
+    };
+    if (!res.ok || !json.snapshot) {
+      throw new Error(json.error || "No se pudo cargar tu diagnóstico financiero.");
+    }
+    return { snapshot: json.snapshot, reports: json.reports ?? [] };
+  }, [today]);
+
+  const runStewardshipCoach = useCallback(
+    async (opts?: {
+      triggerKind?: "manual" | "income_event";
+      incomingAmountInBase?: number | null;
+    }): Promise<{
+      snapshot: StewardshipSnapshot;
+      report: FinanceCoachReport | null;
+      briefing: FinanceCoachBriefing;
+    }> => {
+      const res = await fetch("/api/finance/stewardship", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          today,
+          triggerKind: opts?.triggerKind ?? "manual",
+          incomingAmountInBase: opts?.incomingAmountInBase ?? null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        snapshot?: StewardshipSnapshot;
+        report?: FinanceCoachReport | null;
+        briefing?: FinanceCoachBriefing;
+        error?: string;
+      };
+      if (!res.ok || !json.snapshot || !json.briefing) {
+        throw new Error(json.error || "No se pudo ejecutar el análisis del Coach IA.");
+      }
+      return {
+        snapshot: json.snapshot,
+        report: json.report ?? null,
+        briefing: json.briefing,
+      };
+    },
+    [today]
+  );
+
   return {
     overview,
     loading,
@@ -470,5 +528,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     recordDebtPayment,
     deleteDebt,
     updatePreferences,
+    fetchStewardshipReports,
+    runStewardshipCoach,
   };
 }

@@ -71,9 +71,11 @@ import {
   TransactionFormModal,
 } from "./FinanceModals";
 import { StatementScannerModal } from "./StatementScannerModal";
+import { StewardshipPanel } from "./StewardshipPanel";
 
 type FinanceTab =
   | "resumen"
+  | "estrategia"
   | "movimientos"
   | "tarjetas"
   | "deudas"
@@ -82,6 +84,7 @@ type FinanceTab =
 
 const TABS: Array<{ id: FinanceTab; label: string }> = [
   { id: "resumen", label: "Resumen" },
+  { id: "estrategia", label: "Plan y Coach IA" },
   { id: "movimientos", label: "Movimientos" },
   { id: "tarjetas", label: "Capital y tarjetas" },
   { id: "deudas", label: "Deudas generales" },
@@ -317,6 +320,8 @@ export function FinanceWorkspace() {
     recordDebtPayment,
     deleteDebt,
     updatePreferences,
+    fetchStewardshipReports,
+    runStewardshipCoach,
   } = useFinanceOverview({ month, today });
 
   const baseCur = overview?.preferences.base_currency ?? "GTQ";
@@ -1197,6 +1202,26 @@ export function FinanceWorkspace() {
             </GlassCard>
           </div>
         </div>
+      )}
+
+      {/* TAB 1B: PLAN Y COACH IA */}
+      {tab === "estrategia" && overview && (
+        <StewardshipPanel
+          overview={overview}
+          displayCur={displayCur}
+          fxRates={fxRates}
+          saving={saving}
+          fmtDisplay={fmtDisplay}
+          onFetchReports={fetchStewardshipReports}
+          onRunCoach={runStewardshipCoach}
+          onUpdatePreferences={updatePreferences}
+          onOpenCardPayment={(card, initialTier) =>
+            setCardPaymentModal({ card, initialTier })
+          }
+          onOpenDebtPayment={(debt) => setDebtPaymentModal({ debt })}
+          onAskColibri={() => openColibriForFinance({ voice: false })}
+          onToast={(msg) => showToast(msg)}
+        />
       )}
 
       {/* TAB 2: MOVIMIENTOS */}
