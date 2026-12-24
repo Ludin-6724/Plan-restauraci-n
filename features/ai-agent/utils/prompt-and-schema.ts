@@ -134,7 +134,7 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
 - "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash), hacer ARQUEO DE CAJA, o gestionar tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones como Vercel o Netflix — usa FINANCE_RECURRING):
-  * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Cuenta de Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). IMPORTANTE: en cuentas bancarias y efectivo deja SIEMPRE en null (nunca 0) los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit). Para tarjetas ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5.
+  * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Cuenta de Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "apertura una cuenta llamada Ahorros Banrural" sin saldo -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=0; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). IMPORTANTE: en cuentas bancarias y efectivo deja SIEMPRE en null (nunca 0) los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit). Para tarjetas ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5.
   * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71; "Q -890.24 / $ -111.28" -> available_credit=-890.24, secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19, "05/12/2026" -> cut_off_day=5, "31/12/2026" -> payment_due_day=31). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 O por institución/nombre cuando la app móvil oculta last4, ej. "Banrural Sueña Visa"), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente.
   * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando el usuario pida cuadrar o ajustar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (o cuenta indicada), current_balance=140 (saldo real contado), notes opcional. SIEMPRE requiere autorización del usuario.
   * sub_action="UPDATE"|"SET_BALANCE": actualizar datos/saldo/deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
@@ -158,7 +158,7 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
-CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
+CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / ya registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar (di "Preparé el borrador..." o pregunta el dato faltante).
 `.trim();
 
 const OPERATION_PAYLOAD_SCHEMAS: Record<
@@ -1350,45 +1350,121 @@ export function normalizeBosqueOperation(
         v !== null && v !== undefined && Number.isFinite(v)
           ? Math.max(1, Math.min(31, Math.round(v)))
           : null;
+      const normalizeForAccountMatch = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+
+      // Recover account name from rawMessage when Flash-Lite leaves name=null on CREATE
+      let recoveredName = raw.name?.trim().slice(0, 120) || null;
+      if (!recoveredName && (raw.sub_action ?? "CREATE") === "CREATE" && ctx?.rawMessage) {
+        const namedMatch =
+          /(?:llamad[ao]|de\s+nombre|nombre)\s+["'«]?([^"'\».,;\n]{2,80})["'»]?/i.exec(
+            ctx.rawMessage
+          ) ??
+          /(?:cuenta\s+(?:de\s+)?(?:ahorros?|monetaria|corriente|bancaria)\s+(?:en\s+|de\s+|del\s+)?["'«]?([^"'\».,;\n]{2,60}))/i.exec(
+            ctx.rawMessage
+          );
+        const extracted = namedMatch?.[1]
+          ?.replace(/\s+(?:con|de)\s+(?:Q|\$|US\$)?\s*\d[\d,.]*.*$/i, "")
+          .trim();
+        if (extracted && extracted.length >= 2) {
+          recoveredName = extracted
+            .split(/\s+/)
+            .map((w, idx) =>
+              idx > 0 && /^(de|del|la|el|en|y)$/i.test(w)
+                ? w.toLowerCase()
+                : w.charAt(0).toUpperCase() + w.slice(1)
+            )
+            .join(" ")
+            .slice(0, 120);
+        } else if (raw.institution?.trim()) {
+          recoveredName = raw.institution.trim().slice(0, 120);
+        }
+      }
+
+      const typeProbe = normalizeForAccountMatch(
+        `${recoveredName ?? ""} ${raw.institution ?? ""} ${ctx?.rawMessage ?? ""}`
+      );
+      const hasExplicitCardWord = /\b(tarjeta|visa|mastercard|amex|credito)\b/.test(typeProbe);
+      const hasExplicitLiquidWord = /\b(ahorro|ahorros|saving|savings|efectivo|cash|billetera|monetaria|cheques|debito|corriente|bancaria)\b/.test(
+        typeProbe
+      );
+      const hasCardSignals = Boolean(
+        hasExplicitCardWord ||
+          (!hasExplicitLiquidWord &&
+            (cleanLast4 ||
+              raw.cut_off_day ||
+              raw.payment_due_day ||
+              raw.credit_limit ||
+              raw.statement_balance ||
+              raw.minimum_payment))
+      );
       const inferredType =
         raw.account_type ??
-        (cleanLast4 || raw.cut_off_day || raw.payment_due_day || raw.credit_limit
+        (hasCardSignals
           ? "credit_card"
-          : null);
+          : /\b(ahorro|ahorros|saving|savings)\b/.test(typeProbe)
+            ? "savings"
+            : /\b(efectivo|cash|billetera)\b/.test(typeProbe)
+              ? "cash"
+              : /\b(monetaria|cheques|debito|corriente|bancaria|apertura|aperturar|cuenta)\b/.test(
+                    typeProbe
+                  )
+                ? "checking"
+                : null);
+
+      const isLiquidBankOrCash =
+        inferredType === "savings" ||
+        inferredType === "checking" ||
+        inferredType === "cash";
       const primaryCur = raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null;
       const rawSecCur = raw.secondary_currency
         ? normalizeCurrencyCode(raw.secondary_currency, "USD")
         : null;
       const secCur =
-        rawSecCur && rawSecCur !== (primaryCur ?? "GTQ") ? rawSecCur : null;
+        !isLiquidBankOrCash && rawSecCur && rawSecCur !== (primaryCur ?? "GTQ")
+          ? rawSecCur
+          : null;
       base.finance_account_data = {
         sub_action: raw.sub_action ?? "CREATE",
         account_ref: raw.account_ref?.trim() || null,
-        name: raw.name?.trim().slice(0, 120) || null,
+        name: recoveredName,
         account_type: inferredType,
         institution: raw.institution?.trim().slice(0, 100) || null,
-        last4: cleanLast4,
+        last4: isLiquidBankOrCash ? null : cleanLast4,
         currency: primaryCur,
         current_balance:
           raw.current_balance !== null && raw.current_balance !== undefined && Number.isFinite(raw.current_balance)
             ? Math.round(raw.current_balance * 100) / 100
             : null,
         credit_limit:
-          raw.credit_limit !== null && raw.credit_limit !== undefined && Number.isFinite(raw.credit_limit)
+          !isLiquidBankOrCash &&
+          raw.credit_limit !== null &&
+          raw.credit_limit !== undefined &&
+          Number.isFinite(raw.credit_limit)
             ? Math.max(0, Math.round(raw.credit_limit * 100) / 100)
             : null,
         available_credit:
+          !isLiquidBankOrCash &&
           raw.available_credit !== null &&
           raw.available_credit !== undefined &&
           Number.isFinite(raw.available_credit)
             ? Math.round(raw.available_credit * 100) / 100
             : null,
         statement_balance:
-          raw.statement_balance !== null && raw.statement_balance !== undefined && Number.isFinite(raw.statement_balance)
+          !isLiquidBankOrCash &&
+          raw.statement_balance !== null &&
+          raw.statement_balance !== undefined &&
+          Number.isFinite(raw.statement_balance)
             ? Math.max(0, Math.round(raw.statement_balance * 100) / 100)
             : null,
         minimum_payment:
-          raw.minimum_payment !== null && raw.minimum_payment !== undefined && Number.isFinite(raw.minimum_payment)
+          !isLiquidBankOrCash &&
+          raw.minimum_payment !== null &&
+          raw.minimum_payment !== undefined &&
+          Number.isFinite(raw.minimum_payment)
             ? Math.max(0, Math.round(raw.minimum_payment * 100) / 100)
             : null,
         secondary_currency: secCur,
@@ -1420,8 +1496,8 @@ export function normalizeBosqueOperation(
           Number.isFinite(raw.secondary_minimum_payment)
             ? Math.max(0, Math.round(raw.secondary_minimum_payment * 100) / 100)
             : null,
-        cut_off_day: clampDay(raw.cut_off_day),
-        payment_due_day: clampDay(raw.payment_due_day),
+        cut_off_day: isLiquidBankOrCash ? null : clampDay(raw.cut_off_day),
+        payment_due_day: isLiquidBankOrCash ? null : clampDay(raw.payment_due_day),
         reminder_days_before: Array.isArray(raw.reminder_days_before)
           ? raw.reminder_days_before
               .map((n) => Math.max(0, Math.min(30, Math.round(Number(n)))))

@@ -1586,102 +1586,189 @@ export function DraftCard({
 
       {op.operation_type === "FINANCE_ACCOUNT" &&
         op.finance_account_data &&
-        op.finance_account_data.sub_action !== "RECONCILE_BALANCE" && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-4">
-          <div className="col-span-2 space-y-1">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                Nombre / Banco ({op.finance_account_data.currency || "GTQ"}) *
-              </span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
-                {(["GTQ", "USD"] as const).map((cur) => {
-                  const active = (op.finance_account_data?.currency || "GTQ") === cur;
-                  return (
-                    <button
-                      key={cur}
-                      type="button"
-                      onClick={() =>
+        op.finance_account_data.sub_action !== "RECONCILE_BALANCE" &&
+        op.finance_account_data.sub_action !== "MARK_CARD_PAID" && (() => {
+          const accData = op.finance_account_data!;
+          const effectiveType = accData.account_type ?? "checking";
+          const isCard = effectiveType === "credit_card";
+          const typeOptions = [
+            { value: "savings" as const, label: "Ahorro" },
+            { value: "checking" as const, label: "Monetaria" },
+            { value: "cash" as const, label: "Efectivo" },
+            { value: "credit_card" as const, label: "Tarjeta" },
+          ];
+          return (
+            <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
+                  Tipo de cuenta
+                </span>
+                <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                  {typeOptions.map((opt) => {
+                    const active = effectiveType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              account_type: opt.value,
+                              ...(opt.value !== "credit_card"
+                                ? { cut_off_day: null, payment_due_day: null }
+                                : {}),
+                            },
+                          })
+                        }
+                        className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                          active
+                            ? "bg-primary text-on-primary"
+                            : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="col-span-2 space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Nombre / Banco ({accData.currency || "GTQ"}) *
+                    </span>
+                    <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                      {(["GTQ", "USD"] as const).map((cur) => {
+                        const active = (accData.currency || "GTQ") === cur;
+                        return (
+                          <button
+                            key={cur}
+                            type="button"
+                            onClick={() =>
+                              onPatchDraft({
+                                ...op,
+                                finance_account_data: { ...accData, currency: cur },
+                              })
+                            }
+                            className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                              active
+                                ? "bg-primary text-on-primary"
+                                : "text-muted hover:text-ink"
+                            }`}
+                          >
+                            {cur === "GTQ" ? "Q" : "$"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={accData.name ?? ""}
+                    onChange={(e) =>
+                      onPatchDraft({
+                        ...op,
+                        finance_account_data: {
+                          ...accData,
+                          name: e.target.value || null,
+                        },
+                      })
+                    }
+                    placeholder={isCard ? "Ej. BAC Visa" : "Ej. Ahorros Banrural, Cuenta BI"}
+                    className="input-field min-h-10 !py-2 text-xs"
+                  />
+                </div>
+
+                {isCard ? (
+                  <>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                        Día corte
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="31"
+                        value={accData.cut_off_day ?? ""}
+                        onChange={(e) => {
+                          const n = e.target.value
+                            ? Math.max(1, Math.min(31, Number(e.target.value)))
+                            : null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              cut_off_day: n,
+                            },
+                          });
+                        }}
+                        placeholder="15"
+                        className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                        Día pago
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="31"
+                        value={accData.payment_due_day ?? ""}
+                        onChange={(e) => {
+                          const n = e.target.value
+                            ? Math.max(1, Math.min(31, Number(e.target.value)))
+                            : null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              payment_due_day: n,
+                            },
+                          });
+                        }}
+                        placeholder="5"
+                        className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <label className="col-span-2 block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                      Saldo inicial ({accData.currency || "GTQ"})
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      value={accData.current_balance ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw !== "" ? Number(raw) : null;
                         onPatchDraft({
                           ...op,
-                          finance_account_data: { ...op.finance_account_data!, currency: cur },
-                        })
-                      }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
-                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      {cur === "GTQ" ? "Q" : "$"}
-                    </button>
-                  );
-                })}
+                          finance_account_data: {
+                            ...accData,
+                            current_balance:
+                              parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                          },
+                        });
+                      }}
+                      placeholder="0.00"
+                      className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                    />
+                  </label>
+                )}
               </div>
             </div>
-            <input
-              type="text"
-              value={op.finance_account_data.name ?? ""}
-              onChange={(e) =>
-                onPatchDraft({
-                  ...op,
-                  finance_account_data: {
-                    ...op.finance_account_data!,
-                    name: e.target.value || null,
-                  },
-                })
-              }
-              placeholder="Ej. BAC Visa"
-              className="input-field min-h-10 !py-2 text-xs"
-            />
-          </div>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-              Día corte
-            </span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="31"
-              value={op.finance_account_data.cut_off_day ?? ""}
-              onChange={(e) => {
-                const n = e.target.value ? Math.max(1, Math.min(31, Number(e.target.value))) : null;
-                onPatchDraft({
-                  ...op,
-                  finance_account_data: {
-                    ...op.finance_account_data!,
-                    cut_off_day: n,
-                  },
-                });
-              }}
-              placeholder="15"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-              Día pago
-            </span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="31"
-              value={op.finance_account_data.payment_due_day ?? ""}
-              onChange={(e) => {
-                const n = e.target.value ? Math.max(1, Math.min(31, Number(e.target.value))) : null;
-                onPatchDraft({
-                  ...op,
-                  finance_account_data: {
-                    ...op.finance_account_data!,
-                    payment_due_day: n,
-                  },
-                });
-              }}
-              placeholder="5"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
-            />
-          </label>
-        </div>
-      )}
+          );
+        })()}
 
       {(op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) && (
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">

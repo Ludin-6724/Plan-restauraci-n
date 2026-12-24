@@ -2309,8 +2309,31 @@ export function buildBosqueActionDraft(
         break;
       }
 
-      // CREATE account / credit card (auto-detect existing card by last4 or name/institution so draft shows update)
-      const accType = d?.account_type ?? "credit_card";
+      // CREATE account / credit card (never default bank accounts to credit_card!)
+      const nameProbe = normalizeVoiceText(`${d?.name ?? ""} ${d?.institution ?? ""}`);
+      const hasCardFields = Boolean(
+        d?.last4 ||
+          d?.cut_off_day ||
+          d?.payment_due_day ||
+          d?.credit_limit ||
+          d?.statement_balance ||
+          d?.minimum_payment ||
+          /\b(tarjeta|visa|mastercard|amex|credito)\b/.test(nameProbe)
+      );
+      const accType =
+        d?.account_type ??
+        (hasCardFields
+          ? "credit_card"
+          : /\b(ahorro|ahorros)\b/.test(nameProbe)
+            ? "savings"
+            : /\b(efectivo|cash|billetera)\b/.test(nameProbe)
+              ? "cash"
+              : "checking");
+      const isCardAccount = accType === "credit_card" || accType === "loan";
+      if (!isCardAccount) {
+        manualHref = "/finanzas";
+      }
+
       let existingCard =
         accType === "credit_card" && d?.last4
           ? accounts.find(
@@ -2348,24 +2371,36 @@ export function buildBosqueActionDraft(
 
       if (!derivedName) {
         missingFields.add("name");
-        fallbackQuestion = fallbackQuestion || "¿Qué nombre o banco tiene la tarjeta o cuenta?";
+        fallbackQuestion =
+          fallbackQuestion ||
+          (isCardAccount
+            ? "¿Qué nombre o banco tiene la tarjeta?"
+            : "¿Qué nombre tiene la cuenta bancaria?");
       }
 
       title = derivedName
-        ? formatAccountDisplayName({ name: derivedName, last4: d?.last4 ?? "" })
+        ? formatAccountDisplayName({ name: derivedName, last4: isCardAccount ? (d?.last4 ?? "") : "" })
         : badgeLabel;
       subtitle = FINANCE_ACCOUNT_TYPE_LABELS[accType];
 
       if (d?.current_balance !== null && d?.current_balance !== undefined) {
         detailRows.push({
-          label: accType === "credit_card" || accType === "loan" ? "Deuda actual" : "Saldo inicial",
+          label: isCardAccount ? "Deuda actual" : "Saldo inicial",
           value:
-            d.secondary_currency && d.secondary_balance !== null && d.secondary_balance !== undefined
+            isCardAccount &&
+            d.secondary_currency &&
+            d.secondary_balance !== null &&
+            d.secondary_balance !== undefined
               ? `${formatMoney(d.current_balance, cur)} + ${formatMoney(d.secondary_balance, d.secondary_currency)}`
               : formatMoney(d.current_balance, cur),
         });
+      } else if (!isCardAccount) {
+        detailRows.push({
+          label: "Saldo inicial",
+          value: formatMoney(0, cur),
+        });
       }
-      if (d?.statement_balance !== null && d?.statement_balance !== undefined) {
+      if (isCardAccount && d?.statement_balance !== null && d?.statement_balance !== undefined) {
         detailRows.push({
           label: "Pago Contado",
           value:
@@ -2376,7 +2411,7 @@ export function buildBosqueActionDraft(
               : formatMoney(d.statement_balance, cur),
         });
       }
-      if (d?.minimum_payment !== null && d?.minimum_payment !== undefined) {
+      if (isCardAccount && d?.minimum_payment !== null && d?.minimum_payment !== undefined) {
         detailRows.push({
           label: "Pago Mínimo",
           value:
@@ -2387,14 +2422,15 @@ export function buildBosqueActionDraft(
               : formatMoney(d.minimum_payment, cur),
         });
       }
-      if (d?.credit_limit !== null && d?.credit_limit !== undefined) {
+      if (isCardAccount && d?.credit_limit !== null && d?.credit_limit !== undefined) {
         detailRows.push({ label: "Límite de crédito", value: formatMoney(d.credit_limit, cur) });
       }
       if (
-        (d?.available_credit !== null && d?.available_credit !== undefined) ||
-        (d?.secondary_currency &&
-          d.secondary_available_credit !== null &&
-          d.secondary_available_credit !== undefined)
+        isCardAccount &&
+        ((d?.available_credit !== null && d?.available_credit !== undefined) ||
+          (d?.secondary_currency &&
+            d.secondary_available_credit !== null &&
+            d.secondary_available_credit !== undefined))
       ) {
         const isOver =
           (d?.available_credit !== null &&
@@ -2419,8 +2455,10 @@ export function buildBosqueActionDraft(
           value: availParts.join(" · "),
         });
       }
-      if (d?.cut_off_day) detailRows.push({ label: "Fecha de corte", value: `Día ${d.cut_off_day}` });
-      if (d?.payment_due_day) {
+      if (isCardAccount && d?.cut_off_day) {
+        detailRows.push({ label: "Fecha de corte", value: `Día ${d.cut_off_day}` });
+      }
+      if (isCardAccount && d?.payment_due_day) {
         detailRows.push({ label: "Fecha de pago", value: `Día ${d.payment_due_day} (avisos automáticos)` });
       }
       break;

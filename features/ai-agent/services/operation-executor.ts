@@ -1868,9 +1868,26 @@ export async function executeBosqueOperation(params: {
           .replace(/\s+/g, " ")
           .trim();
 
+      const inferExecAccountType = () => {
+        if (d.account_type) return d.account_type;
+        const probe = normalizeCardKey(`${d.name ?? ""} ${d.institution ?? ""}`);
+        if (
+          d.last4 ||
+          d.cut_off_day ||
+          d.payment_due_day ||
+          d.credit_limit ||
+          /\b(tarjeta|visa|mastercard|amex|credito)\b/.test(probe)
+        ) {
+          return "credit_card" as const;
+        }
+        if (/\b(ahorro|ahorros)\b/.test(probe)) return "savings" as const;
+        if (/\b(efectivo|cash|billetera)\b/.test(probe)) return "cash" as const;
+        return "checking" as const;
+      };
+
       let autoMatchedExistingForCreate = null;
       if (sub === "CREATE") {
-        const accTypeTarget = d.account_type ?? "credit_card";
+        const accTypeTarget = inferExecAccountType();
         const allAccs = await listFinanceAccounts(userId, false);
         if (accTypeTarget === "credit_card") {
           const allCards = allAccs.filter((a) => a.account_type === "credit_card");
@@ -1982,12 +1999,14 @@ export async function executeBosqueOperation(params: {
             },
           },
           domainRefresh: "finance",
-          domainHref: "/finanzas?tab=tarjetas",
+          domainHref:
+            account.account_type === "credit_card" ? "/finanzas?tab=tarjetas" : "/finanzas",
         };
       }
 
-      // CREATE account / credit card
-      const accType = d.account_type ?? "credit_card";
+      // CREATE account / credit card (never default bank accounts to credit_card)
+      const accType = inferExecAccountType();
+      const isCardCreate = accType === "credit_card" || accType === "loan";
       const derivedName =
         d.name?.trim() ||
         (d.institution && d.last4
@@ -2002,12 +2021,13 @@ export async function executeBosqueOperation(params: {
           name: derivedName,
           account_type: accType,
           institution: d.institution ?? "",
-          last4: d.last4 ?? "",
+          last4: isCardCreate ? (d.last4 ?? "") : "",
           currency: d.currency || baseCur,
           current_balance: d.current_balance ?? 0,
-          available_credit: d.available_credit ?? null,
-          secondary_currency: d.secondary_currency ?? null,
-          secondary_balance: d.secondary_currency ? d.secondary_balance ?? 0 : 0,
+          available_credit: isCardCreate ? (d.available_credit ?? null) : null,
+          secondary_currency: isCardCreate ? (d.secondary_currency ?? null) : null,
+          secondary_balance:
+            isCardCreate && d.secondary_currency ? d.secondary_balance ?? 0 : 0,
           secondary_available_credit: d.secondary_currency
             ? d.secondary_available_credit ?? null
             : null,
@@ -2067,7 +2087,7 @@ export async function executeBosqueOperation(params: {
           accountId: created.id,
         },
         domainRefresh: "finance",
-        domainHref: "/finanzas?tab=tarjetas",
+        domainHref: accType === "credit_card" ? "/finanzas?tab=tarjetas" : "/finanzas",
       };
     }
 

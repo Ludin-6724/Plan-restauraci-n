@@ -187,4 +187,35 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(parsed.finance_account_data?.paid_amount).toBeNull();
     expect(parsed.finance_account_data?.current_balance).toBe(77.15);
   });
+
+  it("does not trigger Calendar scope on 'cuenta llamada ...' and recovers savings account name/type", () => {
+    const msg = "apertura a la cuenta llamada ahorros del banrural";
+    const scope = resolveContextScope({ message: msg });
+    expect(scope.finance).toBe(true);
+    expect(scope.calendar).toBe(false);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.schema).toBeDefined();
+
+    // Even if an LLM returns an empty finance_account_data shell, normalizer recovers name + savings type
+    const rawParsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_ACCOUNT",
+      human_summary: "Aperturar cuenta Ahorros del Banrural",
+      finance_account_data: {
+        sub_action: "CREATE",
+        name: null,
+        account_type: null,
+        cut_off_day: 15,
+        payment_due_day: 5,
+      },
+    });
+    const normalized = normalizeBosqueOperation(rawParsed, "2026-12-24", {
+      rawMessage: msg,
+    });
+    expect(normalized.finance_account_data?.name).toBe("Ahorros del Banrural");
+    expect(normalized.finance_account_data?.account_type).toBe("savings");
+    expect(normalized.finance_account_data?.cut_off_day).toBeNull();
+    expect(normalized.finance_account_data?.payment_due_day).toBeNull();
+  });
 });

@@ -921,4 +921,79 @@ describe("Colibrí personal finance integration", () => {
       draft.detailRows.some((r) => r.label === "Disponible (sobregirada)")
     ).toBe(true);
   });
+
+  it("opens a savings bank account cleanly without credit-card cut-off/payment fields or initial balance", () => {
+    const op = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Apertura cuenta Ahorros Banrural",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "CREATE",
+          account_ref: null,
+          name: "Ahorros Banrural",
+          account_type: null,
+          institution: "Banrural",
+          last4: null,
+          currency: "GTQ",
+          current_balance: null,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: null,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: null,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          from_account_ref: null,
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24",
+      { rawMessage: "apertura una cuenta llamada ahorros del banrural" }
+    );
+
+    expect(op.finance_account_data?.account_type).toBe("savings");
+    const draft = buildBosqueActionDraft(op, BASE_CATALOGS, "2026-12-24");
+    expect(draft.isReadyToConfirm).toBe(true);
+    expect(draft.badgeLabel).toBe("Nueva Cuenta");
+    expect(draft.subtitle).toBe("Cuenta de ahorro");
+    expect(draft.manualHref).toBe("/finanzas");
+    expect(draft.detailRows.some((r) => r.label === "Saldo inicial")).toBe(true);
+    expect(draft.detailRows.some((r) => r.label === "Fecha de corte")).toBe(false);
+    expect(isAutoExecutableOperation(op, draft)).toBe(true);
+  });
 });
