@@ -254,6 +254,15 @@ function applyLocalPatchToOperation(
         },
       };
     }
+    if (op.operation_type === "FINANCE_DEBT" && op.finance_debt_data) {
+      return {
+        ...op,
+        finance_debt_data: {
+          ...op.finance_debt_data,
+          amount: patch.financeAmount,
+        },
+      };
+    }
   }
   return op;
 }

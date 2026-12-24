@@ -60,6 +60,19 @@ const BASE_CATALOGS: AgentContextCatalogs = {
     ],
     recurring: [],
     investments: [],
+    debts: [
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        creditor: "Carlos",
+        title: "Préstamo reparación carro",
+        category: "person",
+        currency: "GTQ",
+        originalAmount: 2500,
+        remainingBalance: 2500,
+        dueDate: "2027-01-15",
+        status: "active",
+      },
+    ],
     recentTransactions: [],
     summaryLines: [],
   },
@@ -138,6 +151,7 @@ describe("Colibrí personal finance integration", () => {
       finance_account_data: null,
       finance_recurring_data: null,
       finance_investment_data: null,
+      finance_debt_data: null,
     };
 
     const normalized = normalizeBosqueOperation(rawOp, "2026-12-22", {
@@ -218,6 +232,7 @@ describe("Colibrí personal finance integration", () => {
         finance_account_data: null,
         finance_recurring_data: null,
         finance_investment_data: null,
+        finance_debt_data: null,
       },
       "2026-12-22"
     );
@@ -270,6 +285,7 @@ describe("Colibrí personal finance integration", () => {
         finance_account_data: null,
         finance_recurring_data: null,
         finance_investment_data: null,
+        finance_debt_data: null,
       },
       "2026-12-22"
     );
@@ -354,6 +370,7 @@ describe("Colibrí personal finance integration", () => {
           notes: "Deuda pendiente de suscripción",
         },
         finance_investment_data: null,
+        finance_debt_data: null,
       },
       "2026-12-24"
     );
@@ -363,5 +380,175 @@ describe("Colibrí personal finance integration", () => {
     expect(draft.isReadyToConfirm).toBe(true);
     expect(draft.title).toContain("Vercel");
     expect(draft.title).toContain("$30");
+  });
+
+  it("routes capital actual & general debts to finance scope and creates/pays FINANCE_DEBT cleanly", () => {
+    const capScope = resolveContextScope({
+      message: "Mi capital actual es Q15,000 en mi cuenta BI",
+    });
+    expect(capScope.finance).toBe(true);
+
+    const debtScope = resolveContextScope({
+      message: "Le debo Q2,500 a Carlos y le aboné Q500 desde mi cuenta BI",
+    });
+    expect(debtScope.finance).toBe(true);
+
+    const createDebtOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_DEBT",
+        confidence: "HIGH",
+        human_summary: "Deuda con María Q800",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: {
+          sub_action: "CREATE",
+          debt_ref: null,
+          creditor: "María",
+          title: "Préstamo personal",
+          category: "person",
+          amount: 800,
+          currency: "GTQ",
+          due_date: "2027-01-20",
+          from_account_ref: null,
+          notes: null,
+        },
+      },
+      "2026-12-24"
+    );
+
+    const createDraft = buildBosqueActionDraft(createDebtOp, BASE_CATALOGS, "2026-12-24");
+    expect(createDraft.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(createDebtOp, createDraft)).toBe(true);
+    expect(createDraft.title).toContain("María");
+
+    const payDebtOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_DEBT",
+        confidence: "HIGH",
+        human_summary: "Abono Q500 a Carlos desde cuenta BI",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: {
+          sub_action: "PAY",
+          debt_ref: "Carlos",
+          creditor: null,
+          title: null,
+          category: "person",
+          amount: 500,
+          currency: "GTQ",
+          due_date: null,
+          from_account_ref: "BI",
+          notes: null,
+        },
+      },
+      "2026-12-24"
+    );
+
+    const payDraft = buildBosqueActionDraft(payDebtOp, BASE_CATALOGS, "2026-12-24");
+    expect(payDraft.isReadyToConfirm).toBe(true);
+    expect(payDraft.resolvedFinanceDebt?.id).toBe(
+      "44444444-4444-4444-8444-444444444444"
+    );
+    expect(payDraft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
+    expect(isAutoExecutableOperation(payDebtOp, payDraft)).toBe(true);
+  });
+
+  it("auto-assigns the default liquid account on income transactions without explicit account_ref", () => {
+    const incomeOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_TX",
+        confidence: "HIGH",
+        human_summary: "Ingreso Q3,500 por proyecto de software",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: {
+          sub_action: "CREATE",
+          tx_ref: null,
+          tx_type: "income",
+          amount: 3500,
+          currency: "GTQ",
+          category_slug: "trabajo_proyecto",
+          merchant: "Proyecto cliente",
+          description: null,
+          account_ref: null,
+          counterparty_account_ref: null,
+          investment_ref: null,
+        },
+        finance_account_data: null,
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    const draft = buildBosqueActionDraft(incomeOp, BASE_CATALOGS, "2026-12-24");
+    expect(draft.isReadyToConfirm).toBe(true);
+    expect(draft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
   });
 });

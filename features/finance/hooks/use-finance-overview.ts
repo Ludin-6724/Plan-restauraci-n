@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   FinanceAccountType,
+  FinanceDebtCategory,
+  FinanceDebtStatus,
   FinanceInvestmentAssetType,
   FinanceOverviewPayload,
   FinanceRecurringFrequency,
@@ -121,6 +123,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       account_id?: string | null;
       counterparty_account_id?: string | null;
       investment_id?: string | null;
+      debt_id?: string | null;
       category_slug?: string | null;
       merchant?: string;
       description?: string;
@@ -139,6 +142,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         account_id: string | null;
         counterparty_account_id: string | null;
         investment_id: string | null;
+        debt_id: string | null;
         category_slug: string | null;
         merchant: string;
         description: string;
@@ -310,6 +314,77 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate]
   );
 
+  const createDebt = useCallback(
+    (payload: {
+      creditor: string;
+      title?: string;
+      category?: FinanceDebtCategory;
+      currency?: string;
+      original_amount: number;
+      remaining_balance?: number;
+      due_date?: string | null;
+      monthly_payment?: number | null;
+      notes?: string;
+    }) =>
+      mutate("/api/finance/debts", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const updateDebt = useCallback(
+    (
+      id: string,
+      payload: Partial<{
+        creditor: string;
+        title: string;
+        category: FinanceDebtCategory;
+        currency: string;
+        original_amount: number;
+        remaining_balance: number;
+        due_date: string | null;
+        monthly_payment: number | null;
+        status: FinanceDebtStatus;
+        notes: string;
+      }>
+    ) =>
+      mutate(`/api/finance/debts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "update", ...payload }),
+      }),
+    [mutate]
+  );
+
+  const recordDebtPayment = useCallback(
+    (
+      id: string,
+      opts?: {
+        paid_amount?: number;
+        from_account_id?: string | null;
+        tx_date?: string;
+        notes?: string;
+      }
+    ) =>
+      mutate(`/api/finance/debts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "record_payment",
+          paid_amount: opts?.paid_amount,
+          from_account_id: opts?.from_account_id ?? null,
+          tx_date: opts?.tx_date ?? today,
+          notes: opts?.notes,
+          today,
+        }),
+      }),
+    [mutate, today]
+  );
+
+  const deleteDebt = useCallback(
+    (id: string) => mutate(`/api/finance/debts/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
   const updatePreferences = useCallback(
     (payload: Record<string, unknown>) =>
       mutate("/api/finance/preferences", {
@@ -339,6 +414,10 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     createInvestment,
     updateInvestment,
     deleteInvestment,
+    createDebt,
+    updateDebt,
+    recordDebtPayment,
+    deleteDebt,
     updatePreferences,
   };
 }

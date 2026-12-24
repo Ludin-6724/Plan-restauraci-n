@@ -157,5 +157,6 @@ describe("billing-cycle engine", () => {
       "dividendos_intereses"
     );
     expect(inferFinanceCategorySlug("Pago tarjeta BAC", "card_payment")).toBe("pago_tarjeta");
+    expect(inferFinanceCategorySlug("Abono deuda Carlos", "debt_payment")).toBe("cuotas_deudas");
   });
 });

@@ -217,6 +217,16 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     previousPatch: z.record(z.string(), z.unknown()),
     createdTxId: z.string().uuid().nullable().optional(),
   }),
+  z.object({
+    kind: z.literal("FINANCE_DEBT_CREATED"),
+    debtId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("FINANCE_DEBT_RESTORE"),
+    debtId: z.string().uuid(),
+    previousPatch: z.record(z.string(), z.unknown()),
+    createdTxId: z.string().uuid().nullable().optional(),
+  }),
 ]);
 
 export async function POST(request: Request) {

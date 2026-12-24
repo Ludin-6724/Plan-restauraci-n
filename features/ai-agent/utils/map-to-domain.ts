@@ -5,6 +5,7 @@ import type {
   HydratedBookItem,
   HydratedCalendarEventItem,
   HydratedFinanceAccountItem,
+  HydratedFinanceDebtItem,
   HydratedFinanceInvestmentItem,
   HydratedFinanceRecentTxItem,
   HydratedFinanceRecurringItem,
@@ -15,6 +16,7 @@ import type {
 import {
   FINANCE_ACCOUNT_TYPE_LABELS,
   FINANCE_ASSET_TYPE_LABELS,
+  FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCY_LABELS,
   FINANCE_RECURRING_KIND_LABELS,
   FINANCE_TX_TYPE_LABELS,
@@ -44,6 +46,7 @@ export interface MappedBosqueDraft {
   resolvedFinanceCounterpartyAccount?: HydratedFinanceAccountItem | null;
   resolvedFinanceRecurring?: HydratedFinanceRecurringItem | null;
   resolvedFinanceInvestment?: HydratedFinanceInvestmentItem | null;
+  resolvedFinanceDebt?: HydratedFinanceDebtItem | null;
   resolvedFinanceTx?: HydratedFinanceRecentTxItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
@@ -455,6 +458,47 @@ function resolveFinanceTxReference(
   return { tx: null, ambiguous: [] };
 }
 
+export function resolveFinanceDebtReference(
+  rawRef: string | null | undefined,
+  debts: HydratedFinanceDebtItem[]
+): {
+  debt: HydratedFinanceDebtItem | null;
+  ambiguous: HydratedFinanceDebtItem[];
+} {
+  const activePool = debts.filter((d) => d.status === "active");
+  const pool = activePool.length > 0 ? activePool : debts;
+  if (pool.length === 0) return { debt: null, ambiguous: [] };
+
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    return pool.length === 1
+      ? { debt: pool[0]!, ambiguous: [] }
+      : { debt: null, ambiguous: pool.slice(0, 6) };
+  }
+
+  const refLower = ref.toLowerCase();
+  const byId = pool.find(
+    (d) => d.id.toLowerCase() === refLower || d.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { debt: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const exact = pool.filter(
+    (d) =>
+      normalizeVoiceText(d.creditor) === normRef ||
+      normalizeVoiceText(d.title) === normRef
+  );
+  if (exact.length === 1) return { debt: exact[0]!, ambiguous: [] };
+
+  const partial = pool.filter((d) => {
+    const hay = normalizeVoiceText(`${d.creditor} ${d.title}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(d.creditor));
+  });
+  if (partial.length === 1) return { debt: partial[0]!, ambiguous: [] };
+  if (partial.length > 1) return { debt: null, ambiguous: partial.slice(0, 6) };
+  return { debt: null, ambiguous: pool.slice(0, 6) };
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -481,6 +525,7 @@ export function buildBosqueActionDraft(
   let resolvedFinanceCounterpartyAccount: HydratedFinanceAccountItem | null = null;
   let resolvedFinanceRecurring: HydratedFinanceRecurringItem | null = null;
   let resolvedFinanceInvestment: HydratedFinanceInvestmentItem | null = null;
+  let resolvedFinanceDebt: HydratedFinanceDebtItem | null = null;
   let resolvedFinanceTx: HydratedFinanceRecentTxItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
@@ -1755,6 +1800,17 @@ export function buildBosqueActionDraft(
       } else if (txType === "expense" && accounts.length > 0) {
         const defAcc = accounts.find((a) => a.isDefault);
         if (defAcc) resolvedFinanceAccount = defAcc;
+      } else if (txType === "income" && accounts.length > 0) {
+        const liquidPool = accounts.filter(
+          (a) =>
+            a.accountType === "checking" ||
+            a.accountType === "savings" ||
+            a.accountType === "cash"
+        );
+        const defLiquid =
+          liquidPool.find((a) => a.isDefault) ??
+          (liquidPool.length === 1 ? liquidPool[0] : undefined);
+        if (defLiquid) resolvedFinanceAccount = defLiquid;
       }
 
       if (d?.counterparty_account_ref) {
@@ -2069,6 +2125,104 @@ export function buildBosqueActionDraft(
       if (d?.platform) detailRows.push({ label: "Plataforma", value: d.platform });
       break;
     }
+
+    case "FINANCE_DEBT": {
+      manualHref = "/finanzas?tab=deudas";
+      const d = op.finance_debt_data;
+      const fin = catalogs.finance;
+      const accounts = fin?.accounts ?? [];
+      const debts = fin?.debts ?? [];
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const sub = d?.sub_action ?? "CREATE";
+
+      if (sub !== "CREATE") {
+        const match = resolveFinanceDebtReference(d?.debt_ref || d?.creditor || d?.title, debts);
+        resolvedFinanceDebt = match.debt;
+        if (!resolvedFinanceDebt) {
+          missingFields.add("debt_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map(
+              (item) => `${item.creditor} (${formatMoney(item.remainingBalance, item.currency)})`
+            );
+            fallbackQuestion = `¿A cuál deuda te refieres: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "¿Con quién o de qué deuda se trata?";
+          }
+        }
+
+        if (sub === "PAY" && (!d?.amount || d.amount <= 0)) {
+          missingFields.add("amount");
+          fallbackQuestion = fallbackQuestion || "¿Cuánto abonaste a esta deuda?";
+        }
+
+        if (sub === "PAY" || sub === "MARK_PAID") {
+          if (d?.from_account_ref) {
+            const accRes = resolveFinanceAccountReference(d.from_account_ref, accounts);
+            if (accRes.account) resolvedFinanceAccount = accRes.account;
+          } else {
+            const liquidPool = accounts.filter(
+              (a) =>
+                a.accountType === "checking" ||
+                a.accountType === "savings" ||
+                a.accountType === "cash"
+            );
+            const defLiquid =
+              liquidPool.find((a) => a.isDefault) ??
+              (liquidPool.length === 1 ? liquidPool[0] : undefined);
+            if (defLiquid) resolvedFinanceAccount = defLiquid;
+          }
+        }
+
+        const subLabels = {
+          PAY: "Abono a deuda",
+          MARK_PAID: "Liquidar deuda",
+          UPDATE: "Actualizar deuda",
+          DELETE: "Eliminar deuda",
+        } as const;
+        badgeLabel = subLabels[sub];
+        const cur = d?.currency || resolvedFinanceDebt?.currency || baseCur;
+        title = resolvedFinanceDebt
+          ? `${badgeLabel} · ${resolvedFinanceDebt.creditor}`
+          : badgeLabel;
+        subtitle = resolvedFinanceDebt
+          ? `${resolvedFinanceDebt.title} · Pendiente ${formatMoney(resolvedFinanceDebt.remainingBalance, resolvedFinanceDebt.currency)}`
+          : "Deudas generales";
+        if (d?.amount && d.amount > 0) {
+          detailRows.push({
+            label: sub === "PAY" ? "Abono" : "Monto",
+            value: formatMoney(d.amount, cur),
+          });
+        }
+        if (resolvedFinanceAccount) {
+          detailRows.push({
+            label: "Cuenta origen",
+            value: formatAccountDisplayName(resolvedFinanceAccount),
+          });
+        }
+        break;
+      }
+
+      // CREATE general debt
+      const cur = d?.currency || baseCur;
+      const cat = d?.category ?? "person";
+      badgeLabel = "Nueva deuda general";
+      if (!d?.creditor?.trim()) {
+        missingFields.add("creditor");
+        fallbackQuestion = fallbackQuestion || "¿A quién le debes este monto?";
+      }
+      if (!d?.amount || d.amount <= 0) {
+        missingFields.add("amount");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el monto de la deuda?";
+      }
+      title = d?.creditor
+        ? `${d.creditor}${d.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}`
+        : badgeLabel;
+      subtitle = `${FINANCE_DEBT_CATEGORY_LABELS[cat]}${d?.title ? ` · ${d.title}` : ""}`;
+      if (d?.amount) detailRows.push({ label: "Monto adeudado", value: formatMoney(d.amount, cur) });
+      detailRows.push({ label: "Categoría", value: FINANCE_DEBT_CATEGORY_LABELS[cat] });
+      if (d?.due_date) detailRows.push({ label: "Fecha límite", value: d.due_date });
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -2094,6 +2248,7 @@ export function buildBosqueActionDraft(
     resolvedFinanceCounterpartyAccount,
     resolvedFinanceRecurring,
     resolvedFinanceInvestment,
+    resolvedFinanceDebt,
     resolvedFinanceTx,
     ambiguousCandidates,
     detailRows,
@@ -2165,6 +2320,11 @@ export function isAutoExecutableOperation(
       sub === "CONTRIBUTE" ||
       sub === "RECORD_YIELD"
     );
+  }
+
+  if (op.operation_type === "FINANCE_DEBT") {
+    const sub = op.finance_debt_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "PAY" || sub === "UPDATE" || sub === "MARK_PAID";
   }
 
   return false;

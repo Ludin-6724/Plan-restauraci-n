@@ -17,6 +17,7 @@ const createTxSchema = z.object({
   counterparty_account_id: z.string().uuid().nullable().optional(),
   investment_id: z.string().uuid().nullable().optional(),
   recurring_item_id: z.string().uuid().nullable().optional(),
+  debt_id: z.string().uuid().nullable().optional(),
   category_slug: z.string().trim().max(60).nullable().optional(),
   merchant: z.string().max(140).optional().default(""),
   description: z.string().max(500).optional().default(""),

@@ -8,6 +8,8 @@ import {
   FINANCE_ACCOUNT_TYPE_LABELS,
   FINANCE_ACCOUNT_TYPES,
   FINANCE_ASSET_TYPE_LABELS,
+  FINANCE_DEBT_CATEGORIES,
+  FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_INVESTMENT_ASSET_TYPES,
   FINANCE_RECURRING_FREQUENCIES,
   FINANCE_RECURRING_FREQUENCY_LABELS,
@@ -16,8 +18,11 @@ import {
   FINANCE_TX_TYPE_LABELS,
   FINANCE_TX_TYPES,
   formatAccountDisplayName,
+  formatMoney,
   type FinanceAccountType,
   type FinanceAccountWithCycle,
+  type FinanceDebtCategory,
+  type FinanceDebtWithMetrics,
   type FinanceInvestmentAssetType,
   type FinanceInvestmentWithMetrics,
   type FinancePreferences,
@@ -79,6 +84,7 @@ export function TransactionFormModal({
   baseCurrency,
   accounts,
   investments,
+  debts = [],
   saving,
   onClose,
   onSubmit,
@@ -88,6 +94,7 @@ export function TransactionFormModal({
   baseCurrency: string;
   accounts: FinanceAccountWithCycle[];
   investments: FinanceInvestmentWithMetrics[];
+  debts?: FinanceDebtWithMetrics[];
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -98,20 +105,34 @@ export function TransactionFormModal({
     account_id: string | null;
     counterparty_account_id: string | null;
     investment_id: string | null;
+    debt_id: string | null;
     category_slug: string;
     merchant: string;
     description: string;
   }) => Promise<void>;
 }) {
+  const defaultAccountId =
+    accounts.find((a) => a.is_default)?.id ??
+    accounts.find(
+      (a) =>
+        a.account_type === "checking" ||
+        a.account_type === "savings" ||
+        a.account_type === "cash"
+    )?.id ??
+    "";
+
   const [txType, setTxType] = useState<FinanceTxType>(initial?.tx_type ?? "expense");
   const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
   const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
   const [txDate, setTxDate] = useState(initial?.tx_date ?? defaultDate);
-  const [accountId, setAccountId] = useState(initial?.account_id ?? "");
+  const [accountId, setAccountId] = useState(
+    initial ? (initial.account_id ?? "") : defaultAccountId
+  );
   const [counterpartyId, setCounterpartyId] = useState(
     initial?.counterparty_account_id ?? ""
   );
   const [investmentId, setInvestmentId] = useState(initial?.investment_id ?? "");
+  const [debtId, setDebtId] = useState(initial?.debt_id ?? "");
   const [categorySlug, setCategorySlug] = useState(
     initial?.category_slug ?? "comida"
   );
@@ -119,8 +140,10 @@ export function TransactionFormModal({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [err, setErr] = useState<string | null>(null);
 
+  const activeDebts = debts.filter((d) => d.status === "active" || d.id === debtId);
+
   const visibleCategories = DEFAULT_FINANCE_CATEGORIES.filter((c) => {
-    if (txType === "expense") return c.kind === "expense";
+    if (txType === "expense" || txType === "debt_payment") return c.kind === "expense";
     if (txType === "income" || txType === "investment_yield") return c.kind === "income";
     return c.kind === "investment";
   });
@@ -142,6 +165,7 @@ export function TransactionFormModal({
         account_id: accountId || null,
         counterparty_account_id: counterpartyId || null,
         investment_id: investmentId || null,
+        debt_id: txType === "debt_payment" ? debtId || null : null,
         category_slug: categorySlug,
         merchant: merchant.trim(),
         description: description.trim(),
@@ -155,7 +179,7 @@ export function TransactionFormModal({
   return (
     <ModalFrame
       title={initial ? "Editar movimiento" : "Nuevo movimiento"}
-      subtitle="Los pagos de tarjeta y transferencias no duplican gastos del mes."
+      subtitle="Los pagos de tarjeta, abonos a deuda y transferencias no duplican gastos del mes."
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
@@ -171,6 +195,7 @@ export function TransactionFormModal({
                 else if (next === "income") setCategorySlug("trabajo_proyecto");
                 else if (next === "investment_yield") setCategorySlug("ganancia_inversion");
                 else if (next === "card_payment") setCategorySlug("pago_tarjeta");
+                else if (next === "debt_payment") setCategorySlug("cuotas_deudas");
                 else if (next === "transfer") setCategorySlug("transferencia");
                 else if (next === "investment_buy") setCategorySlug("aporte_inversion");
                 else setCategorySlug("retiro_inversion");
@@ -245,8 +270,10 @@ export function TransactionFormModal({
 
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">
-              {txType === "card_payment" || txType === "transfer"
-                ? "Cuenta origen"
+              {txType === "card_payment" ||
+              txType === "debt_payment" ||
+              txType === "transfer"
+                ? "Cuenta origen (capital)"
                 : "Tarjeta / Cuenta"}
             </span>
             <select
@@ -263,6 +290,30 @@ export function TransactionFormModal({
             </select>
           </label>
         </div>
+
+        {txType === "debt_payment" && activeDebts.length > 0 && (
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted">Deuda a abonar</span>
+            <select
+              value={debtId}
+              onChange={(e) => {
+                setDebtId(e.target.value);
+                const selected = activeDebts.find((d) => d.id === e.target.value);
+                if (selected && !merchant.trim()) {
+                  setMerchant(selected.creditor);
+                }
+              }}
+              className="input-field text-xs"
+            >
+              <option value="">Seleccionar deuda…</option>
+              {activeDebts.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.creditor} — {d.title} (pend. {formatMoney(d.remaining_balance, d.currency)})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {(txType === "card_payment" || txType === "transfer") && (
           <label className="block space-y-1">
@@ -344,12 +395,14 @@ export function TransactionFormModal({
 
 export function AccountFormModal({
   initial,
+  defaultAccountType = "credit_card",
   baseCurrency,
   saving,
   onClose,
   onSubmit,
 }: {
   initial?: FinanceAccountWithCycle | null;
+  defaultAccountType?: FinanceAccountType;
   baseCurrency: string;
   saving: boolean;
   onClose: () => void;
@@ -371,7 +424,7 @@ export function AccountFormModal({
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [accountType, setAccountType] = useState<FinanceAccountType>(
-    initial?.account_type ?? "credit_card"
+    initial?.account_type ?? defaultAccountType
   );
   const [institution, setInstitution] = useState(initial?.institution ?? "");
   const [last4, setLast4] = useState(initial?.last4 ?? "");
@@ -401,6 +454,8 @@ export function AccountFormModal({
   const [err, setErr] = useState<string | null>(null);
 
   const isDebt = accountType === "credit_card" || accountType === "loan";
+  const isLiquid =
+    accountType === "checking" || accountType === "savings" || accountType === "cash";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -433,8 +488,18 @@ export function AccountFormModal({
 
   return (
     <ModalFrame
-      title={initial ? "Editar tarjeta / cuenta" : "Nueva tarjeta o cuenta"}
-      subtitle="Con día de corte y pago, Colibrí te avisa 5 días antes, 2 días antes y el día límite."
+      title={
+        initial
+          ? "Editar tarjeta / cuenta"
+          : isLiquid
+            ? "Agregar capital actual / cuenta"
+            : "Nueva tarjeta o cuenta"
+      }
+      subtitle={
+        isLiquid
+          ? "Registra tu cuenta bancaria, ahorro o efectivo para reflejar tu capital disponible y flujo de caja."
+          : "Con día de corte y pago, Colibrí te avisa 5 días antes, 2 días antes y el día límite."
+      }
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
@@ -1218,6 +1283,387 @@ export function FinancePrefsModal({
           </button>
           <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
             {saving ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function DebtFormModal({
+  initial,
+  baseCurrency,
+  saving,
+  onClose,
+  onSubmit,
+}: {
+  initial?: FinanceDebtWithMetrics | null;
+  baseCurrency: string;
+  saving: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    creditor: string;
+    title: string;
+    category: FinanceDebtCategory;
+    currency: string;
+    original_amount: number;
+    remaining_balance: number;
+    due_date: string | null;
+    monthly_payment: number | null;
+    notes: string;
+  }) => Promise<void>;
+}) {
+  const [creditor, setCreditor] = useState(initial?.creditor ?? "");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [category, setCategory] = useState<FinanceDebtCategory>(
+    initial?.category ?? "person"
+  );
+  const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
+  const [originalAmount, setOriginalAmount] = useState(
+    initial ? String(initial.original_amount) : ""
+  );
+  const [remainingBalance, setRemainingBalance] = useState(
+    initial ? String(initial.remaining_balance) : ""
+  );
+  const [remainingTouched, setRemainingTouched] = useState(Boolean(initial));
+  const [dueDate, setDueDate] = useState(initial?.due_date ?? "");
+  const [monthlyPayment, setMonthlyPayment] = useState(
+    initial?.monthly_payment ? String(initial.monthly_payment) : ""
+  );
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!creditor.trim()) {
+      setErr("Indica a quién le debes (persona, entidad o proveedor).");
+      return;
+    }
+    const orig = Number(originalAmount);
+    if (!Number.isFinite(orig) || orig <= 0) {
+      setErr("Ingresa un monto válido mayor a cero.");
+      return;
+    }
+    const rem = remainingBalance.trim() === "" ? orig : Number(remainingBalance);
+    if (!Number.isFinite(rem) || rem < 0) {
+      setErr("El saldo pendiente no puede ser negativo.");
+      return;
+    }
+    setErr(null);
+    try {
+      await onSubmit({
+        creditor: creditor.trim(),
+        title: title.trim() || `Deuda con ${creditor.trim()}`,
+        category,
+        currency,
+        original_amount: Math.max(orig, rem),
+        remaining_balance: rem,
+        due_date: dueDate || null,
+        monthly_payment: monthlyPayment ? Number(monthlyPayment) : null,
+        notes: notes.trim(),
+      });
+      onClose();
+    } catch (submitErr) {
+      setErr(submitErr instanceof Error ? submitErr.message : "No se pudo guardar.");
+    }
+  };
+
+  return (
+    <ModalFrame
+      title={initial ? "Editar deuda general" : "Nueva deuda general"}
+      subtitle="Registra dinero que le debes a personas, préstamos personales, impuestos o facturas pendientes."
+      onClose={onClose}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">A quién le debes *</span>
+            <input
+              type="text"
+              value={creditor}
+              onChange={(e) => setCreditor(e.target.value)}
+              placeholder="Ej. Carlos, Mamá, SAT, Proveedor"
+              className="input-field text-xs"
+              required
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Categoría</span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as FinanceDebtCategory)}
+              className="input-field text-xs"
+            >
+              {FINANCE_DEBT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {FINANCE_DEBT_CATEGORY_LABELS[c]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">Concepto / motivo</span>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Ej. Préstamo reparación carro, Factura pendiente"
+            className="input-field text-xs"
+          />
+        </label>
+
+        <div className="grid grid-cols-3 gap-2">
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Monto total *</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={originalAmount}
+              onChange={(e) => {
+                setOriginalAmount(e.target.value);
+                if (!remainingTouched) setRemainingBalance(e.target.value);
+              }}
+              placeholder="0.00"
+              className="input-field text-xs font-semibold tabular-nums"
+              required
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Saldo pendiente</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={remainingBalance}
+              onChange={(e) => {
+                setRemainingTouched(true);
+                setRemainingBalance(e.target.value);
+              }}
+              placeholder="Igual al total"
+              className="input-field text-xs font-semibold tabular-nums"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Moneda</span>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="input-field text-xs"
+            >
+              {COMMON_CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Fecha límite (opcional)</span>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="input-field text-xs font-mono"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Abono acordado (opc.)</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={monthlyPayment}
+              onChange={(e) => setMonthlyPayment(e.target.value)}
+              placeholder="Ej. 500"
+              className="input-field text-xs tabular-nums"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">Notas</span>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Acuerdo de pago, sin intereses, número de cuenta, etc."
+            className="input-field text-xs"
+          />
+        </label>
+
+        {err && <p className="text-xs text-danger-text">{err}</p>}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-line">
+          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+            Cancelar
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+            {saving ? "Guardando…" : initial ? "Guardar cambios" : "Guardar deuda"}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function DebtPaymentModal({
+  debt,
+  defaultDate,
+  prefillFull = false,
+  accounts,
+  saving,
+  onClose,
+  onSubmit,
+}: {
+  debt: FinanceDebtWithMetrics;
+  defaultDate: string;
+  prefillFull?: boolean;
+  accounts: FinanceAccountWithCycle[];
+  saving: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    paid_amount: number;
+    from_account_id: string | null;
+    tx_date: string;
+    notes: string;
+  }) => Promise<void>;
+}) {
+  const liquidAccounts = accounts.filter(
+    (a) =>
+      a.account_type === "checking" ||
+      a.account_type === "savings" ||
+      a.account_type === "cash"
+  );
+  const defaultLiquidId =
+    liquidAccounts.find((a) => a.is_default)?.id ?? liquidAccounts[0]?.id ?? "";
+
+  const suggestedAmount = prefillFull
+    ? debt.remaining_balance
+    : debt.monthly_payment && debt.monthly_payment < debt.remaining_balance
+      ? debt.monthly_payment
+      : debt.remaining_balance;
+
+  const [amount, setAmount] = useState(String(suggestedAmount));
+  const [fromAccountId, setFromAccountId] = useState(defaultLiquidId);
+  const [txDate, setTxDate] = useState(defaultDate);
+  const [notes, setNotes] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numAmt = Number(amount);
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
+      setErr("Ingresa un monto de abono mayor a cero.");
+      return;
+    }
+    setErr(null);
+    try {
+      await onSubmit({
+        paid_amount: numAmt,
+        from_account_id: fromAccountId || null,
+        tx_date: txDate,
+        notes: notes.trim(),
+      });
+      onClose();
+    } catch (submitErr) {
+      setErr(submitErr instanceof Error ? submitErr.message : "No se pudo registrar el abono.");
+    }
+  };
+
+  return (
+    <ModalFrame
+      title={`Registrar abono · ${debt.creditor}`}
+      subtitle={`${debt.title} · Saldo pendiente: ${formatMoney(debt.remaining_balance, debt.currency)}`}
+      onClose={onClose}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <div className="rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-[11px] text-muted">
+          Este abono reduce tu saldo pendiente y se descuenta de tu capital actual, sin duplicar tus gastos operativos del mes.
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted">
+                Monto ({debt.currency}) *
+              </span>
+              <button
+                type="button"
+                onClick={() => setAmount(String(debt.remaining_balance))}
+                className="text-[11px] font-semibold text-primary-bright hover:underline"
+              >
+                Liquidar total
+              </button>
+            </div>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="input-field text-sm font-bold tabular-nums"
+              required
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Fecha del abono</span>
+            <input
+              type="date"
+              value={txDate}
+              onChange={(e) => setTxDate(e.target.value)}
+              className="input-field text-xs font-mono"
+              required
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">
+            ¿Desde qué cuenta / capital sale el dinero?
+          </span>
+          <select
+            value={fromAccountId}
+            onChange={(e) => setFromAccountId(e.target.value)}
+            className="input-field text-xs"
+          >
+            <option value="">No descontar de ninguna cuenta</option>
+            {liquidAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {formatAccountDisplayName(a)} · Saldo {formatMoney(a.current_balance, a.currency)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">Nota (opcional)</span>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Ej. Transferencia BI, abono en efectivo"
+            className="input-field text-xs"
+          />
+        </label>
+
+        {err && <p className="text-xs text-danger-text">{err}</p>}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-line">
+          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+            Cancelar
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+            {saving ? "Registrando…" : "Confirmar abono"}
           </button>
         </div>
       </form>

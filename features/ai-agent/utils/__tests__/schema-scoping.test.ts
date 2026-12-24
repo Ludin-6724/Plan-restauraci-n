@@ -35,11 +35,13 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     );
     expect(built.activeOperations).toContain("FINANCE_RECURRING");
     expect(built.activeOperations).toContain("FINANCE_ACCOUNT");
+    expect(built.activeOperations).toContain("FINANCE_DEBT");
     expect(built.activeOperations).toContain("MEMORY_SAVE");
 
     const opProps = built.schema?.properties?.operations?.items?.properties ?? {};
     expect(opProps.finance_recurring_data).toBeDefined();
     expect(opProps.finance_account_data).toBeDefined();
+    expect(opProps.finance_debt_data).toBeDefined();
     expect(opProps.memory_save_data).toBeDefined();
     expect(opProps.trade_create_data).toBeUndefined();
     expect(opProps.calendar_event_data).toBeUndefined();

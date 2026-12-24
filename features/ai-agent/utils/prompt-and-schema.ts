@@ -12,6 +12,8 @@ import {
   CALENDAR_RECURRENCE_FREQS,
   FINANCE_ACCOUNT_AGENT_TYPES,
   FINANCE_ACCOUNT_SUB_ACTIONS,
+  FINANCE_DEBT_AGENT_CATEGORIES,
+  FINANCE_DEBT_SUB_ACTIONS,
   FINANCE_INVESTMENT_AGENT_ASSET_TYPES,
   FINANCE_INVESTMENT_SUB_ACTIONS,
   FINANCE_RECURRING_AGENT_FREQS,
@@ -128,18 +130,23 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
     - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta origen opcional), counterparty_account_ref="4532" (tarjeta destino; si solo menciona la tarjeta ponla en counterparty_account_ref). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
-- "FINANCE_ACCOUNT": Crear o actualizar tarjetas de crédito, cuentas bancarias, efectivo o préstamos bancarios/personales en finance_account_data (NUNCA uses FINANCE_ACCOUNT para suscripciones de software ni facturas de servicios/proveedores como Vercel, Netflix o internet; esos van en FINANCE_RECURRING):
-  * sub_action="CREATE": alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance opcional. Si menciona varias tarjetas en un mensaje, emite UNA operación FINANCE_ACCOUNT por tarjeta (hasta 5). Los avisos de pago (5d, 2d y día de pago) se programan automáticamente.
-  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/deuda, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
+- "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash) o tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones de software/servicios como Vercel o Netflix — usa FINANCE_RECURRING):
+  * sub_action="CREATE": alta de capital actual ("mi capital actual es Q15,000 en cuenta BI", "tengo Q2,000 en efectivo") -> account_type="checking"|"savings"|"cash", name="Cuenta BI"|"Efectivo", current_balance=15000; o alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance opcional. Si menciona varias cuentas/tarjetas en un mensaje, emite UNA operación FINANCE_ACCOUNT por cada una (hasta 5).
+  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/capital actual, deuda de tarjeta, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
   * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo).
-- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix, Spotify, internet, alquiler), facturas o deudas pendientes por pagar en un servicio/proveedor, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
+- "FINANCE_DEBT": Deudas generales que le debes a personas ("le debo Q2,500 a Carlos", "mi mamá me prestó Q1,000"), préstamos personales, impuestos (SAT) o deudas puntuales con proveedores/terceros en finance_debt_data:
+  * sub_action="CREATE": creditor (a quién le debes, ej. "Carlos"), title (concepto breve, ej. "Préstamo personal"), category en person|loan|service_bill|tax|business|other (default "person"), amount (monto adeudado), currency (default GTQ o la indicada), due_date ("YYYY-MM-DD" opcional), notes opcional.
+  * sub_action="PAY": registrar un abono parcial o total a una deuda existente de FINANCE_DEBTS ("le aboné Q500 a Carlos desde cuenta BI") -> debt_ref ("Carlos" o ID corto), amount=500, from_account_ref opcional (cuenta/capital origen; descuenta de capital actual sin duplicar gasto del mes).
+  * sub_action="MARK_PAID": liquidar completamente una deuda existente ("ya le terminé de pagar a Carlos") -> debt_ref, from_account_ref opcional.
+  * sub_action="UPDATE"|"DELETE": ajustar saldo/fecha o eliminar una deuda existente (debt_ref).
+- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix, Spotify, internet, alquiler), facturas recurrentes, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
   * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency (ej. "tengo una deuda pendiente de 30 dólares en Vercel" -> kind="subscription", name="Vercel", amount=30, currency="USD", frequency="monthly"), account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31 opcional), next_due_date opcional, total_installments (si es visacuota/cuota).
   * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": gestionar compromiso existente de FINANCE_RECURRING (recurring_ref).
 - "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data:
   * sub_action="CREATE": registrar posición nueva (name, ticker opcional, asset_type en stock|etf|crypto|fixed_income|real_estate|business|fund|other, platform, currency default USD o la indicada, amount=capital invertido/valor inicial, quantity opcional).
   * sub_action="UPDATE_VALUE": actualizar valor de mercado actual de una inversión existente (investment_ref, amount=nuevo valor total).
   * sub_action="CONTRIBUTE"|"WITHDRAW"|"RECORD_YIELD": registrar aporte, retiro o ganancia/dividendo ligado a una inversión (investment_ref, amount, currency, account_ref opcional, is_dividend).
-  * Para preguntas financieras ("¿cuánto gasté en comida?", "¿cuánto debo en tarjetas?", "¿qué tarjeta me conviene usar hoy?", "¿cómo van mis inversiones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE los totales ya calculados en FINANCE_SUMMARY / FINANCE_ACCOUNTS / FINANCE_MONTH_EXPENSES_BY_CATEGORY / BEST_CARD_TODAY.
+  * Para preguntas financieras ("¿cuánto tengo de capital?", "¿cuánto debo en total?", "¿a quién le debo?", "¿cuánto gasté en comida?", "¿qué tarjeta me conviene usar hoy?", "¿cómo van mis inversiones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE los totales ya calculados en FINANCE_SUMMARY / FINANCE_ACCOUNTS / FINANCE_DEBTS / FINANCE_MONTH_EXPENSES_BY_CATEGORY / BEST_CARD_TODAY.
 
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
@@ -539,6 +546,25 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
       },
     },
   },
+  FINANCE_DEBT: {
+    field: "finance_debt_data",
+    schema: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_DEBT_SUB_ACTIONS] },
+        debt_ref: { type: Type.STRING, nullable: true },
+        creditor: { type: Type.STRING, nullable: true },
+        title: { type: Type.STRING, nullable: true },
+        category: { type: Type.STRING, enum: [...FINANCE_DEBT_AGENT_CATEGORIES], nullable: true },
+        amount: { type: Type.NUMBER, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        due_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD" },
+        from_account_ref: { type: Type.STRING, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
+  },
 };
 
 /**
@@ -592,7 +618,13 @@ export function resolveActiveOperationTypes(
     ops.push("PUSH_PREFS_UPDATE");
   }
   if (scope.finance) {
-    ops.push("FINANCE_TX", "FINANCE_ACCOUNT", "FINANCE_RECURRING", "FINANCE_INVESTMENT");
+    ops.push(
+      "FINANCE_TX",
+      "FINANCE_ACCOUNT",
+      "FINANCE_RECURRING",
+      "FINANCE_INVESTMENT",
+      "FINANCE_DEBT"
+    );
   }
   // Always keep lightweight MEMORY_SAVE (4 fields) available across targeted turns
   ops.push("MEMORY_SAVE");
@@ -759,6 +791,7 @@ export function normalizeBosqueOperation(
     finance_account_data: null,
     finance_recurring_data: null,
     finance_investment_data: null,
+    finance_debt_data: null,
   };
 
   switch (op.operation_type) {
@@ -1420,6 +1453,29 @@ export function normalizeBosqueOperation(
             : null,
         account_ref: raw.account_ref?.trim() || null,
         is_dividend: Boolean(raw.is_dividend),
+        notes: raw.notes?.trim().slice(0, 1000) || null,
+      };
+      break;
+    }
+    case "FINANCE_DEBT": {
+      const raw = op.finance_debt_data;
+      if (!raw) {
+        base.finance_debt_data = null;
+        break;
+      }
+      base.finance_debt_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        debt_ref: raw.debt_ref?.trim() || null,
+        creditor: raw.creditor?.trim().slice(0, 120) || null,
+        title: raw.title?.trim().slice(0, 140) || null,
+        category: raw.category ?? "person",
+        amount:
+          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount >= 0
+            ? Math.round(raw.amount * 100) / 100
+            : null,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        due_date: sanitizeLocalDate(raw.due_date),
+        from_account_ref: raw.from_account_ref?.trim() || null,
         notes: raw.notes?.trim().slice(0, 1000) || null,
       };
       break;

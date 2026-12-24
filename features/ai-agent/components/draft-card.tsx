@@ -851,6 +851,11 @@ export function DraftCard({
                       ...op,
                       finance_investment_data: { ...op.finance_investment_data, investment_ref: cand },
                     });
+                  } else if (op.operation_type === "FINANCE_DEBT" && op.finance_debt_data) {
+                    onPatchDraft({
+                      ...op,
+                      finance_debt_data: { ...op.finance_debt_data, debt_ref: cand },
+                    });
                   }
                 }}
                 className="min-h-9 rounded-full border border-primary/45 bg-primary/14 px-3 py-1 text-xs font-medium text-ink hover:bg-primary hover:text-on-primary transition"
@@ -1658,6 +1663,56 @@ export function DraftCard({
                 });
               }}
               placeholder="Ej. 500.00"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </label>
+        </div>
+      )}
+
+      {op.operation_type === "FINANCE_DEBT" && op.finance_debt_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              A quién le debes *
+            </span>
+            <input
+              type="text"
+              value={op.finance_debt_data.creditor ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_debt_data: {
+                    ...op.finance_debt_data!,
+                    creditor: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. Carlos, Mamá, SAT"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Monto ({op.finance_debt_data.currency || "GTQ"}) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={op.finance_debt_data.amount ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_debt_data: {
+                    ...op.finance_debt_data!,
+                    amount: parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 2500.00"
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </label>

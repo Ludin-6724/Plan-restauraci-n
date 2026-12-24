@@ -31,16 +31,20 @@ import {
 import { sendPushToUser } from "@/lib/push/web-push";
 import {
   createFinanceAccount,
+  createFinanceDebt,
   createFinanceInvestment,
   createFinanceRecurringItem,
   createFinanceTransaction,
   deleteFinanceAccount,
+  deleteFinanceDebt,
   deleteFinanceInvestment,
   deleteFinanceRecurringItem,
   deleteFinanceTransaction,
   getFinanceAccountById,
   markRecurringItemPaid,
+  recordFinanceDebtPayment,
   updateFinanceAccount,
+  updateFinanceDebt,
   updateFinanceInvestment,
   updateFinanceRecurringItem,
   updateFinanceTransaction,
@@ -2073,6 +2077,164 @@ export async function executeBosqueOperation(params: {
         domainHref: "/finanzas?tab=inversiones",
       };
     }
+
+    case "FINANCE_DEBT": {
+      const d = operation.finance_debt_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+
+      if (sub === "DELETE") {
+        const target = mapped.resolvedFinanceDebt!;
+        const deleted = await deleteFinanceDebt(userId, target.id);
+        return {
+          ok: true,
+          receiptTitle: `Deuda eliminada · ${target.creditor}`,
+          receiptDetail: `${target.title} (${formatMoney(target.remainingBalance, target.currency)})`,
+          detailLines: ["Registro eliminado de Deudas generales."],
+          undoTarget: {
+            kind: "FINANCE_DEBT_RESTORE",
+            debtId: target.id,
+            previousPatch: deleted
+              ? {
+                  creditor: deleted.creditor,
+                  title: deleted.title,
+                  category: deleted.category,
+                  currency: deleted.currency,
+                  original_amount: deleted.original_amount,
+                  remaining_balance: deleted.remaining_balance,
+                  due_date: deleted.due_date,
+                  status: deleted.status,
+                  notes: deleted.notes,
+                }
+              : {},
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas",
+        };
+      }
+
+      if (sub === "PAY" || sub === "MARK_PAID") {
+        const target = mapped.resolvedFinanceDebt!;
+        const res = await recordFinanceDebtPayment(userId, target.id, {
+          amount: sub === "MARK_PAID" ? undefined : d.amount ?? undefined,
+          currency: d.currency || target.currency,
+          tx_date: operation.date || catalogs.today,
+          from_account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          notes: d.notes ?? undefined,
+          source: "AGENT",
+        });
+
+        const detailLines: string[] = [
+          res.debt.status === "paid"
+            ? "¡Deuda liquidada al 100%!"
+            : `Saldo restante: ${formatMoney(res.debt.remaining_balance, res.debt.currency)}`,
+          "Registrado como abono a deuda (sin duplicar gastos operativos del mes).",
+        ];
+        if (mapped.resolvedFinanceAccount) {
+          const updatedAcc = await getFinanceAccountById(
+            userId,
+            mapped.resolvedFinanceAccount.id
+          );
+          if (updatedAcc) {
+            detailLines.push(
+              `${formatAccountDisplayName(updatedAcc)}: saldo ${formatMoney(updatedAcc.current_balance, updatedAcc.currency)}`
+            );
+          }
+        }
+
+        return {
+          ok: true,
+          receiptTitle:
+            res.debt.status === "paid"
+              ? `Deuda liquidada · ${res.debt.creditor}`
+              : `Abono registrado · ${res.debt.creditor}`,
+          receiptDetail: `${formatMoney(res.transaction.amount, res.transaction.currency)} · ${res.debt.title}`,
+          detailLines,
+          undoTarget: {
+            kind: "FINANCE_DEBT_RESTORE",
+            debtId: res.debt.id,
+            previousPatch: {
+              remaining_balance: res.previous.remaining_balance,
+              status: res.previous.status,
+              paid_at: res.previous.paid_at,
+            },
+            createdTxId: res.transaction.id,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas",
+        };
+      }
+
+      if (sub === "UPDATE") {
+        const target = mapped.resolvedFinanceDebt!;
+        const { debt, previous } = await updateFinanceDebt(userId, target.id, {
+          ...(d.creditor ? { creditor: d.creditor } : {}),
+          ...(d.title ? { title: d.title } : {}),
+          ...(d.category ? { category: d.category } : {}),
+          ...(d.currency ? { currency: d.currency } : {}),
+          ...(d.amount !== null && d.amount !== undefined
+            ? { remaining_balance: d.amount }
+            : {}),
+          ...(d.due_date ? { due_date: d.due_date } : {}),
+          ...(d.notes ? { notes: d.notes } : {}),
+        });
+
+        return {
+          ok: true,
+          receiptTitle: `Deuda actualizada · ${debt.creditor}`,
+          receiptDetail: `Saldo pendiente: ${formatMoney(debt.remaining_balance, debt.currency)}`,
+          detailLines: [
+            ...(debt.due_date ? [`Fecha límite: ${debt.due_date}`] : []),
+          ],
+          undoTarget: {
+            kind: "FINANCE_DEBT_RESTORE",
+            debtId: debt.id,
+            previousPatch: {
+              creditor: previous.creditor,
+              title: previous.title,
+              category: previous.category,
+              currency: previous.currency,
+              original_amount: previous.original_amount,
+              remaining_balance: previous.remaining_balance,
+              due_date: previous.due_date,
+              status: previous.status,
+              notes: previous.notes,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas",
+        };
+      }
+
+      // CREATE general debt
+      const created = await createFinanceDebt(userId, {
+        creditor: d.creditor!.trim(),
+        title: d.title ?? `Deuda con ${d.creditor!.trim()}`,
+        category: d.category ?? "person",
+        currency: d.currency || baseCur,
+        original_amount: d.amount!,
+        remaining_balance: d.amount!,
+        due_date: d.due_date ?? null,
+        notes: d.notes ?? "",
+      });
+
+      return {
+        ok: true,
+        receiptTitle: `Deuda registrada · ${created.creditor}`,
+        receiptDetail: `${formatMoney(created.remaining_balance, created.currency)} · ${created.title}`,
+        detailLines: [
+          ...(created.due_date
+            ? [`Fecha límite: ${created.due_date} (avisos automáticos activados).`]
+            : ["Puedes abonar en cualquier momento diciendo «Le aboné Q... a " + created.creditor + "»."]),
+        ],
+        undoTarget: {
+          kind: "FINANCE_DEBT_CREATED",
+          debtId: created.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas?tab=deudas",
+      };
+    }
   }
 }
 
@@ -2484,6 +2646,39 @@ export async function undoBosqueOperation(params: {
           .update(undoTarget.previousPatch)
           .eq("id", undoTarget.investmentId)
           .eq("user_id", userId);
+      }
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_DEBT_CREATED": {
+      await deleteFinanceDebt(userId, undoTarget.debtId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_DEBT_RESTORE": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
+      if (Object.keys(undoTarget.previousPatch).length > 0) {
+        const { data: existingDebt } = await admin
+          .from("finance_debts")
+          .select("id")
+          .eq("id", undoTarget.debtId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (existingDebt) {
+          await admin
+            .from("finance_debts")
+            .update(undoTarget.previousPatch)
+            .eq("id", undoTarget.debtId)
+            .eq("user_id", userId);
+        } else {
+          await admin.from("finance_debts").insert({
+            id: undoTarget.debtId,
+            user_id: userId,
+            ...undoTarget.previousPatch,
+          });
+        }
       }
       return { ok: true, domainRefresh: "finance" };
     }

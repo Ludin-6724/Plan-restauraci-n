@@ -589,7 +589,7 @@ export async function hydrateAgentContext(params: {
       .join(", ");
 
     const summaryLines: string[] = [
-      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | liquid=${formatMoney(s.liquidAssetsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
+      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
     ];
 
     if (financeOverview.tradingBridge.openTradesCount > 0 || financeOverview.tradingBridge.allTimeRealizedPnlUsd !== 0) {
@@ -659,6 +659,19 @@ export async function hydrateAgentContext(params: {
       summaryLines.push(`FINANCE_RECURRING:\n${recLines.join("\n")}`);
     }
 
+    if (financeOverview.debts.length > 0) {
+      const debtLines = financeOverview.debts
+        .filter((d) => d.status === "active")
+        .slice(0, scope.compactOverview ? 6 : 15)
+        .map(
+          (d) =>
+            `- [${d.id.slice(0, 8)}|${d.category}] ${d.creditor} (${d.title}): pendiente=${formatMoney(d.remaining_balance, d.currency)} de ${formatMoney(d.original_amount, d.currency)}${d.due_date ? ` vence=${d.due_date}` : ""}`
+        );
+      if (debtLines.length > 0) {
+        summaryLines.push(`FINANCE_DEBTS:\n${debtLines.join("\n")}`);
+      }
+    }
+
     if (financeOverview.investments.length > 0) {
       const invLines = financeOverview.investments
         .slice(0, scope.compactOverview ? 5 : 15)
@@ -725,6 +738,17 @@ export async function hydrateAgentContext(params: {
         realizedGains: i.realized_gains,
         dividendsReceived: i.dividends_received,
         roiPct: i.roiPct,
+      })),
+      debts: financeOverview.debts.map((d) => ({
+        id: d.id,
+        creditor: d.creditor,
+        title: d.title,
+        category: d.category,
+        currency: d.currency,
+        originalAmount: d.original_amount,
+        remainingBalance: d.remaining_balance,
+        dueDate: d.due_date,
+        status: d.status,
       })),
       recentTransactions: financeOverview.transactions.slice(0, 15).map((tx) => ({
         id: tx.id,

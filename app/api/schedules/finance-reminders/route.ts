@@ -6,6 +6,7 @@ import {
   formatAccountDisplayName,
   formatMoney,
   type FinanceAccount,
+  type FinanceDebt,
   type FinanceRecurringItem,
 } from "@/features/finance/types";
 import {
@@ -62,7 +63,7 @@ function inWindow(nowMin: number, targetHHMM: string, windowMins: number): boole
 
 async function claimFinanceReminderSlot(params: {
   userId: string;
-  targetKind: "card_payment" | "card_cutoff" | "recurring_due";
+  targetKind: "card_payment" | "card_cutoff" | "recurring_due" | "debt_due";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -111,11 +112,12 @@ export const POST = handleSchedule(async (metadata) => {
   let cardAlertsSent = 0;
   let cutOffAlertsSent = 0;
   let recurringAlertsSent = 0;
+  let debtAlertsSent = 0;
   let autoLoggedCount = 0;
 
   try {
     const admin = createAdminClient();
-    const [cardsRes, recurringRes] = await Promise.all([
+    const [cardsRes, recurringRes, debtsRes] = await Promise.all([
       admin
         .from("finance_accounts")
         .select("*")
@@ -125,15 +127,22 @@ export const POST = handleSchedule(async (metadata) => {
         .from("finance_recurring_items")
         .select("*")
         .eq("status", "active"),
+      admin
+        .from("finance_debts")
+        .select("*")
+        .eq("status", "active")
+        .not("due_date", "is", null),
     ]);
 
     const cards = (cardsRes.data ?? []) as unknown as FinanceAccount[];
     const recurringItems = (recurringRes.data ?? []) as unknown as FinanceRecurringItem[];
+    const debts = (debtsRes.data ?? []) as unknown as FinanceDebt[];
 
     const userIds = [
       ...new Set([
         ...cards.map((c) => String(c.user_id)),
         ...recurringItems.map((r) => String(r.user_id)),
+        ...debts.map((d) => String(d.user_id)),
       ]),
     ];
 
@@ -198,6 +207,22 @@ export const POST = handleSchedule(async (metadata) => {
           : [2, 0],
       });
       recByUser.set(uid, list);
+    }
+
+    const debtsByUser = new Map<string, FinanceDebt[]>();
+    for (const d of debts) {
+      const uid = String(d.user_id);
+      const list = debtsByUser.get(uid) ?? [];
+      list.push({
+        ...d,
+        original_amount: Number(d.original_amount ?? 0),
+        remaining_balance: Number(d.remaining_balance ?? 0),
+        monthly_payment: d.monthly_payment !== null ? Number(d.monthly_payment) : null,
+        reminder_days_before: Array.isArray(d.reminder_days_before)
+          ? d.reminder_days_before.map(Number)
+          : [3, 0],
+      });
+      debtsByUser.set(uid, list);
     }
 
     for (const userId of userIds) {
@@ -360,6 +385,48 @@ export const POST = handleSchedule(async (metadata) => {
           }
         }
       }
+
+      // 3) General debts with due_date
+      for (const debt of debtsByUser.get(userId) ?? []) {
+        if (!debt.due_date || debt.remaining_balance <= 0) continue;
+        const daysUntil = diffDaysYmd(clock.localDate, debt.due_date);
+        if (debt.reminder_days_before.includes(daysUntil)) {
+          const title =
+            daysUntil === 0
+              ? `🤝 Hoy vence deuda: ${debt.creditor}`
+              : daysUntil === 1
+                ? `🤝 Mañana vence deuda: ${debt.creditor}`
+                : `🤝 En ${daysUntil} días vence deuda: ${debt.creditor}`;
+          const body = `${debt.title} · Saldo pendiente ${formatMoney(debt.remaining_balance, debt.currency)} (fecha ${debt.due_date}).`;
+          const actionUrl = "/finanzas?tab=deudas";
+
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "debt_due",
+            targetId: debt.id,
+            cycleKey: debt.due_date,
+            daysBefore: daysUntil,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-debt-${debt.id}-${debt.due_date}-${daysUntil}`,
+                urgency: daysUntil <= 1 ? "high" : "normal",
+                actionLabel: "Ver deudas",
+              }).catch(() => undefined);
+            }
+            debtAlertsSent += 1;
+          }
+        }
+      }
     }
 
     metric("finance.reminders.swept", userIds.length, { outcome: "success" });
@@ -371,6 +438,9 @@ export const POST = handleSchedule(async (metadata) => {
     }
     if (recurringAlertsSent > 0) {
       metric("finance.reminders.sent", recurringAlertsSent, { kind: "recurring_due" });
+    }
+    if (debtAlertsSent > 0) {
+      metric("finance.reminders.sent", debtAlertsSent, { kind: "debt_due" });
     }
     if (autoLoggedCount > 0) {
       metric("finance.reminders.auto_logged", autoLoggedCount);

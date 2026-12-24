@@ -15,6 +15,7 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  HandCoins,
   Landmark,
   LineChart,
   Mic,
@@ -35,13 +36,16 @@ import { todayISO } from "@/lib/plan-calendar";
 import {
   FINANCE_ACCOUNT_TYPE_LABELS,
   FINANCE_ASSET_TYPE_LABELS,
+  FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCY_LABELS,
   FINANCE_RECURRING_KIND_LABELS,
   FINANCE_TX_TYPE_LABELS,
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
+  type FinanceAccountType,
   type FinanceAccountWithCycle,
+  type FinanceDebtWithMetrics,
   type FinanceInvestmentWithMetrics,
   type FinanceRecurringWithMetrics,
   type FinanceTransaction,
@@ -54,6 +58,8 @@ import {
 } from "../hooks/use-finance-overview";
 import {
   AccountFormModal,
+  DebtFormModal,
+  DebtPaymentModal,
   FinancePrefsModal,
   InvestmentFormModal,
   RecurringFormModal,
@@ -64,24 +70,26 @@ type FinanceTab =
   | "resumen"
   | "movimientos"
   | "tarjetas"
+  | "deudas"
   | "suscripciones"
   | "inversiones";
 
 const TABS: Array<{ id: FinanceTab; label: string }> = [
   { id: "resumen", label: "Resumen" },
   { id: "movimientos", label: "Movimientos" },
-  { id: "tarjetas", label: "Tarjetas y cuentas" },
+  { id: "tarjetas", label: "Capital y tarjetas" },
+  { id: "deudas", label: "Deudas generales" },
   { id: "suscripciones", label: "Suscripciones y cuotas" },
   { id: "inversiones", label: "Inversiones" },
 ];
 
 const COLIBRI_VOICE_EXAMPLES = [
+  "«Mi capital actual es Q15,000 en mi cuenta BI»",
+  "«Le debo Q2,500 a Carlos, se lo pago el 15 de enero»",
+  "«Le aboné Q500 a Carlos desde mi cuenta BI»",
   "«Gasté Q85 en almuerzo con la 4532»",
   "«Tengo deuda de Q4,200 en Visa BAC terminación 4532, corta el 15 y paga el 5»",
-  "«Me entraron Q3,500 por un trabajo de desarrollo en mi cuenta BI»",
-  "«Me llegaron $240 de ganancia de inversiones»",
-  "«Agrega suscripción de Netflix de $12 el día 18 en la 4532»",
-  "«Ya pagué la tarjeta 4532»",
+  "«Me entraron Q3,500 por un trabajo de desarrollo»",
 ];
 
 function formatMonthLabelEs(monthYm: string): string {
@@ -167,13 +175,15 @@ function downloadTransactionsCsv(
 export function FinanceWorkspace() {
   const searchParams = useSearchParams();
   const today = todayISO();
-  const initialTabParam = searchParams.get("tab") as FinanceTab | null;
-  const validInitialTab: FinanceTab =
-    initialTabParam && TABS.some((t) => t.id === initialTabParam)
-      ? initialTabParam
-      : "resumen";
+  const initialTabParam = searchParams.get("tab");
+  const mappedInitialTab: FinanceTab =
+    initialTabParam === "capital"
+      ? "tarjetas"
+      : initialTabParam && TABS.some((t) => t.id === initialTabParam)
+        ? (initialTabParam as FinanceTab)
+        : "resumen";
 
-  const [tab, setTab] = useState<FinanceTab>(validInitialTab);
+  const [tab, setTab] = useState<FinanceTab>(mappedInitialTab);
   const [month, setMonth] = useState<string>(today.slice(0, 7));
 
   // Modal states
@@ -184,7 +194,16 @@ export function FinanceWorkspace() {
   const [accountModal, setAccountModal] = useState<{
     open: boolean;
     editing: FinanceAccountWithCycle | null;
+    defaultType?: FinanceAccountType;
   }>({ open: false, editing: null });
+  const [debtModal, setDebtModal] = useState<{
+    open: boolean;
+    editing: FinanceDebtWithMetrics | null;
+  }>({ open: false, editing: null });
+  const [debtPaymentModal, setDebtPaymentModal] = useState<{
+    debt: FinanceDebtWithMetrics;
+    prefillFull?: boolean;
+  } | null>(null);
   const [recurringModal, setRecurringModal] = useState<{
     open: boolean;
     editing: FinanceRecurringWithMetrics | null;
@@ -194,6 +213,10 @@ export function FinanceWorkspace() {
     editing: FinanceInvestmentWithMetrics | null;
   }>({ open: false, editing: null });
   const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+
+  // Quick balance adjust inline state for Capital actual accounts
+  const [quickBalanceAcc, setQuickBalanceAcc] = useState<FinanceAccountWithCycle | null>(null);
+  const [quickBalanceValue, setQuickBalanceValue] = useState("");
 
   // Quick inline action modal for an investment (contribute / record_yield / update_value)
   const [quickInvAction, setQuickInvAction] = useState<{
@@ -228,23 +251,50 @@ export function FinanceWorkspace() {
     createInvestment,
     updateInvestment,
     deleteInvestment,
+    createDebt,
+    updateDebt,
+    recordDebtPayment,
+    deleteDebt,
     updatePreferences,
   } = useFinanceOverview({ month, today });
 
   const baseCur = overview?.preferences.base_currency ?? "GTQ";
   const accounts = useMemo(() => overview?.accounts ?? [], [overview]);
+  const debts = useMemo(() => overview?.debts ?? [], [overview]);
   const accountMap = useMemo(
     () => new Map(accounts.map((a) => [a.id, a])),
     [accounts]
   );
 
+  const liquidAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          a.account_type === "checking" ||
+          a.account_type === "savings" ||
+          a.account_type === "cash"
+      ),
+    [accounts]
+  );
+  const investmentCashAccounts = useMemo(
+    () => accounts.filter((a) => a.account_type === "investment"),
+    [accounts]
+  );
   const creditCards = useMemo(
     () => accounts.filter((a) => a.account_type === "credit_card"),
     [accounts]
   );
-  const otherAccounts = useMemo(
-    () => accounts.filter((a) => a.account_type !== "credit_card"),
+  const legacyLoanAccounts = useMemo(
+    () => accounts.filter((a) => a.account_type === "loan"),
     [accounts]
+  );
+  const activeDebts = useMemo(
+    () => debts.filter((d) => d.status === "active"),
+    [debts]
+  );
+  const settledDebts = useMemo(
+    () => debts.filter((d) => d.status !== "active"),
+    [debts]
   );
 
   const filteredTransactions = useMemo(() => {
@@ -357,6 +407,17 @@ export function FinanceWorkspace() {
 
           <button
             type="button"
+            onClick={() =>
+              setAccountModal({ open: true, editing: null, defaultType: "checking" })
+            }
+            className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
+          >
+            <Wallet size={14} aria-hidden="true" />
+            <span>Capital</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTxModal({ open: true, editing: null })}
             className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5"
           >
@@ -398,8 +459,43 @@ export function FinanceWorkspace() {
         </GlassCard>
       )}
 
-      {/* Executive KPI Strip (4 core metrics) */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Executive KPI Strip (6 reconciled balance + cashflow metrics) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setTab("tarjetas")}
+          className="text-left focus:outline-none group"
+        >
+          <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-primary/50">
+            <div className="flex items-center justify-between gap-1">
+              <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+                Capital actual
+              </p>
+              <Wallet size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+            </div>
+            <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
+              {loading || !summary
+                ? "—"
+                : formatMoney(summary.liquidAssetsInBase, baseCur)}
+            </p>
+            {summary && (
+              <p
+                className={`text-[11px] tabular-nums truncate ${
+                  liquidAccounts.length === 0
+                    ? "text-primary-bright font-medium"
+                    : summary.projectedFreeLiquidityInBase < 0
+                      ? "text-danger-text"
+                      : "text-muted"
+                }`}
+              >
+                {liquidAccounts.length === 0
+                  ? "+ Registra tu efectivo o banco"
+                  : `Libre (30d): ${formatMoney(summary.projectedFreeLiquidityInBase, baseCur, { compact: true })}`}
+              </p>
+            )}
+          </GlassCard>
+        </button>
+
         <GlassCard className="space-y-1 !p-3.5">
           <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
             Flujo del mes
@@ -414,64 +510,109 @@ export function FinanceWorkspace() {
               : formatMoney(summary.monthNetCashflowInBase, baseCur, { signed: true })}
           </p>
           {summary && (
-            <p className="text-[11px] text-muted tabular-nums">
+            <p className="text-[11px] text-muted tabular-nums truncate">
               +{formatMoney(summary.monthIncomeInBase, baseCur, { compact: true })} · -
               {formatMoney(summary.monthExpenseInBase, baseCur, { compact: true })}
+              {summary.monthDebtPaymentsInBase > 0
+                ? ` · Abonos -${formatMoney(summary.monthDebtPaymentsInBase, baseCur, { compact: true })}`
+                : ""}
             </p>
           )}
         </GlassCard>
 
+        <button
+          type="button"
+          onClick={() => setTab("deudas")}
+          className="text-left focus:outline-none group"
+        >
+          <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-primary/50">
+            <div className="flex items-center justify-between gap-1">
+              <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+                Deudas totales
+              </p>
+              <HandCoins size={13} className="text-warning shrink-0" aria-hidden="true" />
+            </div>
+            <p
+              className={`text-lg sm:text-2xl font-bold tabular-nums ${
+                (summary?.totalDebtInBase ?? 0) > 0 ? "text-warning" : "text-ink"
+              }`}
+            >
+              {loading || !summary ? "—" : formatMoney(summary.totalDebtInBase, baseCur)}
+            </p>
+            {summary && (
+              <p className="text-[11px] text-muted tabular-nums truncate">
+                Tarjetas {formatMoney(summary.totalCardDebtInBase, baseCur, { compact: true })} ·
+                Generales {formatMoney(summary.totalGeneralDebtInBase, baseCur, { compact: true })}
+              </p>
+            )}
+          </GlassCard>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab("movimientos")}
+          className="text-left focus:outline-none group"
+        >
+          <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-primary/50">
+            <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+              Gastos del mes
+            </p>
+            <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
+              {loading || !summary
+                ? "—"
+                : formatMoney(summary.monthExpenseInBase, baseCur)}
+            </p>
+            {summary && (
+              <p className="text-[11px] text-muted tabular-nums truncate">
+                Fijos/mes: {formatMoney(summary.monthlyRecurringExpensesInBase, baseCur, { compact: true })}
+              </p>
+            )}
+          </GlassCard>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab("inversiones")}
+          className="text-left focus:outline-none group"
+        >
+          <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-primary/50">
+            <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+              Inversiones
+            </p>
+            <p className="text-lg sm:text-2xl font-bold text-primary-bright tabular-nums">
+              {loading || !summary
+                ? "—"
+                : formatMoney(
+                    summary.totalInvestmentsValueInBase +
+                      (overview?.tradingBridge.openPremiumInBase ?? 0),
+                    baseCur
+                  )}
+            </p>
+            {summary && (
+              <p className="text-[11px] text-muted tabular-nums truncate">
+                Retorno:{" "}
+                {formatMoney(summary.totalInvestmentsReturnInBase, baseCur, {
+                  signed: true,
+                  compact: true,
+                })}
+              </p>
+            )}
+          </GlassCard>
+        </button>
+
         <GlassCard className="space-y-1 !p-3.5">
           <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
-            Deuda en tarjetas
+            Patrimonio neto
           </p>
           <p
             className={`text-lg sm:text-2xl font-bold tabular-nums ${
-              (summary?.totalCardDebtInBase ?? 0) > 0 ? "text-warning" : "text-ink"
+              (summary?.netWorthInBase ?? 0) >= 0 ? "text-ink" : "text-danger-text"
             }`}
           >
-            {loading || !summary ? "—" : formatMoney(summary.totalCardDebtInBase, baseCur)}
+            {loading || !summary ? "—" : formatMoney(summary.netWorthInBase, baseCur)}
           </p>
           <p className="text-[11px] text-muted truncate">
-            {creditCards.length === 0
-              ? "Sin tarjetas registradas"
-              : `${creditCards.length} ${creditCards.length === 1 ? "tarjeta activa" : "tarjetas activas"}`}
-          </p>
-        </GlassCard>
-
-        <GlassCard className="space-y-1 !p-3.5">
-          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
-            Inversiones y patrimonio
-          </p>
-          <p className="text-lg sm:text-2xl font-bold text-primary-bright tabular-nums">
-            {loading || !summary
-              ? "—"
-              : formatMoney(
-                  summary.totalInvestmentsValueInBase +
-                    (overview?.tradingBridge.openPremiumInBase ?? 0),
-                  baseCur
-                )}
-          </p>
-          {summary && (
-            <p className="text-[11px] text-muted tabular-nums">
-              Patrimonio neto: {formatMoney(summary.netWorthInBase, baseCur, { compact: true })}
-            </p>
-          )}
-        </GlassCard>
-
-        <GlassCard className="space-y-1 !p-3.5">
-          <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
-            Fijos / mes
-          </p>
-          <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
-            {loading || !summary
-              ? "—"
-              : formatMoney(summary.monthlyRecurringExpensesInBase, baseCur)}
-          </p>
-          <p className="text-[11px] text-muted">
-            {(overview?.recurring ?? []).filter((r) => r.status === "active" && r.kind !== "income")
-              .length}{" "}
-            suscripciones y cuotas
+            Capital + Inversiones − Deudas
           </p>
         </GlassCard>
       </div>
@@ -547,12 +688,17 @@ export function FinanceWorkspace() {
                             } else if (ob.kind === "recurring_due") {
                               await markRecurringPaid(ob.targetId, true);
                               showToast(`Cobro registrado para ${ob.title}.`);
+                            } else if (ob.kind === "debt_due") {
+                              const foundDebt = debts.find((d) => d.id === ob.targetId);
+                              if (foundDebt) {
+                                setDebtPaymentModal({ debt: foundDebt });
+                              }
                             }
                           }}
                           className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
                         >
                           <Check size={11} />
-                          Pagar
+                          {ob.kind === "debt_due" ? "Abonar" : "Pagar"}
                         </button>
                       )}
                     </div>
@@ -595,6 +741,104 @@ export function FinanceWorkspace() {
       {tab === "resumen" && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
+            {/* Reconciled Cashflow & Liquidity Health Card */}
+            {summary && (
+              <GlassCard className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-ink">
+                    Flujo de caja y liquidez real
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAccountModal({ open: true, editing: null, defaultType: "checking" })
+                      }
+                      className="text-[11px] font-semibold text-primary-bright hover:underline"
+                    >
+                      + Capital
+                    </button>
+                    <span className="text-subtle">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setDebtModal({ open: true, editing: null })}
+                      className="text-[11px] font-semibold text-warning hover:underline"
+                    >
+                      + Deuda general
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
+                    <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                      Liquidez (próximos 30 días)
+                    </p>
+                    <div className="flex justify-between">
+                      <span className="text-muted">Capital actual disponible</span>
+                      <span className="font-semibold text-ink">
+                        {formatMoney(summary.liquidAssetsInBase, baseCur)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted">Compromisos 30d (sin pagar)</span>
+                      <span className="font-semibold text-warning">
+                        −{formatMoney(summary.upcomingUnpaid30dInBase, baseCur)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1.5 border-t border-line font-bold">
+                      <span className="text-ink">Capital libre proyectado</span>
+                      <span
+                        className={
+                          summary.projectedFreeLiquidityInBase >= 0
+                            ? "text-success"
+                            : "text-danger-text"
+                        }
+                      >
+                        {formatMoney(summary.projectedFreeLiquidityInBase, baseCur)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
+                    <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                      Caja real de {formatMonthLabelEs(month)}
+                    </p>
+                    <div className="flex justify-between">
+                      <span className="text-muted">Flujo operativo (ing. − gastos)</span>
+                      <span
+                        className={`font-semibold ${
+                          summary.monthNetCashflowInBase >= 0
+                            ? "text-success"
+                            : "text-danger-text"
+                        }`}
+                      >
+                        {formatMoney(summary.monthNetCashflowInBase, baseCur, { signed: true })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted">Abonos a tarjetas y deudas</span>
+                      <span className="font-semibold text-primary-bright">
+                        −{formatMoney(summary.monthDebtPaymentsInBase, baseCur)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1.5 border-t border-line font-bold">
+                      <span className="text-ink">Variación neta de caja</span>
+                      <span
+                        className={
+                          summary.monthRealCashflowInBase >= 0
+                            ? "text-success"
+                            : "text-danger-text"
+                        }
+                      >
+                        {formatMoney(summary.monthRealCashflowInBase, baseCur, { signed: true })}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </GlassCard>
+            )}
+
             <GlassCard className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink">Gastos del mes por categoría</h3>
@@ -797,6 +1041,7 @@ export function FinanceWorkspace() {
                 <option value="expense">Gastos</option>
                 <option value="income">Ingresos</option>
                 <option value="card_payment">Pagos de tarjeta</option>
+                <option value="debt_payment">Abonos a deudas</option>
                 <option value="transfer">Transferencias</option>
                 <option value="investment_yield">Ganancias inversión</option>
                 <option value="investment_buy">Aportes inversión</option>
@@ -933,10 +1178,159 @@ export function FinanceWorkspace() {
         </GlassCard>
       )}
 
-      {/* TAB 3: TARJETAS Y CUENTAS */}
+      {/* TAB 3: CAPITAL Y TARJETAS */}
       {tab === "tarjetas" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-5">
+          {/* Section A: Capital Actual (Liquidez: cuentas bancarias, ahorros y efectivo) */}
+          <GlassCard className="border-primary/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <Wallet size={15} className="text-primary-bright" />
+                  Capital actual (Liquidez disponible)
+                </h3>
+                <p className="text-xs text-subtle">
+                  Total en cuentas bancarias, ahorros y efectivo:{" "}
+                  <strong className="text-ink tabular-nums">
+                    {summary ? formatMoney(summary.liquidAssetsInBase, baseCur) : "—"}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setAccountModal({ open: true, editing: null, defaultType: "checking" })
+                }
+                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus size={14} />
+                Agregar capital / cuenta
+              </button>
+            </div>
+
+            {quickBalanceAcc && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const val = Number(quickBalanceValue);
+                  if (!Number.isFinite(val)) return;
+                  await updateAccount(quickBalanceAcc.id, { current_balance: val });
+                  showToast(`Saldo de ${quickBalanceAcc.name} actualizado.`);
+                  setQuickBalanceAcc(null);
+                  setQuickBalanceValue("");
+                }}
+                className="rounded-xl border border-primary/40 bg-primary/8 p-3 flex flex-wrap items-end gap-2"
+              >
+                <label className="flex-1 min-w-[160px] space-y-1">
+                  <span className="text-[11px] font-medium text-ink">
+                    Nuevo saldo real para {quickBalanceAcc.name} ({quickBalanceAcc.currency})
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={quickBalanceValue}
+                    onChange={(e) => setQuickBalanceValue(e.target.value)}
+                    className="input-field !py-1.5 text-xs font-bold tabular-nums"
+                    autoFocus
+                    required
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="btn-primary !py-1.5 !px-3 text-xs"
+                >
+                  Guardar saldo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickBalanceAcc(null);
+                    setQuickBalanceValue("");
+                  }}
+                  className="btn-secondary !py-1.5 !px-3 text-xs"
+                >
+                  Cancelar
+                </button>
+              </form>
+            )}
+
+            {liquidAccounts.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-line bg-surface-soft/35 p-5 text-center space-y-2">
+                <p className="text-xs font-semibold text-ink">
+                  Aún no has registrado tu capital actual
+                </p>
+                <p className="text-[11px] text-subtle max-w-md mx-auto">
+                  Agrega tu cuenta bancaria principal o efectivo (o dile a Colibrí: «Mi capital actual es Q15,000 en cuenta BI») para medir tu liquidez libre y ver cómo se mueve tu caja.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-line">
+                {liquidAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-semibold text-ink truncate">
+                          {formatAccountDisplayName(acc)}
+                        </p>
+                        {acc.is_default && (
+                          <span className="rounded-full bg-primary/14 px-2 py-0.5 text-[10px] font-semibold text-primary-bright">
+                            Principal
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-subtle">
+                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
+                        {acc.institution ? ` · ${acc.institution}` : ""} · {acc.currency}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-bold text-ink tabular-nums text-sm">
+                        {formatMoney(acc.current_balance, acc.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickBalanceAcc(acc);
+                          setQuickBalanceValue(String(acc.current_balance));
+                        }}
+                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
+                      >
+                        Ajustar saldo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAccountModal({ open: true, editing: acc })}
+                        aria-label="Editar cuenta"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteAccount(acc.id);
+                          showToast("Cuenta eliminada.");
+                        }}
+                        aria-label="Eliminar cuenta"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
+          {/* Section B: Tarjetas de crédito */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div>
               <h3 className="text-sm font-semibold text-ink">Tarjetas de crédito</h3>
               <p className="text-xs text-subtle">
@@ -945,11 +1339,13 @@ export function FinanceWorkspace() {
             </div>
             <button
               type="button"
-              onClick={() => setAccountModal({ open: true, editing: null })}
-              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              onClick={() =>
+                setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
+              }
+              className="btn-secondary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
             >
-              <Plus size={14} />
-              Agregar tarjeta o cuenta
+              <CreditCard size={14} />
+              Agregar tarjeta
             </button>
           </div>
 
@@ -1080,22 +1476,17 @@ export function FinanceWorkspace() {
             </div>
           )}
 
-          {/* Other Accounts (Checking, Savings, Cash, Investment Accounts, Loans) */}
-          <GlassCard className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                <Landmark size={15} className="text-primary-bright" />
-                Cuentas bancarias, efectivo y préstamos
-              </h3>
-            </div>
-
-            {otherAccounts.length === 0 ? (
-              <p className="text-xs text-subtle">
-                Agrega tu cuenta bancaria, efectivo o préstamos para calcular tu liquidez y patrimonio neto.
-              </p>
-            ) : (
+          {/* Investment Cash Accounts (if any) */}
+          {investmentCashAccounts.length > 0 && (
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <Landmark size={15} className="text-primary-bright" />
+                  Cuentas de inversión / efectivo en broker
+                </h3>
+              </div>
               <div className="divide-y divide-line">
-                {otherAccounts.map((acc) => (
+                {investmentCashAccounts.map((acc) => (
                   <div
                     key={acc.id}
                     className="py-2.5 flex items-center justify-between gap-2 text-xs"
@@ -1137,8 +1528,280 @@ export function FinanceWorkspace() {
                   </div>
                 ))}
               </div>
-            )}
-          </GlassCard>
+            </GlassCard>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: DEUDAS GENERALES */}
+      {tab === "deudas" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">
+                Deudas generales (personas, préstamos y pendientes)
+              </h3>
+              <p className="text-xs text-subtle">
+                Saldo pendiente total:{" "}
+                <strong className="text-warning tabular-nums">
+                  {summary ? formatMoney(summary.totalGeneralDebtInBase, baseCur) : "—"}
+                </strong>{" "}
+                · {activeDebts.length + legacyLoanAccounts.length}{" "}
+                {activeDebts.length + legacyLoanAccounts.length === 1
+                  ? "deuda activa"
+                  : "deudas activas"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDebtModal({ open: true, editing: null })}
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              Nueva deuda general
+            </button>
+          </div>
+
+          {activeDebts.length === 0 && legacyLoanAccounts.length === 0 ? (
+            <GlassCard className="text-center py-8 space-y-2">
+              <HandCoins size={24} className="mx-auto text-subtle" />
+              <p className="text-sm font-medium text-ink">Sin deudas generales activas</p>
+              <p className="text-xs text-subtle max-w-md mx-auto">
+                Registra lo que le debes a personas, préstamos personales o facturas atrasadas (o dile a Colibrí: «Le debo Q2,500 a Carlos»). Cada abono se descuenta de tu capital actual y se refleja en tu flujo de caja.
+              </p>
+            </GlassCard>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {activeDebts.map((debt) => {
+                const dueTone =
+                  debt.daysUntilDue === null
+                    ? "border-line bg-surface-soft text-muted"
+                    : debt.daysUntilDue <= 0
+                      ? "border-danger-line bg-danger-soft text-danger-text"
+                      : debt.daysUntilDue <= 5
+                        ? "border-warning-line bg-warning-soft text-warning"
+                        : "border-line bg-surface-soft text-muted";
+                const dueLabel =
+                  debt.daysUntilDue === null
+                    ? "Sin fecha límite"
+                    : debt.daysUntilDue < 0
+                      ? `Vencida hace ${Math.abs(debt.daysUntilDue)}d`
+                      : debt.daysUntilDue === 0
+                        ? "Vence hoy"
+                        : debt.daysUntilDue === 1
+                          ? "Vence mañana"
+                          : `Vence en ${debt.daysUntilDue}d`;
+
+                return (
+                  <GlassCard key={debt.id} className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h4 className="text-sm font-semibold text-ink truncate">
+                            {debt.creditor}
+                          </h4>
+                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
+                            {FINANCE_DEBT_CATEGORY_LABELS[debt.category]}
+                          </span>
+                        </div>
+                        <p className="text-xs text-subtle truncate mt-0.5">{debt.title}</p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setDebtModal({ open: true, editing: debt })}
+                          aria-label="Editar deuda"
+                          className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            await deleteDebt(debt.id);
+                            showToast("Deuda eliminada.");
+                          }}
+                          aria-label="Eliminar deuda"
+                          className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                          Saldo pendiente
+                        </p>
+                        <p className="text-base font-bold text-warning tabular-nums">
+                          {formatMoney(debt.remaining_balance, debt.currency)}
+                        </p>
+                        {debt.currency !== baseCur && (
+                          <p className="text-[10px] text-subtle tabular-nums">
+                            ≈ {formatMoney(debt.remainingInBase, baseCur)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                          Vencimiento
+                        </p>
+                        <span
+                          className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${dueTone}`}
+                        >
+                          {dueLabel}
+                        </span>
+                        {debt.due_date && (
+                          <p className="text-[10px] font-mono text-subtle mt-0.5">
+                            {debt.due_date}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-subtle tabular-nums">
+                        <span>
+                          Pagado: {formatMoney(debt.paidAmount, debt.currency)} ({debt.progressPct}%)
+                        </span>
+                        <span>Original: {formatMoney(debt.original_amount, debt.currency)}</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-success transition-all"
+                          style={{ width: `${Math.min(100, debt.progressPct)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {debt.notes && (
+                      <p className="text-[11px] text-muted truncate">{debt.notes}</p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+                      <span className="text-[11px] text-subtle tabular-nums">
+                        {debt.monthly_payment
+                          ? `Cuota acordada: ${formatMoney(debt.monthly_payment, debt.currency)}`
+                          : "Abonos flexibles"}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setDebtPaymentModal({ debt, prefillFull: false })}
+                          className="inline-flex items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                        >
+                          <HandCoins size={13} />
+                          Abonar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setDebtPaymentModal({ debt, prefillFull: true })}
+                          className="inline-flex items-center gap-1 rounded-xl border border-success-line bg-success-soft px-2.5 py-1.5 text-xs font-semibold text-success hover:opacity-90 transition"
+                        >
+                          <Check size={13} />
+                          Liquidar
+                        </button>
+                      </div>
+                    </div>
+                  </GlassCard>
+                );
+              })}
+            </div>
+          )}
+
+          {legacyLoanAccounts.length > 0 && (
+            <GlassCard className="space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Préstamos registrados como cuenta
+              </h4>
+              <div className="divide-y divide-line">
+                {legacyLoanAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">
+                        {formatAccountDisplayName(acc)}
+                      </p>
+                      <p className="text-[11px] text-subtle">
+                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
+                        {acc.institution ? ` · ${acc.institution}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-bold text-warning tabular-nums">
+                        {formatMoney(acc.current_balance, acc.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAccountModal({ open: true, editing: acc })}
+                        aria-label="Editar préstamo"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-ink"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          await deleteAccount(acc.id);
+                          showToast("Préstamo eliminado.");
+                        }}
+                        aria-label="Eliminar préstamo"
+                        className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
+
+          {settledDebts.length > 0 && (
+            <GlassCard className="space-y-2.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-success">
+                Deudas liquidadas ({settledDebts.length})
+              </h4>
+              <div className="divide-y divide-line">
+                {settledDebts.map((debt) => (
+                  <div
+                    key={debt.id}
+                    className="py-2 flex items-center justify-between gap-2 text-xs opacity-75"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink truncate">
+                        {debt.creditor} · {debt.title}
+                      </p>
+                      <p className="text-[11px] text-subtle">
+                        Original: {formatMoney(debt.original_amount, debt.currency)} ·{" "}
+                        {debt.status === "forgiven" ? "Condonada" : "Pagada 100%"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={async () => {
+                        await deleteDebt(debt.id);
+                        showToast("Registro eliminado.");
+                      }}
+                      aria-label="Eliminar deuda liquidada"
+                      className="p-1.5 rounded-lg text-muted hover:bg-hover hover:text-danger-text"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
         </div>
       )}
 
@@ -1541,6 +2204,7 @@ export function FinanceWorkspace() {
           baseCurrency={baseCur}
           accounts={accounts}
           investments={overview?.investments ?? []}
+          debts={debts}
           saving={saving}
           onClose={() => setTxModal({ open: false, editing: null })}
           onSubmit={async (payload) => {
@@ -1558,6 +2222,7 @@ export function FinanceWorkspace() {
       {accountModal.open && (
         <AccountFormModal
           initial={accountModal.editing}
+          defaultAccountType={accountModal.defaultType}
           baseCurrency={baseCur}
           saving={saving}
           onClose={() => setAccountModal({ open: false, editing: null })}
@@ -1569,6 +2234,39 @@ export function FinanceWorkspace() {
               await createAccount(payload);
               showToast("Cuenta / tarjeta guardada.");
             }
+          }}
+        />
+      )}
+
+      {debtModal.open && (
+        <DebtFormModal
+          initial={debtModal.editing}
+          baseCurrency={baseCur}
+          saving={saving}
+          onClose={() => setDebtModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (debtModal.editing) {
+              await updateDebt(debtModal.editing.id, payload);
+              showToast("Deuda actualizada.");
+            } else {
+              await createDebt(payload);
+              showToast("Deuda general registrada.");
+            }
+          }}
+        />
+      )}
+
+      {debtPaymentModal && (
+        <DebtPaymentModal
+          debt={debtPaymentModal.debt}
+          defaultDate={today}
+          prefillFull={debtPaymentModal.prefillFull}
+          accounts={accounts}
+          saving={saving}
+          onClose={() => setDebtPaymentModal(null)}
+          onSubmit={async (payload) => {
+            await recordDebtPayment(debtPaymentModal.debt.id, payload);
+            showToast(`Abono registrado para ${debtPaymentModal.debt.creditor}.`);
           }}
         />
       )}

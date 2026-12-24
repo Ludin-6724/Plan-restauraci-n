@@ -22,6 +22,7 @@ export const FINANCE_TX_TYPES = [
   "income",
   "transfer",
   "card_payment",
+  "debt_payment",
   "investment_buy",
   "investment_sell",
   "investment_yield",
@@ -33,10 +34,33 @@ export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
   income: "Ingreso",
   transfer: "Transferencia",
   card_payment: "Pago de tarjeta",
+  debt_payment: "Abono a deuda",
   investment_buy: "Aporte a inversión",
   investment_sell: "Retiro de inversión",
   investment_yield: "Ganancia de inversión",
 };
+
+export const FINANCE_DEBT_CATEGORIES = [
+  "person",
+  "loan",
+  "service_bill",
+  "tax",
+  "business",
+  "other",
+] as const;
+export type FinanceDebtCategory = (typeof FINANCE_DEBT_CATEGORIES)[number];
+
+export const FINANCE_DEBT_CATEGORY_LABELS: Record<FinanceDebtCategory, string> = {
+  person: "Persona / familiar",
+  loan: "Préstamo",
+  service_bill: "Servicio / factura",
+  tax: "Impuesto / SAT",
+  business: "Negocio / proveedor",
+  other: "Otra deuda",
+};
+
+export const FINANCE_DEBT_STATUSES = ["active", "paid", "forgiven"] as const;
+export type FinanceDebtStatus = (typeof FINANCE_DEBT_STATUSES)[number];
 
 export const FINANCE_RECURRING_KINDS = [
   "subscription",
@@ -573,6 +597,33 @@ export interface FinanceRecurringWithMetrics extends FinanceRecurringItem {
   accountLabel: string | null;
 }
 
+export interface FinanceDebt {
+  id: string;
+  user_id: string;
+  creditor: string;
+  title: string;
+  category: FinanceDebtCategory;
+  currency: string;
+  original_amount: number;
+  remaining_balance: number;
+  due_date: string | null;
+  monthly_payment: number | null;
+  reminder_days_before: number[];
+  status: FinanceDebtStatus;
+  notes: string;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceDebtWithMetrics extends FinanceDebt {
+  remainingInBase: number;
+  originalInBase: number;
+  paidAmount: number;
+  progressPct: number;
+  daysUntilDue: number | null;
+}
+
 export interface FinanceTransaction {
   id: string;
   user_id: string;
@@ -586,6 +637,7 @@ export interface FinanceTransaction {
   counterparty_account_id: string | null;
   investment_id: string | null;
   recurring_item_id: string | null;
+  debt_id: string | null;
   category_slug: string;
   merchant: string;
   description: string;
@@ -607,7 +659,7 @@ export interface FinanceCategoryAggregate {
 
 export interface FinanceUpcomingObligation {
   id: string;
-  kind: "card_payment" | "card_cutoff" | "recurring_due";
+  kind: "card_payment" | "card_cutoff" | "recurring_due" | "debt_due";
   title: string;
   subtitle: string;
   dueDate: string;
@@ -640,6 +692,7 @@ export interface FinanceOverviewPayload {
   transactions: FinanceTransaction[];
   recurring: FinanceRecurringWithMetrics[];
   investments: FinanceInvestmentWithMetrics[];
+  debts: FinanceDebtWithMetrics[];
   tradingBridge: TradingBridgeSummary;
   upcomingObligations: FinanceUpcomingObligation[];
   bestCardToday: {
@@ -654,14 +707,20 @@ export interface FinanceOverviewPayload {
     monthExpenseInBase: number;
     monthInvestmentYieldInBase: number;
     monthNetCashflowInBase: number;
+    monthDebtPaymentsInBase: number;
+    monthRealCashflowInBase: number;
     liquidAssetsInBase: number;
     totalCardDebtInBase: number;
     totalLoanDebtInBase: number;
+    totalGeneralDebtInBase: number;
+    totalDebtInBase: number;
     totalInvestmentsValueInBase: number;
     totalInvestmentsCostInBase: number;
     totalInvestmentsReturnInBase: number;
     monthlyRecurringExpensesInBase: number;
     monthlyRecurringIncomeInBase: number;
+    upcomingUnpaid30dInBase: number;
+    projectedFreeLiquidityInBase: number;
     netWorthInBase: number;
   };
   expensesByCategory: FinanceCategoryAggregate[];

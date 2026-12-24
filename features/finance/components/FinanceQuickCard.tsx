@@ -50,25 +50,32 @@ export function FinanceQuickCard() {
       {summary && (
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-            <p className="text-[10px] uppercase tracking-wide text-subtle">Ingresos</p>
-            <p className="text-xs sm:text-sm font-bold text-success tabular-nums mt-0.5">
-              {formatMoney(summary.monthIncomeInBase, baseCur, { compact: true })}
-            </p>
-          </div>
-          <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-            <p className="text-[10px] uppercase tracking-wide text-subtle">Gastos</p>
+            <p className="text-[10px] uppercase tracking-wide text-subtle">Capital</p>
             <p className="text-xs sm:text-sm font-bold text-ink tabular-nums mt-0.5">
-              {formatMoney(summary.monthExpenseInBase, baseCur, { compact: true })}
+              {formatMoney(summary.liquidAssetsInBase, baseCur, { compact: true })}
             </p>
           </div>
           <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-            <p className="text-[10px] uppercase tracking-wide text-subtle">Tarjetas</p>
+            <p className="text-[10px] uppercase tracking-wide text-subtle">Flujo mes</p>
             <p
               className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 ${
-                summary.totalCardDebtInBase > 0 ? "text-warning" : "text-ink"
+                summary.monthNetCashflowInBase >= 0 ? "text-success" : "text-danger-text"
               }`}
             >
-              {formatMoney(summary.totalCardDebtInBase, baseCur, { compact: true })}
+              {formatMoney(summary.monthNetCashflowInBase, baseCur, {
+                signed: true,
+                compact: true,
+              })}
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
+            <p className="text-[10px] uppercase tracking-wide text-subtle">Deudas</p>
+            <p
+              className={`text-xs sm:text-sm font-bold tabular-nums mt-0.5 ${
+                summary.totalDebtInBase > 0 ? "text-warning" : "text-ink"
+              }`}
+            >
+              {formatMoney(summary.totalDebtInBase, baseCur, { compact: true })}
             </p>
           </div>
         </div>
@@ -79,7 +86,13 @@ export function FinanceQuickCard() {
           {urgentSoon.map((item) => (
             <Link
               key={item.id}
-              href={item.kind === "card_payment" ? "/finanzas?tab=tarjetas" : "/finanzas?tab=suscripciones"}
+              href={
+                item.kind === "card_payment"
+                  ? "/finanzas?tab=tarjetas"
+                  : item.kind === "debt_due"
+                    ? "/finanzas?tab=deudas"
+                    : "/finanzas?tab=suscripciones"
+              }
               className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition hover:border-primary/50 ${
                 item.daysUntil <= 1
                   ? "border-danger-line bg-danger-soft/40"

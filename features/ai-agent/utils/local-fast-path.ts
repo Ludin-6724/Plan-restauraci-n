@@ -143,11 +143,12 @@ function extractBosqueDefaultPatch(
     }
   }
 
-  // Direct amount reply on active FINANCE_TX / FINANCE_RECURRING / FINANCE_INVESTMENT draft (e.g. "Q85", "$120", "350.50")
+  // Direct amount reply on active FINANCE_TX / FINANCE_RECURRING / FINANCE_INVESTMENT / FINANCE_DEBT draft (e.g. "Q85", "$120", "350.50")
   if (
     activeOperationType === "FINANCE_TX" ||
     activeOperationType === "FINANCE_RECURRING" ||
-    activeOperationType === "FINANCE_INVESTMENT"
+    activeOperationType === "FINANCE_INVESTMENT" ||
+    activeOperationType === "FINANCE_DEBT"
   ) {
     const m = /^(?:fueron\s+|son\s+)?(?:q\.?|\$)?\s*(\d+(?:[.,]\d{1,2})?)$/i.exec(
       rawTranscript.trim()

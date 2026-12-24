@@ -11,6 +11,10 @@ import {
   type FinanceAccountWithCycle,
   type FinanceCategoryAggregate,
   type FinanceCategoryRow,
+  type FinanceDebt,
+  type FinanceDebtCategory,
+  type FinanceDebtStatus,
+  type FinanceDebtWithMetrics,
   type FinanceInvestment,
   type FinanceInvestmentAssetType,
   type FinanceInvestmentWithMetrics,
@@ -178,6 +182,27 @@ function mapRecurring(row: Record<string, unknown>): FinanceRecurringItem {
   };
 }
 
+function mapDebt(row: Record<string, unknown>): FinanceDebt {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    creditor: String(row.creditor ?? ""),
+    title: String(row.title ?? ""),
+    category: (row.category as FinanceDebtCategory) ?? "person",
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    original_amount: round2(num(row.original_amount)),
+    remaining_balance: round2(Math.max(0, num(row.remaining_balance))),
+    due_date: row.due_date ? String(row.due_date) : null,
+    monthly_payment: nullableNum(row.monthly_payment),
+    reminder_days_before: numArray(row.reminder_days_before, [3, 0]),
+    status: (row.status as FinanceDebtStatus) ?? "active",
+    notes: String(row.notes ?? ""),
+    paid_at: row.paid_at ? String(row.paid_at) : null,
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
 function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
   return {
     id: String(row.id),
@@ -194,6 +219,7 @@ function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
       : null,
     investment_id: row.investment_id ? String(row.investment_id) : null,
     recurring_item_id: row.recurring_item_id ? String(row.recurring_item_id) : null,
+    debt_id: row.debt_id ? String(row.debt_id) : null,
     category_slug: String(row.category_slug ?? "otros_gastos"),
     merchant: String(row.merchant ?? ""),
     description: String(row.description ?? ""),
@@ -629,6 +655,7 @@ export interface CreateFinanceTransactionInput {
   counterparty_account_id?: string | null;
   investment_id?: string | null;
   recurring_item_id?: string | null;
+  debt_id?: string | null;
   category_slug?: string | null;
   merchant?: string;
   description?: string;
@@ -819,6 +846,67 @@ async function applyTransactionEffects(params: {
         }
       }
       if (tx.counterparty_account_id) {
+        await adjustAccount(tx.counterparty_account_id, -tx.amount, {
+          markCardCyclePaidIfCovered: true,
+        });
+      }
+      break;
+    }
+
+    case "debt_payment": {
+      // Source bank/cash decreases; general debt (or legacy loan account) balance decreases without double-counting operating expenses
+      if (tx.account_id) {
+        await adjustAccount(tx.account_id, -tx.amount);
+      }
+      if (tx.debt_id) {
+        const debt = await getFinanceDebtById(userId, tx.debt_id);
+        if (debt) {
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            debt.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          const nextRemaining = round2(
+            Math.max(0, debt.remaining_balance - delta * direction)
+          );
+          const nextStatus: FinanceDebtStatus =
+            nextRemaining <= 0.01
+              ? "paid"
+              : debt.status === "paid" && direction === -1
+                ? "active"
+                : debt.status;
+          const nextPaidAt =
+            nextStatus === "paid"
+              ? debt.paid_at ?? new Date().toISOString()
+              : null;
+
+          await admin
+            .from("finance_debts")
+            .update({
+              remaining_balance: nextRemaining <= 0.01 ? 0 : nextRemaining,
+              status: nextStatus,
+              paid_at: nextPaidAt,
+            })
+            .eq("id", debt.id)
+            .eq("user_id", userId);
+
+          if (prefs.sync_due_dates_to_calendar && debt.due_date) {
+            await syncFinancialDueDateToCalendar({
+              userId,
+              sourceRef: `fin:debt:${debt.id}:${debt.due_date}`,
+              title: `🤝 Pago deuda: ${debt.creditor}`,
+              dueDateYmd: debt.due_date,
+              notes:
+                nextStatus === "paid"
+                  ? `Deuda liquidada (${debt.title})`
+                  : `${debt.title} · Saldo restante: ${formatMoney(nextRemaining, debt.currency)}`,
+              status: nextStatus === "paid" ? "COMPLETED" : "CONFIRMED",
+            });
+          }
+        }
+      } else if (tx.counterparty_account_id) {
         await adjustAccount(tx.counterparty_account_id, -tx.amount, {
           markCardCyclePaidIfCovered: true,
         });
@@ -1018,6 +1106,7 @@ export async function createFinanceTransaction(
       counterparty_account_id: input.counterparty_account_id ?? null,
       investment_id: input.investment_id ?? null,
       recurring_item_id: input.recurring_item_id ?? null,
+      debt_id: input.debt_id ?? null,
       category_slug: categorySlug,
       merchant: (input.merchant ?? "").trim().slice(0, 140),
       description: (input.description ?? "").trim().slice(0, 500),
@@ -1114,6 +1203,7 @@ export async function updateFinanceTransaction(
           : previous.counterparty_account_id,
       investment_id:
         patch.investment_id !== undefined ? patch.investment_id : previous.investment_id,
+      debt_id: patch.debt_id !== undefined ? patch.debt_id : previous.debt_id,
       category_slug: nextCategory,
       merchant: nextMerchant,
       description: nextDescription,
@@ -1575,6 +1665,300 @@ function monthRange(monthYm: string): { fromDate: string; toDate: string } {
  * Full deterministic personal finance overview for `/finanzas` and Home quick cards,
  * including a live read-only bridge to `/trading` (`options_trades`).
  */
+export interface CreateFinanceDebtInput {
+  creditor: string;
+  title?: string;
+  category?: FinanceDebtCategory;
+  currency?: string;
+  original_amount: number;
+  remaining_balance?: number;
+  due_date?: string | null;
+  monthly_payment?: number | null;
+  reminder_days_before?: number[];
+  notes?: string;
+}
+
+export async function listFinanceDebts(
+  userId: string,
+  includeSettled = true
+): Promise<FinanceDebt[]> {
+  const admin = createAdminClient();
+  let query = admin
+    .from("finance_debts")
+    .select("*")
+    .eq("user_id", userId)
+    .order("due_date", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false });
+
+  if (!includeSettled) {
+    query = query.eq("status", "active");
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`No se pudieron consultar las deudas generales: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapDebt);
+}
+
+export async function getFinanceDebtById(
+  userId: string,
+  debtId: string
+): Promise<FinanceDebt | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_debts")
+    .select("*")
+    .eq("id", debtId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`No se pudo consultar la deuda: ${error.message}`);
+  }
+  return data ? mapDebt(data as Record<string, unknown>) : null;
+}
+
+export async function createFinanceDebt(
+  userId: string,
+  input: CreateFinanceDebtInput
+): Promise<FinanceDebt> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const creditor = input.creditor.trim().slice(0, 120);
+  if (!creditor) {
+    throw new Error("Indica a quién le debes (acreedor o persona).");
+  }
+  const original = round2(input.original_amount);
+  if (!Number.isFinite(original) || original <= 0) {
+    throw new Error("El monto de la deuda debe ser mayor a cero.");
+  }
+  const remaining =
+    input.remaining_balance !== undefined && Number.isFinite(input.remaining_balance)
+      ? round2(Math.max(0, input.remaining_balance))
+      : original;
+  const effectiveOriginal = Math.max(original, remaining);
+  const status: FinanceDebtStatus = remaining <= 0.01 ? "paid" : "active";
+  const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
+  const title = (input.title?.trim() || `Deuda con ${creditor}`).slice(0, 140);
+  const dueDate =
+    input.due_date && /^\d{4}-\d{2}-\d{2}$/.test(input.due_date.trim())
+      ? input.due_date.trim()
+      : null;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_debts")
+    .insert({
+      user_id: userId,
+      creditor,
+      title,
+      category: input.category ?? "person",
+      currency,
+      original_amount: effectiveOriginal,
+      remaining_balance: status === "paid" ? 0 : remaining,
+      due_date: dueDate,
+      monthly_payment:
+        input.monthly_payment && input.monthly_payment > 0
+          ? round2(input.monthly_payment)
+          : null,
+      reminder_days_before: numArray(input.reminder_days_before, [3, 0]),
+      status,
+      notes: (input.notes ?? "").trim().slice(0, 1000),
+      paid_at: status === "paid" ? new Date().toISOString() : null,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo crear la deuda: ${error?.message ?? "error"}`);
+  }
+
+  const created = mapDebt(data as Record<string, unknown>);
+  if (prefs.sync_due_dates_to_calendar && created.due_date && created.status === "active") {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:debt:${created.id}:${created.due_date}`,
+      title: `🤝 Pago deuda: ${created.creditor}`,
+      dueDateYmd: created.due_date,
+      notes: `${created.title} · Saldo: ${formatMoney(created.remaining_balance, created.currency)}`,
+      status: "CONFIRMED",
+    });
+  }
+  return created;
+}
+
+export async function updateFinanceDebt(
+  userId: string,
+  debtId: string,
+  patch: Partial<{
+    creditor: string;
+    title: string;
+    category: FinanceDebtCategory;
+    currency: string;
+    original_amount: number;
+    remaining_balance: number;
+    due_date: string | null;
+    monthly_payment: number | null;
+    reminder_days_before: number[];
+    status: FinanceDebtStatus;
+    notes: string;
+  }>
+): Promise<{ debt: FinanceDebt; previous: FinanceDebt }> {
+  const previous = await getFinanceDebtById(userId, debtId);
+  if (!previous) {
+    throw new Error("No se encontró la deuda seleccionada.");
+  }
+
+  const prefs = await getOrInitFinancePreferences(userId);
+  const nextRemaining =
+    patch.remaining_balance !== undefined && Number.isFinite(patch.remaining_balance)
+      ? round2(Math.max(0, patch.remaining_balance))
+      : previous.remaining_balance;
+  const nextOriginal =
+    patch.original_amount !== undefined && patch.original_amount > 0
+      ? round2(Math.max(patch.original_amount, nextRemaining))
+      : round2(Math.max(previous.original_amount, nextRemaining));
+
+  let nextStatus: FinanceDebtStatus = patch.status ?? previous.status;
+  if (patch.remaining_balance !== undefined && patch.status === undefined) {
+    nextStatus = nextRemaining <= 0.01 ? "paid" : "active";
+  }
+  const finalRemaining = nextStatus === "paid" ? 0 : nextRemaining;
+  const nextPaidAt =
+    nextStatus === "paid"
+      ? previous.paid_at ?? new Date().toISOString()
+      : null;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_debts")
+    .update({
+      ...(patch.creditor !== undefined
+        ? { creditor: patch.creditor.trim().slice(0, 120) }
+        : {}),
+      ...(patch.title !== undefined
+        ? { title: patch.title.trim().slice(0, 140) }
+        : {}),
+      ...(patch.category !== undefined ? { category: patch.category } : {}),
+      ...(patch.currency !== undefined
+        ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
+        : {}),
+      original_amount: nextOriginal,
+      remaining_balance: finalRemaining,
+      ...(patch.due_date !== undefined
+        ? {
+            due_date:
+              patch.due_date && /^\d{4}-\d{2}-\d{2}$/.test(patch.due_date.trim())
+                ? patch.due_date.trim()
+                : null,
+          }
+        : {}),
+      ...(patch.monthly_payment !== undefined
+        ? {
+            monthly_payment:
+              patch.monthly_payment && patch.monthly_payment > 0
+                ? round2(patch.monthly_payment)
+                : null,
+          }
+        : {}),
+      ...(patch.reminder_days_before !== undefined
+        ? { reminder_days_before: numArray(patch.reminder_days_before, [3, 0]) }
+        : {}),
+      status: nextStatus,
+      paid_at: nextPaidAt,
+      ...(patch.notes !== undefined
+        ? { notes: patch.notes.trim().slice(0, 1000) }
+        : {}),
+    })
+    .eq("id", debtId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo actualizar la deuda: ${error?.message ?? "error"}`);
+  }
+
+  const debt = mapDebt(data as Record<string, unknown>);
+  if (prefs.sync_due_dates_to_calendar && debt.due_date) {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:debt:${debt.id}:${debt.due_date}`,
+      title: `🤝 Pago deuda: ${debt.creditor}`,
+      dueDateYmd: debt.due_date,
+      notes:
+        debt.status === "paid"
+          ? `Deuda liquidada (${debt.title})`
+          : `${debt.title} · Saldo: ${formatMoney(debt.remaining_balance, debt.currency)}`,
+      status: debt.status === "paid" ? "COMPLETED" : "CONFIRMED",
+    });
+  }
+  return { debt, previous };
+}
+
+export async function recordFinanceDebtPayment(
+  userId: string,
+  debtId: string,
+  input: {
+    amount?: number;
+    currency?: string;
+    tx_date: string;
+    from_account_id?: string | null;
+    notes?: string;
+    source?: FinanceTxSource;
+  }
+): Promise<{
+  debt: FinanceDebt;
+  previous: FinanceDebt;
+  transaction: FinanceTransaction;
+}> {
+  const previous = await getFinanceDebtById(userId, debtId);
+  if (!previous) {
+    throw new Error("No se encontró la deuda seleccionada.");
+  }
+  const amount = round2(
+    input.amount !== undefined && input.amount > 0
+      ? input.amount
+      : previous.remaining_balance
+  );
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("La deuda ya está liquidada o el abono es inválido.");
+  }
+
+  const txRes = await createFinanceTransaction(userId, {
+    tx_type: "debt_payment",
+    amount,
+    currency: input.currency || previous.currency,
+    tx_date: input.tx_date,
+    account_id: input.from_account_id ?? null,
+    debt_id: previous.id,
+    category_slug: "cuotas_deudas",
+    merchant: previous.creditor,
+    description: input.notes?.trim() || `Abono deuda: ${previous.title}`,
+    source: input.source ?? "MANUAL",
+  });
+
+  const refreshed = (await getFinanceDebtById(userId, debtId)) ?? previous;
+  return { debt: refreshed, previous, transaction: txRes.transaction };
+}
+
+export async function deleteFinanceDebt(
+  userId: string,
+  debtId: string
+): Promise<FinanceDebt | null> {
+  const existing = await getFinanceDebtById(userId, debtId);
+  if (!existing) return null;
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_debts")
+    .delete()
+    .eq("id", debtId)
+    .eq("user_id", userId);
+  if (error) {
+    throw new Error(`No se pudo eliminar la deuda: ${error.message}`);
+  }
+  return existing;
+}
+
 export async function getFinanceOverview(params: {
   userId: string;
   month?: string;
@@ -1595,6 +1979,7 @@ export async function getFinanceOverview(params: {
     txRes,
     recurringRes,
     investmentsRes,
+    debtsRes,
     optionsTradesRes,
   ] = await Promise.all([
     getOrInitFinancePreferences(userId),
@@ -1633,6 +2018,12 @@ export async function getFinanceOverview(params: {
       .eq("is_active", true)
       .order("current_value", { ascending: false }),
     admin
+      .from("finance_debts")
+      .select("*")
+      .eq("user_id", userId)
+      .order("due_date", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    admin
       .from("options_trades")
       .select(
         "status, contracts_opened, partial_contracts_closed, entry_fill_price, entry_limit_mid, realized_pnl_usd, closed_at"
@@ -1649,6 +2040,7 @@ export async function getFinanceOverview(params: {
   const rawInvestments = ((investmentsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapInvestment
   );
+  const rawDebts = ((debtsRes.data ?? []) as Array<Record<string, unknown>>).map(mapDebt);
 
   const accounts: FinanceAccountWithCycle[] = rawAccounts.map((acc) => ({
     ...acc,
@@ -1683,6 +2075,50 @@ export async function getFinanceOverview(params: {
   const investments: FinanceInvestmentWithMetrics[] = rawInvestments.map((inv) =>
     computeInvestmentMetrics(inv, prefs.base_currency, prefs.fx_rates)
   );
+
+  const debts: FinanceDebtWithMetrics[] = rawDebts
+    .map((d) => {
+      const remainingInBase = convertToBaseCurrency(
+        d.remaining_balance,
+        d.currency,
+        prefs.base_currency,
+        prefs.fx_rates
+      ).amountInBase;
+      const originalInBase = convertToBaseCurrency(
+        d.original_amount,
+        d.currency,
+        prefs.base_currency,
+        prefs.fx_rates
+      ).amountInBase;
+      const paidAmount = round2(Math.max(0, d.original_amount - d.remaining_balance));
+      const progressPct =
+        d.original_amount > 0
+          ? Math.min(100, Math.round((paidAmount / d.original_amount) * 1000) / 10)
+          : d.status === "paid"
+            ? 100
+            : 0;
+      const daysUntilDue = d.due_date ? diffDaysYmd(today, d.due_date) : null;
+      return {
+        ...d,
+        remainingInBase,
+        originalInBase,
+        paidAmount,
+        progressPct,
+        daysUntilDue,
+      };
+    })
+    .sort((a, b) => {
+      if (a.status !== b.status) {
+        if (a.status === "active") return -1;
+        if (b.status === "active") return 1;
+      }
+      if (a.daysUntilDue !== null && b.daysUntilDue !== null) {
+        return a.daysUntilDue - b.daysUntilDue;
+      }
+      if (a.daysUntilDue !== null) return -1;
+      if (b.daysUntilDue !== null) return 1;
+      return b.remainingInBase - a.remainingInBase;
+    });
 
   // Live read-only bridge from /trading (options_trades)
   let openTradesCount = 0;
@@ -1731,10 +2167,11 @@ export async function getFinanceOverview(params: {
     ).amountInBase,
   };
 
-  // Monthly cashflow & category breakdown (strictly excluding card_payment & internal transfers!)
+  // Monthly cashflow & category breakdown (strictly excluding card_payment, debt_payment & internal transfers!)
   let monthIncomeInBase = 0;
   let monthExpenseInBase = 0;
   let monthInvestmentYieldInBase = 0;
+  let monthDebtPaymentsInBase = 0;
 
   const expenseMap = new Map<string, { total: number; count: number }>();
   const incomeMap = new Map<string, { total: number; count: number }>();
@@ -1755,6 +2192,8 @@ export async function getFinanceOverview(params: {
       cur.total += tx.amount_in_base;
       cur.count += 1;
       incomeMap.set(tx.category_slug, cur);
+    } else if (tx.tx_type === "card_payment" || tx.tx_type === "debt_payment") {
+      monthDebtPaymentsInBase += tx.amount_in_base;
     }
   }
 
@@ -1815,6 +2254,13 @@ export async function getFinanceOverview(params: {
       .filter((a) => a.account_type === "loan")
       .reduce((sum, a) => sum + Math.max(0, a.balanceInBase), 0)
   );
+  const activeGeneralDebtsInBase = round2(
+    debts
+      .filter((d) => d.status === "active")
+      .reduce((sum, d) => sum + Math.max(0, d.remainingInBase), 0)
+  );
+  const totalGeneralDebtInBase = round2(activeGeneralDebtsInBase + totalLoanDebtInBase);
+  const totalDebtInBase = round2(totalCardDebtInBase + totalGeneralDebtInBase);
   const totalInvestmentsValueInBase = round2(
     investments.reduce((sum, i) => sum + i.currentValueInBase, 0) + investmentAccountCashInBase
   );
@@ -1839,8 +2285,7 @@ export async function getFinanceOverview(params: {
     liquidAssetsInBase +
       totalInvestmentsValueInBase +
       tradingBridge.openPremiumInBase -
-      totalCardDebtInBase -
-      totalLoanDebtInBase
+      totalDebtInBase
   );
 
   // Upcoming obligations radar (next 30 days)
@@ -1908,10 +2353,58 @@ export async function getFinanceOverview(params: {
     }
   }
 
+  for (const debt of debts) {
+    if (debt.status !== "active" || !debt.due_date || debt.remaining_balance <= 0) continue;
+    if (debt.daysUntilDue !== null && debt.daysUntilDue <= 30) {
+      const amount =
+        debt.monthly_payment && debt.monthly_payment < debt.remaining_balance
+          ? debt.monthly_payment
+          : debt.remaining_balance;
+      const amountInBase = convertToBaseCurrency(
+        amount,
+        debt.currency,
+        prefs.base_currency,
+        prefs.fx_rates
+      ).amountInBase;
+      const urgency: FinanceUpcomingObligation["urgency"] =
+        debt.daysUntilDue <= 0
+          ? "due_today"
+          : debt.daysUntilDue <= 2
+            ? "urgent_48h"
+            : debt.daysUntilDue <= 5
+              ? "upcoming_5d"
+              : "safe";
+      upcomingObligations.push({
+        id: `debt-due:${debt.id}`,
+        kind: "debt_due",
+        title: `Deuda: ${debt.creditor}`,
+        subtitle: debt.title,
+        dueDate: debt.due_date,
+        daysUntil: debt.daysUntilDue,
+        amount,
+        currency: debt.currency,
+        amountInBase,
+        urgency,
+        isPaid: false,
+        targetId: debt.id,
+        cycleKey: debt.due_date,
+      });
+    }
+  }
+
   upcomingObligations.sort((a, b) => {
     if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1;
     return a.daysUntil - b.daysUntil;
   });
+
+  const upcomingUnpaid30dInBase = round2(
+    upcomingObligations
+      .filter((u) => !u.isPaid)
+      .reduce((sum, u) => sum + Math.max(0, u.amountInBase), 0)
+  );
+  const projectedFreeLiquidityInBase = round2(
+    liquidAssetsInBase - upcomingUnpaid30dInBase
+  );
 
   return {
     month,
@@ -1922,6 +2415,7 @@ export async function getFinanceOverview(params: {
     transactions,
     recurring,
     investments,
+    debts,
     tradingBridge,
     upcomingObligations,
     bestCardToday: recommendBestCardForToday(accounts),
@@ -1930,14 +2424,22 @@ export async function getFinanceOverview(params: {
       monthExpenseInBase: round2(monthExpenseInBase),
       monthInvestmentYieldInBase: round2(monthInvestmentYieldInBase),
       monthNetCashflowInBase: round2(monthIncomeInBase - monthExpenseInBase),
+      monthDebtPaymentsInBase: round2(monthDebtPaymentsInBase),
+      monthRealCashflowInBase: round2(
+        monthIncomeInBase - monthExpenseInBase - monthDebtPaymentsInBase
+      ),
       liquidAssetsInBase,
       totalCardDebtInBase,
       totalLoanDebtInBase,
+      totalGeneralDebtInBase,
+      totalDebtInBase,
       totalInvestmentsValueInBase,
       totalInvestmentsCostInBase,
       totalInvestmentsReturnInBase,
       monthlyRecurringExpensesInBase,
       monthlyRecurringIncomeInBase,
+      upcomingUnpaid30dInBase,
+      projectedFreeLiquidityInBase,
       netWorthInBase,
     },
     expensesByCategory,
