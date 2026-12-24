@@ -771,6 +771,9 @@ export interface AccountBalanceSnapshot {
   previousBalance: number;
   previousStatementBalance: number | null;
   previousLastPaidCycleKey: string;
+  previousLastPaidMinCycleKey?: string;
+  previousAvailableCredit?: number | null;
+  previousSecondaryAvailableCredit?: number | null;
 }
 
 export interface InvestmentSnapshot {
@@ -863,6 +866,9 @@ async function applyTransactionEffects(params: {
       previousBalance: acc.current_balance,
       previousStatementBalance: acc.statement_balance,
       previousLastPaidCycleKey: acc.last_paid_cycle_key,
+      previousLastPaidMinCycleKey: acc.last_paid_min_cycle_key ?? "",
+      previousAvailableCredit: acc.available_credit ?? null,
+      previousSecondaryAvailableCredit: acc.secondary_available_credit ?? null,
     });
 
     const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
@@ -881,11 +887,16 @@ async function applyTransactionEffects(params: {
       if (direction === 1 && options?.markCardCyclePaidIfCovered && nextSecStatement !== null) {
         nextSecStatement = round2(Math.max(0, nextSecStatement - Math.abs(deltaInTxCurrency)));
       }
+      const nextSecAvail =
+        acc.secondary_available_credit !== null && acc.secondary_available_credit !== undefined
+          ? round2(acc.secondary_available_credit - deltaInTxCurrency * direction)
+          : acc.secondary_available_credit ?? null;
       await admin
         .from("finance_accounts")
         .update({
           secondary_balance: nextSecBalance,
           secondary_statement_balance: nextSecStatement,
+          secondary_available_credit: nextSecAvail,
         })
         .eq("id", acc.id)
         .eq("user_id", userId);
@@ -904,26 +915,46 @@ async function applyTransactionEffects(params: {
     let nextBalance = round2(acc.current_balance + signedDelta * direction);
     if (isLiability && nextBalance < 0) nextBalance = 0;
 
+    const nextAvailableCredit =
+      isLiability && acc.available_credit !== null && acc.available_credit !== undefined
+        ? round2(acc.available_credit - signedDelta * direction)
+        : acc.available_credit ?? null;
+
     let nextStatement = acc.statement_balance;
     let nextPaidCycle = acc.last_paid_cycle_key;
+    let nextPaidMinCycle = acc.last_paid_min_cycle_key ?? "";
 
     if (direction === 1 && options?.markCardCyclePaidIfCovered && isLiability) {
       const paidAmt = Math.abs(convertedDelta);
       if (nextStatement !== null) {
         nextStatement = round2(Math.max(0, nextStatement - paidAmt));
       }
-      const cycle = computeCreditCardCycle(acc, tx.tx_date);
-      const secStillOwed =
-        Boolean(acc.secondary_currency) &&
-        ((acc.secondary_statement_balance ?? 0) > 0.01 ||
-          (acc.secondary_balance ?? 0) > 0.01);
-      if (cycle?.cycleKey && !secStillOwed) {
-        const coveredStatement =
-          acc.statement_balance !== null && acc.statement_balance > 0
-            ? paidAmt >= acc.statement_balance * 0.98
-            : nextBalance <= 0.01 || paidAmt >= acc.current_balance * 0.9;
-        if (coveredStatement) {
-          nextPaidCycle = cycle.cycleKey;
+      const cycle = computeCreditCardCycle(acc, tx.tx_date, {
+        baseCurrency: prefs.base_currency,
+        fxRates: prefs.fx_rates,
+      });
+      if (cycle?.cycleKey) {
+        if (
+          acc.minimum_payment !== null &&
+          acc.minimum_payment !== undefined &&
+          acc.minimum_payment > 0 &&
+          paidAmt >= acc.minimum_payment * 0.98
+        ) {
+          nextPaidMinCycle = cycle.cycleKey;
+        }
+        const secStillOwed =
+          Boolean(acc.secondary_currency) &&
+          ((acc.secondary_statement_balance ?? 0) > 0.01 ||
+            (acc.secondary_balance ?? 0) > 0.01);
+        if (!secStillOwed) {
+          const coveredStatement =
+            acc.statement_balance !== null && acc.statement_balance > 0
+              ? paidAmt >= acc.statement_balance * 0.98
+              : nextBalance <= 0.01 || paidAmt >= acc.current_balance * 0.9;
+          if (coveredStatement) {
+            nextPaidCycle = cycle.cycleKey;
+            nextPaidMinCycle = cycle.cycleKey;
+          }
         }
       }
     }
@@ -933,7 +964,9 @@ async function applyTransactionEffects(params: {
       .update({
         current_balance: nextBalance,
         statement_balance: nextStatement,
+        available_credit: nextAvailableCredit,
         last_paid_cycle_key: nextPaidCycle,
+        last_paid_min_cycle_key: nextPaidMinCycle,
       })
       .eq("id", acc.id)
       .eq("user_id", userId);
@@ -1075,6 +1108,14 @@ async function applyTransactionEffects(params: {
         await adjustAccount(tx.counterparty_account_id, -tx.amount, {
           markCardCyclePaidIfCovered: true,
         });
+      }
+      break;
+    }
+
+    case "balance_adjustment": {
+      if (tx.account_id) {
+        const isShortfall = tx.tags.includes("faltante");
+        await adjustAccount(tx.account_id, isShortfall ? -tx.amount : tx.amount);
       }
       break;
     }
@@ -2113,6 +2154,7 @@ export async function recordCreditCardCyclePayment(
     payment_tier?: "full" | "minimum" | "custom";
     paid_amount?: number;
     secondary_paid_amount?: number;
+    currency?: string;
     from_account_id?: string | null;
     today: string;
     source?: FinanceTxSource;
@@ -2131,24 +2173,48 @@ export async function recordCreditCardCyclePayment(
   const cycle = computeCreditCardCycle(card, input.today);
   const cycleKey = cycle?.cycleKey ?? input.today.slice(0, 7);
 
-  const primaryAmount =
-    input.paid_amount !== undefined
-      ? round2(Math.max(0, input.paid_amount))
-      : tier === "minimum"
+  const hasExplicitPrimary = input.paid_amount !== undefined && input.paid_amount !== null;
+  const hasExplicitSecondary =
+    input.secondary_paid_amount !== undefined && input.secondary_paid_amount !== null;
+  const explicitCurNorm = input.currency
+    ? normalizeCurrencyCode(input.currency, card.currency)
+    : null;
+  const paidOnlyInSecondary = Boolean(
+    hasExplicitPrimary &&
+      !hasExplicitSecondary &&
+      card.secondary_currency &&
+      explicitCurNorm === card.secondary_currency &&
+      explicitCurNorm !== card.currency
+  );
+
+  let primaryAmount = 0;
+  let secondaryAmount = 0;
+
+  if (paidOnlyInSecondary) {
+    primaryAmount = 0;
+    secondaryAmount = round2(Math.max(0, input.paid_amount!));
+  } else if (hasExplicitPrimary || hasExplicitSecondary) {
+    // Respect exact explicit amounts without silently charging the unmentioned currency pocket
+    primaryAmount = hasExplicitPrimary ? round2(Math.max(0, input.paid_amount!)) : 0;
+    secondaryAmount =
+      card.secondary_currency && hasExplicitSecondary
+        ? round2(Math.max(0, input.secondary_paid_amount!))
+        : 0;
+  } else {
+    primaryAmount =
+      tier === "minimum"
         ? round2(cycle?.minimumDueEstimate ?? card.minimum_payment ?? 0)
         : tier === "full"
           ? round2(cycle?.amountDueEstimate ?? card.current_balance)
           : 0;
-
-  const secondaryAmount = card.secondary_currency
-    ? input.secondary_paid_amount !== undefined
-      ? round2(Math.max(0, input.secondary_paid_amount))
-      : tier === "minimum"
+    secondaryAmount = card.secondary_currency
+      ? tier === "minimum"
         ? round2(cycle?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0)
         : tier === "full"
           ? round2(cycle?.secondaryAmountDueEstimate ?? card.secondary_balance ?? 0)
           : 0
-    : 0;
+      : 0;
+  }
 
   const tierLabel =
     tier === "minimum" ? "Pago mínimo" : tier === "full" ? "Pago contado" : "Abono tarjeta";
@@ -2199,6 +2265,72 @@ export async function recordCreditCardCyclePayment(
     account: refreshed.account,
     previous: card,
     createdTxIds,
+  };
+}
+
+export async function reconcileFinanceAccountBalance(
+  userId: string,
+  accountId: string,
+  input: {
+    counted_balance: number;
+    tx_date: string;
+    notes?: string;
+    source?: FinanceTxSource;
+  }
+): Promise<{
+  account: FinanceAccount;
+  previous: FinanceAccount;
+  delta: number;
+  transaction: FinanceTransaction | null;
+}> {
+  const previous = await getFinanceAccountById(userId, accountId);
+  if (!previous) {
+    throw new Error("No se encontró la cuenta para realizar el arqueo.");
+  }
+
+  const counted = round2(input.counted_balance);
+  if (!Number.isFinite(counted)) {
+    throw new Error("El saldo real contado no es válido.");
+  }
+
+  const delta = round2(counted - previous.current_balance);
+  if (Math.abs(delta) < 0.01) {
+    return {
+      account: previous,
+      previous,
+      delta: 0,
+      transaction: null,
+    };
+  }
+
+  const directionTag = delta < 0 ? "faltante" : "sobrante";
+  const directionLabel = delta < 0 ? "Faltante" : "Sobrante";
+  const extraNote = input.notes?.trim() ? ` · ${input.notes.trim()}` : "";
+  const description = `${directionLabel}: ${formatMoney(previous.current_balance, previous.currency)} → ${formatMoney(counted, previous.currency)} (${formatMoney(delta, previous.currency, { signed: true })})${extraNote}`;
+
+  const res = await createFinanceTransaction(userId, {
+    tx_type: "balance_adjustment",
+    amount: round2(Math.abs(delta)),
+    currency: previous.currency,
+    tx_date: input.tx_date,
+    account_id: previous.id,
+    category_slug: "ajuste_arqueo",
+    merchant: `Arqueo · ${formatAccountDisplayName(previous)}`,
+    description,
+    tags: ["arqueo", directionTag],
+    source: input.source ?? "MANUAL",
+  });
+
+  const refreshed = (await getFinanceAccountById(userId, accountId)) ?? {
+    ...previous,
+    current_balance: counted,
+  };
+
+  return {
+    account: refreshed,
+    previous,
+    delta,
+    transaction: res.transaction,
   };
 }
 
@@ -2443,11 +2575,12 @@ export async function getFinanceOverview(params: {
     ).amountInBase,
   };
 
-  // Monthly cashflow & category breakdown (strictly excluding card_payment, debt_payment & internal transfers!)
+  // Monthly cashflow & category breakdown (strictly excluding card_payment, debt_payment, balance_adjustment & internal transfers!)
   let monthIncomeInBase = 0;
   let monthExpenseInBase = 0;
   let monthInvestmentYieldInBase = 0;
   let monthDebtPaymentsInBase = 0;
+  let monthReconciliationNetInBase = 0;
 
   const expenseMap = new Map<string, { total: number; count: number }>();
   const incomeMap = new Map<string, { total: number; count: number }>();
@@ -2470,6 +2603,9 @@ export async function getFinanceOverview(params: {
       incomeMap.set(tx.category_slug, cur);
     } else if (tx.tx_type === "card_payment" || tx.tx_type === "debt_payment") {
       monthDebtPaymentsInBase += tx.amount_in_base;
+    } else if (tx.tx_type === "balance_adjustment") {
+      const signed = tx.tags.includes("faltante") ? -tx.amount_in_base : tx.amount_in_base;
+      monthReconciliationNetInBase += signed;
     }
   }
 
@@ -2812,6 +2948,7 @@ export async function getFinanceOverview(params: {
       monthlyRecurringIncomeInBase,
       upcomingUnpaid30dInBase,
       projectedFreeLiquidityInBase,
+      monthReconciliationNetInBase: round2(monthReconciliationNetInBase),
       netWorthInBase,
     },
     expensesByCategory,

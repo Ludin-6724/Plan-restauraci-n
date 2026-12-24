@@ -43,6 +43,7 @@ import {
   getFinanceAccountById,
   listFinanceAccounts,
   markRecurringItemPaid,
+  reconcileFinanceAccountBalance,
   recordCreditCardCyclePayment,
   recordFinanceDebtPayment,
   updateFinanceAccount,
@@ -1632,17 +1633,7 @@ export async function executeBosqueOperation(params: {
         `${catLabel} · ${tx.tx_date}${tx.currency !== baseCur ? ` (≈ ${formatMoney(tx.amount_in_base, baseCur)})` : ""}`,
       ];
 
-      if (mapped.resolvedFinanceCounterpartyAccount) {
-        const updatedCp = await getFinanceAccountById(
-          userId,
-          mapped.resolvedFinanceCounterpartyAccount.id
-        );
-        if (updatedCp) {
-          detailLines.push(
-            `${formatAccountDisplayName(updatedCp)}: ${updatedCp.account_type === "credit_card" || updatedCp.account_type === "loan" ? "deuda actual" : "saldo"} ${formatMoney(updatedCp.current_balance, updatedCp.currency)}`
-          );
-        }
-      } else if (mapped.resolvedFinanceAccount) {
+      if (mapped.resolvedFinanceAccount) {
         const updatedAcc = await getFinanceAccountById(
           userId,
           mapped.resolvedFinanceAccount.id
@@ -1650,6 +1641,20 @@ export async function executeBosqueOperation(params: {
         if (updatedAcc) {
           detailLines.push(
             `${formatAccountDisplayName(updatedAcc)}: ${updatedAcc.account_type === "credit_card" || updatedAcc.account_type === "loan" ? "deuda actual" : "saldo"} ${formatMoney(updatedAcc.current_balance, updatedAcc.currency)}`
+          );
+        }
+      }
+      if (
+        mapped.resolvedFinanceCounterpartyAccount &&
+        mapped.resolvedFinanceCounterpartyAccount.id !== mapped.resolvedFinanceAccount?.id
+      ) {
+        const updatedCp = await getFinanceAccountById(
+          userId,
+          mapped.resolvedFinanceCounterpartyAccount.id
+        );
+        if (updatedCp) {
+          detailLines.push(
+            `${formatAccountDisplayName(updatedCp)}: ${updatedCp.account_type === "credit_card" || updatedCp.account_type === "loan" ? "deuda actual" : "saldo"} ${formatMoney(updatedCp.current_balance, updatedCp.currency)}`
           );
         }
       }
@@ -1683,14 +1688,58 @@ export async function executeBosqueOperation(params: {
         d.secondary_minimum_payment !== null ||
         d.secondary_available_credit !== null;
 
+      if (sub === "RECONCILE_BALANCE") {
+        const target = mapped.resolvedFinanceAccount!;
+        const { account, previous, delta, transaction } =
+          await reconcileFinanceAccountBalance(userId, target.id, {
+            counted_balance: d.current_balance!,
+            tx_date: operation.date || catalogs.today,
+            notes: d.notes ?? undefined,
+            source: "AGENT",
+          });
+
+        const deltaDesc =
+          Math.abs(delta) < 0.01
+            ? "Sin diferencia (ya estaba cuadrado)."
+            : `Diferencia registrada: ${formatMoney(delta, account.currency, { signed: true })} (${delta < 0 ? "faltante" : "sobrante"}).`;
+
+        return {
+          ok: true,
+          receiptTitle: `Arqueo aplicado · ${formatAccountDisplayName(account)}`,
+          receiptDetail: `Saldo real ${formatMoney(account.current_balance, account.currency)}`,
+          detailLines: [
+            `Antes: ${formatMoney(previous.current_balance, account.currency)} → Ahora: ${formatMoney(account.current_balance, account.currency)}`,
+            deltaDesc,
+          ],
+          undoTarget: transaction
+            ? {
+                kind: "FINANCE_TX_CREATED",
+                txId: transaction.id,
+              }
+            : {
+                kind: "FINANCE_ACCOUNT_RESTORE",
+                accountId: account.id,
+                previousPatch: {
+                  current_balance: previous.current_balance,
+                },
+              },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=movimientos",
+        };
+      }
+
       if (sub === "MARK_CARD_PAID") {
         const card = mapped.resolvedFinanceAccount!;
+        const effectiveTier =
+          d.payment_tier ?? (d.paid_amount ? "custom" : "full");
         const { account, previous, createdTxIds } = await recordCreditCardCyclePayment(
           userId,
           card.id,
           {
-            payment_tier: "full",
+            payment_tier: effectiveTier,
             paid_amount: d.paid_amount ?? undefined,
+            secondary_paid_amount: d.secondary_paid_amount ?? undefined,
+            currency: d.currency ?? undefined,
             from_account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
             today: operation.date || catalogs.today,
             source: "AGENT",
@@ -1700,14 +1749,42 @@ export async function executeBosqueOperation(params: {
         const secDebtText = account.secondary_currency
           ? ` + ${formatMoney(account.secondary_balance ?? 0, account.secondary_currency)}`
           : "";
+        const sourceDetail: string[] = [];
+        if (mapped.resolvedFinanceCounterpartyAccount) {
+          const updatedSource = await getFinanceAccountById(
+            userId,
+            mapped.resolvedFinanceCounterpartyAccount.id
+          );
+          if (updatedSource) {
+            sourceDetail.push(
+              `${formatAccountDisplayName(updatedSource)}: saldo ahora ${formatMoney(updatedSource.current_balance, updatedSource.currency)}`
+            );
+          }
+        }
+        const tierReceiptTitle =
+          effectiveTier === "minimum"
+            ? "Mínimo pagado"
+            : effectiveTier === "custom"
+              ? "Abono a tarjeta"
+              : "Tarjeta marcada pagada";
 
         return {
           ok: true,
-          receiptTitle: `Tarjeta marcada pagada · ${formatAccountDisplayName(account)}`,
+          receiptTitle: `${tierReceiptTitle} · ${formatAccountDisplayName(account)}`,
           receiptDetail: `Deuda ahora ${formatMoney(account.current_balance, account.currency)}${secDebtText}`,
           detailLines: [
+            ...sourceDetail,
+            ...(account.available_credit !== null && account.available_credit !== undefined
+              ? [
+                  `Disponible tarjeta: ${formatMoney(account.available_credit, account.currency)}${account.secondary_currency && account.secondary_available_credit !== null && account.secondary_available_credit !== undefined ? ` · ${formatMoney(account.secondary_available_credit, account.secondary_currency)}` : ""}`,
+                ]
+              : []),
             "Se registró como pago de tarjeta (sin duplicar gasto del mes).",
-            "Los avisos de vencimiento de este ciclo quedaron silenciados.",
+            ...(effectiveTier === "minimum"
+              ? ["El aviso de pago mínimo de este ciclo quedó cubierto."]
+              : effectiveTier === "full"
+                ? ["Los avisos de vencimiento de este ciclo quedaron silenciados."]
+                : []),
           ],
           undoTarget: {
             kind: "FINANCE_ACCOUNT_RESTORE",
@@ -1715,8 +1792,10 @@ export async function executeBosqueOperation(params: {
             previousPatch: {
               current_balance: previous.current_balance,
               statement_balance: previous.statement_balance,
+              available_credit: previous.available_credit ?? null,
               secondary_balance: previous.secondary_balance ?? 0,
               secondary_statement_balance: previous.secondary_statement_balance ?? null,
+              secondary_available_credit: previous.secondary_available_credit ?? null,
               last_paid_cycle_key: previous.last_paid_cycle_key,
               last_paid_min_cycle_key: previous.last_paid_min_cycle_key ?? "",
             },
@@ -1790,36 +1869,56 @@ export async function executeBosqueOperation(params: {
           .trim();
 
       let autoMatchedExistingForCreate = null;
-      if (sub === "CREATE" && (d.account_type ?? "credit_card") === "credit_card") {
-        const allCards = (await listFinanceAccounts(userId, false)).filter(
-          (a) => a.account_type === "credit_card"
-        );
-        if (d.last4) {
-          autoMatchedExistingForCreate =
-            allCards.find((a) => a.last4 === d.last4) ?? null;
-        }
-        if (!autoMatchedExistingForCreate && (d.name || d.institution)) {
-          const targetKey = normalizeCardKey(`${d.institution ?? ""} ${d.name ?? ""}`);
+      if (sub === "CREATE") {
+        const accTypeTarget = d.account_type ?? "credit_card";
+        const allAccs = await listFinanceAccounts(userId, false);
+        if (accTypeTarget === "credit_card") {
+          const allCards = allAccs.filter((a) => a.account_type === "credit_card");
+          if (d.last4) {
+            autoMatchedExistingForCreate =
+              allCards.find((a) => a.last4 === d.last4) ?? null;
+          }
+          if (!autoMatchedExistingForCreate && (d.name || d.institution)) {
+            const targetKey = normalizeCardKey(`${d.institution ?? ""} ${d.name ?? ""}`);
+            const nameKey = normalizeCardKey(d.name ?? "");
+            const instKey = normalizeCardKey(d.institution ?? "");
+            const candidates = allCards.filter((a) => {
+              if (d.last4 && a.last4 && a.last4 !== d.last4) return false;
+              const accFull = normalizeCardKey(`${a.institution} ${a.name}`);
+              const accName = normalizeCardKey(a.name);
+              const accInst = normalizeCardKey(a.institution);
+              if (nameKey.length >= 4 && (accName === nameKey || accFull.includes(nameKey) || nameKey.includes(accName))) {
+                return true;
+              }
+              if (targetKey.length >= 4 && (accFull === targetKey || accFull.includes(targetKey))) {
+                return true;
+              }
+              if (!d.last4 && !a.last4 && instKey.length >= 4 && accInst === instKey) {
+                return true;
+              }
+              return false;
+            });
+            if (candidates.length === 1) {
+              autoMatchedExistingForCreate = candidates[0]!;
+            }
+          }
+        } else if (
+          accTypeTarget === "cash" ||
+          accTypeTarget === "checking" ||
+          accTypeTarget === "savings"
+        ) {
+          const sameTypeLiquid = allAccs.filter(
+            (a) =>
+              a.account_type === "cash" ||
+              a.account_type === "checking" ||
+              a.account_type === "savings"
+          );
           const nameKey = normalizeCardKey(d.name ?? "");
-          const instKey = normalizeCardKey(d.institution ?? "");
-          const candidates = allCards.filter((a) => {
-            if (d.last4 && a.last4 && a.last4 !== d.last4) return false;
-            const accFull = normalizeCardKey(`${a.institution} ${a.name}`);
-            const accName = normalizeCardKey(a.name);
-            const accInst = normalizeCardKey(a.institution);
-            if (nameKey.length >= 4 && (accName === nameKey || accFull.includes(nameKey) || nameKey.includes(accName))) {
-              return true;
-            }
-            if (targetKey.length >= 4 && (accFull === targetKey || accFull.includes(targetKey))) {
-              return true;
-            }
-            if (!d.last4 && !a.last4 && instKey.length >= 4 && accInst === instKey) {
-              return true;
-            }
-            return false;
-          });
-          if (candidates.length === 1) {
-            autoMatchedExistingForCreate = candidates[0]!;
+          if (nameKey.length >= 3) {
+            const exact = sameTypeLiquid.find(
+              (a) => normalizeCardKey(a.name) === nameKey
+            );
+            if (exact) autoMatchedExistingForCreate = exact;
           }
         }
       }

@@ -194,14 +194,16 @@ export async function POST(request: Request) {
       result.data.conversation_action === "REPLACE_DRAFT";
 
     if (canAutoExecAction && result.data.operations.length > 0) {
-      for (const op of result.data.operations) {
-        const mapped = buildBosqueActionDraft(op, hydrated.catalogs, today);
+      let currentCatalogs = hydrated.catalogs;
+      for (let i = 0; i < result.data.operations.length; i++) {
+        const op = result.data.operations[i]!;
+        const mapped = buildBosqueActionDraft(op, currentCatalogs, today);
         if (isAutoExecutableOperation(op, mapped)) {
           try {
             const receipt = await executeBosqueOperation({
               userId: user.id,
               operation: op,
-              catalogs: hydrated.catalogs,
+              catalogs: currentCatalogs,
               clientTimezoneOffsetMin,
             });
             autoExecutedReceipts.push(receipt);
@@ -209,6 +211,23 @@ export async function POST(request: Request) {
               outcome: "success",
               operation_type: op.operation_type,
             });
+            // Re-hydrate catalogs between chained multi-op finance turns (e.g. create account -> pay card, or pass-through income -> expense)
+            if (
+              i < result.data.operations.length - 1 &&
+              (op.operation_type === "FINANCE_ACCOUNT" ||
+                op.operation_type === "FINANCE_TX" ||
+                op.operation_type === "FINANCE_DEBT")
+            ) {
+              const refreshed = await hydrateAgentContext({
+                userId: user.id,
+                today,
+                nowIso: now.toISOString(),
+                clientTimezoneOffsetMin,
+                scope,
+              });
+              currentCatalogs = refreshed.catalogs;
+              hydrated.catalogs = refreshed.catalogs;
+            }
             continue;
           } catch {
             metric("ai_agent.auto_execute.completed", 1, {

@@ -395,6 +395,15 @@ export async function runAgentIntentRouter<
     const envelopeSchema = createAgentResponseSchema(input.operationSchema);
     const validated = envelopeSchema.safeParse(parsedJson);
     if (!validated.success) {
+      console.error("[agent-router] schema validation failed", {
+        model: meta.model,
+        usedFallback: meta.usedFallback,
+        issues: validated.error.issues.slice(0, 6).map((i) => ({
+          path: i.path.join("."),
+          code: i.code,
+          message: i.message,
+        })),
+      });
       throw new AiParseError(
         "La respuesta estructurada no cumplió el esquema esperado.",
         meta
@@ -459,11 +468,9 @@ export async function runAgentIntentRouter<
       );
     }
   } catch (err) {
-    const canRetryParseInJsonMode =
-      err instanceof AiParseError && (!input.responseSchema || usedSchemaFallback);
     if (
       primaryModel !== fallbackModel &&
-      (isTransientError(err) || hasImage || canRetryParseInJsonMode)
+      (isTransientError(err) || hasImage || err instanceof AiParseError)
     ) {
       modelUsed = fallbackModel;
       usedFallback = true;

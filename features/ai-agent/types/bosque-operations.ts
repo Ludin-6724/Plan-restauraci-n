@@ -169,6 +169,7 @@ export const FINANCE_TX_AGENT_TYPES = [
   "transfer",
   "card_payment",
   "debt_payment",
+  "balance_adjustment",
   "investment_buy",
   "investment_sell",
   "investment_yield",
@@ -179,9 +180,13 @@ export const FINANCE_ACCOUNT_SUB_ACTIONS = [
   "CREATE",
   "UPDATE",
   "SET_BALANCE",
+  "RECONCILE_BALANCE",
   "MARK_CARD_PAID",
 ] as const;
 export type FinanceAccountSubAction = (typeof FINANCE_ACCOUNT_SUB_ACTIONS)[number];
+
+export const FINANCE_CARD_PAYMENT_TIERS = ["full", "minimum", "custom"] as const;
+export type FinanceCardPaymentTier = (typeof FINANCE_CARD_PAYMENT_TIERS)[number];
 
 export const FINANCE_ACCOUNT_AGENT_TYPES = [
   "checking",
@@ -433,11 +438,99 @@ export const memorySaveDataSchema = z.object({
   content: z.string().nullable().optional().default(null),
 });
 
+const coerceNullableNumber = z.preprocess((v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}, z.number().finite().nullable().optional().default(null));
+
+const coerceNullablePositive = z.preprocess((v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}, z.number().positive().nullable().optional().default(null));
+
+const coerceNullableNonNegative = z.preprocess((v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}, z.number().nonnegative().nullable().optional().default(null));
+
+const coerceNullableDayOfMonth = z.preprocess((v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n) || n < 1 || n > 31) return null;
+  return Math.round(n);
+}, z.number().int().min(1).max(31).nullable().optional().default(null));
+
+const coerceNullableIntRange = (min: number, max: number) =>
+  z.preprocess((v) => {
+    if (v === null || v === undefined || v === "") return null;
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) return null;
+    return Math.round(n);
+  }, z.number().int().min(min).max(max).nullable().optional().default(null));
+
+const coerceNullableReminderDays = z.preprocess((v) => {
+  if (!Array.isArray(v)) return null;
+  const clean = v
+    .map((x) => (typeof x === "number" ? x : Number(x)))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n <= 30)
+    .map((n) => Math.round(n));
+  return clean.length > 0 ? clean : null;
+}, z.array(z.number().int().min(0).max(30)).nullable().optional().default(null));
+
+const coerceStringArray = z.preprocess((v) => {
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is string => typeof x === "string");
+}, z.array(z.string()).optional().default([]));
+
+const coerceAccountType = z.preprocess((v) => {
+  if (typeof v !== "string") return null;
+  const norm = v
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (!norm) return null;
+  if ((FINANCE_ACCOUNT_AGENT_TYPES as readonly string[]).includes(norm)) return norm;
+  if (norm.includes("ahorro") || norm === "saving") return "savings";
+  if (
+    norm.includes("monetar") ||
+    norm.includes("cheque") ||
+    norm.includes("debit") ||
+    norm.includes("corriente") ||
+    norm === "bank" ||
+    norm === "banco"
+  ) {
+    return "checking";
+  }
+  if (norm.includes("efectivo") || norm.includes("billetera")) return "cash";
+  if (norm.includes("tarjeta") || norm.includes("credit")) return "credit_card";
+  if (norm.includes("invers")) return "investment";
+  if (norm.includes("prestamo") || norm.includes("deuda")) return "loan";
+  return null;
+}, z.enum(FINANCE_ACCOUNT_AGENT_TYPES).nullable().optional().default(null));
+
+const coercePaymentTier = z.preprocess((v) => {
+  if (typeof v !== "string") return null;
+  const norm = v
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (!norm) return null;
+  if (norm === "full" || norm === "contado" || norm === "total") return "full";
+  if (norm === "minimum" || norm === "minimo" || norm === "min") return "minimum";
+  if (norm === "custom" || norm === "parcial" || norm === "abono") return "custom";
+  return null;
+}, z.enum(FINANCE_CARD_PAYMENT_TIERS).nullable().optional().default(null));
+
 export const financeTxDataSchema = z.object({
   sub_action: z.enum(FINANCE_TX_SUB_ACTIONS).optional().default("CREATE"),
   tx_ref: z.string().nullable().optional().default(null),
   tx_type: z.enum(FINANCE_TX_AGENT_TYPES).nullable().optional().default("expense"),
-  amount: z.number().positive().nullable().optional().default(null),
+  amount: coerceNullablePositive,
   currency: z.string().nullable().optional().default(null),
   category_slug: z.string().nullable().optional().default(null),
   merchant: z.string().nullable().optional().default(null),
@@ -445,31 +538,34 @@ export const financeTxDataSchema = z.object({
   account_ref: z.string().nullable().optional().default(null),
   counterparty_account_ref: z.string().nullable().optional().default(null),
   investment_ref: z.string().nullable().optional().default(null),
+  skip_account_balance: z.boolean().nullable().optional().default(false),
 });
 
 export const financeAccountDataSchema = z.object({
   sub_action: z.enum(FINANCE_ACCOUNT_SUB_ACTIONS).optional().default("CREATE"),
   account_ref: z.string().nullable().optional().default(null),
   name: z.string().nullable().optional().default(null),
-  account_type: z.enum(FINANCE_ACCOUNT_AGENT_TYPES).nullable().optional().default(null),
+  account_type: coerceAccountType,
   institution: z.string().nullable().optional().default(null),
   last4: z.string().nullable().optional().default(null),
   currency: z.string().nullable().optional().default(null),
-  current_balance: z.number().finite().nullable().optional().default(null),
-  credit_limit: z.number().nonnegative().nullable().optional().default(null),
-  available_credit: z.number().finite().nullable().optional().default(null),
-  statement_balance: z.number().nonnegative().nullable().optional().default(null),
-  minimum_payment: z.number().nonnegative().nullable().optional().default(null),
+  current_balance: coerceNullableNumber,
+  credit_limit: coerceNullableNonNegative,
+  available_credit: coerceNullableNumber,
+  statement_balance: coerceNullableNonNegative,
+  minimum_payment: coerceNullableNonNegative,
   secondary_currency: z.string().nullable().optional().default(null),
-  secondary_balance: z.number().nonnegative().nullable().optional().default(null),
-  secondary_available_credit: z.number().finite().nullable().optional().default(null),
-  secondary_statement_balance: z.number().nonnegative().nullable().optional().default(null),
-  secondary_minimum_payment: z.number().nonnegative().nullable().optional().default(null),
-  cut_off_day: z.number().int().min(1).max(31).nullable().optional().default(null),
-  payment_due_day: z.number().int().min(1).max(31).nullable().optional().default(null),
-  reminder_days_before: z.array(z.number().int().min(0).max(30)).nullable().optional().default(null),
+  secondary_balance: coerceNullableNonNegative,
+  secondary_available_credit: coerceNullableNumber,
+  secondary_statement_balance: coerceNullableNonNegative,
+  secondary_minimum_payment: coerceNullableNonNegative,
+  cut_off_day: coerceNullableDayOfMonth,
+  payment_due_day: coerceNullableDayOfMonth,
+  reminder_days_before: coerceNullableReminderDays,
   cut_off_reminder_enabled: z.boolean().nullable().optional().default(null),
-  paid_amount: z.number().positive().nullable().optional().default(null),
+  payment_tier: coercePaymentTier,
+  paid_amount: coerceNullablePositive,
+  secondary_paid_amount: coerceNullablePositive,
   from_account_ref: z.string().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
 });
@@ -479,15 +575,15 @@ export const financeRecurringDataSchema = z.object({
   recurring_ref: z.string().nullable().optional().default(null),
   kind: z.enum(FINANCE_RECURRING_AGENT_KINDS).nullable().optional().default("subscription"),
   name: z.string().nullable().optional().default(null),
-  amount: z.number().positive().nullable().optional().default(null),
+  amount: coerceNullablePositive,
   currency: z.string().nullable().optional().default(null),
   category_slug: z.string().nullable().optional().default(null),
   account_ref: z.string().nullable().optional().default(null),
   frequency: z.enum(FINANCE_RECURRING_AGENT_FREQS).nullable().optional().default("monthly"),
-  billing_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  billing_day: coerceNullableDayOfMonth,
   next_due_date: z.string().nullable().optional().default(null),
-  total_installments: z.number().int().min(1).max(360).nullable().optional().default(null),
-  paid_installments: z.number().int().min(0).max(360).nullable().optional().default(null),
+  total_installments: coerceNullableIntRange(1, 360),
+  paid_installments: coerceNullableIntRange(0, 360),
   auto_log: z.boolean().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
 });
@@ -500,9 +596,9 @@ export const financeInvestmentDataSchema = z.object({
   asset_type: z.enum(FINANCE_INVESTMENT_AGENT_ASSET_TYPES).nullable().optional().default(null),
   platform: z.string().nullable().optional().default(null),
   currency: z.string().nullable().optional().default(null),
-  amount: z.number().nonnegative().nullable().optional().default(null),
-  quantity: z.number().nonnegative().nullable().optional().default(null),
-  unit_price: z.number().nonnegative().nullable().optional().default(null),
+  amount: coerceNullableNonNegative,
+  quantity: coerceNullableNonNegative,
+  unit_price: coerceNullableNonNegative,
   account_ref: z.string().nullable().optional().default(null),
   is_dividend: z.boolean().nullable().optional().default(false),
   notes: z.string().nullable().optional().default(null),
@@ -514,7 +610,7 @@ export const financeDebtDataSchema = z.object({
   creditor: z.string().nullable().optional().default(null),
   title: z.string().nullable().optional().default(null),
   category: z.enum(FINANCE_DEBT_AGENT_CATEGORIES).nullable().optional().default(null),
-  amount: z.number().nonnegative().nullable().optional().default(null),
+  amount: coerceNullableNonNegative,
   currency: z.string().nullable().optional().default(null),
   due_date: z.string().nullable().optional().default(null),
   from_account_ref: z.string().nullable().optional().default(null),
@@ -524,7 +620,7 @@ export const financeDebtDataSchema = z.object({
 export const bosqueOperationSchema = z
   .object({
     state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
-    missing_fields: z.array(z.string()).optional().default([]),
+    missing_fields: coerceStringArray,
     follow_up_question: z.string().nullable().optional().default(null),
     operation_type: z.enum(BOSQUE_OPERATION_TYPES),
     confidence: z
@@ -540,7 +636,7 @@ export const bosqueOperationSchema = z
       .transform((v) =>
         v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : ""
       ),
-    warnings: z.array(z.string()).optional().default([]),
+    warnings: coerceStringArray,
     trade_create_data: tradeCreateDataSchema.nullable().optional().default(null),
     trade_health_data: tradeHealthDataSchema.nullable().optional().default(null),
     trade_reminder_data: tradeReminderDataSchema.nullable().optional().default(null),

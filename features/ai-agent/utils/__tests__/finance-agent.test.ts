@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveContextScope } from "../context-scope";
 import {
+  NO_ACCOUNT_CHIP_LABEL,
   buildBosqueActionDraft,
   isAutoExecutableOperation,
   resolveFinanceAccountReference,
@@ -147,6 +148,7 @@ describe("Colibrí personal finance integration", () => {
         account_ref: "4532",
         counterparty_account_ref: null,
         investment_ref: null,
+        skip_account_balance: false,
       },
       finance_account_data: null,
       finance_recurring_data: null,
@@ -228,6 +230,7 @@ describe("Colibrí personal finance integration", () => {
           account_ref: "4532",
           counterparty_account_ref: null,
           investment_ref: null,
+          skip_account_balance: false,
         },
         finance_account_data: null,
         finance_recurring_data: null,
@@ -281,6 +284,7 @@ describe("Colibrí personal finance integration", () => {
           account_ref: null,
           counterparty_account_ref: null,
           investment_ref: null,
+          skip_account_balance: false,
         },
         finance_account_data: null,
         finance_recurring_data: null,
@@ -499,7 +503,7 @@ describe("Colibrí personal finance integration", () => {
     expect(isAutoExecutableOperation(payDebtOp, payDraft)).toBe(true);
   });
 
-  it("auto-assigns the default liquid account on income transactions without explicit account_ref", () => {
+  it("asks where money went/came from instead of silently auto-assigning an account when omitted", () => {
     const incomeOp = normalizeBosqueOperation(
       {
         state: "READY",
@@ -538,6 +542,7 @@ describe("Colibrí personal finance integration", () => {
           account_ref: null,
           counterparty_account_ref: null,
           investment_ref: null,
+          skip_account_balance: false,
         },
         finance_account_data: null,
         finance_recurring_data: null,
@@ -548,8 +553,268 @@ describe("Colibrí personal finance integration", () => {
     );
 
     const draft = buildBosqueActionDraft(incomeOp, BASE_CATALOGS, "2026-12-24");
-    expect(draft.isReadyToConfirm).toBe(true);
-    expect(draft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
+    expect(draft.isReadyToConfirm).toBe(false);
+    expect(draft.missingFields).toContain("account_ref");
+    expect(draft.ambiguousCandidates).toContain("Cuenta BI");
+    expect(draft.ambiguousCandidates).toContain(NO_ACCOUNT_CHIP_LABEL);
+    expect(isAutoExecutableOperation(incomeOp, draft)).toBe(false);
+
+    // Explicit pass-through (skip_account_balance=true) IS ready without touching accounts
+    const passThroughOp = {
+      ...incomeOp,
+      finance_tx_data: { ...incomeOp.finance_tx_data!, skip_account_balance: true },
+    };
+    const passDraft = buildBosqueActionDraft(passThroughOp, BASE_CATALOGS, "2026-12-24");
+    expect(passDraft.isReadyToConfirm).toBe(true);
+    expect(passDraft.resolvedFinanceAccount).toBeNull();
+  });
+
+  it("detects missing bank accounts, disambiguates Banrural savings vs credit card, and requires authorization for Arqueo de caja", () => {
+    const catalogsMixed: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        accounts: [
+          {
+            id: "10101010-1010-4010-8010-101010101010",
+            name: "Efectivo",
+            accountType: "cash",
+            institution: "",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 200,
+            creditLimit: null,
+            statementBalance: null,
+            cutOffDay: null,
+            paymentDueDay: null,
+            nextDueDate: null,
+            daysUntilDue: null,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+          {
+            id: "20202020-2020-4020-8020-202020202020",
+            name: "Cuenta de Ahorros Banrural",
+            accountType: "savings",
+            institution: "Banrural",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 77.15,
+            creditLimit: null,
+            statementBalance: null,
+            cutOffDay: null,
+            paymentDueDay: null,
+            nextDueDate: null,
+            daysUntilDue: null,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+          {
+            id: "30303030-3030-4030-8030-303030303030",
+            name: "Banco Industrial Visa",
+            accountType: "credit_card",
+            institution: "Banco Industrial",
+            last4: "3383",
+            currency: "GTQ",
+            currentBalance: 1768.16,
+            creditLimit: null,
+            statementBalance: 1270.94,
+            cutOffDay: 25,
+            paymentDueDay: 19,
+            nextDueDate: "2027-01-19",
+            daysUntilDue: 26,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+          {
+            id: "40404040-4040-4040-8040-404040404040",
+            name: "Banrural Sueña Visa",
+            accountType: "credit_card",
+            institution: "Banrural",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 4703.38,
+            secondaryCurrency: "USD",
+            secondaryBalance: 244.79,
+            creditLimit: 6400,
+            statementBalance: 4703.38,
+            minimumPayment: 645,
+            cutOffDay: 5,
+            paymentDueDay: 31,
+            nextDueDate: "2026-12-31",
+            daysUntilDue: 7,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+      },
+    };
+
+    // 1) "Cuenta BI" bank account does NOT exist (only BI credit card exists) -> must warn & stop
+    const missingBankPayOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Pagar mínimo Banrural Sueña desde cuenta BI",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "MARK_CARD_PAID",
+          account_ref: "Banrural Sueña",
+          name: null,
+          account_type: "credit_card",
+          institution: null,
+          last4: null,
+          currency: "GTQ",
+          current_balance: null,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: null,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: "minimum",
+          paid_amount: 645,
+          secondary_paid_amount: null,
+          from_account_ref: "cuenta BI",
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    const missingBankDraft = buildBosqueActionDraft(
+      missingBankPayOp,
+      catalogsMixed,
+      "2026-12-24"
+    );
+    expect(missingBankDraft.isReadyToConfirm).toBe(false);
+    expect(missingBankDraft.missingFields).toContain("from_account_ref");
+    expect(missingBankDraft.resolvedFinanceAccount?.name).toBe("Banrural Sueña Visa");
+    expect(missingBankDraft.resolvedFinanceCounterpartyAccount).toBeNull();
+    expect(missingBankDraft.warnings[0]).toContain("no existe");
+
+    // 2) Paying from "Banrural" disambiguates to savings account, NOT credit card
+    const validBanruralPayOp = {
+      ...missingBankPayOp,
+      finance_account_data: {
+        ...missingBankPayOp.finance_account_data!,
+        from_account_ref: "ahorros Banrural",
+      },
+    };
+    const validBanruralDraft = buildBosqueActionDraft(
+      validBanruralPayOp,
+      catalogsMixed,
+      "2026-12-24"
+    );
+    expect(validBanruralDraft.isReadyToConfirm).toBe(true);
+    expect(validBanruralDraft.resolvedFinanceAccount?.name).toBe("Banrural Sueña Visa");
+    expect(validBanruralDraft.resolvedFinanceCounterpartyAccount?.name).toBe(
+      "Cuenta de Ahorros Banrural"
+    );
+
+    // 3) Arqueo de caja (RECONCILE_BALANCE) computes exact shortfall delta and NEVER auto-executes
+    const arqueoOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Arqueo de caja en Efectivo a Q140",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "RECONCILE_BALANCE",
+          account_ref: "Efectivo",
+          name: null,
+          account_type: "cash",
+          institution: null,
+          last4: null,
+          currency: "GTQ",
+          current_balance: 140,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: null,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: null,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          from_account_ref: null,
+          notes: "Gastos menores sin anotar",
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    const arqueoDraft = buildBosqueActionDraft(arqueoOp, catalogsMixed, "2026-12-24");
+    expect(arqueoDraft.isReadyToConfirm).toBe(true);
+    expect(arqueoDraft.badgeLabel).toBe("Arqueo de caja");
+    expect(
+      arqueoDraft.detailRows.some(
+        (r) => r.label === "Diferencia de arqueo" && r.value.includes("faltante")
+      )
+    ).toBe(true);
+    expect(isAutoExecutableOperation(arqueoOp, arqueoDraft)).toBe(false);
   });
 
   it("preserves negative available_credit on FINANCE_ACCOUNT and matches existing Banrural card without last4", () => {
@@ -631,7 +896,9 @@ describe("Colibrí personal finance integration", () => {
           payment_due_day: 31,
           reminder_days_before: null,
           cut_off_reminder_enabled: null,
+          payment_tier: null,
           paid_amount: null,
+          secondary_paid_amount: null,
           from_account_ref: null,
           notes: null,
         },

@@ -22,7 +22,10 @@ import {
   CALENDAR_CATEGORY_META,
   CALENDAR_REMINDER_PRESETS,
 } from "@/features/calendar/types";
-import type { MappedBosqueDraft } from "../utils/map-to-domain";
+import {
+  NO_ACCOUNT_CHIP_LABEL,
+  type MappedBosqueDraft,
+} from "../utils/map-to-domain";
 
 interface DraftCardProps {
   draft: MappedBosqueDraft;
@@ -827,19 +830,25 @@ export function DraftCard({
                       partner_action_data: { ...op.partner_action_data, partner_ref: cand },
                     });
                   } else if (op.operation_type === "FINANCE_TX" && op.finance_tx_data) {
-                    const patchField = draft.missingFields.includes("counterparty_account_ref")
-                      ? { counterparty_account_ref: cand }
-                      : draft.missingFields.includes("tx_ref")
-                        ? { tx_ref: cand }
-                        : { account_ref: cand };
+                    const patchField =
+                      cand === NO_ACCOUNT_CHIP_LABEL
+                        ? { account_ref: null, skip_account_balance: true }
+                        : draft.missingFields.includes("counterparty_account_ref")
+                          ? { counterparty_account_ref: cand }
+                          : draft.missingFields.includes("tx_ref")
+                            ? { tx_ref: cand }
+                            : { account_ref: cand, skip_account_balance: false };
                     onPatchDraft({
                       ...op,
                       finance_tx_data: { ...op.finance_tx_data, ...patchField },
                     });
                   } else if (op.operation_type === "FINANCE_ACCOUNT" && op.finance_account_data) {
+                    const patchField = draft.missingFields.includes("from_account_ref")
+                      ? { from_account_ref: cand }
+                      : { account_ref: cand };
                     onPatchDraft({
                       ...op,
-                      finance_account_data: { ...op.finance_account_data, account_ref: cand },
+                      finance_account_data: { ...op.finance_account_data, ...patchField },
                     });
                   } else if (op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) {
                     onPatchDraft({
@@ -852,9 +861,12 @@ export function DraftCard({
                       finance_investment_data: { ...op.finance_investment_data, investment_ref: cand },
                     });
                   } else if (op.operation_type === "FINANCE_DEBT" && op.finance_debt_data) {
+                    const patchField = draft.missingFields.includes("from_account_ref")
+                      ? { from_account_ref: cand }
+                      : { debt_ref: cand };
                     onPatchDraft({
                       ...op,
-                      finance_debt_data: { ...op.finance_debt_data, debt_ref: cand },
+                      finance_debt_data: { ...op.finance_debt_data, ...patchField },
                     });
                   }
                 }}
@@ -1520,7 +1532,61 @@ export function DraftCard({
         </div>
       )}
 
-      {op.operation_type === "FINANCE_ACCOUNT" && op.finance_account_data && (
+      {op.operation_type === "FINANCE_ACCOUNT" &&
+        op.finance_account_data &&
+        op.finance_account_data.sub_action === "RECONCILE_BALANCE" && (
+          <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Saldo real contado ({op.finance_account_data.currency || "GTQ"}) *
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                value={op.finance_account_data.current_balance ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const parsed = raw !== "" ? Number(raw) : null;
+                  onPatchDraft({
+                    ...op,
+                    finance_account_data: {
+                      ...op.finance_account_data!,
+                      current_balance:
+                        parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                    },
+                  });
+                }}
+                placeholder="Ej. 140.00"
+                className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Nota de arqueo (opcional)
+              </span>
+              <input
+                type="text"
+                value={op.finance_account_data.notes ?? ""}
+                onChange={(e) =>
+                  onPatchDraft({
+                    ...op,
+                    finance_account_data: {
+                      ...op.finance_account_data!,
+                      notes: e.target.value || null,
+                    },
+                  })
+                }
+                placeholder="Ej. Gastos menores sin anotar"
+                className="input-field min-h-10 !py-2 text-xs"
+              />
+            </label>
+          </div>
+        )}
+
+      {op.operation_type === "FINANCE_ACCOUNT" &&
+        op.finance_account_data &&
+        op.finance_account_data.sub_action !== "RECONCILE_BALANCE" && (
         <div className="grid grid-cols-2 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-4">
           <div className="col-span-2 space-y-1">
             <div className="flex items-center justify-between gap-1">
@@ -1885,7 +1951,10 @@ export function DraftCard({
           ) : (
             <>
               <CheckCircle2 size={13} />
-              Confirmar
+              {op.operation_type === "FINANCE_ACCOUNT" &&
+              op.finance_account_data?.sub_action === "RECONCILE_BALANCE"
+                ? "Autorizar arqueo"
+                : "Confirmar"}
             </>
           )}
         </button>

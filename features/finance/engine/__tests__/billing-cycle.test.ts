@@ -171,6 +171,7 @@ describe("billing-cycle engine", () => {
     );
     expect(inferFinanceCategorySlug("Pago tarjeta BAC", "card_payment")).toBe("pago_tarjeta");
     expect(inferFinanceCategorySlug("Abono deuda Carlos", "debt_payment")).toBe("cuotas_deudas");
+    expect(inferFinanceCategorySlug("Arqueo efectivo", "balance_adjustment")).toBe("ajuste_arqueo");
   });
 
   it("converts amounts cleanly between GTQ, USD, and cross currencies", () => {

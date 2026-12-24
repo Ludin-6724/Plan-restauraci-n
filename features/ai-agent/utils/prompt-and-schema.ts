@@ -12,6 +12,7 @@ import {
   CALENDAR_RECURRENCE_FREQS,
   FINANCE_ACCOUNT_AGENT_TYPES,
   FINANCE_ACCOUNT_SUB_ACTIONS,
+  FINANCE_CARD_PAYMENT_TIERS,
   FINANCE_DEBT_AGENT_CATEGORIES,
   FINANCE_DEBT_SUB_ACTIONS,
   FINANCE_INVESTMENT_AGENT_ASSET_TYPES,
@@ -123,18 +124,21 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 - "MEMORY_SAVE": Guardar o borrar un dato personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." sobre personas/preferencias/contexto ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|routine|business|general, fact_key (slug corto único), content.
 - "FINANCE_TX": Finanzas personales — gastos, ingresos, transferencias, pagos de tarjeta y rendimientos de inversión en finance_tx_data:
   * Moneda por defecto: GTQ (Quetzales guatemaltecos) salvo que diga "dólares"/"USD"/"$" o la cuenta sea USD.
-  * sub_action="CREATE": registrar movimiento rápido sin hacer preguntas innecesarias (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
-    - Gasto ("gasté 85 en almuerzo con la 4532", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="4532" (opcional; si no menciona tarjeta/cuenta, deja account_ref=null), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
-    - Ingreso ("me entraron 3,500 por un trabajo de software", "cobré 1,200"): tx_type="income", category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
+  * REGLA ESTRICTA DE CUENTAS: solo pon account_ref cuando el usuario mencione explícitamente una cuenta o método ("en efectivo", "desde cuenta BI", "en ahorros Banrural", "con la tarjeta 3383"). Si menciona una cuenta que NO existe en FINANCE_ACCOUNTS (ej. "cuenta BI"), IGUAL pon ese nombre exacto en account_ref para que el sistema detecte que no existe y le avise. Si NO menciona de dónde salió o a dónde entró el dinero ("gasté 85 en almuerzo"), deja account_ref=null para que el sistema le pregunte al usuario antes de guardar. Pon skip_account_balance=true SOLO si el usuario pide explícitamente registrarlo sin mover cuentas ("sin tocar mis cuentas", "paso directo sin cuenta").
+  * FLUJO SIMULTÁNEO (ENTRÓ Y SALIÓ A LA VEZ): si el usuario dice "me entraron Q500 en efectivo y de una vez pagué Q500 de alquiler" o "me depositaron Q1,000 a ahorros Banrural y de una vez pagué el mínimo de la tarjeta", emite 2 operaciones en operations en orden (1. income, 2. expense o pago de tarjeta/deuda) para que ambos queden registrados y el saldo neto cuadre exacto.
+  * sub_action="CREATE" (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
+    - Gasto ("gasté 85 en almuerzo en efectivo", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="Efectivo" (o null si no dijo de dónde salió), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
+    - Ingreso ("me entraron 3,500 a ahorros Banrural por un trabajo de software", "cobré 1,200"): tx_type="income", account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
     - Ganancia o dividendo de inversión ("me llegaron 200 dólares de ganancia de inversiones"): tx_type="investment_yield", currency="USD", category_slug="ganancia_inversion"|"dividendos_intereses", investment_ref opcional.
-    - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta origen opcional), counterparty_account_ref="4532" (tarjeta destino; si solo menciona la tarjeta ponla en counterparty_account_ref). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
+    - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta líquida origen, o null si no la indicó), counterparty_account_ref="4532" (tarjeta destino). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
-- "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash) o tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones de software/servicios como Vercel o Netflix — usa FINANCE_RECURRING):
-  * sub_action="CREATE": alta de capital actual ("mi capital actual es Q15,000 en cuenta BI", "tengo Q2,000 en efectivo") -> account_type="checking"|"savings"|"cash", name="Cuenta BI"|"Efectivo", current_balance=15000; o alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance (Pago Contado) y minimum_payment (Pago Mínimo) opcionales.
+- "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash), hacer ARQUEO DE CAJA, o gestionar tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones como Vercel o Netflix — usa FINANCE_RECURRING):
+  * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Cuenta de Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). IMPORTANTE: en cuentas bancarias y efectivo deja SIEMPRE en null (nunca 0) los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit). Para tarjetas ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5.
   * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71; "Q -890.24 / $ -111.28" -> available_credit=-890.24, secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19, "05/12/2026" -> cut_off_day=5, "31/12/2026" -> payment_due_day=31). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 O por institución/nombre cuando la app móvil oculta last4, ej. "Banrural Sueña Visa"), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente.
-  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/capital actual, deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
-  * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo y registra el pago en Q y US$ si es bimoneda).
+  * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando el usuario pida cuadrar o ajustar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (o cuenta indicada), current_balance=140 (saldo real contado), notes opcional. SIEMPRE requiere autorización del usuario.
+  * sub_action="UPDATE"|"SET_BALANCE": actualizar datos/saldo/deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
+  * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", paid_amount=645 (opcional si usa el mínimo/contado guardado), currency="GTQ" (o "USD" si solo pagó en dólares), secondary_paid_amount opcional, from_account_ref="Cuenta BI" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto para que el sistema avise).
 - "FINANCE_DEBT": Deudas generales que le debes a personas ("le debo Q2,500 a Carlos", "mi mamá me prestó Q1,000"), préstamos personales, impuestos (SAT) o deudas puntuales con proveedores/terceros en finance_debt_data:
   * sub_action="CREATE": creditor (a quién le debes, ej. "Carlos"), title (concepto breve, ej. "Préstamo personal"), category en person|loan|service_bill|tax|business|other (default "person"), amount (monto adeudado), currency (default GTQ o la indicada), due_date ("YYYY-MM-DD" opcional), notes opcional.
   * sub_action="PAY": registrar un abono parcial o total a una deuda existente de FINANCE_DEBTS ("le aboné Q500 a Carlos desde cuenta BI") -> debt_ref ("Carlos" o ID corto), amount=500, from_account_ref opcional (cuenta/capital origen; descuenta de capital actual sin duplicar gasto del mes).
@@ -474,6 +478,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         account_ref: { type: Type.STRING, nullable: true },
         counterparty_account_ref: { type: Type.STRING, nullable: true },
         investment_ref: { type: Type.STRING, nullable: true },
+        skip_account_balance: { type: Type.BOOLEAN, nullable: true },
       },
     },
   },
@@ -504,7 +509,9 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         payment_due_day: { type: Type.INTEGER, nullable: true },
         reminder_days_before: { type: Type.ARRAY, items: { type: Type.INTEGER }, nullable: true },
         cut_off_reminder_enabled: { type: Type.BOOLEAN, nullable: true },
+        payment_tier: { type: Type.STRING, enum: [...FINANCE_CARD_PAYMENT_TIERS], nullable: true },
         paid_amount: { type: Type.NUMBER, nullable: true },
+        secondary_paid_amount: { type: Type.NUMBER, nullable: true },
         from_account_ref: { type: Type.STRING, nullable: true },
         notes: { type: Type.STRING, nullable: true },
       },
@@ -1326,6 +1333,7 @@ export function normalizeBosqueOperation(
         account_ref: raw.account_ref?.trim() || null,
         counterparty_account_ref: raw.counterparty_account_ref?.trim() || null,
         investment_ref: raw.investment_ref?.trim() || null,
+        skip_account_balance: Boolean(raw.skip_account_balance),
       };
       break;
     }
@@ -1423,9 +1431,17 @@ export function normalizeBosqueOperation(
           raw.cut_off_reminder_enabled === null || raw.cut_off_reminder_enabled === undefined
             ? null
             : Boolean(raw.cut_off_reminder_enabled),
+        payment_tier: raw.payment_tier ?? null,
         paid_amount:
           raw.paid_amount !== null && raw.paid_amount !== undefined && Number.isFinite(raw.paid_amount) && raw.paid_amount > 0
             ? Math.round(raw.paid_amount * 100) / 100
+            : null,
+        secondary_paid_amount:
+          raw.secondary_paid_amount !== null &&
+          raw.secondary_paid_amount !== undefined &&
+          Number.isFinite(raw.secondary_paid_amount) &&
+          raw.secondary_paid_amount > 0
+            ? Math.round(raw.secondary_paid_amount * 100) / 100
             : null,
         from_account_ref: raw.from_account_ref?.trim() || null,
         notes: raw.notes?.trim().slice(0, 1000) || null,

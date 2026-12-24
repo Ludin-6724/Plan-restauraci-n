@@ -141,4 +141,50 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(normalized.finance_recurring_data?.currency).toBe("USD");
     expect(normalized.finance_recurring_data?.category_slug).toBe("suscripciones");
   });
+
+  it("keeps Banrural savings account creation in finance-only scoped mode even after mentioning 'capital'", () => {
+    const scope = resolveContextScope({
+      message: "Registra que tengo Q77.15 en cuenta de ahorros banrural.",
+      recentHistoryText: "Regsita que tengo Q200 en efectivo en mi capital",
+    });
+    expect(scope.finance).toBe(true);
+    expect(scope.trading).toBe(false);
+    expect(scope.compactOverview).toBe(false);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.schema).toBeDefined();
+    expect(built.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+  });
+
+  it("coerces Flash-Lite sentinel zeroes and Spanish account_type aliases without parse_error", () => {
+    const parsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_ACCOUNT",
+      human_summary: "Crear cuenta de ahorros Banrural con Q77.15",
+      missing_fields: null,
+      warnings: null,
+      finance_account_data: {
+        sub_action: "CREATE",
+        name: "Cuenta de Ahorros Banrural",
+        account_type: "ahorros",
+        institution: "Banrural",
+        currency: "GTQ",
+        current_balance: 77.15,
+        credit_limit: 0,
+        cut_off_day: 0,
+        payment_due_day: 0,
+        paid_amount: 0,
+      },
+    });
+
+    expect(parsed.missing_fields).toEqual([]);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.finance_account_data?.account_type).toBe("savings");
+    expect(parsed.finance_account_data?.cut_off_day).toBeNull();
+    expect(parsed.finance_account_data?.payment_due_day).toBeNull();
+    expect(parsed.finance_account_data?.paid_amount).toBeNull();
+    expect(parsed.finance_account_data?.current_balance).toBe(77.15);
+  });
 });

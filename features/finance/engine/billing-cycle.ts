@@ -540,6 +540,7 @@ export function inferFinanceCategorySlug(
 
   if (txType === "card_payment") return "pago_tarjeta";
   if (txType === "debt_payment") return "cuotas_deudas";
+  if (txType === "balance_adjustment") return "ajuste_arqueo";
   if (txType === "transfer") return "transferencia";
   if (txType === "investment_buy") return "aporte_inversion";
   if (txType === "investment_sell") return "retiro_inversion";

@@ -213,6 +213,15 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate, today]
   );
 
+  const reconcileAccount = useCallback(
+    (id: string, payload: { counted_balance: number; notes?: string }) =>
+      mutate(`/api/finance/accounts/${id}/reconcile`, {
+        method: "POST",
+        body: JSON.stringify({ ...payload, tx_date: today }),
+      }),
+    [mutate, today]
+  );
+
   const markCardPaid = useCallback(
     (
       id: string,
@@ -513,6 +522,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     deleteTransaction,
     createAccount,
     updateAccount,
+    reconcileAccount,
     markCardPaid,
     scanStatementImage,
     deleteAccount,

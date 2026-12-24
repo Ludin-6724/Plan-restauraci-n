@@ -23,6 +23,7 @@ export const FINANCE_TX_TYPES = [
   "transfer",
   "card_payment",
   "debt_payment",
+  "balance_adjustment",
   "investment_buy",
   "investment_sell",
   "investment_yield",
@@ -35,6 +36,7 @@ export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
   transfer: "Transferencia",
   card_payment: "Pago de tarjeta",
   debt_payment: "Abono a deuda",
+  balance_adjustment: "Arqueo de caja",
   investment_buy: "Aporte a inversión",
   investment_sell: "Retiro de inversión",
   investment_yield: "Ganancia de inversión",
@@ -445,6 +447,12 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
     name: "Transferencia interna",
     kind: "investment",
     keywords: ["transferencia", "transferi", "pase dinero", "movi dinero"],
+  },
+  {
+    slug: "ajuste_arqueo",
+    name: "Arqueo de caja",
+    kind: "investment",
+    keywords: ["arqueo", "cuadre", "ajuste saldo", "faltante", "sobrante"],
   },
 ];
 
@@ -898,6 +906,7 @@ export interface FinanceOverviewPayload {
     monthlyRecurringIncomeInBase: number;
     upcomingUnpaid30dInBase: number;
     projectedFreeLiquidityInBase: number;
+    monthReconciliationNetInBase?: number;
     netWorthInBase: number;
   };
   expensesByCategory: FinanceCategoryAggregate[];

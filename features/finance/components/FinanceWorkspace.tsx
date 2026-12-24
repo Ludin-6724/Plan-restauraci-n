@@ -148,11 +148,28 @@ function formatMonthLabelEs(monthYm: string): string {
   }).format(dt);
 }
 
-function txDirectionTone(txType: FinanceTxType): {
+function txDirectionTone(
+  txType: FinanceTxType,
+  tags?: string[]
+): {
   sign: string;
   colorClass: string;
   badgeClass: string;
 } {
+  if (txType === "balance_adjustment") {
+    const isShortfall = Boolean(tags?.includes("faltante"));
+    return isShortfall
+      ? {
+          sign: "-",
+          colorClass: "text-warning",
+          badgeClass: "bg-warning-soft text-warning border-warning-line",
+        }
+      : {
+          sign: "+",
+          colorClass: "text-success",
+          badgeClass: "bg-success-soft text-success border-success-line",
+        };
+  }
   if (txType === "income" || txType === "investment_yield" || txType === "investment_sell") {
     return {
       sign: "+",
@@ -268,9 +285,10 @@ export function FinanceWorkspace() {
   const [prefsModalOpen, setPrefsModalOpen] = useState(false);
   const handledScanCardParamRef = useRef<string | null>(null);
 
-  // Quick balance adjust inline state for Capital actual accounts
+  // Cash reconciliation ("Arqueo de caja") inline state for Capital actual accounts
   const [quickBalanceAcc, setQuickBalanceAcc] = useState<FinanceAccountWithCycle | null>(null);
   const [quickBalanceValue, setQuickBalanceValue] = useState("");
+  const [quickBalanceNote, setQuickBalanceNote] = useState("");
 
   // Quick inline action modal for an investment (contribute / record_yield / update_value)
   const [quickInvAction, setQuickInvAction] = useState<{
@@ -305,6 +323,7 @@ export function FinanceWorkspace() {
     deleteTransaction,
     createAccount,
     updateAccount,
+    reconcileAccount,
     markCardPaid,
     scanStatementImage,
     deleteAccount,
@@ -1172,7 +1191,7 @@ export function FinanceWorkspace() {
               ) : (
                 <div className="divide-y divide-line">
                   {overview!.transactions.slice(0, 7).map((tx) => {
-                    const tone = txDirectionTone(tx.tx_type);
+                    const tone = txDirectionTone(tx.tx_type, tx.tags);
                     const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
                     return (
                       <div
@@ -1255,6 +1274,7 @@ export function FinanceWorkspace() {
                 <option value="income">Ingresos</option>
                 <option value="card_payment">Pagos de tarjeta</option>
                 <option value="debt_payment">Abonos a deudas</option>
+                <option value="balance_adjustment">Arqueos de caja</option>
                 <option value="transfer">Transferencias</option>
                 <option value="investment_yield">Ganancias inversión</option>
                 <option value="investment_buy">Aportes inversión</option>
@@ -1304,7 +1324,7 @@ export function FinanceWorkspace() {
           ) : (
             <div className="divide-y divide-line">
               {filteredTransactions.map((tx) => {
-                const tone = txDirectionTone(tx.tx_type);
+                const tone = txDirectionTone(tx.tx_type, tx.tags);
                 const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
                 const cpAcc = tx.counterparty_account_id
                   ? accountMap.get(tx.counterparty_account_id)
@@ -1440,53 +1460,112 @@ export function FinanceWorkspace() {
               </button>
             </div>
 
-            {quickBalanceAcc && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const val = Number(quickBalanceValue);
-                  if (!Number.isFinite(val)) return;
-                  await updateAccount(quickBalanceAcc.id, { current_balance: val });
-                  showToast(`Saldo de ${quickBalanceAcc.name} actualizado.`);
-                  setQuickBalanceAcc(null);
-                  setQuickBalanceValue("");
-                }}
-                className="rounded-xl border border-primary/40 bg-primary/8 p-3 flex flex-wrap items-end gap-2"
-              >
-                <label className="flex-1 min-w-[160px] space-y-1">
-                  <span className="text-[11px] font-medium text-ink">
-                    Nuevo saldo real para {quickBalanceAcc.name} ({quickBalanceAcc.currency})
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    value={quickBalanceValue}
-                    onChange={(e) => setQuickBalanceValue(e.target.value)}
-                    className="input-field !py-1.5 text-xs font-bold tabular-nums"
-                    autoFocus
-                    required
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="btn-primary !py-1.5 !px-3 text-xs"
-                >
-                  Guardar saldo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+            {quickBalanceAcc && (() => {
+              const parsedCounted = Number(quickBalanceValue);
+              const hasValidCounted =
+                quickBalanceValue.trim() !== "" && Number.isFinite(parsedCounted);
+              const previewDelta = hasValidCounted
+                ? Math.round((parsedCounted - quickBalanceAcc.current_balance) * 100) / 100
+                : null;
+              return (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!hasValidCounted) return;
+                    await reconcileAccount(quickBalanceAcc.id, {
+                      counted_balance: parsedCounted,
+                      notes: quickBalanceNote.trim() || undefined,
+                    });
+                    const deltaLabel =
+                      previewDelta !== null && Math.abs(previewDelta) >= 0.01
+                        ? ` (${formatMoney(previewDelta, quickBalanceAcc.currency, { signed: true })} registrado en Movimientos)`
+                        : " (cuadrado sin diferencia)";
+                    showToast(`Arqueo aplicado en ${quickBalanceAcc.name}${deltaLabel}.`);
                     setQuickBalanceAcc(null);
                     setQuickBalanceValue("");
+                    setQuickBalanceNote("");
                   }}
-                  className="btn-secondary !py-1.5 !px-3 text-xs"
+                  className="rounded-xl border border-primary/40 bg-primary/8 p-3 space-y-2.5"
                 >
-                  Cancelar
-                </button>
-              </form>
-            )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-ink">
+                      Arqueo de caja · {formatAccountDisplayName(quickBalanceAcc)}
+                    </span>
+                    <span className="text-[11px] text-subtle tabular-nums">
+                      Registrado:{" "}
+                      <strong className="text-ink">
+                        {formatMoney(quickBalanceAcc.current_balance, quickBalanceAcc.currency)}
+                      </strong>
+                      {previewDelta !== null && (
+                        <>
+                          {" · "}Diferencia:{" "}
+                          <strong
+                            className={
+                              previewDelta < 0
+                                ? "text-warning"
+                                : previewDelta > 0
+                                  ? "text-success"
+                                  : "text-ink"
+                            }
+                          >
+                            {Math.abs(previewDelta) < 0.01
+                              ? formatMoney(0, quickBalanceAcc.currency)
+                              : `${formatMoney(previewDelta, quickBalanceAcc.currency, { signed: true })} (${previewDelta < 0 ? "faltante" : "sobrante"})`}
+                          </strong>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="flex-1 min-w-[150px] space-y-1">
+                      <span className="text-[11px] font-medium text-ink">
+                        Saldo real contado ({quickBalanceAcc.currency})
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        value={quickBalanceValue}
+                        onChange={(e) => setQuickBalanceValue(e.target.value)}
+                        className="input-field !py-1.5 text-xs font-bold tabular-nums"
+                        autoFocus
+                        required
+                      />
+                    </label>
+                    <label className="flex-1 min-w-[160px] space-y-1">
+                      <span className="text-[11px] font-medium text-subtle">
+                        Motivo / nota (opcional)
+                      </span>
+                      <input
+                        type="text"
+                        value={quickBalanceNote}
+                        onChange={(e) => setQuickBalanceNote(e.target.value)}
+                        placeholder="Ej. Gastos menores sin anotar"
+                        className="input-field !py-1.5 text-xs"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={saving || !hasValidCounted}
+                      className="btn-primary !py-1.5 !px-3 text-xs"
+                    >
+                      Autorizar arqueo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickBalanceAcc(null);
+                        setQuickBalanceValue("");
+                        setQuickBalanceNote("");
+                      }}
+                      className="btn-secondary !py-1.5 !px-3 text-xs"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              );
+            })()}
 
             {liquidAccounts.length === 0 ? (
               <div className="rounded-xl border border-dashed border-line bg-surface-soft/35 p-5 text-center space-y-2">
@@ -1548,10 +1627,11 @@ export function FinanceWorkspace() {
                         onClick={() => {
                           setQuickBalanceAcc(acc);
                           setQuickBalanceValue(String(acc.current_balance));
+                          setQuickBalanceNote("");
                         }}
                         className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
                       >
-                        Ajustar saldo
+                        Arqueo
                       </button>
                       <button
                         type="button"

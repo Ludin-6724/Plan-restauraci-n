@@ -308,10 +308,45 @@ function formatShortLocalDateEs(ymd: string): string {
   }).format(dt);
 }
 
+export const NO_ACCOUNT_CHIP_LABEL = "Sin mover cuenta";
+
+function isLiquidAccountType(t: HydratedFinanceAccountItem["accountType"]): boolean {
+  return t === "checking" || t === "savings" || t === "cash";
+}
+
+function expandBankAliases(norm: string): string {
+  return norm
+    .replace(/\bbi\b/g, "bi banco industrial")
+    .replace(/\bgyt\b/g, "gyt g&t continental");
+}
+
+const ACCOUNT_REF_STOPWORDS = new Set([
+  "cuenta",
+  "cuentas",
+  "de",
+  "del",
+  "la",
+  "el",
+  "mi",
+  "mis",
+  "en",
+  "con",
+  "desde",
+  "para",
+  "a",
+  "al",
+  "banco",
+  "tarjeta",
+]);
+
 export function resolveFinanceAccountReference(
   rawRef: string | null | undefined,
   accounts: HydratedFinanceAccountItem[],
-  options?: { preferCreditCards?: boolean }
+  options?: {
+    preferCreditCards?: boolean;
+    preferLiquid?: boolean;
+    strictLiquid?: boolean;
+  }
 ): {
   account: HydratedFinanceAccountItem | null;
   ambiguous: HydratedFinanceAccountItem[];
@@ -320,8 +355,13 @@ export function resolveFinanceAccountReference(
   const ref = (rawRef ?? "").trim();
   if (!ref) return { account: null, ambiguous: [] };
 
+  const basePool = options?.strictLiquid
+    ? accounts.filter((a) => isLiquidAccountType(a.accountType))
+    : accounts;
+  if (basePool.length === 0) return { account: null, ambiguous: [] };
+
   const refLower = ref.toLowerCase();
-  const byId = accounts.find(
+  const byId = basePool.find(
     (a) => a.id.toLowerCase() === refLower || a.id.toLowerCase().startsWith(refLower)
   );
   if (byId) return { account: byId, ambiguous: [] };
@@ -329,37 +369,96 @@ export function resolveFinanceAccountReference(
   // Match exact last 4 digits (e.g. "4532", "terminacion 4532", "••••4532")
   const digitsMatch = /(\d{4})\b/.exec(ref);
   if (digitsMatch) {
-    const byLast4 = accounts.filter((a) => a.last4 && a.last4 === digitsMatch[1]);
+    const byLast4 = basePool.filter((a) => a.last4 && a.last4 === digitsMatch[1]);
     if (byLast4.length === 1) return { account: byLast4[0]!, ambiguous: [] };
     if (byLast4.length > 1) return { account: null, ambiguous: byLast4.slice(0, 4) };
   }
 
   const normRef = normalizeVoiceText(ref);
-  const pool =
-    options?.preferCreditCards && accounts.some((a) => a.accountType === "credit_card")
-      ? accounts.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
-      : accounts;
+  const preferredPool =
+    options?.preferCreditCards &&
+    basePool.some((a) => a.accountType === "credit_card" || a.accountType === "loan")
+      ? basePool.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
+      : options?.preferLiquid && basePool.some((a) => isLiquidAccountType(a.accountType))
+        ? basePool.filter((a) => isLiquidAccountType(a.accountType))
+        : basePool;
 
-  const exact = pool.find((a) => normalizeVoiceText(a.name) === normRef);
+  const exact = preferredPool.find((a) => normalizeVoiceText(a.name) === normRef);
   if (exact) return { account: exact, ambiguous: [] };
-
-  const matches = accounts.filter((a) => {
-    const hay = normalizeVoiceText(`${a.name} ${a.institution} ${a.last4} ${a.accountType}`);
-    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(a.name));
-  });
-  if (matches.length === 1) return { account: matches[0]!, ambiguous: [] };
-  if (matches.length > 1) {
-    const filtered = options?.preferCreditCards
-      ? matches.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
-      : matches;
-    if (filtered.length === 1) return { account: filtered[0]!, ambiguous: [] };
-    return { account: null, ambiguous: (filtered.length > 0 ? filtered : matches).slice(0, 4) };
-  }
 
   // Cash synonym matching ("efectivo", "cash", "billetera")
   if (/\b(efectivo|cash|billetera|mano)\b/.test(normRef)) {
-    const cashAccs = accounts.filter((a) => a.accountType === "cash");
+    const cashAccs = basePool.filter((a) => a.accountType === "cash");
     if (cashAccs.length === 1) return { account: cashAccs[0]!, ambiguous: [] };
+    if (cashAccs.length > 1) return { account: null, ambiguous: cashAccs.slice(0, 4) };
+    // Explicitly asked for cash, but no cash account exists -> return not found!
+    return { account: null, ambiguous: [] };
+  }
+
+  const pickPreferred = (candidates: HydratedFinanceAccountItem[]) => {
+    if (candidates.length === 1) return { account: candidates[0]!, ambiguous: [] };
+    if (candidates.length > 1) {
+      const filtered = options?.preferCreditCards
+        ? candidates.filter((a) => a.accountType === "credit_card" || a.accountType === "loan")
+        : options?.preferLiquid
+          ? candidates.filter((a) => isLiquidAccountType(a.accountType))
+          : candidates;
+      if (filtered.length === 1) return { account: filtered[0]!, ambiguous: [] };
+      return {
+        account: null,
+        ambiguous: (filtered.length > 0 ? filtered : candidates).slice(0, 4),
+      };
+    }
+    return null;
+  };
+
+  const expandedRef = expandBankAliases(normRef);
+  const directMatches = basePool.filter((a) => {
+    const hay = expandBankAliases(
+      normalizeVoiceText(`${a.name} ${a.institution} ${a.last4} ${a.accountType}`)
+    );
+    const normName = normalizeVoiceText(a.name);
+    return (
+      hay.includes(normRef) ||
+      (normName.length >= 3 && normRef.includes(normName)) ||
+      (normName.length >= 3 && expandedRef.includes(normName))
+    );
+  });
+  const directPicked = pickPreferred(directMatches);
+  if (directPicked) return directPicked;
+
+  // Token overlap matching (e.g. "cuenta de ahorros banrural" -> "Ahorros Banrural", "cuenta bi" -> "Cuenta BI")
+  const refTokens = [
+    ...new Set(
+      expandedRef
+        .split(" ")
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2 && !ACCOUNT_REF_STOPWORDS.has(t))
+    ),
+  ];
+  if (refTokens.length > 0) {
+    const scored = basePool
+      .map((a) => {
+        const hayTokens = new Set(
+          expandBankAliases(
+            normalizeVoiceText(`${a.name} ${a.institution} ${a.last4} ${a.accountType}`)
+          ).split(" ")
+        );
+        const hayStr = expandBankAliases(
+          normalizeVoiceText(`${a.name} ${a.institution} ${a.last4} ${a.accountType}`)
+        );
+        const hits = refTokens.filter((t) => hayTokens.has(t) || (t.length >= 4 && hayStr.includes(t))).length;
+        return { a, hits };
+      })
+      .filter((x) => x.hits > 0)
+      .sort((x, y) => y.hits - x.hits);
+
+    if (scored.length > 0) {
+      const topHits = scored[0]!.hits;
+      const topMatches = scored.filter((x) => x.hits === topHits).map((x) => x.a);
+      const tokenPicked = pickPreferred(topMatches);
+      if (tokenPicked) return tokenPicked;
+    }
   }
 
   return { account: null, ambiguous: [] };
@@ -1788,29 +1887,74 @@ export function buildBosqueActionDraft(
         fallbackQuestion = fallbackQuestion || "¿Cuál fue el monto exacto del movimiento?";
       }
 
-      if (d?.account_ref) {
-        const accRes = resolveFinanceAccountReference(d.account_ref, accounts);
+      const liquidAccounts = accounts.filter((a) => isLiquidAccountType(a.accountType));
+      const creditCardAccounts = accounts.filter(
+        (a) => a.accountType === "credit_card" || a.accountType === "loan"
+      );
+      const needsExplicitAccount =
+        txType === "expense" ||
+        txType === "income" ||
+        txType === "card_payment" ||
+        txType === "debt_payment" ||
+        txType === "transfer";
+      const skipBalance = Boolean(
+        d?.skip_account_balance ||
+          (d?.account_ref && normalizeVoiceText(d.account_ref) === normalizeVoiceText(NO_ACCOUNT_CHIP_LABEL))
+      );
+      const suggestedAccounts =
+        txType === "expense"
+          ? [...liquidAccounts, ...creditCardAccounts]
+          : liquidAccounts.length > 0
+            ? liquidAccounts
+            : accounts;
+      const accountChipOptions = [
+        ...suggestedAccounts.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+        NO_ACCOUNT_CHIP_LABEL,
+      ];
+
+      if (d?.account_ref && !skipBalance) {
+        const normAccRef = normalizeVoiceText(d.account_ref);
+        const strictLiquidForSource =
+          txType === "income" || txType === "card_payment" || txType === "debt_payment";
+        const refHintsLiquid =
+          /\b(cuenta|ahorro|ahorros|monetaria|cheques|debito|efectivo|cash|billetera)\b/.test(
+            normAccRef
+          ) && !/\b(tarjeta|visa|mastercard|amex)\b/.test(normAccRef);
+        const refHintsCard = /\b(tarjeta|visa|mastercard|amex|\d{4})\b/.test(normAccRef);
+
+        const accRes = resolveFinanceAccountReference(d.account_ref, accounts, {
+          strictLiquid: strictLiquidForSource || refHintsLiquid,
+          preferLiquid: !refHintsCard && txType !== "expense",
+          preferCreditCards: refHintsCard,
+        });
         if (accRes.account) {
           resolvedFinanceAccount = accRes.account;
         } else if (accRes.ambiguous.length > 1) {
           missingFields.add("account_ref");
           ambiguousCandidates = accRes.ambiguous.map((a) => formatAccountDisplayName(a));
           fallbackQuestion = `¿Con cuál cuenta o tarjeta fue: ${ambiguousCandidates.join(", ")}?`;
+        } else {
+          missingFields.add("account_ref");
+          warnings.push(
+            `La cuenta "${d.account_ref}" no existe en tus cuentas registradas.`
+          );
+          ambiguousCandidates = accountChipOptions;
+          fallbackQuestion = `No encontré la cuenta "${d.account_ref}". ¿La registro primero o eliges una cuenta existente?`;
         }
-      } else if (txType === "expense" && accounts.length > 0) {
-        const defAcc = accounts.find((a) => a.isDefault);
-        if (defAcc) resolvedFinanceAccount = defAcc;
-      } else if (txType === "income" && accounts.length > 0) {
-        const liquidPool = accounts.filter(
-          (a) =>
-            a.accountType === "checking" ||
-            a.accountType === "savings" ||
-            a.accountType === "cash"
-        );
-        const defLiquid =
-          liquidPool.find((a) => a.isDefault) ??
-          (liquidPool.length === 1 ? liquidPool[0] : undefined);
-        if (defLiquid) resolvedFinanceAccount = defLiquid;
+      } else if (needsExplicitAccount && !skipBalance) {
+        missingFields.add("account_ref");
+        ambiguousCandidates = accountChipOptions;
+        if (accounts.length === 0) {
+          fallbackQuestion =
+            "No tienes cuentas ni efectivo registrados todavía. ¿Quieres registrar primero tu cuenta o guardarlo sin mover saldo?";
+        } else if (txType === "expense") {
+          fallbackQuestion =
+            "¿De dónde salió este dinero (Efectivo, cuenta bancaria o tarjeta)?";
+        } else if (txType === "income") {
+          fallbackQuestion = "¿A qué cuenta ingresó este dinero?";
+        } else {
+          fallbackQuestion = "¿De qué cuenta salió el pago?";
+        }
       }
 
       if (d?.counterparty_account_ref) {
@@ -1823,7 +1967,25 @@ export function buildBosqueActionDraft(
           missingFields.add("counterparty_account_ref");
           ambiguousCandidates = cpRes.ambiguous.map((a) => formatAccountDisplayName(a));
           fallbackQuestion = `¿A qué tarjeta o cuenta destino aplica: ${ambiguousCandidates.join(", ")}?`;
+        } else {
+          missingFields.add("counterparty_account_ref");
+          warnings.push(
+            `No encontré la ${txType === "card_payment" ? "tarjeta" : "cuenta"} destino "${d.counterparty_account_ref}".`
+          );
+          const cpPool = txType === "card_payment" ? creditCardAccounts : accounts;
+          if (cpPool.length > 0 && ambiguousCandidates.length === 0) {
+            ambiguousCandidates = cpPool.slice(0, 4).map((a) => formatAccountDisplayName(a));
+          }
+          fallbackQuestion = `No encontré la ${txType === "card_payment" ? "tarjeta" : "cuenta"} "${d.counterparty_account_ref}". ¿Cuál es el destino real?`;
         }
+      } else if (txType === "card_payment") {
+        missingFields.add("counterparty_account_ref");
+        if (creditCardAccounts.length > 0 && ambiguousCandidates.length === 0) {
+          ambiguousCandidates = creditCardAccounts
+            .slice(0, 4)
+            .map((a) => formatAccountDisplayName(a));
+        }
+        fallbackQuestion = fallbackQuestion || "¿A qué tarjeta aplicó este pago?";
       }
 
       if (d?.investment_ref && investments.length > 0) {
@@ -1874,6 +2036,11 @@ export function buildBosqueActionDraft(
           label: txType === "transfer" || txType === "card_payment" ? "Origen" : "Cuenta / Tarjeta",
           value: formatAccountDisplayName(resolvedFinanceAccount),
         });
+      } else if (skipBalance) {
+        detailRows.push({
+          label: "Cuenta",
+          value: "Sin mover cuentas (paso directo)",
+        });
       }
       if (resolvedFinanceCounterpartyAccount) {
         detailRows.push({
@@ -1895,6 +2062,74 @@ export function buildBosqueActionDraft(
       const baseCur = fin?.baseCurrency ?? "GTQ";
       const sub = d?.sub_action ?? "CREATE";
 
+      if (sub === "RECONCILE_BALANCE") {
+        manualHref = "/finanzas";
+        const liquidFirst = [
+          ...accounts.filter((a) => isLiquidAccountType(a.accountType)),
+          ...accounts.filter((a) => !isLiquidAccountType(a.accountType)),
+        ];
+        const refInput = d?.account_ref || d?.last4 || d?.name;
+        const match = resolveFinanceAccountReference(refInput, accounts, {
+          preferLiquid: true,
+        });
+        resolvedFinanceAccount = match.account;
+        if (!resolvedFinanceAccount) {
+          missingFields.add("account_ref");
+          if (refInput) {
+            warnings.push(`La cuenta "${refInput}" no existe en tus cuentas registradas.`);
+          }
+          ambiguousCandidates =
+            match.ambiguous.length > 0
+              ? match.ambiguous.map((a) => formatAccountDisplayName(a))
+              : liquidFirst.slice(0, 4).map((a) => formatAccountDisplayName(a));
+          fallbackQuestion = refInput
+            ? `No encontré la cuenta "${refInput}". ¿Cuál cuenta deseas arquear o la registro primero?`
+            : "¿De cuál cuenta quieres hacer el arqueo de caja?";
+        }
+        if (d?.current_balance === null || d?.current_balance === undefined) {
+          missingFields.add("current_balance");
+          fallbackQuestion =
+            fallbackQuestion || "¿Cuál es el saldo real que tienes contado en esa cuenta?";
+        }
+
+        const cur = d?.currency || resolvedFinanceAccount?.currency || baseCur;
+        badgeLabel = "Arqueo de caja";
+        title = resolvedFinanceAccount
+          ? `Arqueo · ${formatAccountDisplayName(resolvedFinanceAccount)}`
+          : "Arqueo de caja";
+        subtitle = "Requiere tu autorización para ajustar el saldo real";
+
+        if (resolvedFinanceAccount) {
+          detailRows.push({
+            label: "Saldo registrado",
+            value: formatMoney(resolvedFinanceAccount.currentBalance, cur),
+          });
+        }
+        if (d?.current_balance !== null && d?.current_balance !== undefined) {
+          detailRows.push({
+            label: "Saldo real contado",
+            value: formatMoney(d.current_balance, cur),
+          });
+          if (resolvedFinanceAccount) {
+            const delta =
+              Math.round((d.current_balance - resolvedFinanceAccount.currentBalance) * 100) /
+              100;
+            const deltaLabel =
+              Math.abs(delta) < 0.01
+                ? `${formatMoney(0, cur)} (cuadrado)`
+                : `${formatMoney(delta, cur, { signed: true })} (${delta < 0 ? "faltante" : "sobrante"})`;
+            detailRows.push({
+              label: "Diferencia de arqueo",
+              value: deltaLabel,
+            });
+          }
+        }
+        if (d?.notes) {
+          detailRows.push({ label: "Nota", value: d.notes });
+        }
+        break;
+      }
+
       if (sub === "UPDATE" || sub === "SET_BALANCE" || sub === "MARK_CARD_PAID") {
         const match = resolveFinanceAccountReference(
           d?.account_ref || d?.last4 || d?.name,
@@ -1911,14 +2146,61 @@ export function buildBosqueActionDraft(
             fallbackQuestion = "¿Qué tarjeta o cuenta deseas actualizar (indica nombre o últimos 4 dígitos)?";
           }
         }
-        if (d?.from_account_ref) {
-          const fromRes = resolveFinanceAccountReference(d.from_account_ref, accounts);
+        const liquidPool = accounts.filter((a) => isLiquidAccountType(a.accountType));
+        const skipFromAcc = Boolean(
+          d?.from_account_ref &&
+            normalizeVoiceText(d.from_account_ref) ===
+              normalizeVoiceText(NO_ACCOUNT_CHIP_LABEL)
+        );
+        if (sub === "MARK_CARD_PAID") {
+          if (d?.from_account_ref && !skipFromAcc) {
+            const fromRes = resolveFinanceAccountReference(d.from_account_ref, accounts, {
+              strictLiquid: true,
+            });
+            if (fromRes.account) {
+              resolvedFinanceCounterpartyAccount = fromRes.account;
+            } else if (fromRes.ambiguous.length > 1) {
+              missingFields.add("from_account_ref");
+              ambiguousCandidates = fromRes.ambiguous.map((a) =>
+                formatAccountDisplayName(a)
+              );
+              fallbackQuestion = `¿De cuál cuenta salió el pago: ${ambiguousCandidates.join(", ")}?`;
+            } else {
+              missingFields.add("from_account_ref");
+              warnings.push(
+                `La cuenta "${d.from_account_ref}" no existe en tus cuentas registradas.`
+              );
+              ambiguousCandidates = [
+                ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+                NO_ACCOUNT_CHIP_LABEL,
+              ];
+              fallbackQuestion = `No encontré la cuenta "${d.from_account_ref}". ¿La registro primero o eliges de qué cuenta descontar el pago?`;
+            }
+          } else if (!skipFromAcc) {
+            missingFields.add("from_account_ref");
+            ambiguousCandidates = [
+              ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+              NO_ACCOUNT_CHIP_LABEL,
+            ];
+            fallbackQuestion =
+              fallbackQuestion || "¿De qué cuenta salió este pago de tarjeta?";
+          }
+        } else if (d?.from_account_ref && !skipFromAcc) {
+          const fromRes = resolveFinanceAccountReference(d.from_account_ref, accounts, {
+            strictLiquid: true,
+          });
           if (fromRes.account) resolvedFinanceCounterpartyAccount = fromRes.account;
         }
 
+        const tierLabel =
+          d?.payment_tier === "minimum"
+            ? "Pago Mínimo Tarjeta"
+            : d?.payment_tier === "custom"
+              ? "Abono a Tarjeta"
+              : "Marcar Tarjeta Pagada";
         badgeLabel =
           sub === "MARK_CARD_PAID"
-            ? "Marcar Tarjeta Pagada"
+            ? tierLabel
             : sub === "SET_BALANCE"
               ? "Actualizar Saldo"
               : "Actualizar Cuenta";
@@ -1961,8 +2243,34 @@ export function buildBosqueActionDraft(
                 : formatMoney(d.minimum_payment, cur),
           });
         }
+        if (sub === "MARK_CARD_PAID") {
+          const tierText =
+            d?.payment_tier === "minimum"
+              ? "Pago mínimo"
+              : d?.payment_tier === "custom"
+                ? "Abono parcial"
+                : "Pago contado / total";
+          detailRows.push({ label: "Modalidad", value: tierText });
+        }
         if (d?.paid_amount) {
           detailRows.push({ label: "Monto pagado", value: formatMoney(d.paid_amount, cur) });
+        }
+        if (d?.secondary_paid_amount && resolvedFinanceAccount?.secondaryCurrency) {
+          detailRows.push({
+            label: `Monto (${resolvedFinanceAccount.secondaryCurrency})`,
+            value: formatMoney(
+              d.secondary_paid_amount,
+              resolvedFinanceAccount.secondaryCurrency
+            ),
+          });
+        }
+        if (resolvedFinanceCounterpartyAccount) {
+          detailRows.push({
+            label: "Descontar de",
+            value: formatAccountDisplayName(resolvedFinanceCounterpartyAccount),
+          });
+        } else if (sub === "MARK_CARD_PAID" && skipFromAcc) {
+          detailRows.push({ label: "Origen", value: "Sin mover cuenta bancaria" });
         }
         if (d?.cut_off_day) detailRows.push({ label: "Día de corte", value: `Día ${d.cut_off_day}` });
         if (d?.payment_due_day) detailRows.push({ label: "Día de pago", value: `Día ${d.payment_due_day}` });
@@ -2292,20 +2600,43 @@ export function buildBosqueActionDraft(
         }
 
         if (sub === "PAY" || sub === "MARK_PAID") {
-          if (d?.from_account_ref) {
-            const accRes = resolveFinanceAccountReference(d.from_account_ref, accounts);
-            if (accRes.account) resolvedFinanceAccount = accRes.account;
-          } else {
-            const liquidPool = accounts.filter(
-              (a) =>
-                a.accountType === "checking" ||
-                a.accountType === "savings" ||
-                a.accountType === "cash"
-            );
-            const defLiquid =
-              liquidPool.find((a) => a.isDefault) ??
-              (liquidPool.length === 1 ? liquidPool[0] : undefined);
-            if (defLiquid) resolvedFinanceAccount = defLiquid;
+          const liquidPool = accounts.filter((a) => isLiquidAccountType(a.accountType));
+          const skipFromAcc = Boolean(
+            d?.from_account_ref &&
+              normalizeVoiceText(d.from_account_ref) ===
+                normalizeVoiceText(NO_ACCOUNT_CHIP_LABEL)
+          );
+          if (d?.from_account_ref && !skipFromAcc) {
+            const accRes = resolveFinanceAccountReference(d.from_account_ref, accounts, {
+              strictLiquid: true,
+            });
+            if (accRes.account) {
+              resolvedFinanceAccount = accRes.account;
+            } else if (accRes.ambiguous.length > 1) {
+              missingFields.add("from_account_ref");
+              ambiguousCandidates = accRes.ambiguous.map((a) =>
+                formatAccountDisplayName(a)
+              );
+              fallbackQuestion = `¿De cuál cuenta salió el abono: ${ambiguousCandidates.join(", ")}?`;
+            } else {
+              missingFields.add("from_account_ref");
+              warnings.push(
+                `La cuenta "${d.from_account_ref}" no existe en tus cuentas registradas.`
+              );
+              ambiguousCandidates = [
+                ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+                NO_ACCOUNT_CHIP_LABEL,
+              ];
+              fallbackQuestion = `No encontré la cuenta "${d.from_account_ref}". ¿La registro primero o eliges de qué cuenta salió el abono?`;
+            }
+          } else if (!skipFromAcc) {
+            missingFields.add("from_account_ref");
+            ambiguousCandidates = [
+              ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+              NO_ACCOUNT_CHIP_LABEL,
+            ];
+            fallbackQuestion =
+              fallbackQuestion || "¿De qué cuenta salió el abono a esta deuda?";
           }
         }
 
@@ -2440,6 +2771,9 @@ export function isAutoExecutableOperation(
   }
 
   if (op.operation_type === "FINANCE_ACCOUNT") {
+    const sub = op.finance_account_data?.sub_action ?? "CREATE";
+    // Cash reconciliation ("Arqueo de caja") ALWAYS requires explicit user authorization
+    if (sub === "RECONCILE_BALANCE") return false;
     return true;
   }
 
