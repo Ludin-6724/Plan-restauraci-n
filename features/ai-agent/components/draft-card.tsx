@@ -856,9 +856,18 @@ export function DraftCard({
                       finance_recurring_data: { ...op.finance_recurring_data, recurring_ref: cand },
                     });
                   } else if (op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data) {
+                    const patchField =
+                      cand === NO_ACCOUNT_CHIP_LABEL
+                        ? { account_ref: null, skip_account_balance: true }
+                        : draft.missingFields.includes("account_ref")
+                          ? { account_ref: cand, skip_account_balance: false }
+                          : { investment_ref: cand };
                     onPatchDraft({
                       ...op,
-                      finance_investment_data: { ...op.finance_investment_data, investment_ref: cand },
+                      finance_investment_data: {
+                        ...op.finance_investment_data,
+                        ...patchField,
+                      },
                     });
                   } else if (op.operation_type === "FINANCE_DEBT" && op.finance_debt_data) {
                     const patchField = draft.missingFields.includes("from_account_ref")

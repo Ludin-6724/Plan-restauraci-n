@@ -172,6 +172,9 @@ describe("billing-cycle engine", () => {
     expect(inferFinanceCategorySlug("Pago tarjeta BAC", "card_payment")).toBe("pago_tarjeta");
     expect(inferFinanceCategorySlug("Abono deuda Carlos", "debt_payment")).toBe("cuotas_deudas");
     expect(inferFinanceCategorySlug("Arqueo efectivo", "balance_adjustment")).toBe("ajuste_arqueo");
+    expect(inferFinanceCategorySlug("Pérdida semanal opciones", "investment_loss")).toBe(
+      "perdida_inversion"
+    );
   });
 
   it("converts amounts cleanly between GTQ, USD, and cross currencies", () => {
@@ -342,5 +345,46 @@ describe("billing-cycle engine", () => {
     );
     // (4703.38 + 244.79 * 7.75 = 6600.50) / 6400 = 103.1%
     expect(banruralWithoutAvail?.utilizationPct).toBe(103.1);
+  });
+
+  it("computes USD investment value and compounded gain/loss in GTQ without double counting", () => {
+    const baseInv = {
+      id: "inv-1",
+      user_id: "u-1",
+      name: "Portafolio de Inversiones",
+      ticker: "",
+      asset_type: "other" as const,
+      platform: "IBKR",
+      currency: "USD",
+      account_id: null,
+      quantity: 0,
+      avg_cost_unit: 0,
+      invested_capital: 1000,
+      current_value: 1400,
+      realized_gains: 0,
+      dividends_received: 0,
+      target_allocation_pct: null,
+      last_valued_at: "2026-12-24T00:00:00Z",
+      notes: "",
+      is_active: true,
+      created_at: "2026-12-24T00:00:00Z",
+      updated_at: "2026-12-24T00:00:00Z",
+    };
+
+    const afterGain = computeInvestmentMetrics(baseInv, "GTQ", { USD: 7.75 });
+    expect(afterGain.totalReturn).toBe(400);
+    expect(afterGain.roiPct).toBe(40);
+    expect(afterGain.currentValueInBase).toBe(10850);
+    expect(afterGain.totalReturnInBase).toBe(3100);
+
+    const afterLoss = computeInvestmentMetrics(
+      { ...baseInv, current_value: 1250 },
+      "GTQ",
+      { USD: 7.75 }
+    );
+    expect(afterLoss.totalReturn).toBe(250);
+    expect(afterLoss.roiPct).toBe(25);
+    expect(afterLoss.currentValueInBase).toBe(9687.5);
+    expect(afterLoss.totalReturnInBase).toBe(1937.5);
   });
 });

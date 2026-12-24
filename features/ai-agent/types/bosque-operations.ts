@@ -173,6 +173,7 @@ export const FINANCE_TX_AGENT_TYPES = [
   "investment_buy",
   "investment_sell",
   "investment_yield",
+  "investment_loss",
 ] as const;
 export type FinanceTxAgentType = (typeof FINANCE_TX_AGENT_TYPES)[number];
 
@@ -230,6 +231,7 @@ export const FINANCE_INVESTMENT_SUB_ACTIONS = [
   "CONTRIBUTE",
   "WITHDRAW",
   "RECORD_YIELD",
+  "RECORD_LOSS",
 ] as const;
 export type FinanceInvestmentSubAction = (typeof FINANCE_INVESTMENT_SUB_ACTIONS)[number];
 
@@ -600,6 +602,7 @@ export const financeInvestmentDataSchema = z.object({
   quantity: coerceNullableNonNegative,
   unit_price: coerceNullableNonNegative,
   account_ref: z.string().nullable().optional().default(null),
+  skip_account_balance: z.boolean().nullable().optional().default(false),
   is_dividend: z.boolean().nullable().optional().default(false),
   notes: z.string().nullable().optional().default(null),
 });

@@ -996,4 +996,118 @@ describe("Colibrí personal finance integration", () => {
     expect(draft.detailRows.some((r) => r.label === "Fecha de corte")).toBe(false);
     expect(isAutoExecutableOperation(op, draft)).toBe(true);
   });
+
+  it("handles USD investment deposits with GTQ preview, asks funding account, and supports RECORD_YIELD and RECORD_LOSS", () => {
+    // 1) Deposit $1,000 USD without naming funding account -> defaults to Portafolio de Inversiones, shows Q7,750, asks source account
+    const createInvOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_INVESTMENT",
+        confidence: "HIGH",
+        human_summary: "Invertir $1,000 USD",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: null,
+        finance_investment_data: {
+          sub_action: "CREATE",
+          investment_ref: null,
+          name: null,
+          ticker: null,
+          asset_type: "other",
+          platform: null,
+          currency: "USD",
+          amount: 1000,
+          quantity: null,
+          unit_price: null,
+          account_ref: null,
+          skip_account_balance: false,
+          is_dividend: false,
+          notes: null,
+        },
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    const createDraft = buildBosqueActionDraft(createInvOp, BASE_CATALOGS, "2026-12-24");
+    expect(createDraft.title).toContain("Portafolio de Inversiones");
+    expect(createDraft.missingFields).toContain("account_ref");
+    expect(createDraft.ambiguousCandidates).toContain(NO_ACCOUNT_CHIP_LABEL);
+    expect(
+      createDraft.detailRows.some(
+        (r) => r.label === "Capital inicial" && r.value.includes("Q7,750.00")
+      )
+    ).toBe(true);
+
+    // 2) Weekly loss -$150 USD auto-matches single investment and shows USD + GTQ
+    const catalogsWithInv: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        investments: [
+          {
+            id: "77777777-7777-4777-8777-777777777777",
+            name: "Portafolio de Inversiones",
+            ticker: "",
+            assetType: "other",
+            platform: "IBKR",
+            currency: "USD",
+            investedCapital: 1000,
+            currentValue: 1400,
+            realizedGains: 0,
+            dividendsReceived: 0,
+            roiPct: 40,
+          },
+        ],
+      },
+    };
+
+    const lossOp = normalizeBosqueOperation(
+      {
+        ...createInvOp,
+        human_summary: "Pérdida semanal de $150 USD en inversiones",
+        finance_investment_data: {
+          ...createInvOp.finance_investment_data!,
+          sub_action: "RECORD_LOSS",
+          amount: 150,
+          currency: "USD",
+        },
+      },
+      "2026-12-24"
+    );
+
+    const lossDraft = buildBosqueActionDraft(lossOp, catalogsWithInv, "2026-12-24");
+    expect(lossDraft.isReadyToConfirm).toBe(true);
+    expect(lossDraft.resolvedFinanceInvestment?.id).toBe(
+      "77777777-7777-4777-8777-777777777777"
+    );
+    expect(lossDraft.badgeLabel).toBe("Pérdida de inversión");
+    expect(lossDraft.subtitle).toContain("Q1,162.50");
+    expect(isAutoExecutableOperation(lossOp, lossDraft)).toBe(true);
+
+    // 3) Recording a loss when 0 investments exist -> warns clearly
+    const emptyLossDraft = buildBosqueActionDraft(lossOp, BASE_CATALOGS, "2026-12-24");
+    expect(emptyLossDraft.isReadyToConfirm).toBe(false);
+    expect(emptyLossDraft.warnings.length).toBeGreaterThan(0);
+  });
 });

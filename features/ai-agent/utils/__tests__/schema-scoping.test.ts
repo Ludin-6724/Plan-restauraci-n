@@ -218,4 +218,28 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(normalized.finance_account_data?.cut_off_day).toBeNull();
     expect(normalized.finance_account_data?.payment_due_day).toBeNull();
   });
+
+  it("keeps investment gain/loss turns in finance-only scoped mode and validates RECORD_LOSS", () => {
+    const scope = resolveContextScope({
+      message: "Esta semana en inversiones me generó 150 dólares de pérdida",
+    });
+    expect(scope.finance).toBe(true);
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+
+    const parsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_INVESTMENT",
+      human_summary: "Pérdida semanal de $150 USD en inversiones",
+      finance_investment_data: {
+        sub_action: "RECORD_LOSS",
+        amount: 150,
+        currency: "USD",
+      },
+    });
+    expect(parsed.finance_investment_data?.sub_action).toBe("RECORD_LOSS");
+    expect(parsed.finance_investment_data?.amount).toBe(150);
+  });
 });

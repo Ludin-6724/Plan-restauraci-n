@@ -147,10 +147,14 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
 - "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix, Spotify, internet, alquiler), facturas recurrentes, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
   * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency (ej. "tengo una deuda pendiente de 30 dólares en Vercel" -> kind="subscription", name="Vercel", amount=30, currency="USD", frequency="monthly"), account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31 opcional), next_due_date opcional, total_installments (si es visacuota/cuota).
   * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": gestionar compromiso existente de FINANCE_RECURRING (recurring_ref).
-- "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data:
-  * sub_action="CREATE": registrar posición nueva (name, ticker opcional, asset_type en stock|etf|crypto|fixed_income|real_estate|business|fund|other, platform, currency default USD o la indicada, amount=capital invertido/valor inicial, quantity opcional).
-  * sub_action="UPDATE_VALUE": actualizar valor de mercado actual de una inversión existente (investment_ref, amount=nuevo valor total).
-  * sub_action="CONTRIBUTE"|"WITHDRAW"|"RECORD_YIELD": registrar aporte, retiro o ganancia/dividendo ligado a una inversión (investment_ref, amount, currency, account_ref opcional, is_dividend).
+- "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data (moneda por defecto USD salvo que indique GTQ):
+  * sub_action="CREATE": registrar posición nueva ("metí 1,000 dólares en inversiones" -> si no existe ninguna en FINANCE_INVESTMENTS, name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000; o posición específica como name="ETF VOO", ticker="VOO", asset_type="etf", platform="IBKR", currency="USD", amount=2000). Deja account_ref=null si el usuario no mencionó de qué cuenta bancaria salió el dinero (para que el sistema pregunte o permita "Sin mover cuenta").
+  * sub_action="CONTRIBUTE": agregar capital a una inversión existente ("metí 500 dólares más en inversiones" -> investment_ref, amount=500, currency="USD", account_ref si indicó cuenta origen).
+  * sub_action="WITHDRAW": retirar dinero de una inversión ("retiré 300 dólares de inversiones a ahorros Banrural" -> investment_ref, amount=300, currency="USD", account_ref="Ahorros Banrural").
+  * sub_action="RECORD_YIELD": registrar ganancia semanal o dividendo ("esta semana en inversiones me generó 400 dólares de ganancia" -> investment_ref opcional si hay 1 sola inversión, amount=400, currency="USD", is_dividend=false, account_ref=null si se queda invertido o nombre de cuenta bancaria si la retiró).
+  * sub_action="RECORD_LOSS": registrar pérdida semanal o drawdown ("esta semana en inversiones me generó 150 dólares de pérdida", "perdí 200 dólares en inversiones" -> investment_ref opcional si hay 1 sola inversión, amount=150 positivo, currency="USD").
+  * sub_action="UPDATE_VALUE": actualizar valor de mercado actual exacto de una inversión existente (investment_ref, amount=nuevo valor total).
+  * Cuando el usuario pregunte "¿cuánto tengo en inversiones?", responde en CONVERSATION mostrando SIEMPRE el monto en USD Y su equivalente en Quetzales (Q) leído de FINANCE_INVESTMENTS.
   * Para preguntas financieras y ASESORÍA DE MAYORDOMÍA ("¿cuánto tengo de capital?", "¿cuánto debo en total?", "¿qué me recomiendas pagar hoy?", "me entraron Q2,000 ¿cómo los reparto?", "¿puedo gastar Q150 en esto?", "¿ya puedo invertir o hacer trading de opciones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE los cálculos ya hechos en FINANCE_SUMMARY / FINANCE_STEWARDSHIP / FINANCE_ACCOUNTS / FINANCE_DEBTS:
     - "¿Qué pago hoy?" o "Me entraron Q... ¿cómo los reparto?": sigue el orden estricto de FINANCE_STEWARDSHIP (1. giving_pct_new_income% generosidad solo sobre ingresos nuevos si aplica -> 2. reserva esencial de 15d -> 3. mínimos urgentes de tarjetas en payment_queue para evitar mora -> 4. compromisos fijos urgentes y cuotas acordadas con personas -> 5. sobregiros y Pago Contado de tarjetas -> 6. bola de nieve en deudas con personas de menor a mayor -> 7. fondo de tranquilidad -> 8. ETFs/acciones -> 9. opciones).
     - "¿Puedo gastar Q... en X?": compara el monto contra capital_actual y free_margin_14d en FINANCE_STEWARDSHIP. Si compromete pagos de 14d o te empuja a usar tarjeta, responde con honestidad y cariño que NO conviene hoy (o solo si es una herramienta indispensable para cobrar un cliente).
@@ -558,6 +562,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         quantity: { type: Type.NUMBER, nullable: true },
         unit_price: { type: Type.NUMBER, nullable: true },
         account_ref: { type: Type.STRING, nullable: true },
+        skip_account_balance: { type: Type.BOOLEAN, nullable: true },
         is_dividend: { type: Type.BOOLEAN, nullable: true },
         notes: { type: Type.STRING, nullable: true },
       },
@@ -1595,6 +1600,7 @@ export function normalizeBosqueOperation(
             ? raw.unit_price
             : null,
         account_ref: raw.account_ref?.trim() || null,
+        skip_account_balance: Boolean(raw.skip_account_balance),
         is_dividend: Boolean(raw.is_dividend),
         notes: raw.notes?.trim().slice(0, 1000) || null,
       };

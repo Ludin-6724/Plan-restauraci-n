@@ -544,6 +544,7 @@ export function inferFinanceCategorySlug(
   if (txType === "transfer") return "transferencia";
   if (txType === "investment_buy") return "aporte_inversion";
   if (txType === "investment_sell") return "retiro_inversion";
+  if (txType === "investment_loss") return "perdida_inversion";
   if (txType === "investment_yield") {
     const norm = normalizeSearchText(rawText);
     if (/\b(dividendo|dividendos|interes|intereses|plazo fijo)\b/.test(norm)) {

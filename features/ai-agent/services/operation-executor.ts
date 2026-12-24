@@ -41,6 +41,7 @@ import {
   deleteFinanceRecurringItem,
   deleteFinanceTransaction,
   getFinanceAccountById,
+  getFinanceInvestmentById,
   listFinanceAccounts,
   markRecurringItemPaid,
   reconcileFinanceAccountBalance,
@@ -59,7 +60,10 @@ import {
   getFinanceCategoryLabel,
   type FinanceTxType,
 } from "@/features/finance/types";
-import { computeCreditCardCycle } from "@/features/finance/engine/billing-cycle";
+import {
+  computeCreditCardCycle,
+  convertToBaseCurrency,
+} from "@/features/finance/engine/billing-cycle";
 
 function formatCalendarReceiptTime(iso: string, offsetMin: number): string {
   const local = formatIsoWithClientOffset(iso, offsetMin);
@@ -2211,6 +2215,16 @@ export async function executeBosqueOperation(params: {
     case "FINANCE_INVESTMENT": {
       const d = operation.finance_investment_data!;
       const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+      const fxRates = catalogs.finance?.fxRates ?? {};
+
+      const fmtWithBase = (amt: number, invCur: string, signed = false) => {
+        const primary = formatMoney(amt, invCur, { signed });
+        if (invCur.toUpperCase() === baseCur.toUpperCase()) return primary;
+        const eq = convertToBaseCurrency(Math.abs(amt), invCur, baseCur, fxRates).amountInBase;
+        const signedEq = amt < 0 ? -eq : eq;
+        return `${primary} (≈ ${formatMoney(signedEq, baseCur, { signed })})`;
+      };
 
       if (sub === "UPDATE_VALUE") {
         const target = mapped.resolvedFinanceInvestment!;
@@ -2221,9 +2235,9 @@ export async function executeBosqueOperation(params: {
         return {
           ok: true,
           receiptTitle: `Valoración actualizada · ${investment.name}`,
-          receiptDetail: `Nuevo valor: ${formatMoney(investment.current_value, investment.currency)}`,
+          receiptDetail: `Nuevo valor: ${fmtWithBase(investment.current_value, investment.currency)}`,
           detailLines: [
-            `Antes: ${formatMoney(previous.current_value, previous.currency)} · Capital invertido: ${formatMoney(investment.invested_capital, investment.currency)}`,
+            `Antes: ${formatMoney(previous.current_value, previous.currency)} · Capital invertido: ${fmtWithBase(investment.invested_capital, investment.currency)}`,
           ],
           undoTarget: {
             kind: "FINANCE_INVESTMENT_RESTORE",
@@ -2239,42 +2253,87 @@ export async function executeBosqueOperation(params: {
         };
       }
 
-      if (sub === "CONTRIBUTE" || sub === "WITHDRAW" || sub === "RECORD_YIELD") {
+      if (
+        sub === "CONTRIBUTE" ||
+        sub === "WITHDRAW" ||
+        sub === "RECORD_YIELD" ||
+        sub === "RECORD_LOSS"
+      ) {
         const target = mapped.resolvedFinanceInvestment ?? null;
         const txType: FinanceTxType =
           sub === "CONTRIBUTE"
             ? "investment_buy"
             : sub === "WITHDRAW"
               ? "investment_sell"
-              : "investment_yield";
+              : sub === "RECORD_LOSS"
+                ? "investment_loss"
+                : "investment_yield";
         const cur = d.currency || target?.currency || "USD";
         const txRes = await createFinanceTransaction(userId, {
           tx_type: txType,
           amount: d.amount!,
           currency: cur,
           tx_date: operation.date || catalogs.today,
-          account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          account_id:
+            sub === "RECORD_LOSS" ? null : (mapped.resolvedFinanceAccount?.id ?? null),
           investment_id: target?.id ?? null,
           category_slug:
             sub === "CONTRIBUTE"
               ? "aporte_inversion"
               : sub === "WITHDRAW"
                 ? "retiro_inversion"
-                : d.is_dividend
-                  ? "dividendos_intereses"
-                  : "ganancia_inversion",
+                : sub === "RECORD_LOSS"
+                  ? "perdida_inversion"
+                  : d.is_dividend
+                    ? "dividendos_intereses"
+                    : "ganancia_inversion",
           merchant: target?.name ?? d.name ?? "Inversión",
-          description: d.notes ?? `${FINANCE_TX_TYPE_LABELS[txType]} ${target?.name ?? d.name ?? ""}`.trim(),
+          description:
+            d.notes ??
+            `${FINANCE_TX_TYPE_LABELS[txType]} ${target?.name ?? d.name ?? ""}`.trim(),
           source: "AGENT",
         });
 
+        const detailLines: string[] = [];
+        if (target) {
+          const refreshedInv = await getFinanceInvestmentById(userId, target.id);
+          if (refreshedInv) {
+            const netRet =
+              refreshedInv.current_value -
+              refreshedInv.invested_capital +
+              refreshedInv.realized_gains +
+              refreshedInv.dividends_received;
+            detailLines.push(
+              `Valor ahora: ${fmtWithBase(refreshedInv.current_value, refreshedInv.currency)} · Retorno: ${fmtWithBase(netRet, refreshedInv.currency, true)}`
+            );
+          }
+        }
+        if (mapped.resolvedFinanceAccount && sub !== "RECORD_LOSS") {
+          const refreshedAcc = await getFinanceAccountById(
+            userId,
+            mapped.resolvedFinanceAccount.id
+          );
+          if (refreshedAcc) {
+            detailLines.push(
+              `${formatAccountDisplayName(refreshedAcc)}: saldo ahora ${formatMoney(refreshedAcc.current_balance, refreshedAcc.currency)}`
+            );
+          }
+        }
+        if (detailLines.length === 0) {
+          detailLines.push(
+            `Registrado el ${txRes.transaction.tx_date} · Portafolio actualizado.`
+          );
+        }
+
+        const signedAmount =
+          sub === "RECORD_LOSS"
+            ? -txRes.transaction.amount
+            : txRes.transaction.amount;
         return {
           ok: true,
-          receiptTitle: `${FINANCE_TX_TYPE_LABELS[txType]} · ${formatMoney(txRes.transaction.amount, txRes.transaction.currency)}`,
+          receiptTitle: `${FINANCE_TX_TYPE_LABELS[txType]} · ${fmtWithBase(signedAmount, txRes.transaction.currency, sub === "RECORD_YIELD" || sub === "RECORD_LOSS")}`,
           receiptDetail: target?.name ?? d.name ?? "Portafolio de inversiones",
-          detailLines: [
-            `Registrado el ${txRes.transaction.tx_date} · Portafolio y saldos actualizados.`,
-          ],
+          detailLines,
           undoTarget: {
             kind: "FINANCE_TX_CREATED",
             txId: txRes.transaction.id,
@@ -2284,29 +2343,61 @@ export async function executeBosqueOperation(params: {
         };
       }
 
-      // CREATE investment holding
-      const invName = d.name?.trim() || d.ticker?.trim() || "Inversión";
+      // CREATE investment holding (if initial amount > 0, record investment_buy tx so cashflow & funding account stay reconciled)
+      const invName = d.name?.trim() || d.ticker?.trim() || "Portafolio de Inversiones";
+      const invCur = d.currency || "USD";
+      const initialAmt = d.amount && d.amount > 0 ? d.amount : 0;
       const created = await createFinanceInvestment(userId, {
         name: invName,
         ticker: d.ticker ?? "",
         asset_type: d.asset_type ?? "other",
         platform: d.platform ?? "",
-        currency: d.currency || "USD",
+        currency: invCur,
         account_id: mapped.resolvedFinanceAccount?.id ?? null,
         quantity: d.quantity ?? 0,
         avg_cost_unit: d.unit_price ?? 0,
-        invested_capital: d.amount ?? 0,
-        current_value: d.amount ?? 0,
+        invested_capital: 0,
+        current_value: 0,
         notes: d.notes ?? "",
       });
+
+      const detailLines: string[] = [];
+      let finalValue = created.current_value;
+      if (initialAmt > 0) {
+        await createFinanceTransaction(userId, {
+          tx_type: "investment_buy",
+          amount: initialAmt,
+          currency: invCur,
+          tx_date: operation.date || catalogs.today,
+          account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          investment_id: created.id,
+          category_slug: "aporte_inversion",
+          merchant: created.name,
+          description: `Capital inicial en ${created.name}`,
+          source: "AGENT",
+        });
+        finalValue = initialAmt;
+        if (mapped.resolvedFinanceAccount) {
+          const refreshedAcc = await getFinanceAccountById(
+            userId,
+            mapped.resolvedFinanceAccount.id
+          );
+          if (refreshedAcc) {
+            detailLines.push(
+              `${formatAccountDisplayName(refreshedAcc)}: saldo ahora ${formatMoney(refreshedAcc.current_balance, refreshedAcc.currency)}`
+            );
+          }
+        }
+      }
+      detailLines.push(
+        `Equivalente: ${fmtWithBase(finalValue, created.currency)}${created.platform ? ` · ${created.platform}` : ""}`
+      );
 
       return {
         ok: true,
         receiptTitle: `Inversión agregada · ${created.name}`,
-        receiptDetail: `${formatMoney(created.current_value, created.currency)}${created.platform ? ` · ${created.platform}` : ""}`,
-        detailLines: [
-          `Tipo: ${created.asset_type}${created.ticker ? ` · Ticker ${created.ticker}` : ""}`,
-        ],
+        receiptDetail: fmtWithBase(finalValue, created.currency),
+        detailLines,
         undoTarget: {
           kind: "FINANCE_INVESTMENT_CREATED",
           investmentId: created.id,

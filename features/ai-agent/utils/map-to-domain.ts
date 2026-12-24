@@ -29,6 +29,7 @@ import {
   formatReminderLabel,
 } from "@/features/calendar/types";
 import { detectEventConflicts } from "@/features/calendar/utils/calendar-math";
+import { convertToBaseCurrency } from "@/features/finance/engine/billing-cycle";
 import { normalizeVoiceText } from "./local-fast-path";
 
 export interface MappedBosqueDraft {
@@ -2542,68 +2543,201 @@ export function buildBosqueActionDraft(
       manualHref = "/finanzas?tab=inversiones";
       const d = op.finance_investment_data;
       const fin = catalogs.finance;
+      const accounts = fin?.accounts ?? [];
+      const investments = fin?.investments ?? [];
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const fxRates = fin?.fxRates ?? {};
       const sub = d?.sub_action ?? "CREATE";
       const cur = d?.currency || "USD";
+      const liquidAccounts = accounts.filter((a) => isLiquidAccountType(a.accountType));
+      const liquidChipOptions = [
+        ...liquidAccounts.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+        NO_ACCOUNT_CHIP_LABEL,
+      ];
+      const skipBalance = Boolean(
+        d?.skip_account_balance ||
+          (d?.account_ref &&
+            normalizeVoiceText(d.account_ref) === normalizeVoiceText(NO_ACCOUNT_CHIP_LABEL))
+      );
 
-      if (d?.account_ref) {
-        const accRes = resolveFinanceAccountReference(d.account_ref, fin?.accounts ?? []);
-        if (accRes.account) resolvedFinanceAccount = accRes.account;
-      }
+      const fmtInvWithBase = (amt: number, invCur: string, signed = false) => {
+        const primary = formatMoney(amt, invCur, { signed });
+        if (invCur.toUpperCase() === baseCur.toUpperCase()) return primary;
+        const eq = convertToBaseCurrency(Math.abs(amt), invCur, baseCur, fxRates).amountInBase;
+        const signedEq = amt < 0 ? -eq : eq;
+        return `${primary} (≈ ${formatMoney(signedEq, baseCur, { signed })})`;
+      };
+
+      const validateFundingAccount = (purpose: "source" | "destination") => {
+        if (d?.account_ref && !skipBalance) {
+          const accRes = resolveFinanceAccountReference(d.account_ref, accounts, {
+            strictLiquid: true,
+          });
+          if (accRes.account) {
+            resolvedFinanceAccount = accRes.account;
+          } else if (accRes.ambiguous.length > 1) {
+            missingFields.add("account_ref");
+            ambiguousCandidates = accRes.ambiguous.map((a) => formatAccountDisplayName(a));
+            fallbackQuestion = `¿Con cuál cuenta fue: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            missingFields.add("account_ref");
+            warnings.push(
+              `La cuenta "${d.account_ref}" no existe en tus cuentas registradas.`
+            );
+            ambiguousCandidates = liquidChipOptions;
+            fallbackQuestion = `No encontré la cuenta "${d.account_ref}". ¿La registro primero o eliges una cuenta existente?`;
+          }
+        } else if (!skipBalance) {
+          missingFields.add("account_ref");
+          ambiguousCandidates = liquidChipOptions;
+          fallbackQuestion =
+            fallbackQuestion ||
+            (purpose === "source"
+              ? "¿De qué cuenta salió este dinero para invertir (o 'Sin mover cuenta' si ya estaba en el broker)?"
+              : "¿A qué cuenta bancaria o efectivo ingresó este retiro (o 'Sin mover cuenta')?");
+        }
+      };
 
       if (sub !== "CREATE") {
+        const rawRef = d?.investment_ref || d?.ticker || d?.name;
+        const genericRef =
+          !rawRef ||
+          /^(inversion|inversiones|portafolio|mi portafolio|mis inversiones)$/i.test(
+            normalizeVoiceText(rawRef)
+          );
         const match = resolveFinanceInvestmentReference(
-          d?.investment_ref || d?.ticker || d?.name,
-          fin?.investments ?? []
+          genericRef ? null : rawRef,
+          investments
         );
         resolvedFinanceInvestment = match.investment;
-        if (!resolvedFinanceInvestment && sub !== "RECORD_YIELD") {
+        if (!resolvedFinanceInvestment) {
           missingFields.add("investment_ref");
-          if (match.ambiguous.length > 0) {
+          if (investments.length === 0) {
+            warnings.push("Aún no tienes inversiones registradas en tu portafolio.");
+            fallbackQuestion =
+              "Aún no tienes inversiones registradas. Primero indícame cuánto invertiste (ej. 'metí 1,000 dólares en inversiones').";
+          } else if (match.ambiguous.length > 0) {
             ambiguousCandidates = match.ambiguous.map((i) => i.name);
             fallbackQuestion = `¿A cuál inversión te refieres: ${ambiguousCandidates.join(", ")}?`;
           } else {
+            ambiguousCandidates = investments.slice(0, 4).map((i) => i.name);
             fallbackQuestion = "¿Qué inversión de tu portafolio deseas actualizar?";
           }
         }
-        if (d?.amount === null || d?.amount === undefined || (sub !== "UPDATE_VALUE" && d.amount <= 0)) {
+        if (
+          d?.amount === null ||
+          d?.amount === undefined ||
+          (sub !== "UPDATE_VALUE" && d.amount <= 0)
+        ) {
           missingFields.add("amount");
           fallbackQuestion =
             fallbackQuestion ||
             (sub === "UPDATE_VALUE"
               ? "¿Cuál es el nuevo valor actual de la inversión?"
-              : "¿Cuál fue el monto de la operación?");
+              : sub === "RECORD_LOSS"
+                ? "¿De cuánto fue la pérdida en inversiones?"
+                : "¿Cuál fue el monto de la operación?");
         }
+
+        if (sub === "CONTRIBUTE") {
+          validateFundingAccount("source");
+        } else if (sub === "WITHDRAW") {
+          validateFundingAccount("destination");
+        } else if (sub === "RECORD_YIELD" && d?.account_ref && !skipBalance) {
+          validateFundingAccount("destination");
+        }
+
         const subLabels = {
           UPDATE_VALUE: "Actualizar valoración",
           CONTRIBUTE: "Aporte a inversión",
           WITHDRAW: "Retiro de inversión",
           RECORD_YIELD: d?.is_dividend ? "Dividendo / Interés" : "Ganancia de inversión",
+          RECORD_LOSS: "Pérdida de inversión",
         } as const;
         badgeLabel = subLabels[sub];
         const invCur = d?.currency || resolvedFinanceInvestment?.currency || cur;
         title = `${badgeLabel}${resolvedFinanceInvestment ? ` · ${resolvedFinanceInvestment.name}` : d?.name ? ` · ${d.name}` : ""}`;
-        subtitle = d?.amount !== null && d?.amount !== undefined ? formatMoney(d.amount, invCur) : "Inversiones";
-        if (d?.amount !== null && d?.amount !== undefined) {
+        const displaySignedAmt =
+          d?.amount !== null && d?.amount !== undefined
+            ? sub === "RECORD_LOSS"
+              ? -Math.abs(d.amount)
+              : d.amount
+            : null;
+        subtitle =
+          displaySignedAmt !== null
+            ? fmtInvWithBase(
+                displaySignedAmt,
+                invCur,
+                sub === "RECORD_YIELD" || sub === "RECORD_LOSS"
+              )
+            : "Inversiones";
+        if (displaySignedAmt !== null) {
           detailRows.push({
-            label: sub === "UPDATE_VALUE" ? "Nuevo valor" : "Monto",
-            value: formatMoney(d.amount, invCur),
+            label:
+              sub === "UPDATE_VALUE"
+                ? "Nuevo valor"
+                : sub === "RECORD_LOSS"
+                  ? "Pérdida"
+                  : sub === "RECORD_YIELD"
+                    ? "Ganancia"
+                    : "Monto",
+            value: fmtInvWithBase(
+              displaySignedAmt,
+              invCur,
+              sub === "RECORD_YIELD" || sub === "RECORD_LOSS"
+            ),
           });
         }
-        if (resolvedFinanceAccount) {
-          detailRows.push({ label: "Cuenta", value: formatAccountDisplayName(resolvedFinanceAccount) });
+        if (sub === "RECORD_YIELD") {
+          detailRows.push({
+            label: "Destino",
+            value: resolvedFinanceAccount
+              ? `Retirada a ${formatAccountDisplayName(resolvedFinanceAccount)}`
+              : "Se queda invertida (suma al valor)",
+          });
+        } else if (sub === "RECORD_LOSS") {
+          detailRows.push({
+            label: "Impacto",
+            value: "Resta al valor actual del portafolio",
+          });
+        } else if (resolvedFinanceAccount) {
+          detailRows.push({
+            label: sub === "CONTRIBUTE" ? "Cuenta origen" : "Cuenta destino",
+            value: formatAccountDisplayName(resolvedFinanceAccount),
+          });
+        } else if (skipBalance) {
+          detailRows.push({
+            label: "Cuenta",
+            value: "Sin mover cuentas bancarias",
+          });
         }
         break;
       }
 
       badgeLabel = "Nueva Inversión";
-      if (!d?.name?.trim() && !d?.ticker?.trim()) {
-        missingFields.add("name");
-        fallbackQuestion = fallbackQuestion || "¿Cuál es el nombre o ticker de la inversión?";
+      const invName = d?.name?.trim() || d?.ticker?.trim() || "Portafolio de Inversiones";
+      if (d?.amount && d.amount > 0) {
+        validateFundingAccount("source");
       }
-      const invName = d?.name?.trim() || d?.ticker?.trim() || "Inversión";
       title = `${invName}${d?.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}`;
       subtitle = FINANCE_ASSET_TYPE_LABELS[d?.asset_type ?? "other"];
-      if (d?.amount) detailRows.push({ label: "Capital inicial", value: formatMoney(d.amount, cur) });
+      if (d?.amount) {
+        detailRows.push({
+          label: "Capital inicial",
+          value: fmtInvWithBase(d.amount, cur),
+        });
+      }
+      if (resolvedFinanceAccount) {
+        detailRows.push({
+          label: "Cuenta origen",
+          value: formatAccountDisplayName(resolvedFinanceAccount),
+        });
+      } else if (skipBalance) {
+        detailRows.push({
+          label: "Cuenta origen",
+          value: "Sin mover cuentas bancarias",
+        });
+      }
       if (d?.platform) detailRows.push({ label: "Plataforma", value: d.platform });
       break;
     }
@@ -2826,7 +2960,9 @@ export function isAutoExecutableOperation(
       sub === "CREATE" ||
       sub === "UPDATE_VALUE" ||
       sub === "CONTRIBUTE" ||
-      sub === "RECORD_YIELD"
+      sub === "WITHDRAW" ||
+      sub === "RECORD_YIELD" ||
+      sub === "RECORD_LOSS"
     );
   }
 

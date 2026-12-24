@@ -17,7 +17,7 @@ const uuidSchema = z.string().uuid();
 
 const patchInvestmentSchema = z.object({
   action: z
-    .enum(["update", "contribute", "withdraw", "record_yield"])
+    .enum(["update", "contribute", "withdraw", "record_yield", "record_loss"])
     .optional()
     .default("update"),
   name: z.string().trim().min(1).max(140).optional(),
@@ -95,22 +95,26 @@ export async function PATCH(
           ? "investment_buy"
           : d.action === "withdraw"
             ? "investment_sell"
-            : "investment_yield";
+            : d.action === "record_loss"
+              ? "investment_loss"
+              : "investment_yield";
       const categorySlug =
         d.action === "contribute"
           ? "aporte_inversion"
           : d.action === "withdraw"
             ? "retiro_inversion"
-            : d.is_dividend
-              ? "dividendos_intereses"
-              : "ganancia_inversion";
+            : d.action === "record_loss"
+              ? "perdida_inversion"
+              : d.is_dividend
+                ? "dividendos_intereses"
+                : "ganancia_inversion";
 
       const txRes = await createFinanceTransaction(user.id, {
         tx_type: txType,
         amount: d.amount,
         currency: d.currency ?? existing.currency,
         tx_date: today,
-        account_id: d.source_account_id ?? null,
+        account_id: d.action === "record_loss" ? null : (d.source_account_id ?? null),
         investment_id: existing.id,
         category_slug: categorySlug,
         merchant: existing.name,
@@ -121,9 +125,11 @@ export async function PATCH(
               ? "Aporte a"
               : d.action === "withdraw"
                 ? "Retiro de"
-                : d.is_dividend
-                  ? "Dividendo de"
-                  : "Ganancia de"
+                : d.action === "record_loss"
+                  ? "Pérdida en"
+                  : d.is_dividend
+                    ? "Dividendo de"
+                    : "Ganancia de"
           } ${existing.name}`,
         source: "MANUAL",
       });

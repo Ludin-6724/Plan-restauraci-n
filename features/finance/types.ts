@@ -27,6 +27,7 @@ export const FINANCE_TX_TYPES = [
   "investment_buy",
   "investment_sell",
   "investment_yield",
+  "investment_loss",
 ] as const;
 export type FinanceTxType = (typeof FINANCE_TX_TYPES)[number];
 
@@ -40,6 +41,7 @@ export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
   investment_buy: "Aporte a inversión",
   investment_sell: "Retiro de inversión",
   investment_yield: "Ganancia de inversión",
+  investment_loss: "Pérdida de inversión",
 };
 
 export const FINANCE_DEBT_CATEGORIES = [
@@ -453,6 +455,12 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
     name: "Arqueo de caja",
     kind: "investment",
     keywords: ["arqueo", "cuadre", "ajuste saldo", "faltante", "sobrante"],
+  },
+  {
+    slug: "perdida_inversion",
+    name: "Pérdida de inversión",
+    kind: "investment",
+    keywords: ["perdida", "perdi", "drawdown", "perdida inversion"],
   },
 ];
 
@@ -907,6 +915,9 @@ export interface FinanceOverviewPayload {
     upcomingUnpaid30dInBase: number;
     projectedFreeLiquidityInBase: number;
     monthReconciliationNetInBase?: number;
+    monthInvestmentGainsInBase?: number;
+    monthInvestmentLossesInBase?: number;
+    monthInvestmentNetPnlInBase?: number;
     netWorthInBase: number;
   };
   expensesByCategory: FinanceCategoryAggregate[];

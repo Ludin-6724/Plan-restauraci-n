@@ -1249,19 +1249,63 @@ async function applyTransactionEffects(params: {
             prefs.fx_rates
           );
           const isDividend = tx.category_slug === "dividendos_intereses";
+          // Paid out to a liquid bank/cash account -> track in realized_gains/dividends_received without inflating current_value.
+          // Compounded inside the investment (no linked bank account) -> grow current_value directly without double-counting into realized_gains.
           await admin
             .from("finance_investments")
             .update(
-              isDividend
-                ? {
-                    dividends_received: round2(
-                      Math.max(0, inv.dividends_received + delta * direction)
-                    ),
-                  }
+              tx.account_id
+                ? isDividend
+                  ? {
+                      dividends_received: round2(
+                        Math.max(0, inv.dividends_received + delta * direction)
+                      ),
+                    }
+                  : {
+                      realized_gains: round2(inv.realized_gains + delta * direction),
+                    }
                 : {
-                    realized_gains: round2(inv.realized_gains + delta * direction),
+                    current_value: round2(Math.max(0, inv.current_value + delta * direction)),
+                    last_valued_at: new Date().toISOString(),
                   }
             )
+            .eq("id", inv.id)
+            .eq("user_id", userId);
+        }
+      }
+      break;
+    }
+
+    case "investment_loss": {
+      if (tx.investment_id) {
+        const { data: invRow } = await admin
+          .from("finance_investments")
+          .select("*")
+          .eq("id", tx.investment_id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (invRow) {
+          const inv = mapInvestment(invRow as Record<string, unknown>);
+          investmentSnapshot = {
+            investmentId: inv.id,
+            previousInvestedCapital: inv.invested_capital,
+            previousCurrentValue: inv.current_value,
+            previousRealizedGains: inv.realized_gains,
+            previousDividendsReceived: inv.dividends_received,
+          };
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            inv.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          await admin
+            .from("finance_investments")
+            .update({
+              current_value: round2(Math.max(0, inv.current_value - delta * direction)),
+              last_valued_at: new Date().toISOString(),
+            })
             .eq("id", inv.id)
             .eq("user_id", userId);
         }
@@ -2578,7 +2622,8 @@ export async function getFinanceOverview(params: {
   // Monthly cashflow & category breakdown (strictly excluding card_payment, debt_payment, balance_adjustment & internal transfers!)
   let monthIncomeInBase = 0;
   let monthExpenseInBase = 0;
-  let monthInvestmentYieldInBase = 0;
+  let monthInvestmentGainsInBase = 0;
+  let monthInvestmentLossesInBase = 0;
   let monthDebtPaymentsInBase = 0;
   let monthReconciliationNetInBase = 0;
 
@@ -2592,15 +2637,24 @@ export async function getFinanceOverview(params: {
       cur.total += tx.amount_in_base;
       cur.count += 1;
       expenseMap.set(tx.category_slug, cur);
-    } else if (tx.tx_type === "income" || tx.tx_type === "investment_yield") {
+    } else if (tx.tx_type === "income") {
       monthIncomeInBase += tx.amount_in_base;
-      if (tx.tx_type === "investment_yield") {
-        monthInvestmentYieldInBase += tx.amount_in_base;
-      }
       const cur = incomeMap.get(tx.category_slug) ?? { total: 0, count: 0 };
       cur.total += tx.amount_in_base;
       cur.count += 1;
       incomeMap.set(tx.category_slug, cur);
+    } else if (tx.tx_type === "investment_yield") {
+      monthInvestmentGainsInBase += tx.amount_in_base;
+      // Only count investment yield inside operating cash income when actually withdrawn/paid to a liquid account
+      if (tx.account_id) {
+        monthIncomeInBase += tx.amount_in_base;
+        const cur = incomeMap.get(tx.category_slug) ?? { total: 0, count: 0 };
+        cur.total += tx.amount_in_base;
+        cur.count += 1;
+        incomeMap.set(tx.category_slug, cur);
+      }
+    } else if (tx.tx_type === "investment_loss") {
+      monthInvestmentLossesInBase += tx.amount_in_base;
     } else if (tx.tx_type === "card_payment" || tx.tx_type === "debt_payment") {
       monthDebtPaymentsInBase += tx.amount_in_base;
     } else if (tx.tx_type === "balance_adjustment") {
@@ -2608,6 +2662,10 @@ export async function getFinanceOverview(params: {
       monthReconciliationNetInBase += signed;
     }
   }
+  const monthInvestmentNetPnlInBase = round2(
+    monthInvestmentGainsInBase - monthInvestmentLossesInBase
+  );
+  const monthInvestmentYieldInBase = monthInvestmentNetPnlInBase;
 
   const budgetBySlug = new Map(
     categories
@@ -2949,6 +3007,9 @@ export async function getFinanceOverview(params: {
       upcomingUnpaid30dInBase,
       projectedFreeLiquidityInBase,
       monthReconciliationNetInBase: round2(monthReconciliationNetInBase),
+      monthInvestmentGainsInBase: round2(monthInvestmentGainsInBase),
+      monthInvestmentLossesInBase: round2(monthInvestmentLossesInBase),
+      monthInvestmentNetPnlInBase,
       netWorthInBase,
     },
     expensesByCategory,
