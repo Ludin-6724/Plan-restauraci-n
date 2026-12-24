@@ -588,8 +588,23 @@ export async function hydrateAgentContext(params: {
       .map(([code, rate]) => `1 ${code}=${rate} ${baseCur}`)
       .join(", ");
 
+    const debtByCurLine =
+      s.debtByCurrency.length > 0
+        ? ` | debt_by_cur=[${s.debtByCurrency
+            .map((d) =>
+              d.currency === baseCur
+                ? `${d.currency}:${formatMoney(d.nativeTotal, d.currency)}`
+                : `${d.currency}:${formatMoney(d.nativeTotal, d.currency)}->${formatMoney(d.equivalentInBase, baseCur)}`
+            )
+            .join(", ")}]`
+        : "";
+    const cardDueSummary =
+      s.totalCardContadoInBase > 0 || s.totalCardMinimumInBase > 0
+        ? ` | cards_contado=${formatMoney(s.totalCardContadoInBase, baseCur)} | cards_min=${formatMoney(s.totalCardMinimumInBase, baseCur)}`
+        : "";
+
     const summaryLines: string[] = [
-      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
+      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)}${debtByCurLine}${cardDueSummary} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
     ];
 
     if (financeOverview.tradingBridge.openTradesCount > 0 || financeOverview.tradingBridge.allTimeRealizedPnlUsd !== 0) {

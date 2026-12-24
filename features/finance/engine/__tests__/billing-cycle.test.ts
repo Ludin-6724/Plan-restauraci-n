@@ -3,6 +3,7 @@ import {
   advanceRecurringDueDate,
   clampDayOfMonth,
   computeCreditCardCycle,
+  computeDebtCurrencyBreakdown,
   computeInvestmentMetrics,
   convertAmountBetweenCurrencies,
   convertToBaseCurrency,
@@ -238,5 +239,57 @@ describe("billing-cycle engine", () => {
     expect(fullPaid!.isPaidThisCycle).toBe(true);
     expect(fullPaid!.isMinimumPaidThisCycle).toBe(true);
     expect(fullPaid!.needsFreshStatementCapture).toBe(false);
+  });
+
+  it("aggregates active card (primary + secondary) and general debts by native currency into base GTQ", () => {
+    const breakdown = computeDebtCurrencyBreakdown(
+      [
+        {
+          account_type: "credit_card",
+          is_active: true,
+          currency: "GTQ",
+          current_balance: 1768.16,
+          secondary_currency: "USD",
+          secondary_balance: 290.26,
+        },
+        {
+          account_type: "checking",
+          is_active: true,
+          currency: "GTQ",
+          current_balance: 15000,
+          secondary_currency: null,
+          secondary_balance: 0,
+        },
+        {
+          account_type: "credit_card",
+          is_active: false,
+          currency: "USD",
+          current_balance: 500,
+          secondary_currency: null,
+          secondary_balance: 0,
+        },
+      ],
+      [
+        { status: "active", currency: "GTQ", remaining_balance: 35500 },
+        { status: "active", currency: "USD", remaining_balance: 100 },
+        { status: "paid", currency: "GTQ", remaining_balance: 9999 },
+      ],
+      "GTQ",
+      { USD: 7.75 }
+    );
+
+    expect(breakdown).toHaveLength(2);
+    expect(breakdown[0]).toEqual({
+      currency: "GTQ",
+      nativeTotal: 37268.16,
+      equivalentInBase: 37268.16,
+      fxRateToBase: 1,
+    });
+    expect(breakdown[1]).toEqual({
+      currency: "USD",
+      nativeTotal: 390.26,
+      equivalentInBase: 3024.52,
+      fxRateToBase: 7.75,
+    });
   });
 });

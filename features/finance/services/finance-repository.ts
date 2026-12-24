@@ -34,6 +34,7 @@ import {
 import {
   advanceRecurringDueDate,
   computeCreditCardCycle,
+  computeDebtCurrencyBreakdown,
   computeInvestmentMetrics,
   convertAmountBetweenCurrencies,
   convertToBaseCurrency,
@@ -2497,6 +2498,75 @@ export async function getFinanceOverview(params: {
   );
   const totalGeneralDebtInBase = round2(activeGeneralDebtsInBase + totalLoanDebtInBase);
   const totalDebtInBase = round2(totalCardDebtInBase + totalGeneralDebtInBase);
+  const debtByCurrency = computeDebtCurrencyBreakdown(
+    accounts,
+    debts,
+    prefs.base_currency,
+    prefs.fx_rates
+  );
+  const totalCardContadoInBase = round2(
+    accounts
+      .filter((a) => a.account_type === "credit_card" && !a.cycle?.isPaidThisCycle)
+      .reduce((sum, a) => {
+        const primaryDue = a.cycle?.amountDueEstimate ?? a.statement_balance ?? a.current_balance;
+        const primaryBase = convertToBaseCurrency(
+          Math.max(0, primaryDue),
+          a.currency,
+          prefs.base_currency,
+          prefs.fx_rates
+        ).amountInBase;
+        const secondaryDue = a.secondary_currency
+          ? a.cycle?.secondaryAmountDueEstimate ??
+            a.secondary_statement_balance ??
+            a.secondary_balance ??
+            0
+          : 0;
+        const secondaryBase =
+          a.secondary_currency && secondaryDue > 0
+            ? convertToBaseCurrency(
+                secondaryDue,
+                a.secondary_currency,
+                prefs.base_currency,
+                prefs.fx_rates
+              ).amountInBase
+            : 0;
+        return sum + primaryBase + secondaryBase;
+      }, 0)
+  );
+  const totalCardMinimumInBase = round2(
+    accounts
+      .filter(
+        (a) =>
+          a.account_type === "credit_card" &&
+          !a.cycle?.isPaidThisCycle &&
+          !a.cycle?.isMinimumPaidThisCycle
+      )
+      .reduce((sum, a) => {
+        const primaryMin = a.cycle?.minimumDueEstimate ?? a.minimum_payment ?? 0;
+        const primaryBase =
+          primaryMin > 0
+            ? convertToBaseCurrency(
+                primaryMin,
+                a.currency,
+                prefs.base_currency,
+                prefs.fx_rates
+              ).amountInBase
+            : 0;
+        const secondaryMin = a.secondary_currency
+          ? a.cycle?.secondaryMinimumDueEstimate ?? a.secondary_minimum_payment ?? 0
+          : 0;
+        const secondaryBase =
+          a.secondary_currency && secondaryMin > 0
+            ? convertToBaseCurrency(
+                secondaryMin,
+                a.secondary_currency,
+                prefs.base_currency,
+                prefs.fx_rates
+              ).amountInBase
+            : 0;
+        return sum + primaryBase + secondaryBase;
+      }, 0)
+  );
   const totalInvestmentsValueInBase = round2(
     investments.reduce((sum, i) => sum + i.currentValueInBase, 0) + investmentAccountCashInBase
   );
@@ -2693,6 +2763,9 @@ export async function getFinanceOverview(params: {
       totalLoanDebtInBase,
       totalGeneralDebtInBase,
       totalDebtInBase,
+      totalCardContadoInBase,
+      totalCardMinimumInBase,
+      debtByCurrency,
       totalInvestmentsValueInBase,
       totalInvestmentsCostInBase,
       totalInvestmentsReturnInBase,

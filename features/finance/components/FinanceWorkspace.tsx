@@ -1399,7 +1399,7 @@ export function FinanceWorkspace() {
                 <p className="text-xs text-subtle">
                   Total en cuentas bancarias, ahorros y efectivo:{" "}
                   <strong className="text-ink tabular-nums">
-                    {summary ? formatMoney(summary.liquidAssetsInBase, baseCur) : "—"}
+                    {summary ? fmtDisplay(summary.liquidAssetsInBase) : "—"}
                   </strong>
                 </p>
               </div>
@@ -1584,6 +1584,35 @@ export function FinanceWorkspace() {
               </button>
             </div>
           </div>
+
+          {summary && creditCards.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 tabular-nums">
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
+                  Deuda total tarjetas ({creditCards.length})
+                </p>
+                <p className="text-sm sm:text-base font-bold text-warning mt-0.5">
+                  {fmtDisplay(summary.totalCardDebtInBase)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
+                  Pago Contado del ciclo
+                </p>
+                <p className="text-sm sm:text-base font-bold text-ink mt-0.5">
+                  {fmtDisplay(summary.totalCardContadoInBase)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
+                  Pago Mínimo pendiente
+                </p>
+                <p className="text-sm sm:text-base font-bold text-muted mt-0.5">
+                  {fmtDisplay(summary.totalCardMinimumInBase)}
+                </p>
+              </div>
+            </div>
+          )}
 
           {creditCards.length === 0 ? (
             <GlassCard className="text-center py-8 space-y-2.5">
@@ -2041,15 +2070,110 @@ export function FinanceWorkspace() {
       {/* TAB 4: DEUDAS GENERALES */}
       {tab === "deudas" && (
         <div className="space-y-4">
+          {/* Consolidated Total Debt & Native Currency Breakdown */}
+          {summary && summary.totalDebtInBase > 0 && (
+            <GlassCard className="border-warning-line/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-warning font-semibold">
+                    Panorama total de deudas (Tarjetas + Generales)
+                  </p>
+                  <p className="text-xl sm:text-2xl font-bold text-ink tabular-nums mt-0.5">
+                    {fmtDisplay(summary.totalDebtInBase)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPrefsModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
+                >
+                  <span>
+                    TC: 1 USD = <strong className="text-ink">{fxRates.USD ?? 7.75} {baseCur}</strong>
+                  </span>
+                  <span className="text-primary-bright font-semibold">Editar</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {/* Breakdown by source (Cards vs General Debts) */}
+                <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
+                  <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                    Cómo se suma tu deuda total
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab("tarjetas")}
+                      className="text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
+                    >
+                      Tarjetas de crédito ({creditCards.length}) →
+                    </button>
+                    <span className="font-semibold text-ink">
+                      {fmtDisplay(summary.totalCardDebtInBase)}
+                    </span>
+                  </div>
+                  {(summary.totalCardContadoInBase > 0 || summary.totalCardMinimumInBase > 0) && (
+                    <p className="text-[11px] text-subtle">
+                      Contado ciclo: {fmtDisplay(summary.totalCardContadoInBase)} · Mínimo:{" "}
+                      {fmtDisplay(summary.totalCardMinimumInBase)}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">
+                      Deudas generales ({activeDebts.length + legacyLoanAccounts.length})
+                    </span>
+                    <span className="font-semibold text-ink">
+                      {fmtDisplay(summary.totalGeneralDebtInBase)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
+                    <span className="text-ink">Total consolidado</span>
+                    <span className="text-warning">{fmtDisplay(summary.totalDebtInBase)}</span>
+                  </div>
+                </div>
+
+                {/* Breakdown by native currency (GTQ vs USD -> GTQ) */}
+                <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
+                  <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                    Desglose por moneda (conversión automática)
+                  </p>
+                  {summary.debtByCurrency.map((row) => (
+                    <div
+                      key={row.currency}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-muted">
+                        En {row.currency}
+                        {row.currency !== baseCur ? ` (× ${row.fxRateToBase})` : ""}
+                      </span>
+                      <span className="font-semibold text-ink text-right">
+                        {formatMoney(row.nativeTotal, row.currency)}
+                        {row.currency !== displayCur && (
+                          <span className="ml-1.5 text-[11px] font-normal text-primary-bright">
+                            ≈ {fmtDisplay(row.equivalentInBase)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
+                    <span className="text-ink">Total en {displayCur}</span>
+                    <span className="text-warning">{fmtDisplay(summary.totalDebtInBase)}</span>
+                  </div>
+                </div>
+              </div>
+            </GlassCard>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-ink">
                 Deudas generales (personas, préstamos y pendientes)
               </h3>
               <p className="text-xs text-subtle">
-                Saldo pendiente total:{" "}
+                Subtotal deudas generales:{" "}
                 <strong className="text-warning tabular-nums">
-                  {summary ? formatMoney(summary.totalGeneralDebtInBase, baseCur) : "—"}
+                  {summary ? fmtDisplay(summary.totalGeneralDebtInBase) : "—"}
                 </strong>{" "}
                 · {activeDebts.length + legacyLoanAccounts.length}{" "}
                 {activeDebts.length + legacyLoanAccounts.length === 1
@@ -2350,7 +2474,7 @@ export function FinanceWorkspace() {
               <p className="text-xs text-subtle">
                 Compromiso mensual normalizado:{" "}
                 <strong className="text-ink tabular-nums">
-                  {summary ? formatMoney(summary.monthlyRecurringExpensesInBase, baseCur) : "—"}
+                  {summary ? fmtDisplay(summary.monthlyRecurringExpensesInBase) : "—"}
                 </strong>
                 /mes
               </p>
@@ -2566,7 +2690,7 @@ export function FinanceWorkspace() {
               <h3 className="text-sm font-semibold text-ink">Portafolio de inversiones</h3>
               {summary && (
                 <p className="text-xs text-subtle tabular-nums">
-                  Capital invertido: {formatMoney(summary.totalInvestmentsCostInBase, baseCur)} ·
+                  Capital invertido: {fmtDisplay(summary.totalInvestmentsCostInBase)} ·
                   Rendimiento total:{" "}
                   <strong
                     className={
@@ -2575,7 +2699,7 @@ export function FinanceWorkspace() {
                         : "text-danger-text"
                     }
                   >
-                    {formatMoney(summary.totalInvestmentsReturnInBase, baseCur, { signed: true })}
+                    {fmtDisplay(summary.totalInvestmentsReturnInBase, { signed: true })}
                   </strong>
                 </p>
               )}

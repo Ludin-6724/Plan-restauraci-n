@@ -692,6 +692,13 @@ export interface FinanceUpcomingObligation {
   cycleKey: string | null;
 }
 
+export interface FinanceCurrencyDebtBreakdown {
+  currency: string;
+  nativeTotal: number;
+  equivalentInBase: number;
+  fxRateToBase: number;
+}
+
 export interface TradingBridgeSummary {
   openTradesCount: number;
   openPremiumUsd: number;
@@ -733,6 +740,9 @@ export interface FinanceOverviewPayload {
     totalLoanDebtInBase: number;
     totalGeneralDebtInBase: number;
     totalDebtInBase: number;
+    totalCardContadoInBase: number;
+    totalCardMinimumInBase: number;
+    debtByCurrency: FinanceCurrencyDebtBreakdown[];
     totalInvestmentsValueInBase: number;
     totalInvestmentsCostInBase: number;
     totalInvestmentsReturnInBase: number;

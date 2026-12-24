@@ -6,6 +6,8 @@ import {
   type CreditCardCycleStatus,
   type FinanceAccount,
   type FinanceAccountWithCycle,
+  type FinanceCurrencyDebtBreakdown,
+  type FinanceDebt,
   type FinanceInvestment,
   type FinanceInvestmentWithMetrics,
   type FinanceRecurringFrequency,
@@ -534,4 +536,64 @@ export function inferFinanceCategorySlug(
   }
 
   return desiredKind === "income" ? "otros_ingresos" : "otros_gastos";
+}
+
+/**
+ * Aggregates total active debt (credit cards primary + secondary, legacy loans,
+ * and active general debts) grouped by native currency with base-currency equivalents.
+ */
+export function computeDebtCurrencyBreakdown(
+  accounts: Array<
+    Pick<
+      FinanceAccount,
+      | "account_type"
+      | "is_active"
+      | "currency"
+      | "current_balance"
+      | "secondary_currency"
+      | "secondary_balance"
+    >
+  >,
+  debts: Array<Pick<FinanceDebt, "status" | "currency" | "remaining_balance">>,
+  baseCurrency: string,
+  fxRates: Record<string, number>
+): FinanceCurrencyDebtBreakdown[] {
+  const normBase = normalizeCurrencyCode(baseCurrency, "GTQ");
+  const totalsByCur = new Map<string, number>();
+
+  const add = (rawCur: string | null | undefined, amount: number) => {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const code = normalizeCurrencyCode(rawCur, normBase);
+    totalsByCur.set(code, round2((totalsByCur.get(code) ?? 0) + amount));
+  };
+
+  for (const acc of accounts) {
+    if (!acc.is_active) continue;
+    if (acc.account_type !== "credit_card" && acc.account_type !== "loan") continue;
+    add(acc.currency, Math.max(0, Number(acc.current_balance) || 0));
+    if (acc.secondary_currency) {
+      add(acc.secondary_currency, Math.max(0, Number(acc.secondary_balance) || 0));
+    }
+  }
+
+  for (const d of debts) {
+    if (d.status !== "active") continue;
+    add(d.currency, Math.max(0, Number(d.remaining_balance) || 0));
+  }
+
+  return [...totalsByCur.entries()]
+    .map(([currency, nativeTotal]) => {
+      const conv = convertToBaseCurrency(nativeTotal, currency, normBase, fxRates);
+      return {
+        currency,
+        nativeTotal: round2(nativeTotal),
+        equivalentInBase: conv.amountInBase,
+        fxRateToBase: conv.fxRateToBase,
+      };
+    })
+    .sort((a, b) => {
+      if (a.currency === normBase && b.currency !== normBase) return -1;
+      if (b.currency === normBase && a.currency !== normBase) return 1;
+      return b.equivalentInBase - a.equivalentInBase;
+    });
 }
