@@ -300,11 +300,8 @@ export function AiAgentShellLauncher() {
     };
   }, []);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    // Allow satellite mic button to trigger immediately without starting a drag
-    if (target.closest("[data-mascot-voice]")) return;
 
     if (snapTransitionTimerRef.current) {
       clearTimeout(snapTransitionTimerRef.current);
@@ -329,10 +326,14 @@ export function AiAgentShellLauncher() {
       originY: posRef.current.y,
       moved: false,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic/unsupported pointer capture environments
+    }
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (drag.pointerId !== e.pointerId) return;
 
@@ -360,11 +361,12 @@ export function AiAgentShellLauncher() {
     applyMascotTransform(nextX, nextY, facing);
   };
 
-  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+  const finishDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (drag.pointerId !== e.pointerId) return;
 
     const wasMoved = drag.moved;
+    const isPointerUp = e.type === "pointerup";
     drag.pointerId = null;
     drag.moved = false;
 
@@ -395,6 +397,14 @@ export function AiAgentShellLauncher() {
       const norm = pixelsToNormalized(snappedX, snappedY);
       normPosRef.current = norm;
       saveNormalizedPos(norm);
+    } else if (isPointerUp) {
+      // Open deterministically on clean click/tap without relying on browser click synthesis after pointer capture
+      suppressClickRef.current = true;
+      suppressClickTimerRef.current = setTimeout(() => {
+        suppressClickRef.current = false;
+        suppressClickTimerRef.current = null;
+      }, 140);
+      openChat();
     }
   };
 
@@ -413,10 +423,6 @@ export function AiAgentShellLauncher() {
         ref={mascotRef}
         data-facing="left"
         data-hidden={isOpen ? "true" : undefined}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
         className="hummingbird-mascot-dock group hidden lg:block fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none will-change-transform"
       >
         {/* Subtle floating label tooltip on desktop hover */}
@@ -441,10 +447,14 @@ export function AiAgentShellLauncher() {
         {/* Primary Draggable & Clickable Hummingbird Button */}
         <button
           type="button"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
           onClick={handleMascotClick}
           aria-label="Asistente Colibrí: arrastra para moverlo o haz clic para conversar (Cmd+K)"
           title="Asistente Colibrí · Arrastra para mover o clic para abrir (⌘K)"
-          className="hummingbird-mascot-shell relative flex h-full w-full cursor-grab active:cursor-grabbing items-center justify-center rounded-full border border-primary/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-primary-bright/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="hummingbird-mascot-shell relative flex h-full w-full cursor-pointer active:cursor-grabbing items-center justify-center rounded-full border border-primary/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-primary-bright/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <HummingbirdMascot
             size={58}
