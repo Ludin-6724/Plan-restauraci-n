@@ -3,11 +3,9 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { FINANCE_ACCOUNT_TYPES } from "@/features/finance/types";
-import { computeCreditCardCycle } from "@/features/finance/engine/billing-cycle";
 import {
-  createFinanceTransaction,
   deleteFinanceAccount,
-  getFinanceAccountById,
+  recordCreditCardCyclePayment,
   updateFinanceAccount,
 } from "@/features/finance/services/finance-repository";
 
@@ -24,6 +22,10 @@ const patchAccountSchema = z.object({
   last4: z.string().max(10).optional(),
   currency: z.string().trim().min(1).max(8).optional(),
   current_balance: z.number().finite().optional(),
+  secondary_currency: z.string().trim().min(1).max(8).nullable().optional(),
+  secondary_balance: z.number().finite().optional(),
+  secondary_statement_balance: z.number().nonnegative().nullable().optional(),
+  secondary_minimum_payment: z.number().nonnegative().nullable().optional(),
   credit_limit: z.number().nonnegative().nullable().optional(),
   statement_balance: z.number().nonnegative().nullable().optional(),
   minimum_payment: z.number().nonnegative().nullable().optional(),
@@ -32,11 +34,15 @@ const patchAccountSchema = z.object({
   reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   cut_off_reminder_enabled: z.boolean().optional(),
   last_paid_cycle_key: z.string().max(16).optional(),
+  last_paid_min_cycle_key: z.string().max(16).optional(),
+  last_statement_captured_at: z.string().nullable().optional(),
   notes: z.string().max(1000).optional(),
   is_default: z.boolean().optional(),
   is_active: z.boolean().optional(),
   // Optional fields for `action: "mark_paid"`
-  paid_amount: z.number().positive().optional(),
+  payment_tier: z.enum(["full", "minimum", "custom"]).optional().default("full"),
+  paid_amount: z.number().nonnegative().optional(),
+  secondary_paid_amount: z.number().nonnegative().optional(),
   from_account_id: z.string().uuid().nullable().optional(),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -79,44 +85,38 @@ export async function PATCH(
     const today = d.today ?? new Date().toISOString().slice(0, 10);
 
     if (d.action === "mark_paid") {
-      const card = await getFinanceAccountById(user.id, id);
-      if (!card) {
-        return NextResponse.json({ error: "No se encontró la tarjeta." }, { status: 404 });
-      }
-      const cycle = computeCreditCardCycle(card, today);
-      const amountToPay = d.paid_amount ?? cycle?.amountDueEstimate ?? card.current_balance;
-
-      if (amountToPay > 0) {
-        await createFinanceTransaction(user.id, {
-          tx_type: "card_payment",
-          amount: amountToPay,
-          currency: card.currency,
-          tx_date: today,
-          account_id: d.from_account_id ?? null,
-          counterparty_account_id: card.id,
-          category_slug: "pago_tarjeta",
-          merchant: card.name,
-          description: `Pago tarjeta ${card.name}${card.last4 ? ` ••••${card.last4}` : ""}`,
-          source: "MANUAL",
-        });
-      }
-
-      const refreshed = await updateFinanceAccount(
-        user.id,
-        id,
-        {
-          last_paid_cycle_key: cycle?.cycleKey ?? today.slice(0, 7),
-        },
-        today
-      );
+      const paid = await recordCreditCardCyclePayment(user.id, id, {
+        payment_tier: d.payment_tier,
+        paid_amount: d.paid_amount,
+        secondary_paid_amount: d.secondary_paid_amount,
+        from_account_id: d.from_account_id ?? null,
+        today,
+        source: "MANUAL",
+      });
       outcome = "success";
-      metric("finance.accounts.mutated", 1, { action: "mark_paid", outcome: "success" });
-      return NextResponse.json({ account: refreshed.account });
+      metric("finance.accounts.mutated", 1, {
+        action: `mark_paid_${d.payment_tier}`,
+        outcome: "success",
+      });
+      return NextResponse.json({
+        account: paid.account,
+        createdTxIds: paid.createdTxIds,
+      });
     }
 
-    const { action: _a, paid_amount: _p, from_account_id: _f, today: _t, ...patch } = d;
+    const {
+      action: _a,
+      payment_tier: _pt,
+      paid_amount: _p,
+      secondary_paid_amount: _sp,
+      from_account_id: _f,
+      today: _t,
+      ...patch
+    } = d;
     void _a;
+    void _pt;
     void _p;
+    void _sp;
     void _f;
     void _t;
     const { account } = await updateFinanceAccount(user.id, id, patch, today);

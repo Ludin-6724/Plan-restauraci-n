@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Bell,
   CalendarClock,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -61,6 +62,7 @@ import {
 } from "../hooks/use-finance-overview";
 import {
   AccountFormModal,
+  CardPaymentModal,
   DebtFormModal,
   DebtPaymentModal,
   FinancePrefsModal,
@@ -68,6 +70,7 @@ import {
   RecurringFormModal,
   TransactionFormModal,
 } from "./FinanceModals";
+import { StatementScannerModal } from "./StatementScannerModal";
 
 type FinanceTab =
   | "resumen"
@@ -251,7 +254,16 @@ export function FinanceWorkspace() {
     open: boolean;
     editing: FinanceInvestmentWithMetrics | null;
   }>({ open: false, editing: null });
+  const [scannerModal, setScannerModal] = useState<{
+    open: boolean;
+    targetAccount: FinanceAccountWithCycle | null;
+  }>({ open: false, targetAccount: null });
+  const [cardPaymentModal, setCardPaymentModal] = useState<{
+    card: FinanceAccountWithCycle;
+    initialTier: "full" | "minimum" | "custom";
+  } | null>(null);
   const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+  const handledScanCardParamRef = useRef<string | null>(null);
 
   // Quick balance adjust inline state for Capital actual accounts
   const [quickBalanceAcc, setQuickBalanceAcc] = useState<FinanceAccountWithCycle | null>(null);
@@ -291,6 +303,7 @@ export function FinanceWorkspace() {
     createAccount,
     updateAccount,
     markCardPaid,
+    scanStatementImage,
     deleteAccount,
     createRecurring,
     updateRecurring,
@@ -340,6 +353,17 @@ export function FinanceWorkspace() {
     () => new Map(accounts.map((a) => [a.id, a])),
     [accounts]
   );
+
+  // Auto-open statement scanner when arriving from a cut-off / payment reminder link (?scanCard=<id>)
+  const scanCardParam = searchParams.get("scanCard");
+  useEffect(() => {
+    if (!scanCardParam || handledScanCardParamRef.current === scanCardParam) return;
+    if (loading) return;
+    const matchedCard = accounts.find((a) => a.id === scanCardParam) ?? null;
+    handledScanCardParamRef.current = scanCardParam;
+    setTab("tarjetas");
+    setScannerModal({ open: true, targetAccount: matchedCard });
+  }, [scanCardParam, accounts, loading]);
 
   const liquidAccounts = useMemo(
     () =>
@@ -509,6 +533,15 @@ export function FinanceWorkspace() {
             <Mic size={14} aria-hidden="true" />
             <span>Dictar a Colibrí</span>
           </PrimaryButton>
+
+          <button
+            type="button"
+            onClick={() => setScannerModal({ open: true, targetAccount: null })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+          >
+            <Camera size={14} aria-hidden="true" />
+            <span>Subir captura</span>
+          </button>
 
           <button
             type="button"
@@ -772,7 +805,7 @@ export function FinanceWorkspace() {
                     className="rounded-xl border border-line bg-surface-soft/50 p-3 flex items-start justify-between gap-2"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}
                         >
@@ -784,39 +817,78 @@ export function FinanceWorkspace() {
                                 ? "Mañana"
                                 : `En ${ob.daysUntil}d`}
                         </span>
+                        {ob.isMinimumPaid && !ob.isPaid && (
+                          <span className="rounded-full border border-primary/40 bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary-bright">
+                            Mín. ✓
+                          </span>
+                        )}
                         <span className="text-[10px] font-mono text-subtle">{ob.dueDate}</span>
                       </div>
                       <p className="text-xs font-semibold text-ink truncate">{ob.title}</p>
                       <p className="text-[11px] text-subtle truncate">{ob.subtitle}</p>
                     </div>
                     <div className="text-right shrink-0 space-y-1.5">
-                      <p className="text-xs font-bold text-ink tabular-nums">
-                        {formatMoney(ob.amount, ob.currency)}
-                      </p>
-                      {!ob.isPaid && (
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={async () => {
-                            if (ob.kind === "card_payment") {
-                              await markCardPaid(ob.targetId, { paid_amount: ob.amount });
-                              showToast(`Pago registrado para ${ob.title}.`);
-                            } else if (ob.kind === "recurring_due") {
-                              await markRecurringPaid(ob.targetId, true);
-                              showToast(`Cobro registrado para ${ob.title}.`);
-                            } else if (ob.kind === "debt_due") {
-                              const foundDebt = debts.find((d) => d.id === ob.targetId);
-                              if (foundDebt) {
-                                setDebtPaymentModal({ debt: foundDebt });
+                      <div className="tabular-nums">
+                        <p className="text-xs font-bold text-ink">
+                          {formatMoney(ob.amount, ob.currency)}
+                        </p>
+                        {ob.secondaryAmount &&
+                        ob.secondaryAmount > 0 &&
+                        ob.secondaryCurrency ? (
+                          <p className="text-[11px] font-semibold text-primary-bright">
+                            + {formatMoney(ob.secondaryAmount, ob.secondaryCurrency)}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center justify-end gap-1">
+                        {(ob.kind === "card_cutoff" ||
+                          (ob.kind === "card_payment" && ob.needsFreshCapture)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const foundCard = accounts.find((a) => a.id === ob.targetId) ?? null;
+                              setScannerModal({ open: true, targetAccount: foundCard });
+                            }}
+                            title="Subir captura actualizada del banco"
+                            className="inline-flex items-center gap-1 rounded-lg border border-warning-line bg-warning-soft px-2 py-1 text-[10px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
+                          >
+                            <Camera size={10} />
+                            Captura
+                          </button>
+                        )}
+                        {!ob.isPaid && ob.kind !== "card_cutoff" && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={async () => {
+                              if (ob.kind === "card_payment") {
+                                const foundCard = accounts.find((a) => a.id === ob.targetId);
+                                if (foundCard) {
+                                  setCardPaymentModal({
+                                    card: foundCard,
+                                    initialTier: "full",
+                                  });
+                                } else {
+                                  await markCardPaid(ob.targetId, { paid_amount: ob.amount });
+                                  showToast(`Pago registrado para ${ob.title}.`);
+                                }
+                              } else if (ob.kind === "recurring_due") {
+                                await markRecurringPaid(ob.targetId, true);
+                                showToast(`Cobro registrado para ${ob.title}.`);
+                              } else if (ob.kind === "debt_due") {
+                                const foundDebt = debts.find((d) => d.id === ob.targetId);
+                                if (foundDebt) {
+                                  setDebtPaymentModal({ debt: foundDebt });
+                                }
                               }
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
-                        >
-                          <Check size={11} />
-                          {ob.kind === "debt_due" ? "Abonar" : "Pagar"}
-                        </button>
-                      )}
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          >
+                            <Check size={11} />
+                            {ob.kind === "debt_due" ? "Abonar" : "Pagar"}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -1488,45 +1560,119 @@ export function FinanceWorkspace() {
             <div>
               <h3 className="text-sm font-semibold text-ink">Tarjetas de crédito</h3>
               <p className="text-xs text-subtle">
-                Avisos automáticos 5 días antes, 2 días antes y el día límite de pago.
+                Avisos en corte (para subir captura) y 5d / 2d / el día límite con Pago Contado y Mínimo.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
-              }
-              className="btn-secondary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
-            >
-              <CreditCard size={14} />
-              Agregar tarjeta
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerModal({ open: true, targetAccount: null })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              >
+                <Camera size={14} />
+                Subir captura
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
+                }
+                className="btn-secondary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              >
+                <CreditCard size={14} />
+                Agregar tarjeta
+              </button>
+            </div>
           </div>
 
           {creditCards.length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-2">
+            <GlassCard className="text-center py-8 space-y-2.5">
               <CreditCard size={24} className="mx-auto text-subtle" />
               <p className="text-sm font-medium text-ink">Sin tarjetas configuradas aún</p>
               <p className="text-xs text-subtle max-w-md mx-auto">
-                Dile a Colibrí: «Tengo una deuda de Q4,200 en mi tarjeta Visa terminación 4532, corta el 15 y fecha de pago es el 5».
+                Sube una captura de tu banca en línea (BI, BAC, etc.) y Colibrí detecta automáticamente saldos en Q y US$, corte, pago contado y mínimo.
               </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setScannerModal({ open: true, targetAccount: null })}
+                  className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Camera size={14} />
+                  Subir captura de tarjeta
+                </button>
+              </div>
             </GlassCard>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {creditCards.map((card) => {
                 const cyc = card.cycle;
                 const util = cyc?.utilizationPct ?? null;
+                const isBimonetary = Boolean(card.secondary_currency);
+                const contadoPrimary =
+                  cyc?.amountDueEstimate ?? card.statement_balance ?? card.current_balance;
+                const contadoSecondary = isBimonetary
+                  ? cyc?.secondaryAmountDueEstimate ??
+                    card.secondary_statement_balance ??
+                    card.secondary_balance ??
+                    0
+                  : 0;
+                const minPrimary = cyc?.minimumDueEstimate ?? card.minimum_payment ?? 0;
+                const minSecondary = isBimonetary
+                  ? cyc?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0
+                  : 0;
+                const hasMinAmount = minPrimary > 0 || minSecondary > 0;
+
+                const statusPill = cyc?.isPaidThisCycle
+                  ? {
+                      label: "✓ Ciclo pagado",
+                      cls: "border-success-line bg-success-soft text-success",
+                    }
+                  : cyc?.isMinimumPaidThisCycle
+                    ? {
+                        label: "✓ Mínimo cubierto",
+                        cls: "border-primary/40 bg-primary/14 text-primary-bright",
+                      }
+                    : cyc?.urgency === "due_today"
+                      ? {
+                          label: "Vence hoy",
+                          cls: "border-danger-line bg-danger-soft text-danger-text",
+                        }
+                      : cyc?.urgency === "urgent_48h" && cyc.daysUntilDue !== null
+                        ? {
+                            label: `Vence en ${cyc.daysUntilDue}d`,
+                            cls: "border-danger-line bg-danger-soft text-danger-text",
+                          }
+                        : cyc?.urgency === "upcoming_5d" && cyc.daysUntilDue !== null
+                          ? {
+                              label: `Vence en ${cyc.daysUntilDue}d`,
+                              cls: "border-warning-line bg-warning-soft text-warning",
+                            }
+                          : cyc?.nextDueDate && cyc.daysUntilDue !== null
+                            ? {
+                                label: `Pago en ${cyc.daysUntilDue}d`,
+                                cls: "border-line bg-surface-soft text-muted",
+                              }
+                            : null;
+
                 return (
                   <GlassCard key={card.id} className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <CreditCard size={16} className="text-primary-bright shrink-0" />
                           <h4 className="text-sm font-semibold text-ink truncate">
                             {formatAccountDisplayName(card)}
                           </h4>
+                          {statusPill && (
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusPill.cls}`}
+                            >
+                              {statusPill.label}
+                            </span>
+                          )}
                         </div>
-                        <p className="text-[11px] text-subtle mt-0.5 flex items-center gap-1.5">
+                        <p className="text-[11px] text-subtle mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span>
                             {card.institution || "Tarjeta de crédito"}
                             {card.is_default ? " · Principal" : ""}
@@ -1534,7 +1680,7 @@ export function FinanceWorkspace() {
                           <button
                             type="button"
                             disabled={saving}
-                            title={`Cambiar moneda de tarjeta a ${nextQuickCurrency(card.currency)}`}
+                            title={`Cambiar moneda principal a ${nextQuickCurrency(card.currency)}`}
                             onClick={async () => {
                               const prevCur = card.currency;
                               const nextCur = nextQuickCurrency(prevCur);
@@ -1549,6 +1695,7 @@ export function FinanceWorkspace() {
                             className="rounded border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
                           >
                             {card.currency}
+                            {isBimonetary ? ` + ${card.secondary_currency}` : ""}
                           </button>
                         </p>
                       </div>
@@ -1577,26 +1724,76 @@ export function FinanceWorkspace() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                    {/* Fresh cut-off statement capture prompt */}
+                    {cyc?.needsFreshStatementCapture && (
+                      <button
+                        type="button"
+                        onClick={() => setScannerModal({ open: true, targetAccount: card })}
+                        className="w-full rounded-xl border border-warning-line bg-warning-soft/55 px-3 py-2 flex items-center justify-between gap-2 text-left hover:opacity-95 transition cursor-pointer"
+                      >
+                        <span className="text-[11px] font-medium text-warning">
+                          Nuevo corte (día {card.cut_off_day}) — Sube captura actualizada para ver Contado y Mínimo
+                        </span>
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-warning-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold text-ink">
+                          <Camera size={11} />
+                          Actualizar
+                        </span>
+                      </button>
+                    )}
+
+                    {/* 3-cell Bimonetary Financial Breakdown */}
+                    <div className="grid grid-cols-3 gap-2 tabular-nums">
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
                         <p className="text-[10px] uppercase tracking-wide text-subtle">
-                          Deuda actual
+                          Saldo total
                         </p>
-                        <p className="text-base font-bold text-ink tabular-nums">
+                        <p className="text-sm font-bold text-ink mt-0.5">
                           {formatMoney(card.current_balance, card.currency)}
                         </p>
+                        {isBimonetary && card.secondary_currency && (
+                          <p className="text-[11px] font-semibold text-primary-bright">
+                            {formatMoney(card.secondary_balance ?? 0, card.secondary_currency)}
+                          </p>
+                        )}
+                        {(isBimonetary || card.currency !== displayCur) && (
+                          <p className="text-[10px] text-subtle mt-0.5">
+                            ≈ {fmtDisplay(card.balanceInBase)}
+                          </p>
+                        )}
                       </div>
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
                         <p className="text-[10px] uppercase tracking-wide text-subtle">
-                          Próximo pago
+                          Pago Contado
                         </p>
-                        <p className="text-xs font-semibold text-ink mt-0.5">
-                          {cyc?.isPaidThisCycle
-                            ? "✓ Ciclo pagado"
-                            : cyc?.nextDueDate
-                              ? `${cyc.nextDueDate} (${cyc.daysUntilDue === 0 ? "hoy" : `en ${cyc.daysUntilDue}d`})`
-                              : "Sin fecha de pago"}
+                        <p className="text-sm font-bold text-ink mt-0.5">
+                          {formatMoney(contadoPrimary, card.currency)}
                         </p>
+                        {isBimonetary && card.secondary_currency && (
+                          <p className="text-[11px] font-semibold text-primary-bright">
+                            {formatMoney(contadoSecondary, card.secondary_currency)}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
+                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                          Pago Mínimo
+                        </p>
+                        <p className="text-sm font-bold text-muted mt-0.5">
+                          {minPrimary > 0
+                            ? formatMoney(minPrimary, card.currency)
+                            : isBimonetary && minSecondary > 0
+                              ? formatMoney(0, card.currency)
+                              : "—"}
+                        </p>
+                        {isBimonetary && card.secondary_currency && (
+                          <p className="text-[11px] font-semibold text-muted">
+                            {minSecondary > 0
+                              ? formatMoney(minSecondary, card.secondary_currency)
+                              : "—"}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1622,28 +1819,57 @@ export function FinanceWorkspace() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
-                      <span className="text-subtle inline-flex items-center gap-1.5">
+                      <span className="text-subtle inline-flex items-center gap-1.5 text-[11px]">
                         <CalendarClock size={13} />
                         Corte día {card.cut_off_day ?? "—"} · Pago día{" "}
                         {card.payment_due_day ?? "—"}
+                        {cyc?.nextDueDate ? ` (${cyc.nextDueDate})` : ""}
                       </span>
 
-                      {!cyc?.isPaidThisCycle && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={saving}
-                          onClick={async () => {
-                            await markCardPaid(card.id, {
-                              paid_amount: cyc?.amountDueEstimate ?? card.current_balance,
-                            });
-                            showToast(`Ciclo pagado en ${formatAccountDisplayName(card)}.`);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                          onClick={() => setScannerModal({ open: true, targetAccount: card })}
+                          className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-primary/50 transition cursor-pointer"
                         >
-                          <Check size={13} />
-                          Marcar pagada
+                          <Camera size={12} />
+                          Captura
                         </button>
-                      )}
+
+                        {!cyc?.isPaidThisCycle && (
+                          <>
+                            {hasMinAmount && !cyc?.isMinimumPaidThisCycle && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() =>
+                                  setCardPaymentModal({
+                                    card,
+                                    initialTier: "minimum",
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
+                              >
+                                Mínimo
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                setCardPaymentModal({
+                                  card,
+                                  initialTier: "full",
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                            >
+                              <Check size={12} />
+                              Pagar Contado
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </GlassCard>
                 );
@@ -1727,14 +1953,24 @@ export function FinanceWorkspace() {
                   : "deudas activas"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setDebtModal({ open: true, editing: null })}
-              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
-            >
-              <Plus size={14} />
-              Nueva deuda general
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerModal({ open: true, targetAccount: null })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              >
+                <Camera size={14} />
+                Subir captura
+              </button>
+              <button
+                type="button"
+                onClick={() => setDebtModal({ open: true, editing: null })}
+                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus size={14} />
+                Nueva deuda general
+              </button>
+            </div>
           </div>
 
           {activeDebts.length === 0 && legacyLoanAccounts.length === 0 ? (
@@ -2544,6 +2780,65 @@ export function FinanceWorkspace() {
               await createInvestment(payload);
               showToast("Inversión agregada al portafolio.");
             }
+          }}
+        />
+      )}
+
+      {scannerModal.open && (
+        <StatementScannerModal
+          targetAccount={scannerModal.targetAccount}
+          accounts={accounts}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
+          saving={saving}
+          onClose={() => setScannerModal({ open: false, targetAccount: null })}
+          onScan={scanStatementImage}
+          onApplyAccount={async ({ action, accountId, payload }) => {
+            if (action === "update" && accountId) {
+              await updateAccount(accountId, payload);
+            } else {
+              await createAccount(
+                payload as Parameters<typeof createAccount>[0]
+              );
+            }
+          }}
+          onApplyDebt={async ({ action, debtId, payload }) => {
+            if (action === "update" && debtId) {
+              await updateDebt(
+                debtId,
+                payload as Parameters<typeof updateDebt>[1]
+              );
+            } else {
+              await createDebt(payload as Parameters<typeof createDebt>[0]);
+            }
+          }}
+          onDone={(msg) => showToast(msg)}
+        />
+      )}
+
+      {cardPaymentModal && (
+        <CardPaymentModal
+          card={cardPaymentModal.card}
+          initialTier={cardPaymentModal.initialTier}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
+          accounts={accounts}
+          saving={saving}
+          onClose={() => setCardPaymentModal(null)}
+          onOpenScanner={() =>
+            setScannerModal({ open: true, targetAccount: cardPaymentModal.card })
+          }
+          onSubmit={async (payload) => {
+            await markCardPaid(cardPaymentModal.card.id, payload);
+            const tierLabel =
+              payload.payment_tier === "full"
+                ? "Pago Contado registrado"
+                : payload.payment_tier === "minimum"
+                  ? "Pago Mínimo registrado"
+                  : "Abono registrado";
+            showToast(
+              `${tierLabel} para ${formatAccountDisplayName(cardPaymentModal.card)}.`
+            );
           }}
         />
       )}

@@ -1931,7 +1931,35 @@ export function buildBosqueActionDraft(
           : "Cuentas y tarjetas";
 
         if (d?.current_balance !== null && d?.current_balance !== undefined) {
-          detailRows.push({ label: "Nuevo saldo/deuda", value: formatMoney(d.current_balance, cur) });
+          detailRows.push({
+            label: "Nuevo saldo/deuda",
+            value:
+              d.secondary_currency && d.secondary_balance !== null && d.secondary_balance !== undefined
+                ? `${formatMoney(d.current_balance, cur)} + ${formatMoney(d.secondary_balance, d.secondary_currency)}`
+                : formatMoney(d.current_balance, cur),
+          });
+        }
+        if (d?.statement_balance !== null && d?.statement_balance !== undefined) {
+          detailRows.push({
+            label: "Pago Contado",
+            value:
+              d.secondary_currency &&
+              d.secondary_statement_balance !== null &&
+              d.secondary_statement_balance !== undefined
+                ? `${formatMoney(d.statement_balance, cur)} + ${formatMoney(d.secondary_statement_balance, d.secondary_currency)}`
+                : formatMoney(d.statement_balance, cur),
+          });
+        }
+        if (d?.minimum_payment !== null && d?.minimum_payment !== undefined) {
+          detailRows.push({
+            label: "Pago Mínimo",
+            value:
+              d.secondary_currency &&
+              d.secondary_minimum_payment !== null &&
+              d.secondary_minimum_payment !== undefined
+                ? `${formatMoney(d.minimum_payment, cur)} + ${formatMoney(d.secondary_minimum_payment, d.secondary_currency)}`
+                : formatMoney(d.minimum_payment, cur),
+          });
         }
         if (d?.paid_amount) {
           detailRows.push({ label: "Monto pagado", value: formatMoney(d.paid_amount, cur) });
@@ -1944,11 +1972,25 @@ export function buildBosqueActionDraft(
         break;
       }
 
-      // CREATE account / credit card
+      // CREATE account / credit card (auto-detect existing card by last4 so draft shows update)
       const accType = d?.account_type ?? "credit_card";
+      const existingCardByLast4 =
+        accType === "credit_card" && d?.last4
+          ? accounts.find(
+              (a) => a.accountType === "credit_card" && a.last4 === d.last4
+            ) ?? null
+          : null;
+      if (existingCardByLast4) {
+        resolvedFinanceAccount = existingCardByLast4;
+      }
       const cur = d?.currency || baseCur;
-      badgeLabel = accType === "credit_card" ? "Nueva Tarjeta" : "Nueva Cuenta";
+      badgeLabel = existingCardByLast4
+        ? "Actualizar Tarjeta"
+        : accType === "credit_card"
+          ? "Nueva Tarjeta"
+          : "Nueva Cuenta";
       const derivedName =
+        existingCardByLast4?.name ||
         d?.name?.trim() ||
         (d?.institution && d?.last4
           ? `${d.institution} ••••${d.last4}`
@@ -1969,7 +2011,32 @@ export function buildBosqueActionDraft(
       if (d?.current_balance !== null && d?.current_balance !== undefined) {
         detailRows.push({
           label: accType === "credit_card" || accType === "loan" ? "Deuda actual" : "Saldo inicial",
-          value: formatMoney(d.current_balance, cur),
+          value:
+            d.secondary_currency && d.secondary_balance !== null && d.secondary_balance !== undefined
+              ? `${formatMoney(d.current_balance, cur)} + ${formatMoney(d.secondary_balance, d.secondary_currency)}`
+              : formatMoney(d.current_balance, cur),
+        });
+      }
+      if (d?.statement_balance !== null && d?.statement_balance !== undefined) {
+        detailRows.push({
+          label: "Pago Contado",
+          value:
+            d.secondary_currency &&
+            d.secondary_statement_balance !== null &&
+            d.secondary_statement_balance !== undefined
+              ? `${formatMoney(d.statement_balance, cur)} + ${formatMoney(d.secondary_statement_balance, d.secondary_currency)}`
+              : formatMoney(d.statement_balance, cur),
+        });
+      }
+      if (d?.minimum_payment !== null && d?.minimum_payment !== undefined) {
+        detailRows.push({
+          label: "Pago Mínimo",
+          value:
+            d.secondary_currency &&
+            d.secondary_minimum_payment !== null &&
+            d.secondary_minimum_payment !== undefined
+              ? `${formatMoney(d.minimum_payment, cur)} + ${formatMoney(d.secondary_minimum_payment, d.secondary_currency)}`
+              : formatMoney(d.minimum_payment, cur),
         });
       }
       if (d?.credit_limit !== null && d?.credit_limit !== undefined) {

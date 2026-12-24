@@ -132,7 +132,19 @@ export function computeCreditCardCycle(
     | "cut_off_day"
     | "payment_due_day"
     | "last_paid_cycle_key"
-  >,
+  > &
+    Partial<
+      Pick<
+        FinanceAccount,
+        | "minimum_payment"
+        | "secondary_currency"
+        | "secondary_balance"
+        | "secondary_statement_balance"
+        | "secondary_minimum_payment"
+        | "last_paid_min_cycle_key"
+        | "last_statement_captured_at"
+      >
+    >,
   todayYmd: string
 ): CreditCardCycleStatus | null {
   if (account.account_type !== "credit_card" && account.account_type !== "loan") {
@@ -155,11 +167,54 @@ export function computeCreditCardCycle(
     account.statement_balance !== null && account.statement_balance !== undefined
       ? Math.max(0, Number(account.statement_balance))
       : null;
+  const minPay =
+    account.minimum_payment !== null && account.minimum_payment !== undefined
+      ? Math.max(0, Number(account.minimum_payment))
+      : null;
   const amountDueEstimate = stmtBal !== null && stmtBal > 0 ? round2(stmtBal) : round2(currentDebt);
+  const minimumDueEstimate = minPay !== null && minPay > 0 ? round2(minPay) : 0;
+
+  const hasSecondary = Boolean(account.secondary_currency);
+  const secDebt = hasSecondary ? Math.max(0, Number(account.secondary_balance) || 0) : 0;
+  const secStmt =
+    hasSecondary &&
+    account.secondary_statement_balance !== null &&
+    account.secondary_statement_balance !== undefined
+      ? Math.max(0, Number(account.secondary_statement_balance))
+      : null;
+  const secMin =
+    hasSecondary &&
+    account.secondary_minimum_payment !== null &&
+    account.secondary_minimum_payment !== undefined
+      ? Math.max(0, Number(account.secondary_minimum_payment))
+      : null;
+  const secondaryAmountDueEstimate = hasSecondary
+    ? secStmt !== null && secStmt > 0
+      ? round2(secStmt)
+      : round2(secDebt)
+    : 0;
+  const secondaryMinimumDueEstimate = hasSecondary && secMin !== null && secMin > 0 ? round2(secMin) : 0;
+
+  const primaryZero = currentDebt <= 0.009 && (stmtBal === null || stmtBal <= 0.009);
+  const secondaryZero = !hasSecondary || (secDebt <= 0.009 && (secStmt === null || secStmt <= 0.009));
 
   const isPaidThisCycle = Boolean(
     (cycleKey && account.last_paid_cycle_key === cycleKey) ||
-      (currentDebt <= 0.009 && (stmtBal === null || stmtBal <= 0.009))
+      (primaryZero && secondaryZero)
+  );
+
+  const isMinimumPaidThisCycle = Boolean(
+    isPaidThisCycle || (cycleKey && account.last_paid_min_cycle_key === cycleKey)
+  );
+
+  const capturedDateYmd = account.last_statement_captured_at
+    ? String(account.last_statement_captured_at).slice(0, 10)
+    : null;
+  const needsFreshStatementCapture = Boolean(
+    account.account_type === "credit_card" &&
+      lastCutOffDate &&
+      !isPaidThisCycle &&
+      (!capturedDateYmd || capturedDateYmd < lastCutOffDate)
   );
 
   const utilizationPct =
@@ -184,9 +239,6 @@ export function computeCreditCardCycle(
 
   let daysOfFinancingIfBuyToday: number | null = null;
   if (account.account_type === "credit_card" && cutOffDay && dueDay) {
-    // A purchase made TODAY closes on the next cut-off date STRICTLY AFTER today if today === cutOff,
-    // or on nextCutOffDate if today < cutOff (most banks include purchases made up to cut-off day in current cycle;
-    // purchases the day AFTER cut-off roll to the next cycle).
     const closingForPurchase = nextCutOffDate!;
     const purchaseDueDate = paymentDueDateAfterCutOff(closingForPurchase, dueDay);
     daysOfFinancingIfBuyToday = Math.max(0, diffDaysYmd(todayYmd, purchaseDueDate));
@@ -200,7 +252,12 @@ export function computeCreditCardCycle(
     daysUntilDue,
     cycleKey,
     isPaidThisCycle,
+    isMinimumPaidThisCycle,
+    needsFreshStatementCapture,
     amountDueEstimate,
+    minimumDueEstimate,
+    secondaryAmountDueEstimate,
+    secondaryMinimumDueEstimate,
     utilizationPct,
     urgency,
     daysOfFinancingIfBuyToday,

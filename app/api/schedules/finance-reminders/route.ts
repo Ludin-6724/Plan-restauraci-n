@@ -183,11 +183,25 @@ export const POST = handleSchedule(async (metadata) => {
       list.push({
         ...c,
         current_balance: Number(c.current_balance ?? 0),
+        secondary_currency: c.secondary_currency ? String(c.secondary_currency) : null,
+        secondary_balance: Number(c.secondary_balance ?? 0),
+        secondary_statement_balance:
+          c.secondary_statement_balance !== null && c.secondary_statement_balance !== undefined
+            ? Number(c.secondary_statement_balance)
+            : null,
+        secondary_minimum_payment:
+          c.secondary_minimum_payment !== null && c.secondary_minimum_payment !== undefined
+            ? Number(c.secondary_minimum_payment)
+            : null,
         credit_limit: c.credit_limit !== null ? Number(c.credit_limit) : null,
         statement_balance: c.statement_balance !== null ? Number(c.statement_balance) : null,
         minimum_payment: c.minimum_payment !== null ? Number(c.minimum_payment) : null,
         cut_off_day: c.cut_off_day !== null ? Number(c.cut_off_day) : null,
         payment_due_day: c.payment_due_day !== null ? Number(c.payment_due_day) : null,
+        last_paid_min_cycle_key: String(c.last_paid_min_cycle_key ?? ""),
+        last_statement_captured_at: c.last_statement_captured_at
+          ? String(c.last_statement_captured_at)
+          : null,
         reminder_days_before: Array.isArray(c.reminder_days_before)
           ? c.reminder_days_before.map(Number)
           : [5, 2, 0],
@@ -254,8 +268,32 @@ export const POST = handleSchedule(async (metadata) => {
               : days === 1
                 ? `⏰ Mañana vence pago: ${cardLabel}`
                 : `💳 Pago en ${days} días: ${cardLabel}`;
-          const body = `Saldo estimado ${formatMoney(cycle.amountDueEstimate, card.currency)} (vence ${cycle.nextDueDate}). Toca para registrar o marcar pagada.`;
-          const actionUrl = `/finanzas?tab=tarjetas&card=${card.id}`;
+          const contadoParts = [formatMoney(cycle.amountDueEstimate, card.currency)];
+          if (card.secondary_currency && cycle.secondaryAmountDueEstimate > 0) {
+            contadoParts.push(
+              formatMoney(cycle.secondaryAmountDueEstimate, card.secondary_currency)
+            );
+          }
+          const minParts: string[] = [];
+          if (cycle.minimumDueEstimate > 0) {
+            minParts.push(formatMoney(cycle.minimumDueEstimate, card.currency));
+          }
+          if (card.secondary_currency && cycle.secondaryMinimumDueEstimate > 0) {
+            minParts.push(
+              formatMoney(cycle.secondaryMinimumDueEstimate, card.secondary_currency)
+            );
+          }
+          const minText = minParts.length > 0 ? ` · Mínimo: ${minParts.join(" + ")}` : "";
+          const statusPrefix = cycle.isMinimumPaidThisCycle
+            ? "✓ Mínimo cubierto · Resta Contado "
+            : "Contado: ";
+          const captureHint = cycle.needsFreshStatementCapture
+            ? " · ⚠️ Sube captura actualizada tras tu último corte."
+            : " · Toca para marcar Contado o Mínimo en 1 clic.";
+          const body = `${statusPrefix}${contadoParts.join(" + ")}${cycle.isMinimumPaidThisCycle ? "" : minText} (vence ${cycle.nextDueDate})${captureHint}`;
+          const actionUrl = cycle.needsFreshStatementCapture
+            ? `/finanzas?tab=tarjetas&scanCard=${card.id}`
+            : `/finanzas?tab=tarjetas&card=${card.id}`;
 
           const claimed = await claimFinanceReminderSlot({
             userId,
@@ -277,30 +315,42 @@ export const POST = handleSchedule(async (metadata) => {
                 url: actionUrl,
                 tag: `fin-card-${card.id}-${cycle.cycleKey}-${days}`,
                 urgency: days <= 1 ? "high" : "normal",
-                actionLabel: "Ver tarjetas",
+                actionLabel: cycle.needsFreshStatementCapture
+                  ? "Subir captura"
+                  : "Pagar en 1 clic",
               }).catch(() => undefined);
             }
             cardAlertsSent += 1;
           }
         }
 
-        // Cut-off day reminder
-        if (
+        // Cut-off day reminder (+1d follow-up if user hasn't uploaded fresh capture yet)
+        const daysSinceLastCutOff = cycle.lastCutOffDate
+          ? diffDaysYmd(cycle.lastCutOffDate, clock.localDate)
+          : null;
+        const isCutOffPromptDay =
           card.cut_off_reminder_enabled &&
-          cycle.daysUntilCutOff === 0 &&
-          cycle.nextCutOffDate
-        ) {
-          const cutCycleKey = cycle.nextCutOffDate.slice(0, 7);
-          const title = `✂️ Hoy corta ${cardLabel}`;
-          const body = `Deuda acumulada ${formatMoney(card.current_balance, card.currency)}. Revisa tu saldo de contado; fecha de pago día ${card.payment_due_day ?? "—"}.`;
-          const actionUrl = `/finanzas?tab=tarjetas&card=${card.id}`;
+          (cycle.daysUntilCutOff === 0 ||
+            (daysSinceLastCutOff === 1 && cycle.needsFreshStatementCapture));
+
+        if (isCutOffPromptDay && (cycle.nextCutOffDate || cycle.lastCutOffDate)) {
+          const refCutDate =
+            cycle.daysUntilCutOff === 0 ? cycle.nextCutOffDate! : cycle.lastCutOffDate!;
+          const cutCycleKey = refCutDate.slice(0, 7);
+          const daysTag = cycle.daysUntilCutOff === 0 ? 0 : 1;
+          const title =
+            cycle.daysUntilCutOff === 0
+              ? `✂️ Hoy corta ${cardLabel} — Sube tu captura`
+              : `📸 Actualiza tu estado: ${cardLabel}`;
+          const body = `Sube una captura del portal bancario para actualizar tu Pago Contado y Pago Mínimo de este ciclo (vence día ${card.payment_due_day ?? "—"}).`;
+          const actionUrl = `/finanzas?tab=tarjetas&scanCard=${card.id}`;
 
           const claimed = await claimFinanceReminderSlot({
             userId,
             targetKind: "card_cutoff",
             targetId: card.id,
             cycleKey: cutCycleKey,
-            daysBefore: 0,
+            daysBefore: daysTag,
             title,
             body,
             actionUrl,
@@ -313,9 +363,9 @@ export const POST = handleSchedule(async (metadata) => {
                 title,
                 body,
                 url: actionUrl,
-                tag: `fin-cutoff-${card.id}-${cutCycleKey}`,
+                tag: `fin-cutoff-${card.id}-${cutCycleKey}-${daysTag}`,
                 urgency: "normal",
-                actionLabel: "Revisar corte",
+                actionLabel: "Subir captura",
               }).catch(() => undefined);
             }
             cutOffAlertsSent += 1;

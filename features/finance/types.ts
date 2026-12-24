@@ -483,6 +483,10 @@ export interface FinanceAccount {
   last4: string;
   currency: string;
   current_balance: number;
+  secondary_currency?: string | null;
+  secondary_balance?: number;
+  secondary_statement_balance?: number | null;
+  secondary_minimum_payment?: number | null;
   credit_limit: number | null;
   statement_balance: number | null;
   minimum_payment: number | null;
@@ -491,6 +495,8 @@ export interface FinanceAccount {
   reminder_days_before: number[];
   cut_off_reminder_enabled: boolean;
   last_paid_cycle_key: string;
+  last_paid_min_cycle_key?: string;
+  last_statement_captured_at?: string | null;
   notes: string;
   is_default: boolean;
   is_active: boolean;
@@ -514,7 +520,12 @@ export interface CreditCardCycleStatus {
   daysUntilDue: number | null;
   cycleKey: string | null;
   isPaidThisCycle: boolean;
+  isMinimumPaidThisCycle: boolean;
+  needsFreshStatementCapture: boolean;
   amountDueEstimate: number;
+  minimumDueEstimate: number;
+  secondaryAmountDueEstimate: number;
+  secondaryMinimumDueEstimate: number;
   utilizationPct: number | null;
   urgency: CardUrgency;
   daysOfFinancingIfBuyToday: number | null;
@@ -667,6 +678,12 @@ export interface FinanceUpcomingObligation {
   amount: number;
   currency: string;
   amountInBase: number;
+  secondaryAmount?: number | null;
+  secondaryCurrency?: string | null;
+  minimumAmount?: number | null;
+  secondaryMinimumAmount?: number | null;
+  isMinimumPaid?: boolean;
+  needsFreshCapture?: boolean;
   urgency: "due_today" | "urgent_48h" | "upcoming_5d" | "safe";
   isPaid: boolean;
   targetId: string;

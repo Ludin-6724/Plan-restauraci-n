@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
 import type {
   FinanceAccountType,
   FinanceDebtCategory,
@@ -12,6 +13,13 @@ import type {
   FinanceRecurringStatus,
   FinanceTxType,
 } from "../types";
+
+export interface StatementOcrResponse {
+  sourceInstitution: string | null;
+  summaryNote: string | null;
+  extractionConfidence: "high" | "medium" | "low";
+  items: StatementOcrMatchedItem[];
+}
 
 export function notifyFinanceUpdated() {
   if (typeof window === "undefined") return;
@@ -168,6 +176,10 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       last4?: string;
       currency?: string;
       current_balance?: number;
+      secondary_currency?: string | null;
+      secondary_balance?: number;
+      secondary_statement_balance?: number | null;
+      secondary_minimum_payment?: number | null;
       credit_limit?: number | null;
       statement_balance?: number | null;
       minimum_payment?: number | null;
@@ -175,6 +187,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       payment_due_day?: number | null;
       reminder_days_before?: number[];
       cut_off_reminder_enabled?: boolean;
+      last_statement_captured_at?: string | null;
       notes?: string;
       is_default?: boolean;
       today?: string;
@@ -196,17 +209,49 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   );
 
   const markCardPaid = useCallback(
-    (id: string, opts?: { paid_amount?: number; from_account_id?: string | null }) =>
+    (
+      id: string,
+      opts?: {
+        payment_tier?: "full" | "minimum" | "custom";
+        paid_amount?: number;
+        secondary_paid_amount?: number;
+        from_account_id?: string | null;
+      }
+    ) =>
       mutate(`/api/finance/accounts/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
           action: "mark_paid",
+          payment_tier: opts?.payment_tier ?? "full",
           paid_amount: opts?.paid_amount,
+          secondary_paid_amount: opts?.secondary_paid_amount,
           from_account_id: opts?.from_account_id ?? null,
           today,
         }),
       }),
     [mutate, today]
+  );
+
+  const scanStatementImage = useCallback(
+    async (payload: {
+      imageDataUrl: string;
+      targetAccountId?: string | null;
+      hintText?: string | null;
+    }): Promise<StatementOcrResponse> => {
+      const res = await fetch("/api/finance/statement-ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as StatementOcrResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || "No se pudo analizar la captura bancaria.");
+      }
+      return json;
+    },
+    []
   );
 
   const deleteAccount = useCallback(
@@ -408,6 +453,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     createAccount,
     updateAccount,
     markCardPaid,
+    scanStatementImage,
     deleteAccount,
     createRecurring,
     updateRecurring,

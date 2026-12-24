@@ -239,6 +239,7 @@ export type ReceiptUndoTarget =
       accountId: string;
       previousPatch: Record<string, unknown>;
       createdTxId?: string | null;
+      createdTxIds?: string[];
     }
   | {
       kind: "FINANCE_RECURRING_CREATED";

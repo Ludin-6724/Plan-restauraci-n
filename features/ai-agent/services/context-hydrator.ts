@@ -609,10 +609,23 @@ export async function hydrateAgentContext(params: {
     if (financeOverview.accounts.length > 0) {
       const accLines = financeOverview.accounts.slice(0, scope.compactOverview ? 8 : 20).map((a) => {
         const last4Part = a.last4 ? `|last4=${a.last4}` : "";
-        const cyclePart = a.cycle
-          ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, a.currency)}` : ""}`
+        const secPart = a.secondary_currency
+          ? ` + ${formatMoney(a.secondary_balance ?? 0, a.secondary_currency)}`
           : "";
-        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${cyclePart}`;
+        const contadoPart =
+          a.account_type === "credit_card" &&
+          (a.statement_balance !== null || a.secondary_statement_balance !== null)
+            ? ` contado=${formatMoney(a.statement_balance ?? a.current_balance, a.currency)}${a.secondary_currency ? `+${formatMoney(a.secondary_statement_balance ?? a.secondary_balance ?? 0, a.secondary_currency)}` : ""}`
+            : "";
+        const minPart =
+          a.account_type === "credit_card" &&
+          ((a.minimum_payment ?? 0) > 0 || (a.secondary_minimum_payment ?? 0) > 0)
+            ? ` min=${formatMoney(a.minimum_payment ?? 0, a.currency)}${a.secondary_currency ? `+${formatMoney(a.secondary_minimum_payment ?? 0, a.secondary_currency)}` : ""}`
+            : "";
+        const cyclePart = a.cycle
+          ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.isMinimumPaidThisCycle ? "MIN_PAGADO" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"}${a.cycle.needsFreshStatementCapture ? "|FALTA_CAPTURA_CORTE" : ""})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, a.currency)}` : ""}`
+          : "";
+        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${secPart}${contadoPart}${minPart}${cyclePart}`;
       });
       summaryLines.push(`FINANCE_ACCOUNTS:\n${accLines.join("\n")}`);
     } else {
@@ -703,13 +716,20 @@ export async function hydrateAgentContext(params: {
         last4: a.last4,
         currency: a.currency,
         currentBalance: a.current_balance,
+        secondaryCurrency: a.secondary_currency ?? null,
+        secondaryBalance: a.secondary_balance ?? 0,
+        secondaryStatementBalance: a.secondary_statement_balance ?? null,
+        secondaryMinimumPayment: a.secondary_minimum_payment ?? null,
         creditLimit: a.credit_limit,
         statementBalance: a.statement_balance,
+        minimumPayment: a.minimum_payment,
         cutOffDay: a.cut_off_day,
         paymentDueDay: a.payment_due_day,
         nextDueDate: a.cycle?.nextDueDate ?? null,
         daysUntilDue: a.cycle?.daysUntilDue ?? null,
         isPaidThisCycle: a.cycle?.isPaidThisCycle ?? false,
+        isMinimumPaidThisCycle: a.cycle?.isMinimumPaidThisCycle ?? false,
+        needsFreshStatementCapture: a.cycle?.needsFreshStatementCapture ?? false,
         isDefault: a.is_default,
       })),
       recurring: financeOverview.recurring.map((r) => ({

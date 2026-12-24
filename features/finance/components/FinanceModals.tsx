@@ -414,8 +414,13 @@ export function AccountFormModal({
     last4: string;
     currency: string;
     current_balance: number;
+    secondary_currency: string | null;
+    secondary_balance: number;
+    secondary_statement_balance: number | null;
+    secondary_minimum_payment: number | null;
     credit_limit: number | null;
     statement_balance: number | null;
+    minimum_payment: number | null;
     cut_off_day: number | null;
     payment_due_day: number | null;
     cut_off_reminder_enabled: boolean;
@@ -441,6 +446,30 @@ export function AccountFormModal({
       ? String(initial.statement_balance)
       : ""
   );
+  const [minimumPayment, setMinimumPayment] = useState(
+    initial?.minimum_payment !== null && initial?.minimum_payment !== undefined
+      ? String(initial.minimum_payment)
+      : ""
+  );
+  const [hasSecondary, setHasSecondary] = useState(Boolean(initial?.secondary_currency));
+  const [secondaryCurrency, setSecondaryCurrency] = useState(
+    initial?.secondary_currency ?? (currency === "USD" ? "GTQ" : "USD")
+  );
+  const [secondaryBalance, setSecondaryBalance] = useState(
+    initial?.secondary_currency ? String(initial.secondary_balance ?? 0) : ""
+  );
+  const [secondaryStatementBalance, setSecondaryStatementBalance] = useState(
+    initial?.secondary_statement_balance !== null &&
+      initial?.secondary_statement_balance !== undefined
+      ? String(initial.secondary_statement_balance)
+      : ""
+  );
+  const [secondaryMinimumPayment, setSecondaryMinimumPayment] = useState(
+    initial?.secondary_minimum_payment !== null &&
+      initial?.secondary_minimum_payment !== undefined
+      ? String(initial.secondary_minimum_payment)
+      : ""
+  );
   const [cutOffDay, setCutOffDay] = useState(
     initial?.cut_off_day ? String(initial.cut_off_day) : ""
   );
@@ -454,6 +483,7 @@ export function AccountFormModal({
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
 
+  const isCard = accountType === "credit_card";
   const isDebt = accountType === "credit_card" || accountType === "loan";
   const isLiquid =
     accountType === "checking" || accountType === "savings" || accountType === "cash";
@@ -465,6 +495,7 @@ export function AccountFormModal({
       return;
     }
     setErr(null);
+    const secActive = isCard && hasSecondary && secondaryCurrency !== currency;
     try {
       await onSubmit({
         name: name.trim(),
@@ -473,8 +504,19 @@ export function AccountFormModal({
         last4: last4.replace(/\D/g, "").slice(-4),
         currency,
         current_balance: Number(balance) || 0,
+        secondary_currency: secActive ? secondaryCurrency : null,
+        secondary_balance: secActive ? Math.max(0, Number(secondaryBalance) || 0) : 0,
+        secondary_statement_balance:
+          secActive && secondaryStatementBalance.trim() !== ""
+            ? Math.max(0, Number(secondaryStatementBalance) || 0)
+            : null,
+        secondary_minimum_payment:
+          secActive && secondaryMinimumPayment.trim() !== ""
+            ? Math.max(0, Number(secondaryMinimumPayment) || 0)
+            : null,
         credit_limit: creditLimit ? Number(creditLimit) : null,
         statement_balance: statementBalance ? Number(statementBalance) : null,
+        minimum_payment: minimumPayment ? Number(minimumPayment) : null,
         cut_off_day: cutOffDay ? Math.max(1, Math.min(31, Number(cutOffDay))) : null,
         payment_due_day: dueDay ? Math.max(1, Math.min(31, Number(dueDay))) : null,
         cut_off_reminder_enabled: cutOffReminder,
@@ -625,7 +667,7 @@ export function AccountFormModal({
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-xs font-medium text-muted">Saldo al corte</span>
+                <span className="text-xs font-medium text-muted">Pago contado</span>
                 <input
                   type="number"
                   inputMode="decimal"
@@ -633,11 +675,111 @@ export function AccountFormModal({
                   min="0"
                   value={statementBalance}
                   onChange={(e) => setStatementBalance(e.target.value)}
-                  placeholder="Opcional"
+                  placeholder="Al corte"
                   className="input-field text-xs tabular-nums"
                 />
               </label>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted">
+                  Pago mínimo ({currency})
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={minimumPayment}
+                  onChange={(e) => setMinimumPayment(e.target.value)}
+                  placeholder="Opcional"
+                  className="input-field text-xs tabular-nums"
+                />
+              </label>
+              {isCard && (
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasSecondary}
+                      onChange={(e) => setHasSecondary(e.target.checked)}
+                      className="rounded border-line"
+                    />
+                    <span>Tarjeta bimoneda (también tiene USD)</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {isCard && hasSecondary && (
+              <div className="rounded-xl border border-primary/30 bg-primary/6 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright">
+                    Saldo en segunda moneda
+                  </span>
+                  <select
+                    aria-label="Moneda secundaria"
+                    value={secondaryCurrency}
+                    onChange={(e) => setSecondaryCurrency(e.target.value)}
+                    className="rounded-lg border border-line bg-surface-raised px-2 py-0.5 text-xs font-mono font-semibold text-ink"
+                  >
+                    {COMMON_CURRENCIES.filter((c) => c !== currency).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted">
+                      Saldo ({secondaryCurrency})
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={secondaryBalance}
+                      onChange={(e) => setSecondaryBalance(e.target.value)}
+                      placeholder="0.00"
+                      className="input-field text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted">
+                      Contado ({secondaryCurrency})
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={secondaryStatementBalance}
+                      onChange={(e) => setSecondaryStatementBalance(e.target.value)}
+                      placeholder="Opcional"
+                      className="input-field text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted">
+                      Mínimo ({secondaryCurrency})
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={secondaryMinimumPayment}
+                      onChange={(e) => setSecondaryMinimumPayment(e.target.value)}
+                      placeholder="Opcional"
+                      className="input-field text-xs tabular-nums"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
 
             <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
               <input
@@ -646,7 +788,7 @@ export function AccountFormModal({
                 onChange={(e) => setCutOffReminder(e.target.checked)}
                 className="rounded border-line"
               />
-              <span>Avisarme también el día de corte para revisar saldo de contado</span>
+              <span>Avisarme en el corte para subir captura y revisar Pago Contado</span>
             </label>
           </>
         )}
@@ -1759,6 +1901,300 @@ export function DebtPaymentModal({
           </button>
           <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
             {saving ? "Registrando…" : "Confirmar abono"}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function CardPaymentModal({
+  card,
+  initialTier = "full",
+  baseCurrency = "GTQ",
+  fxRates = { USD: 7.75 },
+  accounts,
+  saving,
+  onClose,
+  onOpenScanner,
+  onSubmit,
+}: {
+  card: FinanceAccountWithCycle;
+  initialTier?: "full" | "minimum" | "custom";
+  baseCurrency?: string;
+  fxRates?: Record<string, number>;
+  accounts: FinanceAccountWithCycle[];
+  saving: boolean;
+  onClose: () => void;
+  onOpenScanner?: () => void;
+  onSubmit: (payload: {
+    payment_tier: "full" | "minimum" | "custom";
+    paid_amount: number;
+    secondary_paid_amount: number;
+    from_account_id: string | null;
+  }) => Promise<void>;
+}) {
+  const cyc = card.cycle;
+  const hasSecondary = Boolean(card.secondary_currency);
+  const liquidAccounts = accounts.filter(
+    (a) =>
+      a.account_type === "checking" ||
+      a.account_type === "savings" ||
+      a.account_type === "cash"
+  );
+  const defaultLiquidId =
+    liquidAccounts.find((a) => a.is_default)?.id ?? liquidAccounts[0]?.id ?? "";
+
+  const fullPrimary =
+    cyc?.amountDueEstimate ?? card.statement_balance ?? card.current_balance;
+  const fullSecondary = hasSecondary
+    ? cyc?.secondaryAmountDueEstimate ??
+      card.secondary_statement_balance ??
+      card.secondary_balance ??
+      0
+    : 0;
+  const minPrimary = cyc?.minimumDueEstimate ?? card.minimum_payment ?? 0;
+  const minSecondary = hasSecondary
+    ? cyc?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0
+    : 0;
+
+  const [tier, setTier] = useState<"full" | "minimum" | "custom">(initialTier);
+  const [primaryAmt, setPrimaryAmt] = useState(
+    String(
+      initialTier === "minimum"
+        ? minPrimary
+        : initialTier === "full"
+          ? fullPrimary
+          : fullPrimary
+    )
+  );
+  const [secondaryAmt, setSecondaryAmt] = useState(
+    hasSecondary
+      ? String(initialTier === "minimum" ? minSecondary : fullSecondary)
+      : "0"
+  );
+  const [fromAccountId, setFromAccountId] = useState(defaultLiquidId);
+  const [err, setErr] = useState<string | null>(null);
+
+  const selectTier = (nextTier: "full" | "minimum" | "custom") => {
+    setTier(nextTier);
+    if (nextTier === "full") {
+      setPrimaryAmt(String(fullPrimary));
+      if (hasSecondary) setSecondaryAmt(String(fullSecondary));
+    } else if (nextTier === "minimum") {
+      setPrimaryAmt(String(minPrimary));
+      if (hasSecondary) setSecondaryAmt(String(minSecondary));
+    }
+  };
+
+  const pNum = Math.max(0, Number(primaryAmt) || 0);
+  const sNum = hasSecondary ? Math.max(0, Number(secondaryAmt) || 0) : 0;
+  const combinedInBase =
+    convertAmountBetweenCurrencies(pNum, card.currency, baseCurrency, baseCurrency, fxRates) +
+    (hasSecondary && card.secondary_currency
+      ? convertAmountBetweenCurrencies(
+          sNum,
+          card.secondary_currency,
+          baseCurrency,
+          baseCurrency,
+          fxRates
+        )
+      : 0);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pNum <= 0 && sNum <= 0) {
+      setErr("Ingresa al menos un monto mayor a cero para registrar el pago.");
+      return;
+    }
+    setErr(null);
+    try {
+      await onSubmit({
+        payment_tier: tier,
+        paid_amount: pNum,
+        secondary_paid_amount: sNum,
+        from_account_id: fromAccountId || null,
+      });
+      onClose();
+    } catch (submitErr) {
+      setErr(submitErr instanceof Error ? submitErr.message : "No se pudo registrar el pago.");
+    }
+  };
+
+  return (
+    <ModalFrame
+      title={`Pagar tarjeta · ${formatAccountDisplayName(card)}`}
+      subtitle={
+        cyc?.nextDueDate
+          ? `Fecha límite: ${cyc.nextDueDate}${card.cut_off_day ? ` · Corte día ${card.cut_off_day}` : ""}`
+          : "Registra el pago sin duplicar gastos del mes."
+      }
+      onClose={onClose}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        {cyc?.needsFreshStatementCapture && onOpenScanner && (
+          <div className="rounded-xl border border-warning-line bg-warning-soft/50 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-warning font-medium">
+              Aún no subes la captura del corte actual.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenScanner();
+              }}
+              className="shrink-0 rounded-lg border border-warning-line bg-surface-raised px-2 py-1 text-[10px] font-semibold text-ink hover:border-primary cursor-pointer"
+            >
+              Subir captura
+            </button>
+          </div>
+        )}
+
+        {/* 3 Tactile Payment Tier Pills */}
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-muted">¿Qué tipo de pago harás?</span>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
+            {(
+              [
+                {
+                  id: "full",
+                  label: "Pago Contado",
+                  hint:
+                    fullPrimary > 0 || fullSecondary > 0
+                      ? formatMoney(fullPrimary, card.currency)
+                      : "Sin saldo",
+                },
+                {
+                  id: "minimum",
+                  label: "Pago Mínimo",
+                  hint:
+                    minPrimary > 0 || minSecondary > 0
+                      ? formatMoney(minPrimary, card.currency)
+                      : "Sin dato",
+                },
+                {
+                  id: "custom",
+                  label: "Otro monto",
+                  hint: "Abono libre",
+                },
+              ] as const
+            ).map((opt) => {
+              const active = tier === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => selectTier(opt.id)}
+                  aria-pressed={active}
+                  className={`rounded-lg px-2 py-2 text-left transition cursor-pointer ${
+                    active
+                      ? "bg-primary text-on-primary shadow-sm"
+                      : "text-muted hover:text-ink hover:bg-hover"
+                  }`}
+                >
+                  <span className="block text-xs font-semibold leading-tight">{opt.label}</span>
+                  <span
+                    className={`block text-[10px] tabular-nums mt-0.5 truncate ${
+                      active ? "opacity-90" : "text-subtle"
+                    }`}
+                  >
+                    {opt.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Amounts (primary + optional secondary USD) */}
+        <div className={`grid gap-2 ${hasSecondary ? "grid-cols-2" : "grid-cols-1"}`}>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">
+              Monto en {card.currency}
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={primaryAmt}
+              onChange={(e) => setPrimaryAmt(e.target.value)}
+              className="input-field text-sm font-bold tabular-nums"
+            />
+          </label>
+          {hasSecondary && card.secondary_currency && (
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">
+                Monto en {card.secondary_currency}
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                value={secondaryAmt}
+                onChange={(e) => setSecondaryAmt(e.target.value)}
+                className="input-field text-sm font-bold tabular-nums"
+              />
+            </label>
+          )}
+        </div>
+
+        {hasSecondary && (
+          <div className="rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-[11px] text-ink flex items-center justify-between tabular-nums">
+            <span className="text-muted">Total equivalente del pago</span>
+            <strong>{formatMoney(combinedInBase, baseCurrency)}</strong>
+          </div>
+        )}
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">
+            ¿Desde qué cuenta / capital sale el pago?
+          </span>
+          <select
+            value={fromAccountId}
+            onChange={(e) => setFromAccountId(e.target.value)}
+            className="input-field text-xs"
+          >
+            <option value="">No descontar de ninguna cuenta</option>
+            {liquidAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {formatAccountDisplayName(a)} · Saldo {formatMoney(a.current_balance, a.currency)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-[11px] text-muted">
+          {tier === "full"
+            ? "Silencia los recordatorios de este ciclo y descuenta el pago de tu cuenta origen sin duplicar gastos del mes."
+            : tier === "minimum"
+              ? "Marca el Pago Mínimo como cubierto para evitar mora. Seguiremos avisándote si decides completar el Pago Contado antes del vencimiento."
+              : "Abona el monto indicado a la tarjeta y actualiza su saldo pendiente y tu capital actual."}
+        </div>
+
+        {err && <p className="text-xs text-danger-text">{err}</p>}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-line">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary text-xs !py-2 !px-3.5 cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="btn-primary text-xs !py-2 !px-4 cursor-pointer"
+          >
+            {saving
+              ? "Registrando…"
+              : tier === "full"
+                ? "Confirmar Pago Contado"
+                : tier === "minimum"
+                  ? "Confirmar Pago Mínimo"
+                  : "Registrar pago"}
           </button>
         </div>
       </form>

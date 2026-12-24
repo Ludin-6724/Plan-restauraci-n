@@ -41,7 +41,9 @@ import {
   deleteFinanceRecurringItem,
   deleteFinanceTransaction,
   getFinanceAccountById,
+  listFinanceAccounts,
   markRecurringItemPaid,
+  recordCreditCardCyclePayment,
   recordFinanceDebtPayment,
   updateFinanceAccount,
   updateFinanceDebt,
@@ -1673,45 +1675,34 @@ export async function executeBosqueOperation(params: {
       const d = operation.finance_account_data!;
       const sub = d.sub_action ?? "CREATE";
       const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+      const hasStatementSnapshot =
+        d.statement_balance !== null ||
+        d.minimum_payment !== null ||
+        d.secondary_statement_balance !== null ||
+        d.secondary_minimum_payment !== null;
 
       if (sub === "MARK_CARD_PAID") {
         const card = mapped.resolvedFinanceAccount!;
-        const liveCard = await getFinanceAccountById(userId, card.id);
-        if (!liveCard) throw new Error("No se encontró la tarjeta seleccionada.");
-        const cycle = computeCreditCardCycle(liveCard, catalogs.today);
-        const payAmount = d.paid_amount ?? cycle?.amountDueEstimate ?? liveCard.current_balance;
-        let createdTxId: string | null = null;
-
-        if (payAmount > 0) {
-          const txRes = await createFinanceTransaction(userId, {
-            tx_type: "card_payment",
-            amount: payAmount,
-            currency: d.currency || liveCard.currency,
-            tx_date: operation.date || catalogs.today,
-            account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
-            counterparty_account_id: liveCard.id,
-            category_slug: "pago_tarjeta",
-            merchant: liveCard.name,
-            description: `Pago ${formatAccountDisplayName(liveCard)}`,
-            source: "AGENT",
-          });
-          createdTxId = txRes.transaction.id;
-        }
-
-        const { account, previous } = await updateFinanceAccount(
+        const { account, previous, createdTxIds } = await recordCreditCardCyclePayment(
           userId,
-          liveCard.id,
-          { last_paid_cycle_key: cycle?.cycleKey ?? catalogs.today.slice(0, 7) },
-          catalogs.today
+          card.id,
+          {
+            payment_tier: "full",
+            paid_amount: d.paid_amount ?? undefined,
+            from_account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
+            today: operation.date || catalogs.today,
+            source: "AGENT",
+          }
         );
+
+        const secDebtText = account.secondary_currency
+          ? ` + ${formatMoney(account.secondary_balance ?? 0, account.secondary_currency)}`
+          : "";
 
         return {
           ok: true,
           receiptTitle: `Tarjeta marcada pagada · ${formatAccountDisplayName(account)}`,
-          receiptDetail:
-            payAmount > 0
-              ? `Pago ${formatMoney(payAmount, account.currency)} · Deuda ahora ${formatMoney(account.current_balance, account.currency)}`
-              : "Recordatorios del ciclo silenciados",
+          receiptDetail: `Deuda ahora ${formatMoney(account.current_balance, account.currency)}${secDebtText}`,
           detailLines: [
             "Se registró como pago de tarjeta (sin duplicar gasto del mes).",
             "Los avisos de vencimiento de este ciclo quedaron silenciados.",
@@ -1720,55 +1711,96 @@ export async function executeBosqueOperation(params: {
             kind: "FINANCE_ACCOUNT_RESTORE",
             accountId: account.id,
             previousPatch: {
-              current_balance: liveCard.current_balance,
-              statement_balance: liveCard.statement_balance,
+              current_balance: previous.current_balance,
+              statement_balance: previous.statement_balance,
+              secondary_balance: previous.secondary_balance ?? 0,
+              secondary_statement_balance: previous.secondary_statement_balance ?? null,
               last_paid_cycle_key: previous.last_paid_cycle_key,
+              last_paid_min_cycle_key: previous.last_paid_min_cycle_key ?? "",
             },
-            createdTxId,
+            createdTxId: createdTxIds[0] ?? null,
+            createdTxIds,
           },
           domainRefresh: "finance",
           domainHref: "/finanzas?tab=tarjetas",
         };
       }
 
-      if (sub === "UPDATE" || sub === "SET_BALANCE") {
-        const target = mapped.resolvedFinanceAccount!;
+      const buildUpdatePatch = () => ({
+        ...(d.name ? { name: d.name } : {}),
+        ...(d.institution ? { institution: d.institution } : {}),
+        ...(d.last4 ? { last4: d.last4 } : {}),
+        ...(d.currency ? { currency: d.currency } : {}),
+        ...(d.current_balance !== null && d.current_balance !== undefined
+          ? { current_balance: d.current_balance }
+          : {}),
+        ...(d.credit_limit !== null && d.credit_limit !== undefined
+          ? { credit_limit: d.credit_limit }
+          : {}),
+        ...(d.statement_balance !== null && d.statement_balance !== undefined
+          ? { statement_balance: d.statement_balance }
+          : {}),
+        ...(d.minimum_payment !== null && d.minimum_payment !== undefined
+          ? { minimum_payment: d.minimum_payment }
+          : {}),
+        ...(d.secondary_currency
+          ? {
+              secondary_currency: d.secondary_currency,
+              ...(d.secondary_balance !== null && d.secondary_balance !== undefined
+                ? { secondary_balance: d.secondary_balance }
+                : {}),
+              ...(d.secondary_statement_balance !== null &&
+              d.secondary_statement_balance !== undefined
+                ? { secondary_statement_balance: d.secondary_statement_balance }
+                : {}),
+              ...(d.secondary_minimum_payment !== null &&
+              d.secondary_minimum_payment !== undefined
+                ? { secondary_minimum_payment: d.secondary_minimum_payment }
+                : {}),
+            }
+          : {}),
+        ...(d.cut_off_day ? { cut_off_day: d.cut_off_day } : {}),
+        ...(d.payment_due_day ? { payment_due_day: d.payment_due_day } : {}),
+        ...(d.reminder_days_before ? { reminder_days_before: d.reminder_days_before } : {}),
+        ...(d.cut_off_reminder_enabled !== null && d.cut_off_reminder_enabled !== undefined
+          ? { cut_off_reminder_enabled: d.cut_off_reminder_enabled }
+          : {}),
+        ...(hasStatementSnapshot
+          ? { last_statement_captured_at: new Date().toISOString() }
+          : {}),
+        ...(d.notes ? { notes: d.notes } : {}),
+      });
+
+      const autoMatchedExistingForCreate =
+        sub === "CREATE" && (d.account_type ?? "credit_card") === "credit_card" && d.last4
+          ? (await listFinanceAccounts(userId, false)).find(
+              (a) => a.account_type === "credit_card" && a.last4 === d.last4
+            ) ?? null
+          : null;
+
+      if (sub === "UPDATE" || sub === "SET_BALANCE" || autoMatchedExistingForCreate) {
+        const targetId = autoMatchedExistingForCreate?.id ?? mapped.resolvedFinanceAccount!.id;
         const { account, previous } = await updateFinanceAccount(
           userId,
-          target.id,
-          {
-            ...(d.name ? { name: d.name } : {}),
-            ...(d.institution ? { institution: d.institution } : {}),
-            ...(d.last4 ? { last4: d.last4 } : {}),
-            ...(d.currency ? { currency: d.currency } : {}),
-            ...(d.current_balance !== null && d.current_balance !== undefined
-              ? { current_balance: d.current_balance }
-              : {}),
-            ...(d.credit_limit !== null && d.credit_limit !== undefined
-              ? { credit_limit: d.credit_limit }
-              : {}),
-            ...(d.statement_balance !== null && d.statement_balance !== undefined
-              ? { statement_balance: d.statement_balance }
-              : {}),
-            ...(d.minimum_payment !== null && d.minimum_payment !== undefined
-              ? { minimum_payment: d.minimum_payment }
-              : {}),
-            ...(d.cut_off_day ? { cut_off_day: d.cut_off_day } : {}),
-            ...(d.payment_due_day ? { payment_due_day: d.payment_due_day } : {}),
-            ...(d.reminder_days_before ? { reminder_days_before: d.reminder_days_before } : {}),
-            ...(d.cut_off_reminder_enabled !== null && d.cut_off_reminder_enabled !== undefined
-              ? { cut_off_reminder_enabled: d.cut_off_reminder_enabled }
-              : {}),
-            ...(d.notes ? { notes: d.notes } : {}),
-          },
+          targetId,
+          buildUpdatePatch(),
           catalogs.today
         );
+
+        const secDebtText = account.secondary_currency
+          ? ` + ${formatMoney(account.secondary_balance ?? 0, account.secondary_currency)}`
+          : "";
 
         return {
           ok: true,
           receiptTitle: `Cuenta actualizada · ${formatAccountDisplayName(account)}`,
-          receiptDetail: `${account.account_type === "credit_card" || account.account_type === "loan" ? "Deuda" : "Saldo"} ${formatMoney(account.current_balance, account.currency)}`,
+          receiptDetail: `${account.account_type === "credit_card" || account.account_type === "loan" ? "Deuda" : "Saldo"} ${formatMoney(account.current_balance, account.currency)}${secDebtText}`,
           detailLines: [
+            ...(account.statement_balance !== null
+              ? [
+                  `Pago Contado: ${formatMoney(account.statement_balance, account.currency)}${account.secondary_currency && account.secondary_statement_balance !== null ? ` + ${formatMoney(account.secondary_statement_balance ?? 0, account.secondary_currency)}` : ""}`,
+                ]
+              : []),
             ...(account.cut_off_day || account.payment_due_day
               ? [`Corte día ${account.cut_off_day ?? "—"} · Pago día ${account.payment_due_day ?? "—"}`]
               : []),
@@ -1782,6 +1814,10 @@ export async function executeBosqueOperation(params: {
               last4: previous.last4,
               currency: previous.currency,
               current_balance: previous.current_balance,
+              secondary_currency: previous.secondary_currency ?? null,
+              secondary_balance: previous.secondary_balance ?? 0,
+              secondary_statement_balance: previous.secondary_statement_balance ?? null,
+              secondary_minimum_payment: previous.secondary_minimum_payment ?? null,
               credit_limit: previous.credit_limit,
               statement_balance: previous.statement_balance,
               minimum_payment: previous.minimum_payment,
@@ -1789,6 +1825,7 @@ export async function executeBosqueOperation(params: {
               payment_due_day: previous.payment_due_day,
               reminder_days_before: previous.reminder_days_before,
               cut_off_reminder_enabled: previous.cut_off_reminder_enabled,
+              last_statement_captured_at: previous.last_statement_captured_at ?? null,
               notes: previous.notes,
             },
           },
@@ -1816,6 +1853,14 @@ export async function executeBosqueOperation(params: {
           last4: d.last4 ?? "",
           currency: d.currency || baseCur,
           current_balance: d.current_balance ?? 0,
+          secondary_currency: d.secondary_currency ?? null,
+          secondary_balance: d.secondary_currency ? d.secondary_balance ?? 0 : 0,
+          secondary_statement_balance: d.secondary_currency
+            ? d.secondary_statement_balance ?? null
+            : null,
+          secondary_minimum_payment: d.secondary_currency
+            ? d.secondary_minimum_payment ?? null
+            : null,
           credit_limit: d.credit_limit ?? null,
           statement_balance: d.statement_balance ?? null,
           minimum_payment: d.minimum_payment ?? null,
@@ -1823,6 +1868,9 @@ export async function executeBosqueOperation(params: {
           payment_due_day: d.payment_due_day ?? null,
           reminder_days_before: d.reminder_days_before ?? undefined,
           cut_off_reminder_enabled: d.cut_off_reminder_enabled ?? true,
+          last_statement_captured_at: hasStatementSnapshot
+            ? new Date().toISOString()
+            : null,
           notes: d.notes ?? "",
         },
         catalogs.today
@@ -1830,6 +1878,11 @@ export async function executeBosqueOperation(params: {
 
       const cycle = computeCreditCardCycle(created, catalogs.today);
       const detailLines: string[] = [];
+      if (created.statement_balance !== null) {
+        detailLines.push(
+          `Pago Contado: ${formatMoney(created.statement_balance, created.currency)}${created.secondary_currency && created.secondary_statement_balance !== null ? ` + ${formatMoney(created.secondary_statement_balance ?? 0, created.secondary_currency)}` : ""}`
+        );
+      }
       if (created.cut_off_day || created.payment_due_day) {
         detailLines.push(
           `Corte día ${created.cut_off_day ?? "—"} · Pago día ${created.payment_due_day ?? "—"}${cycle?.nextDueDate ? ` (próx. ${cycle.nextDueDate})` : ""}`
@@ -1839,10 +1892,14 @@ export async function executeBosqueOperation(params: {
         );
       }
 
+      const secDebtText = created.secondary_currency
+        ? ` + ${formatMoney(created.secondary_balance ?? 0, created.secondary_currency)}`
+        : "";
+
       return {
         ok: true,
         receiptTitle: `${accType === "credit_card" ? "Tarjeta guardada" : "Cuenta guardada"} · ${formatAccountDisplayName(created)}`,
-        receiptDetail: `${accType === "credit_card" || accType === "loan" ? "Deuda" : "Saldo"} ${formatMoney(created.current_balance, created.currency)}`,
+        receiptDetail: `${accType === "credit_card" || accType === "loan" ? "Deuda" : "Saldo"} ${formatMoney(created.current_balance, created.currency)}${secDebtText}`,
         detailLines,
         undoTarget: {
           kind: "FINANCE_ACCOUNT_CREATED",
@@ -2599,8 +2656,12 @@ export async function undoBosqueOperation(params: {
     }
 
     case "FINANCE_ACCOUNT_RESTORE": {
-      if (undoTarget.createdTxId) {
-        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      const txIdsToDelete = [
+        ...(undoTarget.createdTxIds ?? []),
+        ...(undoTarget.createdTxId ? [undoTarget.createdTxId] : []),
+      ];
+      for (const txId of [...new Set(txIdsToDelete)]) {
+        await deleteFinanceTransaction(userId, txId);
       }
       if (Object.keys(undoTarget.previousPatch).length > 0) {
         await admin

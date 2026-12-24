@@ -96,6 +96,7 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
 }
 
 function mapAccount(row: Record<string, unknown>): FinanceAccount {
+  const secCurRaw = row.secondary_currency ? String(row.secondary_currency).trim() : "";
   return {
     id: String(row.id),
     user_id: String(row.user_id),
@@ -105,6 +106,10 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
     last4: String(row.last4 ?? ""),
     currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
     current_balance: round2(num(row.current_balance)),
+    secondary_currency: secCurRaw ? normalizeCurrencyCode(secCurRaw, "USD") : null,
+    secondary_balance: round2(num(row.secondary_balance)),
+    secondary_statement_balance: nullableNum(row.secondary_statement_balance),
+    secondary_minimum_payment: nullableNum(row.secondary_minimum_payment),
     credit_limit: nullableNum(row.credit_limit),
     statement_balance: nullableNum(row.statement_balance),
     minimum_payment: nullableNum(row.minimum_payment),
@@ -113,6 +118,10 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
     reminder_days_before: numArray(row.reminder_days_before, [5, 2, 0]),
     cut_off_reminder_enabled: Boolean(row.cut_off_reminder_enabled ?? true),
     last_paid_cycle_key: String(row.last_paid_cycle_key ?? ""),
+    last_paid_min_cycle_key: String(row.last_paid_min_cycle_key ?? ""),
+    last_statement_captured_at: row.last_statement_captured_at
+      ? String(row.last_statement_captured_at)
+      : null,
     notes: String(row.notes ?? ""),
     is_default: Boolean(row.is_default),
     is_active: row.is_active !== false,
@@ -384,6 +393,10 @@ export interface CreateFinanceAccountInput {
   last4?: string;
   currency?: string;
   current_balance?: number;
+  secondary_currency?: string | null;
+  secondary_balance?: number;
+  secondary_statement_balance?: number | null;
+  secondary_minimum_payment?: number | null;
   credit_limit?: number | null;
   statement_balance?: number | null;
   minimum_payment?: number | null;
@@ -391,6 +404,7 @@ export interface CreateFinanceAccountInput {
   payment_due_day?: number | null;
   reminder_days_before?: number[];
   cut_off_reminder_enabled?: boolean;
+  last_statement_captured_at?: string | null;
   notes?: string;
   is_default?: boolean;
 }
@@ -444,6 +458,13 @@ export async function createFinanceAccount(
   }
 
   const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
+  const rawSecCur = input.secondary_currency
+    ? normalizeCurrencyCode(input.secondary_currency, "USD")
+    : null;
+  const secondaryCurrency =
+    input.account_type === "credit_card" && rawSecCur && rawSecCur !== currency
+      ? rawSecCur
+      : null;
   const last4 = sanitizeLast4(input.last4);
   const reminderDays =
     input.reminder_days_before && input.reminder_days_before.length > 0
@@ -460,6 +481,20 @@ export async function createFinanceAccount(
       last4,
       currency,
       current_balance: round2(input.current_balance ?? 0),
+      secondary_currency: secondaryCurrency,
+      secondary_balance: secondaryCurrency ? round2(Math.max(0, input.secondary_balance ?? 0)) : 0,
+      secondary_statement_balance:
+        secondaryCurrency &&
+        input.secondary_statement_balance !== undefined &&
+        input.secondary_statement_balance !== null
+          ? round2(Math.max(0, input.secondary_statement_balance))
+          : null,
+      secondary_minimum_payment:
+        secondaryCurrency &&
+        input.secondary_minimum_payment !== undefined &&
+        input.secondary_minimum_payment !== null
+          ? round2(Math.max(0, input.secondary_minimum_payment))
+          : null,
       credit_limit:
         input.credit_limit !== undefined && input.credit_limit !== null
           ? round2(Math.max(0, input.credit_limit))
@@ -476,6 +511,7 @@ export async function createFinanceAccount(
       payment_due_day: input.payment_due_day ?? null,
       reminder_days_before: reminderDays,
       cut_off_reminder_enabled: input.cut_off_reminder_enabled ?? true,
+      last_statement_captured_at: input.last_statement_captured_at ?? null,
       notes: (input.notes ?? "").trim().slice(0, 1000),
       is_default: Boolean(input.is_default),
       is_active: true,
@@ -515,6 +551,7 @@ export async function updateFinanceAccount(
   accountId: string,
   patch: Partial<CreateFinanceAccountInput> & {
     last_paid_cycle_key?: string;
+    last_paid_min_cycle_key?: string;
     is_active?: boolean;
   },
   todayYmd?: string
@@ -543,6 +580,32 @@ export async function updateFinanceAccount(
       : {}),
     ...(patch.current_balance !== undefined
       ? { current_balance: round2(patch.current_balance) }
+      : {}),
+    ...(patch.secondary_currency !== undefined
+      ? {
+          secondary_currency: patch.secondary_currency
+            ? normalizeCurrencyCode(patch.secondary_currency, "USD")
+            : null,
+        }
+      : {}),
+    ...(patch.secondary_balance !== undefined
+      ? { secondary_balance: round2(Math.max(0, patch.secondary_balance)) }
+      : {}),
+    ...(patch.secondary_statement_balance !== undefined
+      ? {
+          secondary_statement_balance:
+            patch.secondary_statement_balance === null
+              ? null
+              : round2(Math.max(0, patch.secondary_statement_balance)),
+        }
+      : {}),
+    ...(patch.secondary_minimum_payment !== undefined
+      ? {
+          secondary_minimum_payment:
+            patch.secondary_minimum_payment === null
+              ? null
+              : round2(Math.max(0, patch.secondary_minimum_payment)),
+        }
       : {}),
     ...(patch.credit_limit !== undefined
       ? {
@@ -576,6 +639,12 @@ export async function updateFinanceAccount(
       : {}),
     ...(patch.last_paid_cycle_key !== undefined
       ? { last_paid_cycle_key: patch.last_paid_cycle_key }
+      : {}),
+    ...(patch.last_paid_min_cycle_key !== undefined
+      ? { last_paid_min_cycle_key: patch.last_paid_min_cycle_key }
+      : {}),
+    ...(patch.last_statement_captured_at !== undefined
+      ? { last_statement_captured_at: patch.last_statement_captured_at }
       : {}),
     ...(patch.notes !== undefined ? { notes: patch.notes.trim().slice(0, 1000) } : {}),
     ...(patch.is_default !== undefined ? { is_default: patch.is_default } : {}),
@@ -731,6 +800,33 @@ async function applyTransactionEffects(params: {
       previousLastPaidCycleKey: acc.last_paid_cycle_key,
     });
 
+    const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
+    const txCurNorm = normalizeCurrencyCode(tx.currency, prefs.base_currency);
+    const hitsSecondaryPocket = Boolean(
+      isLiability &&
+        acc.secondary_currency &&
+        txCurNorm === acc.secondary_currency &&
+        txCurNorm !== acc.currency
+    );
+
+    if (hitsSecondaryPocket) {
+      let nextSecBalance = round2((acc.secondary_balance ?? 0) + deltaInTxCurrency * direction);
+      if (nextSecBalance < 0) nextSecBalance = 0;
+      let nextSecStatement = acc.secondary_statement_balance ?? null;
+      if (direction === 1 && options?.markCardCyclePaidIfCovered && nextSecStatement !== null) {
+        nextSecStatement = round2(Math.max(0, nextSecStatement - Math.abs(deltaInTxCurrency)));
+      }
+      await admin
+        .from("finance_accounts")
+        .update({
+          secondary_balance: nextSecBalance,
+          secondary_statement_balance: nextSecStatement,
+        })
+        .eq("id", acc.id)
+        .eq("user_id", userId);
+      return;
+    }
+
     const convertedDelta = convertBetweenCurrencies(
       Math.abs(deltaInTxCurrency),
       tx.currency,
@@ -739,7 +835,6 @@ async function applyTransactionEffects(params: {
       prefs.fx_rates
     );
     const signedDelta = deltaInTxCurrency >= 0 ? convertedDelta : -convertedDelta;
-    const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
 
     let nextBalance = round2(acc.current_balance + signedDelta * direction);
     if (isLiability && nextBalance < 0) nextBalance = 0;
@@ -753,7 +848,11 @@ async function applyTransactionEffects(params: {
         nextStatement = round2(Math.max(0, nextStatement - paidAmt));
       }
       const cycle = computeCreditCardCycle(acc, tx.tx_date);
-      if (cycle?.cycleKey) {
+      const secStillOwed =
+        Boolean(acc.secondary_currency) &&
+        ((acc.secondary_statement_balance ?? 0) > 0.01 ||
+          (acc.secondary_balance ?? 0) > 0.01);
+      if (cycle?.cycleKey && !secStillOwed) {
         const coveredStatement =
           acc.statement_balance !== null && acc.statement_balance > 0
             ? paidAmt >= acc.statement_balance * 0.98
@@ -1942,6 +2041,102 @@ export async function recordFinanceDebtPayment(
   return { debt: refreshed, previous, transaction: txRes.transaction };
 }
 
+export async function recordCreditCardCyclePayment(
+  userId: string,
+  accountId: string,
+  input: {
+    payment_tier?: "full" | "minimum" | "custom";
+    paid_amount?: number;
+    secondary_paid_amount?: number;
+    from_account_id?: string | null;
+    today: string;
+    source?: FinanceTxSource;
+  }
+): Promise<{
+  account: FinanceAccount;
+  previous: FinanceAccount;
+  createdTxIds: string[];
+}> {
+  const card = await getFinanceAccountById(userId, accountId);
+  if (!card) {
+    throw new Error("No se encontró la tarjeta.");
+  }
+
+  const tier = input.payment_tier ?? "full";
+  const cycle = computeCreditCardCycle(card, input.today);
+  const cycleKey = cycle?.cycleKey ?? input.today.slice(0, 7);
+
+  const primaryAmount =
+    input.paid_amount !== undefined
+      ? round2(Math.max(0, input.paid_amount))
+      : tier === "minimum"
+        ? round2(cycle?.minimumDueEstimate ?? card.minimum_payment ?? 0)
+        : tier === "full"
+          ? round2(cycle?.amountDueEstimate ?? card.current_balance)
+          : 0;
+
+  const secondaryAmount = card.secondary_currency
+    ? input.secondary_paid_amount !== undefined
+      ? round2(Math.max(0, input.secondary_paid_amount))
+      : tier === "minimum"
+        ? round2(cycle?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0)
+        : tier === "full"
+          ? round2(cycle?.secondaryAmountDueEstimate ?? card.secondary_balance ?? 0)
+          : 0
+    : 0;
+
+  const tierLabel =
+    tier === "minimum" ? "Pago mínimo" : tier === "full" ? "Pago contado" : "Abono tarjeta";
+  const createdTxIds: string[] = [];
+
+  if (primaryAmount > 0) {
+    const res = await createFinanceTransaction(userId, {
+      tx_type: "card_payment",
+      amount: primaryAmount,
+      currency: card.currency,
+      tx_date: input.today,
+      account_id: input.from_account_id ?? null,
+      counterparty_account_id: card.id,
+      category_slug: "pago_tarjeta",
+      merchant: card.name,
+      description: `${tierLabel} ${formatAccountDisplayName(card)} (${card.currency})`,
+      source: input.source ?? "MANUAL",
+    });
+    createdTxIds.push(res.transaction.id);
+  }
+
+  if (secondaryAmount > 0 && card.secondary_currency) {
+    const res = await createFinanceTransaction(userId, {
+      tx_type: "card_payment",
+      amount: secondaryAmount,
+      currency: card.secondary_currency,
+      tx_date: input.today,
+      account_id: input.from_account_id ?? null,
+      counterparty_account_id: card.id,
+      category_slug: "pago_tarjeta",
+      merchant: card.name,
+      description: `${tierLabel} ${formatAccountDisplayName(card)} (${card.secondary_currency})`,
+      source: input.source ?? "MANUAL",
+    });
+    createdTxIds.push(res.transaction.id);
+  }
+
+  const patch: Parameters<typeof updateFinanceAccount>[2] = {};
+  if (tier === "full") {
+    patch.last_paid_cycle_key = cycleKey;
+    patch.last_paid_min_cycle_key = cycleKey;
+  } else if (tier === "minimum") {
+    patch.last_paid_min_cycle_key = cycleKey;
+  }
+
+  const refreshed = await updateFinanceAccount(userId, accountId, patch, input.today);
+  return {
+    account: refreshed.account,
+    previous: card,
+    createdTxIds,
+  };
+}
+
 export async function deleteFinanceDebt(
   userId: string,
   debtId: string
@@ -2043,16 +2238,28 @@ export async function getFinanceOverview(params: {
   );
   const rawDebts = ((debtsRes.data ?? []) as Array<Record<string, unknown>>).map(mapDebt);
 
-  const accounts: FinanceAccountWithCycle[] = rawAccounts.map((acc) => ({
-    ...acc,
-    cycle: computeCreditCardCycle(acc, today),
-    balanceInBase: convertToBaseCurrency(
+  const accounts: FinanceAccountWithCycle[] = rawAccounts.map((acc) => {
+    const primaryInBase = convertToBaseCurrency(
       acc.current_balance,
       acc.currency,
       prefs.base_currency,
       prefs.fx_rates
-    ).amountInBase,
-  }));
+    ).amountInBase;
+    const secondaryInBase =
+      acc.secondary_currency && (acc.secondary_balance ?? 0) !== 0
+        ? convertToBaseCurrency(
+            acc.secondary_balance ?? 0,
+            acc.secondary_currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          ).amountInBase
+        : 0;
+    return {
+      ...acc,
+      cycle: computeCreditCardCycle(acc, today),
+      balanceInBase: round2(primaryInBase + secondaryInBase),
+    };
+  });
 
   const accountById = new Map(accounts.map((a) => [a.id, a]));
 
@@ -2295,23 +2502,47 @@ export async function getFinanceOverview(params: {
     if (!acc.cycle) continue;
     if (acc.cycle.nextDueDate && acc.cycle.daysUntilDue !== null && acc.cycle.daysUntilDue <= 30) {
       const amount = acc.cycle.amountDueEstimate;
+      const secondaryAmount = acc.secondary_currency
+        ? acc.cycle.secondaryAmountDueEstimate
+        : null;
+      const primaryDueInBase = convertToBaseCurrency(
+        amount,
+        acc.currency,
+        prefs.base_currency,
+        prefs.fx_rates
+      ).amountInBase;
+      const secondaryDueInBase =
+        acc.secondary_currency && secondaryAmount && secondaryAmount > 0
+          ? convertToBaseCurrency(
+              secondaryAmount,
+              acc.secondary_currency,
+              prefs.base_currency,
+              prefs.fx_rates
+            ).amountInBase
+          : 0;
       upcomingObligations.push({
         id: `card-due:${acc.id}`,
         kind: "card_payment",
         title: `Pago ${formatAccountDisplayName(acc)}`,
         subtitle: acc.cycle.isPaidThisCycle
           ? "Ciclo pagado"
-          : `Vence día ${acc.payment_due_day}${acc.cut_off_day ? ` · Corte día ${acc.cut_off_day}` : ""}`,
+          : acc.cycle.isMinimumPaidThisCycle
+            ? `✓ Mínimo cubierto · Vence día ${acc.payment_due_day}`
+            : `Vence día ${acc.payment_due_day}${acc.cut_off_day ? ` · Corte día ${acc.cut_off_day}` : ""}`,
         dueDate: acc.cycle.nextDueDate,
         daysUntil: acc.cycle.daysUntilDue,
         amount,
         currency: acc.currency,
-        amountInBase: convertToBaseCurrency(
-          amount,
-          acc.currency,
-          prefs.base_currency,
-          prefs.fx_rates
-        ).amountInBase,
+        amountInBase: round2(primaryDueInBase + secondaryDueInBase),
+        secondaryAmount: secondaryAmount && secondaryAmount > 0 ? secondaryAmount : null,
+        secondaryCurrency: acc.secondary_currency ?? null,
+        minimumAmount: acc.cycle.minimumDueEstimate > 0 ? acc.cycle.minimumDueEstimate : null,
+        secondaryMinimumAmount:
+          acc.secondary_currency && acc.cycle.secondaryMinimumDueEstimate > 0
+            ? acc.cycle.secondaryMinimumDueEstimate
+            : null,
+        isMinimumPaid: acc.cycle.isMinimumPaidThisCycle,
+        needsFreshCapture: acc.cycle.needsFreshStatementCapture,
         urgency:
           acc.cycle.urgency === "due_today" ||
           acc.cycle.urgency === "urgent_48h" ||

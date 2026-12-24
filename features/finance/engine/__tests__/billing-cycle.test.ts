@@ -167,4 +167,65 @@ describe("billing-cycle engine", () => {
     expect(convertAmountBetweenCurrencies(123.45, "USD", "USD", "GTQ", { USD: 7.75 })).toBe(123.45);
     expect(convertAmountBetweenCurrencies(100, "GTQ", "GTQ", "GTQ", { USD: 7.75 })).toBe(100);
   });
+
+  it("tracks bimonetary Contado/Minimum estimates, minimum paid state, and fresh cut-off capture flag", () => {
+    const biCard = {
+      account_type: "credit_card" as const,
+      current_balance: 1768.16,
+      statement_balance: 1270.94,
+      minimum_payment: 4.83,
+      secondary_currency: "USD",
+      secondary_balance: 290.26,
+      secondary_statement_balance: 280.15,
+      secondary_minimum_payment: 38.36,
+      credit_limit: null,
+      cut_off_day: 25,
+      payment_due_day: 19,
+      last_paid_cycle_key: "",
+      last_paid_min_cycle_key: "",
+      last_statement_captured_at: "2026-11-26T16:00:00.000Z",
+    };
+
+    // Day after new cut-off (2026-12-25) -> capture from Nov 26 is stale
+    const afterCutOff = computeCreditCardCycle(biCard, "2026-12-26");
+    expect(afterCutOff).not.toBeNull();
+    expect(afterCutOff!.lastCutOffDate).toBe("2026-12-25");
+    expect(afterCutOff!.nextDueDate).toBe("2027-01-19");
+    expect(afterCutOff!.cycleKey).toBe("2027-01");
+    expect(afterCutOff!.amountDueEstimate).toBe(1270.94);
+    expect(afterCutOff!.minimumDueEstimate).toBe(4.83);
+    expect(afterCutOff!.secondaryAmountDueEstimate).toBe(280.15);
+    expect(afterCutOff!.secondaryMinimumDueEstimate).toBe(38.36);
+    expect(afterCutOff!.isPaidThisCycle).toBe(false);
+    expect(afterCutOff!.isMinimumPaidThisCycle).toBe(false);
+    expect(afterCutOff!.needsFreshStatementCapture).toBe(true);
+
+    // After uploading fresh screenshot on Dec 25 -> no longer stale
+    const freshCaptured = computeCreditCardCycle(
+      { ...biCard, last_statement_captured_at: "2026-12-25T18:30:00.000Z" },
+      "2026-12-26"
+    );
+    expect(freshCaptured!.needsFreshStatementCapture).toBe(false);
+
+    // After paying Minimum for 2027-01 -> minimum covered, full cycle still open
+    const minPaid = computeCreditCardCycle(
+      {
+        ...biCard,
+        last_paid_min_cycle_key: "2027-01",
+        last_statement_captured_at: "2026-12-25T18:30:00.000Z",
+      },
+      "2027-01-15"
+    );
+    expect(minPaid!.isMinimumPaidThisCycle).toBe(true);
+    expect(minPaid!.isPaidThisCycle).toBe(false);
+
+    // After paying Contado for 2027-01 -> fully paid, capture prompt suppressed
+    const fullPaid = computeCreditCardCycle(
+      { ...biCard, last_paid_cycle_key: "2027-01" },
+      "2027-01-15"
+    );
+    expect(fullPaid!.isPaidThisCycle).toBe(true);
+    expect(fullPaid!.isMinimumPaidThisCycle).toBe(true);
+    expect(fullPaid!.needsFreshStatementCapture).toBe(false);
+  });
 });

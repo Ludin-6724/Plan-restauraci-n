@@ -459,6 +459,10 @@ export const financeAccountDataSchema = z.object({
   credit_limit: z.number().nonnegative().nullable().optional().default(null),
   statement_balance: z.number().nonnegative().nullable().optional().default(null),
   minimum_payment: z.number().nonnegative().nullable().optional().default(null),
+  secondary_currency: z.string().nullable().optional().default(null),
+  secondary_balance: z.number().nonnegative().nullable().optional().default(null),
+  secondary_statement_balance: z.number().nonnegative().nullable().optional().default(null),
+  secondary_minimum_payment: z.number().nonnegative().nullable().optional().default(null),
   cut_off_day: z.number().int().min(1).max(31).nullable().optional().default(null),
   payment_due_day: z.number().int().min(1).max(31).nullable().optional().default(null),
   reminder_days_before: z.array(z.number().int().min(0).max(30)).nullable().optional().default(null),
@@ -707,13 +711,20 @@ export interface HydratedFinanceAccountItem {
   last4: string;
   currency: string;
   currentBalance: number;
+  secondaryCurrency?: string | null;
+  secondaryBalance?: number;
+  secondaryStatementBalance?: number | null;
+  secondaryMinimumPayment?: number | null;
   creditLimit: number | null;
   statementBalance: number | null;
+  minimumPayment?: number | null;
   cutOffDay: number | null;
   paymentDueDay: number | null;
   nextDueDate: string | null;
   daysUntilDue: number | null;
   isPaidThisCycle: boolean;
+  isMinimumPaidThisCycle?: boolean;
+  needsFreshStatementCapture?: boolean;
   isDefault: boolean;
 }
 

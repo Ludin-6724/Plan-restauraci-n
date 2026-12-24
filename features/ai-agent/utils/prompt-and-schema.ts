@@ -131,9 +131,10 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
 - "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash) o tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones de software/servicios como Vercel o Netflix — usa FINANCE_RECURRING):
-  * sub_action="CREATE": alta de capital actual ("mi capital actual es Q15,000 en cuenta BI", "tengo Q2,000 en efectivo") -> account_type="checking"|"savings"|"cash", name="Cuenta BI"|"Efectivo", current_balance=15000; o alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance opcional. Si menciona varias cuentas/tarjetas en un mensaje, emite UNA operación FINANCE_ACCOUNT por cada una (hasta 5).
-  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/capital actual, deuda de tarjeta, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
-  * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo).
+  * sub_action="CREATE": alta de capital actual ("mi capital actual es Q15,000 en cuenta BI", "tengo Q2,000 en efectivo") -> account_type="checking"|"savings"|"cash", name="Cuenta BI"|"Efectivo", current_balance=15000; o alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance (Pago Contado) y minimum_payment (Pago Mínimo) opcionales.
+  * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q, minimum_payment=PAGO MÍNIMO Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19). Ignora DISPONIBLE (aunque sea negativo) y NO lo confundas con SALDO ni límite. Si la tarjeta (por last4) ya existe en FINANCE_ACCOUNTS, usa sub_action="UPDATE" con account_ref=last4.
+  * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/capital actual, deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
+  * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo y registra el pago en Q y US$ si es bimoneda).
 - "FINANCE_DEBT": Deudas generales que le debes a personas ("le debo Q2,500 a Carlos", "mi mamá me prestó Q1,000"), préstamos personales, impuestos (SAT) o deudas puntuales con proveedores/terceros en finance_debt_data:
   * sub_action="CREATE": creditor (a quién le debes, ej. "Carlos"), title (concepto breve, ej. "Préstamo personal"), category en person|loan|service_bill|tax|business|other (default "person"), amount (monto adeudado), currency (default GTQ o la indicada), due_date ("YYYY-MM-DD" opcional), notes opcional.
   * sub_action="PAY": registrar un abono parcial o total a una deuda existente de FINANCE_DEBTS ("le aboné Q500 a Carlos desde cuenta BI") -> debt_ref ("Carlos" o ID corto), amount=500, from_account_ref opcional (cuenta/capital origen; descuenta de capital actual sin duplicar gasto del mes).
@@ -490,6 +491,10 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         credit_limit: { type: Type.NUMBER, nullable: true },
         statement_balance: { type: Type.NUMBER, nullable: true },
         minimum_payment: { type: Type.NUMBER, nullable: true },
+        secondary_currency: { type: Type.STRING, nullable: true },
+        secondary_balance: { type: Type.NUMBER, nullable: true },
+        secondary_statement_balance: { type: Type.NUMBER, nullable: true },
+        secondary_minimum_payment: { type: Type.NUMBER, nullable: true },
         cut_off_day: { type: Type.INTEGER, nullable: true },
         payment_due_day: { type: Type.INTEGER, nullable: true },
         reminder_days_before: { type: Type.ARRAY, items: { type: Type.INTEGER }, nullable: true },
@@ -1337,6 +1342,12 @@ export function normalizeBosqueOperation(
         (cleanLast4 || raw.cut_off_day || raw.payment_due_day || raw.credit_limit
           ? "credit_card"
           : null);
+      const primaryCur = raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null;
+      const rawSecCur = raw.secondary_currency
+        ? normalizeCurrencyCode(raw.secondary_currency, "USD")
+        : null;
+      const secCur =
+        rawSecCur && rawSecCur !== (primaryCur ?? "GTQ") ? rawSecCur : null;
       base.finance_account_data = {
         sub_action: raw.sub_action ?? "CREATE",
         account_ref: raw.account_ref?.trim() || null,
@@ -1344,7 +1355,7 @@ export function normalizeBosqueOperation(
         account_type: inferredType,
         institution: raw.institution?.trim().slice(0, 100) || null,
         last4: cleanLast4,
-        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        currency: primaryCur,
         current_balance:
           raw.current_balance !== null && raw.current_balance !== undefined && Number.isFinite(raw.current_balance)
             ? Math.round(raw.current_balance * 100) / 100
@@ -1360,6 +1371,28 @@ export function normalizeBosqueOperation(
         minimum_payment:
           raw.minimum_payment !== null && raw.minimum_payment !== undefined && Number.isFinite(raw.minimum_payment)
             ? Math.max(0, Math.round(raw.minimum_payment * 100) / 100)
+            : null,
+        secondary_currency: secCur,
+        secondary_balance:
+          secCur &&
+          raw.secondary_balance !== null &&
+          raw.secondary_balance !== undefined &&
+          Number.isFinite(raw.secondary_balance)
+            ? Math.max(0, Math.round(raw.secondary_balance * 100) / 100)
+            : null,
+        secondary_statement_balance:
+          secCur &&
+          raw.secondary_statement_balance !== null &&
+          raw.secondary_statement_balance !== undefined &&
+          Number.isFinite(raw.secondary_statement_balance)
+            ? Math.max(0, Math.round(raw.secondary_statement_balance * 100) / 100)
+            : null,
+        secondary_minimum_payment:
+          secCur &&
+          raw.secondary_minimum_payment !== null &&
+          raw.secondary_minimum_payment !== undefined &&
+          Number.isFinite(raw.secondary_minimum_payment)
+            ? Math.max(0, Math.round(raw.secondary_minimum_payment * 100) / 100)
             : null,
         cut_off_day: clampDay(raw.cut_off_day),
         payment_due_day: clampDay(raw.payment_due_day),
