@@ -1598,8 +1598,152 @@ export function DraftCard({
         op.finance_account_data.sub_action !== "RECONCILE_BALANCE" &&
         op.finance_account_data.sub_action !== "MARK_CARD_PAID" && (() => {
           const accData = op.finance_account_data!;
-          const effectiveType = accData.account_type ?? "checking";
+          const isUpdatingExisting =
+            accData.sub_action === "UPDATE" || accData.sub_action === "SET_BALANCE";
+          const effectiveType =
+            accData.account_type ??
+            draft.resolvedFinanceAccount?.accountType ??
+            "checking";
           const isCard = effectiveType === "credit_card";
+          const effectiveCur =
+            accData.currency || draft.resolvedFinanceAccount?.currency || "GTQ";
+
+          if (isUpdatingExisting) {
+            return (
+              <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Nuevo saldo ({effectiveCur})
+                      {accData.sub_action === "SET_BALANCE" ? " *" : ""}
+                    </span>
+                    <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                      {(["GTQ", "USD"] as const).map((cur) => {
+                        const active = effectiveCur === cur;
+                        return (
+                          <button
+                            key={cur}
+                            type="button"
+                            onClick={() =>
+                              onPatchDraft({
+                                ...op,
+                                finance_account_data: { ...accData, currency: cur },
+                              })
+                            }
+                            className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                              active
+                                ? "bg-primary text-on-primary"
+                                : "text-muted hover:text-ink"
+                            }`}
+                          >
+                            {cur === "GTQ" ? "Q" : "$"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={accData.current_balance ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const parsed = raw !== "" ? Number(raw) : null;
+                      onPatchDraft({
+                        ...op,
+                        finance_account_data: {
+                          ...accData,
+                          current_balance:
+                            parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                        },
+                      });
+                    }}
+                    placeholder="Ej. 77.15"
+                    className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+                  />
+                </div>
+                {isCard ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                        Día corte
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="31"
+                        value={accData.cut_off_day ?? ""}
+                        onChange={(e) => {
+                          const n = e.target.value
+                            ? Math.max(1, Math.min(31, Number(e.target.value)))
+                            : null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              cut_off_day: n,
+                            },
+                          });
+                        }}
+                        placeholder="15"
+                        className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                        Día pago
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="31"
+                        value={accData.payment_due_day ?? ""}
+                        onChange={(e) => {
+                          const n = e.target.value
+                            ? Math.max(1, Math.min(31, Number(e.target.value)))
+                            : null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              payment_due_day: n,
+                            },
+                          });
+                        }}
+                        placeholder="5"
+                        className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                      Nota (opcional)
+                    </span>
+                    <input
+                      type="text"
+                      value={accData.notes ?? ""}
+                      onChange={(e) =>
+                        onPatchDraft({
+                          ...op,
+                          finance_account_data: {
+                            ...accData,
+                            notes: e.target.value || null,
+                          },
+                        })
+                      }
+                      placeholder="Ej. Actualización de saldo"
+                      className="input-field min-h-10 !py-2 text-xs"
+                    />
+                  </label>
+                )}
+              </div>
+            );
+          }
+
           const typeOptions = [
             { value: "savings" as const, label: "Ahorro" },
             { value: "checking" as const, label: "Monetaria" },

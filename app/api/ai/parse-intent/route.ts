@@ -2,13 +2,13 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { GeminiConfigError } from "@/lib/gemini/client";
+import { GeminiConfigError, getGeminiVisionModel } from "@/lib/gemini/client";
 import { chatTurnSchema } from "@/features/ai-agent/types/envelope";
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
 import {
   buildAgentResponseSchema,
+  buildScopedAgentRules,
   normalizeBosqueOperation,
-  STATIC_AGENT_RULES,
 } from "@/features/ai-agent/utils/prompt-and-schema";
 import {
   AiParseError,
@@ -161,17 +161,50 @@ export async function POST(request: Request) {
     });
 
     const scopedSchema = buildAgentResponseSchema(scope);
+    const messageHasNumericAmount = /\d+/.test(message);
 
     const result = await runAgentIntentRouter({
       message,
       images: parsedImages,
-      staticRulesPrefix: STATIC_AGENT_RULES,
+      staticRulesPrefix: buildScopedAgentRules(scope),
       dynamicContextLines: hydrated.dynamicContextLines,
       responseSchema: scopedSchema.schema,
       operationSchema: bosqueOperationSchema,
       history,
       draftQueue,
       activeDraftIndex,
+      escalationModel: getGeminiVisionModel(),
+      validateSemanticCompleteness: (envelope) => {
+        for (const op of envelope.operations) {
+          if (op.operation_type === "FINANCE_ACCOUNT") {
+            const d = op.finance_account_data;
+            if (!d) return "FINANCE_ACCOUNT sin payload finance_account_data.";
+            const sub = d.sub_action ?? "CREATE";
+            if (
+              (sub === "SET_BALANCE" ||
+                sub === "UPDATE" ||
+                sub === "RECONCILE_BALANCE") &&
+              !d.account_ref &&
+              !d.name &&
+              d.current_balance === null
+            ) {
+              return `FINANCE_ACCOUNT (${sub}) sin cuenta ni saldo.`;
+            }
+            if (sub === "CREATE" && !d.name && d.current_balance === null) {
+              return "FINANCE_ACCOUNT (CREATE) sin nombre ni saldo.";
+            }
+          }
+          if (op.operation_type === "FINANCE_TX") {
+            const d = op.finance_tx_data;
+            if (!d) return "FINANCE_TX sin payload finance_tx_data.";
+            const sub = d.sub_action ?? "CREATE";
+            if (sub === "CREATE" && d.amount === null && messageHasNumericAmount) {
+              return "FINANCE_TX (CREATE) sin monto pese a cifra explícita.";
+            }
+          }
+        }
+        return null;
+      },
       normalizeOperation: (op) =>
         normalizeBosqueOperation(op, today, {
           rawMessage: message,
@@ -179,6 +212,7 @@ export async function POST(request: Request) {
           clientTimezoneOffsetMin,
           knownTradeSymbols: hydrated.catalogs.trades.map((t) => t.symbol),
           recentAnalyses: hydrated.catalogs.recentAnalyses,
+          knownFinanceAccounts: hydrated.catalogs.finance?.accounts,
         }),
       defaultConversationFallback: hasImage
         ? "No pude extraer los campos de la imagen con suficiente claridad. Intenta recortarla un poco más cerca o indícame el símbolo, strike y precio de entrada."

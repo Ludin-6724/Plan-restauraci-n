@@ -4,7 +4,9 @@ import {
   BOSQUE_AGENT_RESPONSE_SCHEMA,
   MAX_CONSTRAINED_SCHEMA_OPS,
   MAX_CONSTRAINED_SCHEMA_PROPERTIES,
+  STATIC_AGENT_RULES,
   buildAgentResponseSchema,
+  buildScopedAgentRules,
   countSchemaProperties,
   normalizeBosqueOperation,
 } from "../prompt-and-schema";
@@ -241,5 +243,149 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     });
     expect(parsed.finance_investment_data?.sub_action).toBe("RECORD_LOSS");
     expect(parsed.finance_investment_data?.amount).toBe(150);
+  });
+
+  it("enforces required core keys on all 5 FINANCE_* schemas and shrinks prompt rules on finance-only scope", () => {
+    const scope = resolveContextScope({
+      message: "agrega 77.15 a mi cuenta de ahorro banrural",
+    });
+    expect(scope.finance).toBe(true);
+    expect(scope.trading).toBe(false);
+    expect(scope.calendar).toBe(false);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.propertyCount).toBeLessThanOrEqual(MAX_CONSTRAINED_SCHEMA_PROPERTIES);
+
+    const opProps = built.schema?.properties?.operations?.items?.properties ?? {};
+    for (const field of [
+      "finance_tx_data",
+      "finance_account_data",
+      "finance_recurring_data",
+      "finance_investment_data",
+      "finance_debt_data",
+    ]) {
+      const req = opProps[field]?.required ?? [];
+      expect(req.length).toBeGreaterThanOrEqual(5);
+      expect(req).toContain("sub_action");
+    }
+
+    const scopedRules = buildScopedAgentRules(scope);
+    expect(scopedRules.length).toBeLessThan(STATIC_AGENT_RULES.length * 0.7);
+    expect(scopedRules).toContain('"FINANCE_TX"');
+    expect(scopedRules).toContain('"FINANCE_ACCOUNT"');
+    expect(scopedRules).not.toContain('"TRADE_CREATE"');
+    expect(scopedRules).not.toContain('"CALENDAR_EVENT"');
+    expect(scopedRules).not.toContain('"BOOK_NOTE"');
+  });
+
+  it("recovers hollow SET_BALANCE payloads and converts additive deposit phrases to FINANCE_TX income without falsely guessing unmentioned accounts", () => {
+    const knownAccounts = [
+      {
+        id: "a90e9be9-35fb-4585-8521-70739ac32f7e",
+        name: "Ahorros Banrural",
+        accountType: "savings" as const,
+        institution: "",
+        last4: "",
+        currency: "GTQ",
+        currentBalance: 100,
+        creditLimit: null,
+        statementBalance: null,
+        cutOffDay: null,
+        paymentDueDay: null,
+        nextDueDate: null,
+        daysUntilDue: null,
+        isPaidThisCycle: false,
+        isDefault: false,
+      },
+      {
+        id: "284cbc3b-360f-448e-b68f-0a1f08f513d1",
+        name: "Banrural Sueña Visa",
+        accountType: "credit_card" as const,
+        institution: "Banrural",
+        last4: "",
+        currency: "GTQ",
+        currentBalance: 4703.38,
+        creditLimit: 6400,
+        statementBalance: 4703.38,
+        cutOffDay: 5,
+        paymentDueDay: 31,
+        nextDueDate: "2026-12-31",
+        daysUntilDue: 7,
+        isPaidThisCycle: false,
+        isDefault: false,
+      },
+      {
+        id: "8a0399b9-37f7-4911-9ab2-c3e3ebccca23",
+        name: "Efectivo",
+        accountType: "cash" as const,
+        institution: "",
+        last4: "",
+        currency: "GTQ",
+        currentBalance: 200,
+        creditLimit: null,
+        statementBalance: null,
+        cutOffDay: null,
+        paymentDueDay: null,
+        nextDueDate: null,
+        daysUntilDue: null,
+        isPaidThisCycle: false,
+        isDefault: false,
+      },
+    ];
+
+    // 1) Exact hollow payload observed from Gemini Flash-Lite on additive phrase
+    const hollowParsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_ACCOUNT",
+      human_summary: "Agregar Q77.15 a la cuenta Ahorros Banrural",
+      finance_account_data: {
+        sub_action: "SET_BALANCE",
+        account_type: "savings",
+        account_ref: null,
+        name: null,
+        currency: null,
+        current_balance: null,
+      },
+    });
+    const additiveNormalized = normalizeBosqueOperation(hollowParsed, "2026-12-24", {
+      rawMessage: "agrega 77.15 a mi cuenta de ahorro banrural",
+      knownFinanceAccounts: knownAccounts,
+    });
+    expect(additiveNormalized.operation_type).toBe("FINANCE_TX");
+    expect(additiveNormalized.finance_account_data).toBeNull();
+    expect(additiveNormalized.finance_tx_data?.tx_type).toBe("income");
+    expect(additiveNormalized.finance_tx_data?.amount).toBe(77.15);
+    expect(additiveNormalized.finance_tx_data?.currency).toBe("GTQ");
+    expect(additiveNormalized.finance_tx_data?.account_ref).toBe("Ahorros Banrural");
+
+    // 2) Explicit absolute phrase stays SET_BALANCE with recovered account & balance
+    const absoluteNormalized = normalizeBosqueOperation(hollowParsed, "2026-12-24", {
+      rawMessage: "pon el saldo de mi cuenta de ahorro banrural en 77.15",
+      knownFinanceAccounts: knownAccounts,
+    });
+    expect(absoluteNormalized.operation_type).toBe("FINANCE_ACCOUNT");
+    expect(absoluteNormalized.finance_account_data?.sub_action).toBe("SET_BALANCE");
+    expect(absoluteNormalized.finance_account_data?.account_ref).toBe("Ahorros Banrural");
+    expect(absoluteNormalized.finance_account_data?.current_balance).toBe(77.15);
+    expect(absoluteNormalized.finance_account_data?.currency).toBe("GTQ");
+
+    // 3) Unmentioned account on expense stays null so UI still asks the user
+    const expenseParsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_TX",
+      human_summary: "Gasto Q35 en café",
+      finance_tx_data: {
+        sub_action: "CREATE",
+        tx_type: "expense",
+        amount: 35,
+        currency: "GTQ",
+        merchant: "Café",
+        account_ref: null,
+      },
+    });
+    const expenseNormalized = normalizeBosqueOperation(expenseParsed, "2026-12-24", {
+      rawMessage: "gasté 35 en café",
+      knownFinanceAccounts: knownAccounts,
+    });
+    expect(expenseNormalized.finance_tx_data?.account_ref).toBeNull();
   });
 });

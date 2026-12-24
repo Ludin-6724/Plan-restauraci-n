@@ -946,21 +946,13 @@ export function BosqueAiAssistant({
               : openDraftMessages.length - 1;
           const targetDraft = openDraftMessages[targetIdx]!;
           const updatedOp = env.operations[0]!;
-          setMessages((prev) => {
-            const next = prev.map((m) =>
+          setMessages((prev) =>
+            prev.map((m) =>
               m.id === targetDraft.id && m.kind === "draft"
                 ? { ...m, operation: updatedOp }
                 : m
-            );
-            if (env.assistant_reply) {
-              next.push({
-                id: makeId(),
-                kind: "assistant",
-                text: env.assistant_reply,
-              });
-            }
-            return next;
-          });
+            )
+          );
           setActiveDraftMsgId(targetDraft.id);
           return;
         }
@@ -989,7 +981,9 @@ export function BosqueAiAssistant({
               : null;
           setMessages((prev) => [
             ...prev,
-            ...(env.assistant_reply && autoReceipts.length === 0
+            ...(env.assistant_reply &&
+            autoReceipts.length === 0 &&
+            createdDraftMsgs.length === 0
               ? [
                   {
                     id: makeId(),

@@ -2132,22 +2132,56 @@ export function buildBosqueActionDraft(
       }
 
       if (sub === "UPDATE" || sub === "SET_BALANCE" || sub === "MARK_CARD_PAID") {
-        const match = resolveFinanceAccountReference(
-          d?.account_ref || d?.last4 || d?.name,
-          accounts,
-          { preferCreditCards: sub === "MARK_CARD_PAID" }
-        );
+        const refInput = d?.account_ref || d?.last4 || d?.name;
+        const preferLiquidUpdate =
+          sub !== "MARK_CARD_PAID" &&
+          Boolean(d?.account_type && isLiquidAccountType(d.account_type));
+        const match = resolveFinanceAccountReference(refInput, accounts, {
+          preferCreditCards: sub === "MARK_CARD_PAID",
+          preferLiquid: preferLiquidUpdate,
+        });
         resolvedFinanceAccount = match.account;
+        const liquidPool = accounts.filter((a) => isLiquidAccountType(a.accountType));
+        const creditCardPool = accounts.filter((a) => a.accountType === "credit_card");
+        if (
+          preferLiquidUpdate ||
+          (resolvedFinanceAccount && isLiquidAccountType(resolvedFinanceAccount.accountType))
+        ) {
+          manualHref = "/finanzas";
+        }
         if (!resolvedFinanceAccount) {
           missingFields.add("account_ref");
+          const orderedAccounts =
+            sub === "MARK_CARD_PAID"
+              ? [...creditCardPool, ...liquidPool]
+              : preferLiquidUpdate || sub === "SET_BALANCE"
+                ? [...liquidPool, ...creditCardPool]
+                : accounts;
           if (match.ambiguous.length > 0) {
             ambiguousCandidates = match.ambiguous.map((a) => formatAccountDisplayName(a));
-            fallbackQuestion = `¿A cuál tarjeta o cuenta te refieres: ${ambiguousCandidates.join(", ")}?`;
+            fallbackQuestion = `¿A cuál ${preferLiquidUpdate ? "cuenta" : "tarjeta o cuenta"} te refieres: ${ambiguousCandidates.join(", ")}?`;
           } else {
-            fallbackQuestion = "¿Qué tarjeta o cuenta deseas actualizar (indica nombre o últimos 4 dígitos)?";
+            ambiguousCandidates = orderedAccounts
+              .slice(0, 4)
+              .map((a) => formatAccountDisplayName(a));
+            if (refInput) {
+              warnings.push(`No encontré "${refInput}" en tus cuentas registradas.`);
+              fallbackQuestion = `No encontré "${refInput}". ¿Cuál ${preferLiquidUpdate ? "cuenta bancaria" : "tarjeta o cuenta"} deseas actualizar?`;
+            } else {
+              fallbackQuestion = preferLiquidUpdate
+                ? "¿Cuál cuenta bancaria deseas actualizar?"
+                : "¿Qué tarjeta o cuenta deseas actualizar?";
+            }
           }
         }
-        const liquidPool = accounts.filter((a) => isLiquidAccountType(a.accountType));
+        if (
+          sub === "SET_BALANCE" &&
+          (d?.current_balance === null || d?.current_balance === undefined)
+        ) {
+          missingFields.add("current_balance");
+          fallbackQuestion =
+            fallbackQuestion || "¿Cuál es el nuevo saldo exacto?";
+        }
         const skipFromAcc = Boolean(
           d?.from_account_ref &&
             normalizeVoiceText(d.from_account_ref) ===

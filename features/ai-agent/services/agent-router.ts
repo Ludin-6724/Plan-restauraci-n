@@ -291,6 +291,10 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   normalizeOperation?: (
     op: z.infer<TOperationSchema>
   ) => z.infer<TOperationSchema>;
+  escalationModel?: string;
+  validateSemanticCompleteness?: (
+    envelope: AgentEnvelope<z.infer<TOperationSchema>>
+  ) => string | null;
   defaultConversationFallback?: string;
   timeoutMs?: number;
   maxOutputTokens?: number;
@@ -443,6 +447,7 @@ export async function runAgentIntentRouter<
 
   let usage: AiRequestUsageMeta;
   let envelope: AgentEnvelope<z.infer<TOperationSchema>>;
+  let preferEscalationModel = false;
 
   try {
     const primaryRes = await generateWithTimeout({
@@ -467,15 +472,35 @@ export async function runAgentIntentRouter<
         usage
       );
     }
+
+    const semanticIssue = input.validateSemanticCompleteness?.(envelope);
+    const semanticTargetModel = input.escalationModel || fallbackModel;
+    if (semanticIssue && primaryModel !== semanticTargetModel) {
+      console.warn("[agent-router] hollow payload detected, escalating", {
+        primaryModel,
+        escalationModel: semanticTargetModel,
+        reason: semanticIssue,
+      });
+      preferEscalationModel = true;
+      throw new AiParseError(semanticIssue, usage);
+    }
   } catch (err) {
+    const retryModel =
+      preferEscalationModel && input.escalationModel
+        ? input.escalationModel
+        : fallbackModel;
     if (
-      primaryModel !== fallbackModel &&
+      primaryModel !== retryModel &&
       (isTransientError(err) || hasImage || err instanceof AiParseError)
     ) {
-      modelUsed = fallbackModel;
+      modelUsed = retryModel;
       usedFallback = true;
+      const retryTimeoutMs =
+        preferEscalationModel && input.escalationModel
+          ? Math.max(timeoutMs, 14_000)
+          : timeoutMs;
       const fallbackRes = await generateWithTimeout({
-        model: fallbackModel,
+        model: retryModel,
         contents,
         systemInstruction,
         responseSchema: usedSchemaFallback ? undefined : input.responseSchema,
@@ -483,7 +508,7 @@ export async function runAgentIntentRouter<
         usedFallback: true,
         hasImage,
         startedAtMs,
-        timeoutMs,
+        timeoutMs: retryTimeoutMs,
       });
       response = fallbackRes.response;
       usedSchemaFallback = usedSchemaFallback || fallbackRes.usedSchemaFallback;

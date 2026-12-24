@@ -1110,4 +1110,118 @@ describe("Colibrí personal finance integration", () => {
     expect(emptyLossDraft.isReadyToConfirm).toBe(false);
     expect(emptyLossDraft.warnings.length).toBeGreaterThan(0);
   });
+
+  it("populates 1-click existing account chips and requires balance on SET_BALANCE drafts missing fields", () => {
+    const emptySetBalanceOp = normalizeBosqueOperation(
+      {
+        state: "MISSING_DATA",
+        missing_fields: ["account_ref"],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "MEDIUM",
+        human_summary: "Actualizar saldo de cuenta",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "SET_BALANCE",
+          account_ref: null,
+          name: null,
+          account_type: "savings",
+          institution: null,
+          last4: null,
+          currency: "GTQ",
+          current_balance: null,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: null,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: null,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          from_account_ref: null,
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    const draft = buildBosqueActionDraft(emptySetBalanceOp, BASE_CATALOGS, "2026-12-24");
+    expect(draft.isReadyToConfirm).toBe(false);
+    expect(draft.missingFields).toContain("account_ref");
+    expect(draft.missingFields).toContain("current_balance");
+    expect(draft.ambiguousCandidates[0]).toBe("Cuenta BI");
+    expect(draft.ambiguousCandidates).toContain("BAC Visa ••••4532");
+    expect(draft.manualHref).toBe("/finanzas");
+    expect(draft.followUpQuestion).toContain("cuenta bancaria");
+
+    // End-to-end: recovered additive deposit auto-executes cleanly against existing savings account
+    const catalogsWithBanruralSavings: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        accounts: [
+          ...BASE_CATALOGS.finance!.accounts,
+          {
+            id: "a90e9be9-35fb-4585-8521-70739ac32f7e",
+            name: "Ahorros Banrural",
+            accountType: "savings",
+            institution: "",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 0,
+            creditLimit: null,
+            statementBalance: null,
+            cutOffDay: null,
+            paymentDueDay: null,
+            nextDueDate: null,
+            daysUntilDue: null,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+      },
+    };
+    const recoveredDeposit = normalizeBosqueOperation(emptySetBalanceOp, "2026-12-24", {
+      rawMessage: "agrega 77.15 a mi cuenta de ahorro banrural",
+      knownFinanceAccounts: catalogsWithBanruralSavings.finance!.accounts,
+    });
+    const depositDraft = buildBosqueActionDraft(
+      recoveredDeposit,
+      catalogsWithBanruralSavings,
+      "2026-12-24"
+    );
+    expect(recoveredDeposit.operation_type).toBe("FINANCE_TX");
+    expect(depositDraft.isReadyToConfirm).toBe(true);
+    expect(depositDraft.resolvedFinanceAccount?.name).toBe("Ahorros Banrural");
+    expect(isAutoExecutableOperation(recoveredDeposit, depositDraft)).toBe(true);
+  });
 });

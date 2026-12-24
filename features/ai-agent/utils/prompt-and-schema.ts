@@ -42,6 +42,7 @@ import {
   type AgentTradeStrategyType,
   type BosqueOperation,
   type BosqueOperationType,
+  type HydratedFinanceAccountItem,
   type HydratedRecentAnalysisItem,
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "./context-scope";
@@ -54,11 +55,7 @@ import {
 import { normalizeCurrencyCode } from "@/features/finance/types";
 import { inferFinanceCategorySlug } from "@/features/finance/engine/billing-cycle";
 
-/**
- * 100% STATIC PREFIX FOR GEMINI PROMPT EFFICIENCY.
- * NEVER interpolate dates, user names, trades, or routines inside this constant.
- */
-export const STATIC_AGENT_RULES = `
+const CORE_AGENT_RULES_HEADER = `
 Eres Colibrí, el Asistente Conversacional de Bosque de Restauración (texto, voz e imágenes).
 Lee exclusivamente CURRENT USER CONTEXT y devuelve SIEMPRE JSON estricto con el contrato multi-intención. NUNCA inventes tickets, precios, alertas, gastos ni estados.
 
@@ -72,7 +69,11 @@ SOBRE (conversation_action):
 FORMATO JSON OBLIGATORIO:
 {"conversation_action":"CONVERSATION"|"CREATE_OPERATIONS"|"UPDATE_DRAFT"|"REPLACE_DRAFT"|"DISCARD_DRAFT","target_draft_index":null,"assistant_reply":"...","operations":[{"state":"READY"|"MISSING_DATA","operation_type":"...","confidence":"HIGH"|"MEDIUM"|"LOW","human_summary":"...","date":"YYYY-MM-DD","missing_fields":[],"follow_up_question":null,"<sub_objeto_correspondiente>":{...}}]}
 
-OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omite/deja null los demás):
+OPERACIONES (operation_type — rellena TODOS los campos obligatorios del sub-objeto correspondiente y omite/deja null los demás):
+- "MEMORY_SAVE": Guardar o borrar un dato personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." sobre personas/preferencias/contexto ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|routine|business|general, fact_key (slug corto único), content.
+`.trim();
+
+const TRADING_AGENT_RULES = `
 - "TRADE_CREATE": Captura de IBKR (Client Portal "Sus participaciones"/Cartera, Órdenes, Trade Log, TWS o IBKR Mobile) o compra dictada de opciones NUEVAS (simples o vertical spreads) sin ticket PLANNED coincidente. Si una captura muestra varias posiciones distintas (ej. una opción simple y un Bear Spread), emite UNA operación TRADE_CREATE por cada posición nueva (hasta 5) para registrarlas juntas.
   * Orden de columnas habitual en IBKR Portal Web (incluso si el recorte omite los encabezados): INSTRUMENTO | POSICIÓN | ÚLTIMO | % VARIACIÓN | BASE DE COSTE | VALOR DE MERCADO | PRECIO MEDIO | PYG DIARIAS | PYG NO REALIZADAS.
   * Opción SIMPLE (ej. "NFLX Jan15'27 59 Put", Posición 20, Último 0,68, Base de coste 1310,50, Precio medio 0,66): strategy_type="LONG_PUT"|"LONG_CALL", option_type="PUT"|"CALL", strike=59, short_strike=null, expiration_date="2027-01-15", contracts=20, entry_fill_price=0.66 (PRECIO MEDIO por acción, NUNCA la Base de coste total), current_option_price=0.68.
@@ -91,12 +92,27 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
   * sub_action="CANCEL": cancelar una alerta PENDING existente (alert_ref con ID o título/símbolo, trade_ref).
   * sub_action="RESCHEDULE": mover una alerta PENDING a nueva fecha/hora (alert_ref, trade_ref, local_date, local_time).
 - "TRADE_UPDATE": Ciclo de vida de ticket/trade en trade_update_data: CONFIRM_FILL (PLANNED->OPEN con fill, contracts_opened, stop), TAKE_PARTIAL (50% + breakeven), CLOSE (exit_price/realized_pnl_usd, close_reason, lesson_notes), DISCARD_PLANNED, UPDATE_PLANNED. Disciplina: NUNCA recomiendes promediar a la baja ni alejar stops.
+`.trim();
+
+const ROUTINES_AGENT_RULES = `
 - "ROUTINE_LOG": SET_STATUS (item_ref del catálogo, status done|partial|skipped|pending, notes) o ADD_CUSTOM_HABIT (new_habit_label, new_habit_block).
+`.trim();
+
+const ACTIVITY_AGENT_RULES = `
 - "EXERCISE_LOG": Ejercicio/caminata (minutes, circuit_done, walk_only, rpe 1..10, notes).
 - "WORK_SESSION": LOG_SESSION (minutes, deliverable, notes) o SET_WEEKLY_GOAL (deliverable, weekly_done).
+`.trim();
+
+const REFLECTION_AGENT_RULES = `
 - "JOURNAL_NOTE": Diario 3 líneas (gracias, verdad, manana_hare, weekly_notes).
 - "PANIC_LOG": Registrar episodio de ansiedad/pánico en panic_log_data (intensity_before 1..10 obligatorio, intensity_after 1..10, trigger, helped, notes, protocol_completed).
 - "BOOK_NOTE": Lecturas en book_note_data: ADD_NOTE (book_ref de ACTIVE_BOOKS, content), LOG_PROGRESS (book_ref, progress_label como "25 páginas" o "Cap. 4", content opcional, filter_keep), o CREATE_BOOK (book_title obligatorio, book_author opcional, content opcional para nota inicial).
+- "TRUTH_LOG": Módulo /verdades en truth_log_data:
+  * sub_action="LOG_SESSION": registrar sesión completada de verdades (slot: "morning"|"mid"|"night").
+  * sub_action="ADD_TRUTH": agregar una nueva afirmación/verdad (truth_text obligatorio, block en "A"|"B"|"C"|"D", default "A").
+`.trim();
+
+const CALENDAR_AGENT_RULES = `
 - "CALENDAR_EVENT": Calendario personal, de empresa Y TODOS los recordatorios generales sin ticker ("recuérdame este domingo a las 2 pm pagar la luz", "avísame mañana llamar a Juan", "agenda reunión con Danilo el martes a las 10am", "todos los lunes a las 9am revisión semanal") en calendar_event_data:
   * sub_action="CREATE":
     - title obligatorio (conciso y limpio, ej. "Reunión con Danilo" o "Pagar la luz").
@@ -112,58 +128,100 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
   * sub_action="CANCEL": cancelar evento existente (event_ref).
   * sub_action="COMPLETE": marcar evento como completado (event_ref).
   * Para preguntas de agenda ("¿qué reuniones tengo hoy/mañana?", "¿tengo libre el jueves?"), usa conversation_action="CONVERSATION" leyendo UPCOMING_CALENDAR_EVENTS.
+`.trim();
+
+const PALABRA_AGENT_RULES = `
 - "WORD_CAPTURE": Módulo /palabra en word_capture_data:
   * sub_action="CREATE_SERMON_IDEA": capturar una idea o bosquejo de prédica (title obligatorio, passage_ref como "Romanos 8:28", book_key slug en minúsculas sin tildes como "romanos", chapter, verse_start, verse_end, content en markdown).
   * sub_action="LOG_SCRIPTURE": registrar la lectura bíblica de hoy (passage_ref, content = frase destacada opcional).
-- "TRUTH_LOG": Módulo /verdades en truth_log_data:
-  * sub_action="LOG_SESSION": registrar sesión completada de verdades (slot: "morning"|"mid"|"night").
-  * sub_action="ADD_TRUTH": agregar una nueva afirmación/verdad (truth_text obligatorio, block en "A"|"B"|"C"|"D", default "A").
+`.trim();
+
+const PARTNER_AGENT_RULES = `
 - "PARTNER_ACTION": Acompañamiento de rutina en partner_action_data usando ACCOUNTABILITY_PARTNERS:
   * sub_action="SEND_CHEER" (ánimo con body/emoji), "SEND_NUDGE" (empujón amable con item_key opcional y body), o "VERIFY_PILLAR" (dar OK ✓ a un pilar del acompañante con item_key).
+`.trim();
+
+const SETTINGS_AGENT_RULES = `
 - "PUSH_PREFS_UPDATE": Ajustar horarios de notificaciones diarias en push_prefs_data (morning_enabled, morning_time "HH:MM", night_enabled, night_time "HH:MM", partner_rescue_enabled, partner_rescue_time "HH:MM").
-- "MEMORY_SAVE": Guardar o borrar un dato personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." sobre personas/preferencias/contexto ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|routine|business|general, fact_key (slug corto único), content.
-- "FINANCE_TX": Finanzas personales — gastos, ingresos, transferencias, pagos de tarjeta y rendimientos de inversión en finance_tx_data:
+`.trim();
+
+const FINANCE_AGENT_RULES = `
+- "FINANCE_TX": Finanzas personales — gastos, ingresos/depósitos, transferencias, pagos de tarjeta y rendimientos de inversión en finance_tx_data:
   * Moneda por defecto: GTQ (Quetzales guatemaltecos) salvo que diga "dólares"/"USD"/"$" o la cuenta sea USD.
-  * REGLA ESTRICTA DE CUENTAS: solo pon account_ref cuando el usuario mencione explícitamente una cuenta o método ("en efectivo", "desde cuenta BI", "en ahorros Banrural", "con la tarjeta 3383"). Si menciona una cuenta que NO existe en FINANCE_ACCOUNTS (ej. "cuenta BI"), IGUAL pon ese nombre exacto en account_ref para que el sistema detecte que no existe y le avise. Si NO menciona de dónde salió o a dónde entró el dinero ("gasté 85 en almuerzo"), deja account_ref=null para que el sistema le pregunte al usuario antes de guardar. Pon skip_account_balance=true SOLO si el usuario pide explícitamente registrarlo sin mover cuentas ("sin tocar mis cuentas", "paso directo sin cuenta").
+  * REGLA ADITIVA VS SALDO EXACTO: cuando el usuario diga "agrega / deposita / súmale / entraron Q77.15 a mi cuenta Ahorros Banrural", usa SIEMPRE FINANCE_TX (sub_action="CREATE", tx_type="income", amount=77.15, currency="GTQ", account_ref="Ahorros Banrural", merchant="Depósito") para SUMAR al saldo actual y dejar registro en Movimientos (NUNCA sobrescribas con SET_BALANCE).
+  * REGLA ESTRICTA DE CUENTAS: rellena account_ref SOLO cuando el usuario mencione explícitamente una cuenta o método ("en efectivo", "desde cuenta BI", "en ahorros Banrural", "con la tarjeta 3383"). Si menciona una cuenta que NO existe en FINANCE_ACCOUNTS (ej. "cuenta BI"), IGUAL pon ese nombre exacto en account_ref para que el sistema detecte que no existe y le avise. Si NO menciona de dónde salió o a dónde entró el dinero ("gasté 85 en almuerzo"), deja account_ref=null para que el sistema le pregunte al usuario antes de guardar. Pon skip_account_balance=true SOLO si el usuario pide explícitamente registrarlo sin mover cuentas ("sin tocar mis cuentas", "paso directo sin cuenta").
   * FLUJO SIMULTÁNEO (ENTRÓ Y SALIÓ A LA VEZ): si el usuario dice "me entraron Q500 en efectivo y de una vez pagué Q500 de alquiler" o "me depositaron Q1,000 a ahorros Banrural y de una vez pagué el mínimo de la tarjeta", emite 2 operaciones en operations en orden (1. income, 2. expense o pago de tarjeta/deuda) para que ambos queden registrados y el saldo neto cuadre exacto.
   * sub_action="CREATE" (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
     - Gasto ("gasté 85 en almuerzo en efectivo", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="Efectivo" (o null si no dijo de dónde salió), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
-    - Ingreso ("me entraron 3,500 a ahorros Banrural por un trabajo de software", "cobré 1,200"): tx_type="income", account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
+    - Ingreso / Depósito ("agrega 77.15 a mi cuenta de ahorro banrural", "me entraron 3,500 a ahorros Banrural por un trabajo de software"): tx_type="income", amount=77.15, account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
     - Ganancia o dividendo de inversión ("me llegaron 200 dólares de ganancia de inversiones"): tx_type="investment_yield", currency="USD", category_slug="ganancia_inversion"|"dividendos_intereses", investment_ref opcional.
     - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta líquida origen, o null si no la indicó), counterparty_account_ref="4532" (tarjeta destino). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
-- "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash), hacer ARQUEO DE CAJA, o gestionar tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones como Vercel o Netflix — usa FINANCE_RECURRING):
-  * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Cuenta de Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "apertura una cuenta llamada Ahorros Banrural" sin saldo -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=0; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). IMPORTANTE: en cuentas bancarias y efectivo deja SIEMPRE en null (nunca 0) los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit). Para tarjetas ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5.
-  * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71; "Q -890.24 / $ -111.28" -> available_credit=-890.24, secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19, "05/12/2026" -> cut_off_day=5, "31/12/2026" -> payment_due_day=31). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 O por institución/nombre cuando la app móvil oculta last4, ej. "Banrural Sueña Visa"), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente.
-  * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando el usuario pida cuadrar o ajustar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (o cuenta indicada), current_balance=140 (saldo real contado), notes opcional. SIEMPRE requiere autorización del usuario.
-  * sub_action="UPDATE"|"SET_BALANCE": actualizar datos/saldo/deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
-  * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", paid_amount=645 (opcional si usa el mínimo/contado guardado), currency="GTQ" (o "USD" si solo pagó en dólares), secondary_paid_amount opcional, from_account_ref="Cuenta BI" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto para que el sistema avise).
-- "FINANCE_DEBT": Deudas generales que le debes a personas ("le debo Q2,500 a Carlos", "mi mamá me prestó Q1,000"), préstamos personales, impuestos (SAT) o deudas puntuales con proveedores/terceros en finance_debt_data:
-  * sub_action="CREATE": creditor (a quién le debes, ej. "Carlos"), title (concepto breve, ej. "Préstamo personal"), category en person|loan|service_bill|tax|business|other (default "person"), amount (monto adeudado), currency (default GTQ o la indicada), due_date ("YYYY-MM-DD" opcional), notes opcional.
-  * sub_action="PAY": registrar un abono parcial o total a una deuda existente de FINANCE_DEBTS ("le aboné Q500 a Carlos desde cuenta BI") -> debt_ref ("Carlos" o ID corto), amount=500, from_account_ref opcional (cuenta/capital origen; descuenta de capital actual sin duplicar gasto del mes).
-  * sub_action="MARK_PAID": liquidar completamente una deuda existente ("ya le terminé de pagar a Carlos") -> debt_ref, from_account_ref opcional.
-  * sub_action="UPDATE"|"DELETE": ajustar saldo/fecha o eliminar una deuda existente (debt_ref).
-- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix, Spotify, internet, alquiler), facturas recurrentes, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
-  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency (ej. "tengo una deuda pendiente de 30 dólares en Vercel" -> kind="subscription", name="Vercel", amount=30, currency="USD", frequency="monthly"), account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31 opcional), next_due_date opcional, total_installments (si es visacuota/cuota).
-  * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": gestionar compromiso existente de FINANCE_RECURRING (recurring_ref).
+- "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash), hacer ARQUEO DE CAJA, o gestionar tarjetas de crédito (credit_card) en finance_account_data (SIEMPRE rellena account_ref o name, account_type, currency y current_balance — NUNCA devuelvas todos en null):
+  * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "apertura una cuenta llamada Ahorros Banrural" sin saldo -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=0; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). En cuentas bancarias y efectivo deja en null los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit).
+  * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 o nombre/institución), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente.
+  * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando pida cuadrar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (exacto de FINANCE_ACCOUNTS), current_balance=140, notes opcional. SIEMPRE requiere autorización del usuario.
+  * sub_action="UPDATE"|"SET_BALANCE": solo para actualizar datos/límite/fechas o establecer un saldo absoluto exacto ("pon el saldo de Ahorros Banrural en Q77.15", "mi saldo en Ahorros Banrural es Q77.15") -> account_ref (nombre o ID de FINANCE_ACCOUNTS), current_balance=77.15, currency="GTQ".
+  * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", paid_amount=645, currency="GTQ"|"USD", secondary_paid_amount opcional, from_account_ref="Cuenta BI" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto).
+- "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
+  * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
+  * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
+- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix), servicios fijos, cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
+  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency, account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
+  * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": recurring_ref.
 - "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data (moneda por defecto USD salvo que indique GTQ):
-  * sub_action="CREATE": registrar posición nueva ("metí 1,000 dólares en inversiones" -> si no existe ninguna en FINANCE_INVESTMENTS, name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000; o posición específica como name="ETF VOO", ticker="VOO", asset_type="etf", platform="IBKR", currency="USD", amount=2000). Deja account_ref=null si el usuario no mencionó de qué cuenta bancaria salió el dinero (para que el sistema pregunte o permita "Sin mover cuenta").
-  * sub_action="CONTRIBUTE": agregar capital a una inversión existente ("metí 500 dólares más en inversiones" -> investment_ref, amount=500, currency="USD", account_ref si indicó cuenta origen).
-  * sub_action="WITHDRAW": retirar dinero de una inversión ("retiré 300 dólares de inversiones a ahorros Banrural" -> investment_ref, amount=300, currency="USD", account_ref="Ahorros Banrural").
-  * sub_action="RECORD_YIELD": registrar ganancia semanal o dividendo ("esta semana en inversiones me generó 400 dólares de ganancia" -> investment_ref opcional si hay 1 sola inversión, amount=400, currency="USD", is_dividend=false, account_ref=null si se queda invertido o nombre de cuenta bancaria si la retiró).
-  * sub_action="RECORD_LOSS": registrar pérdida semanal o drawdown ("esta semana en inversiones me generó 150 dólares de pérdida", "perdí 200 dólares en inversiones" -> investment_ref opcional si hay 1 sola inversión, amount=150 positivo, currency="USD").
-  * sub_action="UPDATE_VALUE": actualizar valor de mercado actual exacto de una inversión existente (investment_ref, amount=nuevo valor total).
-  * Cuando el usuario pregunte "¿cuánto tengo en inversiones?", responde en CONVERSATION mostrando SIEMPRE el monto en USD Y su equivalente en Quetzales (Q) leído de FINANCE_INVESTMENTS.
-  * Para preguntas financieras y ASESORÍA DE MAYORDOMÍA ("¿cuánto tengo de capital?", "¿cuánto debo en total?", "¿qué me recomiendas pagar hoy?", "me entraron Q2,000 ¿cómo los reparto?", "¿puedo gastar Q150 en esto?", "¿ya puedo invertir o hacer trading de opciones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE los cálculos ya hechos en FINANCE_SUMMARY / FINANCE_STEWARDSHIP / FINANCE_ACCOUNTS / FINANCE_DEBTS:
-    - "¿Qué pago hoy?" o "Me entraron Q... ¿cómo los reparto?": sigue el orden estricto de FINANCE_STEWARDSHIP (1. giving_pct_new_income% generosidad solo sobre ingresos nuevos si aplica -> 2. reserva esencial de 15d -> 3. mínimos urgentes de tarjetas en payment_queue para evitar mora -> 4. compromisos fijos urgentes y cuotas acordadas con personas -> 5. sobregiros y Pago Contado de tarjetas -> 6. bola de nieve en deudas con personas de menor a mayor -> 7. fondo de tranquilidad -> 8. ETFs/acciones -> 9. opciones).
-    - "¿Puedo gastar Q... en X?": compara el monto contra capital_actual y free_margin_14d en FINANCE_STEWARDSHIP. Si compromete pagos de 14d o te empuja a usar tarjeta, responde con honestidad y cariño que NO conviene hoy (o solo si es una herramienta indispensable para cobrar un cliente).
-    - "¿Ya puedo invertir / operar opciones?": respeta estrictamente investing_gate. Mientras diga LOCKED_PAPER_ONLY, recomienda Paper Trading en /trading para seguir afinando criterio sin arriesgar dinero de supervivencia hasta liquidar tarjetas y completar el fondo de tranquilidad.
+  * sub_action="CREATE": posición nueva ("metí 1,000 dólares en inversiones" -> si no existe ninguna en FINANCE_INVESTMENTS, name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000). Deja account_ref=null si no mencionó cuenta bancaria origen.
+  * sub_action="CONTRIBUTE"|"WITHDRAW": agregar capital o retirar dinero (investment_ref, amount, currency, account_ref).
+  * sub_action="RECORD_YIELD": ganancia semanal o dividendo ("esta semana en inversiones me generó 400 dólares de ganancia" -> investment_ref opcional si hay 1 sola, amount=400, currency="USD", account_ref=null si se queda invertido).
+  * sub_action="RECORD_LOSS": pérdida semanal ("esta semana en inversiones me generó 150 dólares de pérdida" -> investment_ref opcional si hay 1 sola, amount=150 positivo, currency="USD").
+  * sub_action="UPDATE_VALUE": actualizar valor actual exacto (investment_ref, amount).
+  * Para preguntas financieras y ASESORÍA DE MAYORDOMÍA ("¿cuánto tengo en inversiones?", "¿cuánto tengo de capital?", "¿qué me recomiendas pagar hoy?", "¿puedo gastar Q150 en esto?", "¿ya puedo invertir/operar opciones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE FINANCE_SUMMARY / FINANCE_STEWARDSHIP / FINANCE_ACCOUNTS / FINANCE_DEBTS / FINANCE_INVESTMENTS (en inversiones muestra SIEMPRE USD y equivalente en Q).
+`.trim();
 
+const CORE_AGENT_RULES_FOOTER = `
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
-CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / ya registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar (di "Preparé el borrador..." o pregunta el dato faltante).
+CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
+
+/**
+ * 100% STATIC FULL PREFIX (kept for backwards compatibility & compactOverview turns).
+ */
+export const STATIC_AGENT_RULES = [
+  CORE_AGENT_RULES_HEADER,
+  TRADING_AGENT_RULES,
+  ROUTINES_AGENT_RULES,
+  ACTIVITY_AGENT_RULES,
+  REFLECTION_AGENT_RULES,
+  CALENDAR_AGENT_RULES,
+  PALABRA_AGENT_RULES,
+  PARTNER_AGENT_RULES,
+  SETTINGS_AGENT_RULES,
+  FINANCE_AGENT_RULES,
+  CORE_AGENT_RULES_FOOTER,
+].join("\n");
+
+/**
+ * Domain-scoped static rules prefix: sends ONLY the rule sections active in `scope`
+ * so Flash-Lite focuses on relevant schemas (~50% fewer prompt tokens on targeted turns)
+ * while preserving deterministic per-scope prompt caching.
+ */
+export function buildScopedAgentRules(scope: AgentContextScope): string {
+  if (scope.compactOverview) return STATIC_AGENT_RULES;
+  const sections: string[] = [CORE_AGENT_RULES_HEADER];
+  if (scope.trading) sections.push(TRADING_AGENT_RULES);
+  if (scope.routines) sections.push(ROUTINES_AGENT_RULES);
+  if (scope.activity) sections.push(ACTIVITY_AGENT_RULES);
+  if (scope.reflection) sections.push(REFLECTION_AGENT_RULES);
+  if (scope.calendar) sections.push(CALENDAR_AGENT_RULES);
+  if (scope.palabra) sections.push(PALABRA_AGENT_RULES);
+  if (scope.partner) sections.push(PARTNER_AGENT_RULES);
+  if (scope.settings) sections.push(SETTINGS_AGENT_RULES);
+  if (scope.finance) sections.push(FINANCE_AGENT_RULES);
+  sections.push(CORE_AGENT_RULES_FOOTER);
+  return sections.join("\n");
+}
 
 const OPERATION_PAYLOAD_SCHEMAS: Record<
   BosqueOperationType,
@@ -470,6 +528,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["sub_action", "tx_type", "amount", "currency", "account_ref", "merchant"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_TX_SUB_ACTIONS] },
         tx_ref: { type: Type.STRING, nullable: true },
@@ -491,6 +550,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["sub_action", "account_ref", "name", "account_type", "currency", "current_balance"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_ACCOUNT_SUB_ACTIONS] },
         account_ref: { type: Type.STRING, nullable: true },
@@ -526,6 +586,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["sub_action", "recurring_ref", "kind", "name", "amount", "currency"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_RECURRING_SUB_ACTIONS] },
         recurring_ref: { type: Type.STRING, nullable: true },
@@ -550,6 +611,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["sub_action", "investment_ref", "name", "amount", "currency", "account_ref"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_INVESTMENT_SUB_ACTIONS] },
         investment_ref: { type: Type.STRING, nullable: true },
@@ -573,6 +635,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
+      required: ["sub_action", "debt_ref", "creditor", "amount", "currency"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_DEBT_SUB_ACTIONS] },
         debt_ref: { type: Type.STRING, nullable: true },
@@ -752,7 +815,146 @@ export interface NormalizeOperationContext {
   clientTimezoneOffsetMin?: number;
   knownTradeSymbols?: string[];
   recentAnalyses?: HydratedRecentAnalysisItem[];
+  knownFinanceAccounts?: HydratedFinanceAccountItem[];
 }
+
+function normalizeAccountMatchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\bahorros\b/g, "ahorro")
+    .replace(/\bcuentas\b/g, "cuenta")
+    .replace(/\btarjetas\b/g, "tarjeta")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractPrimaryMoneyAmount(rawText: string): number | null {
+  // Strip ISO/DD-MM dates and 4-digit card last4 patterns before scanning for a monetary amount
+  const cleaned = rawText
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, " ")
+    .replace(/(?:terminacion|terminación|ultimos|últimos|••••|\*{4})\s*\d{4}\b/gi, " ");
+  const m = /(?:US\$|Q|\$|USD|GTQ)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i.exec(
+    cleaned
+  );
+  if (!m?.[1]) return null;
+  const parsed = Number(m[1].replace(/,/g, ""));
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : null;
+}
+
+function recoverKnownFinanceAccount(
+  probeText: string,
+  accounts: HydratedFinanceAccountItem[] | undefined,
+  options?: { preferLiquid?: boolean; preferCreditCards?: boolean }
+): HydratedFinanceAccountItem | null {
+  if (!accounts || accounts.length === 0) return null;
+  const norm = normalizeAccountMatchText(probeText);
+  if (!norm) return null;
+
+  const isLiquid = (a: HydratedFinanceAccountItem) =>
+    a.accountType === "cash" || a.accountType === "checking" || a.accountType === "savings";
+
+  const stop = new Set([
+    "cuenta",
+    "de",
+    "del",
+    "la",
+    "el",
+    "mi",
+    "mis",
+    "a",
+    "al",
+    "en",
+    "con",
+    "desde",
+    "para",
+    "agrega",
+    "agregar",
+    "pon",
+    "poner",
+    "saldo",
+    "actualiza",
+    "actualizar",
+    "capital",
+    "dinero",
+    "quetzales",
+    "dolares",
+  ]);
+
+  const msgTokens = new Set(
+    norm
+      .split(" ")
+      .filter((t) => t.length >= 2 && !stop.has(t))
+  );
+  if (msgTokens.size === 0) return null;
+
+  const scored = accounts
+    .map((a) => {
+      const accNorm = normalizeAccountMatchText(`${a.name} ${a.institution} ${a.last4}`);
+      const accTokens = [
+        ...new Set(accNorm.split(" ").filter((t) => t.length >= 2 && !stop.has(t))),
+      ];
+      if (accTokens.length === 0) return { a, hits: 0, ratio: 0, exactLast4: false };
+      const exactLast4 = Boolean(a.last4 && msgTokens.has(a.last4));
+      const hits = accTokens.filter((t) => msgTokens.has(t)).length;
+      const ratio = hits / accTokens.length;
+      return { a, hits, ratio, exactLast4 };
+    })
+    .filter((x) => x.exactLast4 || x.hits > 0)
+    .sort((x, y) => {
+      if (y.exactLast4 !== x.exactLast4) return Number(y.exactLast4) - Number(x.exactLast4);
+      if (y.hits !== x.hits) return y.hits - x.hits;
+      if (y.ratio !== x.ratio) return y.ratio - x.ratio;
+      if (options?.preferLiquid) {
+        return Number(isLiquid(y.a)) - Number(isLiquid(x.a));
+      }
+      if (options?.preferCreditCards) {
+        return (
+          Number(y.a.accountType === "credit_card") -
+          Number(x.a.accountType === "credit_card")
+        );
+      }
+      return 0;
+    });
+
+  if (scored.length === 0) return null;
+  const first = scored[0]!;
+  if (first.exactLast4) return first.a;
+
+  // Strong multi-token or full-name match (e.g., "ahorro banrural" -> Ahorros Banrural, or "efectivo" -> Efectivo)
+  const strong = scored.filter((x) => x.hits >= 2 || (x.hits === 1 && x.ratio === 1));
+  if (strong.length === 1) return strong[0]!.a;
+  if (strong.length > 1) {
+    const [s1, s2] = [strong[0]!, strong[1]!];
+    if (s1.hits > s2.hits || s1.ratio > s2.ratio) return s1.a;
+    if (options?.preferLiquid && isLiquid(s1.a) && !isLiquid(s2.a)) return s1.a;
+    if (
+      options?.preferCreditCards &&
+      s1.a.accountType === "credit_card" &&
+      s2.a.accountType !== "credit_card"
+    ) {
+      return s1.a;
+    }
+    return null;
+  }
+
+  // Single-token partial match (e.g., "banrural"): accept ONLY if unambiguous in the target pool
+  const pool = options?.preferLiquid
+    ? scored.filter((x) => isLiquid(x.a))
+    : options?.preferCreditCards
+      ? scored.filter((x) => x.a.accountType === "credit_card")
+      : scored;
+  if (pool.length === 1 && pool[0]!.ratio >= 0.5) return pool[0]!.a;
+  return null;
+}
+
+const ADDITIVE_DEPOSIT_VERB_RE =
+  /\b(agrega|agregar|agregale|agregue|anade|anadir|anadile|anadi|suma|sumale|sumar|sume|deposita|depositar|depositale|deposite|ingresa|ingresale|ingrese|mete|metele|meti)\b/;
+const ABSOLUTE_BALANCE_PHRASE_RE =
+  /\b(arqueo|cuadra|cuadrar|en realidad tengo|saldo real|saldo actual es|pon el saldo|cambia el saldo|ajusta el saldo a|fija el saldo)\b/;
 
 function sanitizeLocalDate(v: string | null | undefined): string | null {
   if (!v) return null;
@@ -1315,6 +1517,7 @@ export function normalizeBosqueOperation(
         base.finance_tx_data = null;
         break;
       }
+      const sub = raw.sub_action ?? "CREATE";
       const txType = raw.tx_type ?? "expense";
       const merchant = raw.merchant?.trim().slice(0, 140) || null;
       const description = raw.description?.trim().slice(0, 500) || null;
@@ -1323,19 +1526,68 @@ export function normalizeBosqueOperation(
         txType,
         raw.category_slug
       );
+
+      let amount =
+        raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount > 0
+          ? Math.round(raw.amount * 100) / 100
+          : null;
+      if (sub === "CREATE" && amount === null && (ctx?.rawMessage || op.human_summary)) {
+        amount = extractPrimaryMoneyAmount(ctx?.rawMessage || op.human_summary);
+      }
+
+      let accountRef = raw.account_ref?.trim() || null;
+      let recoveredAccount: HydratedFinanceAccountItem | null = null;
+      if (
+        sub === "CREATE" &&
+        !accountRef &&
+        !raw.skip_account_balance &&
+        ctx?.rawMessage &&
+        ctx?.knownFinanceAccounts?.length
+      ) {
+        const msgNorm = normalizeAccountMatchText(ctx.rawMessage);
+        const hasLiquidHint = /\b(ahorro|monetaria|efectivo|cash|billetera|debito|corriente)\b/.test(
+          msgNorm
+        );
+        const hasCardHint = /\b(tarjeta|visa|mastercard|amex|credito)\b/.test(msgNorm);
+        recoveredAccount = recoverKnownFinanceAccount(
+          ctx.rawMessage,
+          ctx.knownFinanceAccounts,
+          {
+            preferLiquid:
+              txType === "income" ||
+              txType === "card_payment" ||
+              txType === "debt_payment" ||
+              (hasLiquidHint && !hasCardHint),
+            preferCreditCards: hasCardHint && !hasLiquidHint,
+          }
+        );
+        if (recoveredAccount) {
+          accountRef = recoveredAccount.name;
+        }
+      }
+
+      if (amount !== null) {
+        base.missing_fields = base.missing_fields.filter((f) => f !== "amount");
+      }
+      if (accountRef) {
+        base.missing_fields = base.missing_fields.filter((f) => f !== "account_ref");
+      }
+      if (base.missing_fields.length === 0 && (amount !== null || accountRef)) {
+        base.follow_up_question = null;
+      }
+
       base.finance_tx_data = {
-        sub_action: raw.sub_action ?? "CREATE",
+        sub_action: sub,
         tx_ref: raw.tx_ref?.trim() || null,
         tx_type: txType,
-        amount:
-          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount > 0
-            ? Math.round(raw.amount * 100) / 100
-            : null,
-        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        amount,
+        currency: raw.currency
+          ? normalizeCurrencyCode(raw.currency, "GTQ")
+          : recoveredAccount?.currency ?? null,
         category_slug: categorySlug,
         merchant,
         description,
-        account_ref: raw.account_ref?.trim() || null,
+        account_ref: accountRef,
         counterparty_account_ref: raw.counterparty_account_ref?.trim() || null,
         investment_ref: raw.investment_ref?.trim() || null,
         skip_account_balance: Boolean(raw.skip_account_balance),
@@ -1348,6 +1600,7 @@ export function normalizeBosqueOperation(
         base.finance_account_data = null;
         break;
       }
+      const sub = raw.sub_action ?? "CREATE";
       const cleanLast4 = raw.last4
         ? raw.last4.replace(/\D/g, "").slice(-4) || null
         : null;
@@ -1363,7 +1616,7 @@ export function normalizeBosqueOperation(
 
       // Recover account name from rawMessage when Flash-Lite leaves name=null on CREATE
       let recoveredName = raw.name?.trim().slice(0, 120) || null;
-      if (!recoveredName && (raw.sub_action ?? "CREATE") === "CREATE" && ctx?.rawMessage) {
+      if (!recoveredName && sub === "CREATE" && ctx?.rawMessage) {
         const namedMatch =
           /(?:llamad[ao]|de\s+nombre|nombre)\s+["'«]?([^"'\».,;\n]{2,80})["'»]?/i.exec(
             ctx.rawMessage
@@ -1390,12 +1643,68 @@ export function normalizeBosqueOperation(
       }
 
       const typeProbe = normalizeForAccountMatch(
-        `${recoveredName ?? ""} ${raw.institution ?? ""} ${ctx?.rawMessage ?? ""}`
+        `${recoveredName ?? ""} ${raw.account_ref ?? ""} ${raw.institution ?? ""} ${ctx?.rawMessage ?? ""} ${!raw.account_ref && !recoveredName ? op.human_summary : ""}`
       );
       const hasExplicitCardWord = /\b(tarjeta|visa|mastercard|amex|credito)\b/.test(typeProbe);
       const hasExplicitLiquidWord = /\b(ahorro|ahorros|saving|savings|efectivo|cash|billetera|monetaria|cheques|debito|corriente|bancaria)\b/.test(
         typeProbe
       );
+
+      // Deterministic recovery of existing account & amount when updating/reconciling
+      const isExistingTargetSub =
+        sub === "UPDATE" ||
+        sub === "SET_BALANCE" ||
+        sub === "RECONCILE_BALANCE" ||
+        sub === "MARK_CARD_PAID";
+      let accountRef = raw.account_ref?.trim() || null;
+      let matchedExisting: HydratedFinanceAccountItem | null = null;
+      if (isExistingTargetSub && ctx?.knownFinanceAccounts?.length) {
+        const directProbe = [accountRef, recoveredName, cleanLast4].filter(Boolean).join(" ").trim();
+        const fallbackProbe = `${ctx.rawMessage ?? ""} ${op.human_summary ?? ""}`.trim();
+        const matchOpts = {
+          preferLiquid: sub !== "MARK_CARD_PAID" && !hasExplicitCardWord,
+          preferCreditCards: sub === "MARK_CARD_PAID" || hasExplicitCardWord,
+        };
+        matchedExisting =
+          (directProbe
+            ? recoverKnownFinanceAccount(directProbe, ctx.knownFinanceAccounts, matchOpts)
+            : null) ??
+          (fallbackProbe
+            ? recoverKnownFinanceAccount(fallbackProbe, ctx.knownFinanceAccounts, matchOpts)
+            : null);
+        if (!accountRef && !recoveredName && matchedExisting) {
+          accountRef = matchedExisting.name;
+        }
+      }
+
+      const normRawMsg = normalizeForAccountMatch(ctx?.rawMessage ?? "");
+      const hasAdditiveVerb =
+        ADDITIVE_DEPOSIT_VERB_RE.test(normRawMsg) &&
+        !ABSOLUTE_BALANCE_PHRASE_RE.test(normRawMsg);
+      const hasCardStatementFields = Boolean(
+        raw.cut_off_day ||
+          raw.payment_due_day ||
+          raw.credit_limit ||
+          raw.statement_balance ||
+          raw.minimum_payment
+      );
+
+      let recoveredBalance =
+        raw.current_balance !== null &&
+        raw.current_balance !== undefined &&
+        Number.isFinite(raw.current_balance)
+          ? Math.round(raw.current_balance * 100) / 100
+          : null;
+      if (
+        (sub === "SET_BALANCE" ||
+          sub === "RECONCILE_BALANCE" ||
+          (sub === "UPDATE" && hasAdditiveVerb && !hasCardStatementFields)) &&
+        recoveredBalance === null &&
+        (ctx?.rawMessage || op.human_summary)
+      ) {
+        recoveredBalance = extractPrimaryMoneyAmount(ctx?.rawMessage || op.human_summary);
+      }
+
       const hasCardSignals = Boolean(
         hasExplicitCardWord ||
           (!hasExplicitLiquidWord &&
@@ -1408,6 +1717,7 @@ export function normalizeBosqueOperation(
       );
       const inferredType =
         raw.account_type ??
+        matchedExisting?.accountType ??
         (hasCardSignals
           ? "credit_card"
           : /\b(ahorro|ahorros|saving|savings)\b/.test(typeProbe)
@@ -1424,7 +1734,59 @@ export function normalizeBosqueOperation(
         inferredType === "savings" ||
         inferredType === "checking" ||
         inferredType === "cash";
-      const primaryCur = raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null;
+      const primaryCur = raw.currency
+        ? normalizeCurrencyCode(raw.currency, "GTQ")
+        : matchedExisting?.currency ?? null;
+
+      // Guardrail: additive deposit phrases ("agrega 77.15 a mi cuenta de ahorro banrural")
+      // emitted as SET_BALANCE/UPDATE must ADD (+77.15) via FINANCE_TX income, never overwrite existing balance!
+      const isAdditiveDeposit =
+        (sub === "SET_BALANCE" || (sub === "UPDATE" && !hasCardStatementFields)) &&
+        hasAdditiveVerb &&
+        recoveredBalance !== null &&
+        recoveredBalance > 0 &&
+        (matchedExisting
+          ? matchedExisting.accountType === "cash" ||
+            matchedExisting.accountType === "checking" ||
+            matchedExisting.accountType === "savings"
+          : isLiquidBankOrCash);
+
+      if (isAdditiveDeposit) {
+        const resolvedCur =
+          primaryCur ??
+          (/\b(usd|dolar|dolares)\b|\$/.test(normRawMsg) ? "USD" : "GTQ");
+        base.operation_type = "FINANCE_TX";
+        base.state = "READY";
+        base.missing_fields = [];
+        base.follow_up_question = null;
+        base.finance_account_data = null;
+        base.finance_tx_data = {
+          sub_action: "CREATE",
+          tx_ref: null,
+          tx_type: "income",
+          amount: recoveredBalance,
+          currency: resolvedCur,
+          category_slug: "otros_ingresos",
+          merchant: "Depósito",
+          description: op.human_summary?.trim().slice(0, 500) || null,
+          account_ref: accountRef || matchedExisting?.name || null,
+          counterparty_account_ref: null,
+          investment_ref: null,
+          skip_account_balance: false,
+        };
+        break;
+      }
+
+      if (accountRef) {
+        base.missing_fields = base.missing_fields.filter((f) => f !== "account_ref");
+      }
+      if (recoveredBalance !== null) {
+        base.missing_fields = base.missing_fields.filter((f) => f !== "current_balance");
+      }
+      if (base.missing_fields.length === 0 && (accountRef || recoveredBalance !== null)) {
+        base.follow_up_question = null;
+      }
+
       const rawSecCur = raw.secondary_currency
         ? normalizeCurrencyCode(raw.secondary_currency, "USD")
         : null;
@@ -1433,17 +1795,14 @@ export function normalizeBosqueOperation(
           ? rawSecCur
           : null;
       base.finance_account_data = {
-        sub_action: raw.sub_action ?? "CREATE",
-        account_ref: raw.account_ref?.trim() || null,
+        sub_action: sub,
+        account_ref: accountRef,
         name: recoveredName,
         account_type: inferredType,
         institution: raw.institution?.trim().slice(0, 100) || null,
         last4: isLiquidBankOrCash ? null : cleanLast4,
         currency: primaryCur,
-        current_balance:
-          raw.current_balance !== null && raw.current_balance !== undefined && Number.isFinite(raw.current_balance)
-            ? Math.round(raw.current_balance * 100) / 100
-            : null,
+        current_balance: recoveredBalance,
         credit_limit:
           !isLiquidBankOrCash &&
           raw.credit_limit !== null &&
