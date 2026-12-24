@@ -301,4 +301,67 @@ describe("Colibrí personal finance integration", () => {
     expect(draft.isReadyToConfirm).toBe(true);
     expect(isAutoExecutableOperation(deleteOp, draft)).toBe(false);
   });
+
+  it("routes SaaS pending subscription bills like Vercel ($30 USD) cleanly to finance scope and READY recurring draft", () => {
+    const vercelScope = resolveContextScope({
+      message: "Tengo una deuda pendiente de 30 dólares en Vercel",
+    });
+    expect(vercelScope.finance).toBe(true);
+
+    const recurringOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_RECURRING",
+        confidence: "HIGH",
+        human_summary: "Suscripción Vercel $30 USD",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: {
+          sub_action: "CREATE",
+          recurring_ref: null,
+          kind: "subscription",
+          name: "Vercel",
+          amount: 30,
+          currency: "USD",
+          category_slug: null,
+          account_ref: null,
+          frequency: "monthly",
+          billing_day: null,
+          next_due_date: null,
+          total_installments: null,
+          paid_installments: null,
+          auto_log: null,
+          notes: "Deuda pendiente de suscripción",
+        },
+        finance_investment_data: null,
+      },
+      "2026-12-24"
+    );
+
+    expect(recurringOp.finance_recurring_data?.category_slug).toBe("suscripciones");
+    const draft = buildBosqueActionDraft(recurringOp, BASE_CATALOGS, "2026-12-24");
+    expect(draft.isReadyToConfirm).toBe(true);
+    expect(draft.title).toContain("Vercel");
+    expect(draft.title).toContain("$30");
+  });
 });

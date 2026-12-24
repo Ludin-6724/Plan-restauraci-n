@@ -38,6 +38,7 @@ import {
   type AgentContextCatalogs,
   type AgentTradeStrategyType,
   type BosqueOperation,
+  type BosqueOperationType,
   type HydratedRecentAnalysisItem,
 } from "../types/bosque-operations";
 import type { AgentContextScope } from "./context-scope";
@@ -64,6 +65,9 @@ SOBRE (conversation_action):
 3. "UPDATE_DRAFT": Solo para completar/editar un borrador abierto en OPEN DRAFT QUEUE (indica target_draft_index y el borrador completo actualizado).
 4. "REPLACE_DRAFT": Cuando el usuario corrija el tipo de un borrador abierto.
 5. "DISCARD_DRAFT": Cancelar/descartar un borrador abierto (operations=[]).
+
+FORMATO JSON OBLIGATORIO:
+{"conversation_action":"CONVERSATION"|"CREATE_OPERATIONS"|"UPDATE_DRAFT"|"REPLACE_DRAFT"|"DISCARD_DRAFT","target_draft_index":null,"assistant_reply":"...","operations":[{"state":"READY"|"MISSING_DATA","operation_type":"...","confidence":"HIGH"|"MEDIUM"|"LOW","human_summary":"...","date":"YYYY-MM-DD","missing_fields":[],"follow_up_question":null,"<sub_objeto_correspondiente>":{...}}]}
 
 OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omite/deja null los demás):
 - "TRADE_CREATE": Captura de IBKR (Client Portal "Sus participaciones"/Cartera, Órdenes, Trade Log, TWS o IBKR Mobile) o compra dictada de opciones NUEVAS (simples o vertical spreads) sin ticket PLANNED coincidente. Si una captura muestra varias posiciones distintas (ej. una opción simple y un Bear Spread), emite UNA operación TRADE_CREATE por cada posición nueva (hasta 5) para registrarlas juntas.
@@ -124,12 +128,12 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
     - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta origen opcional), counterparty_account_ref="4532" (tarjeta destino; si solo menciona la tarjeta ponla en counterparty_account_ref). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
     - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
-- "FINANCE_ACCOUNT": Crear o actualizar tarjetas de crédito, cuentas bancarias, efectivo o préstamos en finance_account_data:
+- "FINANCE_ACCOUNT": Crear o actualizar tarjetas de crédito, cuentas bancarias, efectivo o préstamos bancarios/personales en finance_account_data (NUNCA uses FINANCE_ACCOUNT para suscripciones de software ni facturas de servicios/proveedores como Vercel, Netflix o internet; esos van en FINANCE_RECURRING):
   * sub_action="CREATE": alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance opcional. Si menciona varias tarjetas en un mensaje, emite UNA operación FINANCE_ACCOUNT por tarjeta (hasta 5). Los avisos de pago (5d, 2d y día de pago) se programan automáticamente.
   * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/deuda, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
   * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo).
-- "FINANCE_RECURRING": Suscripciones (Netflix, Spotify, ChatGPT, internet, alquiler), servicios fijos, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
-  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency, account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31), next_due_date opcional, total_installments (si es visacuota/cuota).
+- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix, Spotify, internet, alquiler), facturas o deudas pendientes por pagar en un servicio/proveedor, ingresos recurrentes o compras en cuotas/visacuotas en finance_recurring_data:
+  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency (ej. "tengo una deuda pendiente de 30 dólares en Vercel" -> kind="subscription", name="Vercel", amount=30, currency="USD", frequency="monthly"), account_ref opcional (ej. "4532"), frequency (default "monthly"), billing_day (1..31 opcional), next_due_date opcional, total_installments (si es visacuota/cuota).
   * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": gestionar compromiso existente de FINANCE_RECURRING (recurring_ref).
 - "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data:
   * sub_action="CREATE": registrar posición nueva (name, ticker opcional, asset_type en stock|etf|crypto|fixed_income|real_estate|business|fund|other, platform, currency default USD o la indicada, amount=capital invertido/valor inicial, quantity opcional).
@@ -142,19 +146,13 @@ RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en 
 CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración.
 `.trim();
 
-const operationResponseSchema: Schema = {
-  type: Type.OBJECT,
-  required: ["state", "operation_type", "confidence", "human_summary", "date"],
-  properties: {
-    state: { type: Type.STRING, enum: [...AGENT_DRAFT_STATES] },
-    missing_fields: { type: Type.ARRAY, items: { type: Type.STRING } },
-    follow_up_question: { type: Type.STRING, nullable: true },
-    operation_type: { type: Type.STRING, enum: [...BOSQUE_OPERATION_TYPES] },
-    confidence: { type: Type.STRING, enum: [...AGENT_CONFIDENCE_LEVELS] },
-    human_summary: { type: Type.STRING },
-    date: { type: Type.STRING, description: "YYYY-MM-DD" },
-    warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
-    trade_create_data: {
+const OPERATION_PAYLOAD_SCHEMAS: Record<
+  BosqueOperationType,
+  { field: string; schema: Schema }
+> = {
+  TRADE_CREATE: {
+    field: "trade_create_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       required: [
@@ -194,7 +192,10 @@ const operationResponseSchema: Schema = {
         custom_reminder_title: { type: Type.STRING, nullable: true },
       },
     },
-    trade_health_data: {
+  },
+  TRADE_HEALTH_CHECK: {
+    field: "trade_health_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       required: ["trade_ref", "current_option_price", "current_underlying_price", "user_note"],
@@ -205,7 +206,10 @@ const operationResponseSchema: Schema = {
         user_note: { type: Type.STRING, nullable: true },
       },
     },
-    trade_reminder_data: {
+  },
+  TRADE_REMINDER: {
+    field: "trade_reminder_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       required: ["sub_action", "trade_ref", "alert_ref", "local_date", "local_time", "title"],
@@ -220,7 +224,10 @@ const operationResponseSchema: Schema = {
         body: { type: Type.STRING, nullable: true },
       },
     },
-    trade_update_data: {
+  },
+  TRADE_UPDATE: {
+    field: "trade_update_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       required: ["sub_action"],
@@ -242,7 +249,10 @@ const operationResponseSchema: Schema = {
         lesson_notes: { type: Type.STRING, nullable: true },
       },
     },
-    routine_data: {
+  },
+  ROUTINE_LOG: {
+    field: "routine_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -255,7 +265,10 @@ const operationResponseSchema: Schema = {
         new_habit_description: { type: Type.STRING, nullable: true },
       },
     },
-    exercise_data: {
+  },
+  EXERCISE_LOG: {
+    field: "exercise_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -266,7 +279,10 @@ const operationResponseSchema: Schema = {
         notes: { type: Type.STRING, nullable: true },
       },
     },
-    work_session_data: {
+  },
+  WORK_SESSION: {
+    field: "work_session_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -277,7 +293,10 @@ const operationResponseSchema: Schema = {
         weekly_done: { type: Type.BOOLEAN, nullable: true },
       },
     },
-    journal_data: {
+  },
+  JOURNAL_NOTE: {
+    field: "journal_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -287,7 +306,10 @@ const operationResponseSchema: Schema = {
         weekly_notes: { type: Type.STRING, nullable: true },
       },
     },
-    panic_log_data: {
+  },
+  PANIC_LOG: {
+    field: "panic_log_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -299,7 +321,10 @@ const operationResponseSchema: Schema = {
         protocol_completed: { type: Type.BOOLEAN, nullable: true },
       },
     },
-    book_note_data: {
+  },
+  BOOK_NOTE: {
+    field: "book_note_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -312,7 +337,10 @@ const operationResponseSchema: Schema = {
         filter_keep: { type: Type.BOOLEAN, nullable: true },
       },
     },
-    calendar_event_data: {
+  },
+  CALENDAR_EVENT: {
+    field: "calendar_event_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       required: [
@@ -345,7 +373,10 @@ const operationResponseSchema: Schema = {
         recurrence_count: { type: Type.INTEGER, nullable: true },
       },
     },
-    word_capture_data: {
+  },
+  WORD_CAPTURE: {
+    field: "word_capture_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -359,7 +390,10 @@ const operationResponseSchema: Schema = {
         content: { type: Type.STRING, nullable: true },
       },
     },
-    truth_log_data: {
+  },
+  TRUTH_LOG: {
+    field: "truth_log_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -369,7 +403,10 @@ const operationResponseSchema: Schema = {
         block: { type: Type.STRING, enum: [...TRUTH_BLOCKS], nullable: true },
       },
     },
-    partner_action_data: {
+  },
+  PARTNER_ACTION: {
+    field: "partner_action_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -380,7 +417,10 @@ const operationResponseSchema: Schema = {
         emoji: { type: Type.STRING, nullable: true },
       },
     },
-    push_prefs_data: {
+  },
+  PUSH_PREFS_UPDATE: {
+    field: "push_prefs_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -392,7 +432,10 @@ const operationResponseSchema: Schema = {
         partner_rescue_time: { type: Type.STRING, nullable: true, description: "HH:MM" },
       },
     },
-    memory_save_data: {
+  },
+  MEMORY_SAVE: {
+    field: "memory_save_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -402,7 +445,10 @@ const operationResponseSchema: Schema = {
         content: { type: Type.STRING, nullable: true },
       },
     },
-    finance_tx_data: {
+  },
+  FINANCE_TX: {
+    field: "finance_tx_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -419,7 +465,10 @@ const operationResponseSchema: Schema = {
         investment_ref: { type: Type.STRING, nullable: true },
       },
     },
-    finance_account_data: {
+  },
+  FINANCE_ACCOUNT: {
+    field: "finance_account_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -443,7 +492,10 @@ const operationResponseSchema: Schema = {
         notes: { type: Type.STRING, nullable: true },
       },
     },
-    finance_recurring_data: {
+  },
+  FINANCE_RECURRING: {
+    field: "finance_recurring_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -464,7 +516,10 @@ const operationResponseSchema: Schema = {
         notes: { type: Type.STRING, nullable: true },
       },
     },
-    finance_investment_data: {
+  },
+  FINANCE_INVESTMENT: {
+    field: "finance_investment_data",
+    schema: {
       type: Type.OBJECT,
       nullable: true,
       properties: {
@@ -486,22 +541,152 @@ const operationResponseSchema: Schema = {
   },
 };
 
-export const BOSQUE_AGENT_RESPONSE_SCHEMA: Schema = {
-  type: Type.OBJECT,
-  required: ["conversation_action", "operations"],
-  properties: {
-    conversation_action: {
-      type: Type.STRING,
-      enum: [...AGENT_CONVERSATION_ACTIONS],
+/**
+ * Gemini structured-output FSM state budget guardrails.
+ * Sending all 20 operations (~214 properties / 33 enums) exceeds Gemini's serving FSM limit
+ * ("The specified schema produces a constraint that has too many states for serving").
+ */
+export const MAX_CONSTRAINED_SCHEMA_OPS = 10;
+export const MAX_CONSTRAINED_SCHEMA_PROPERTIES = 120;
+
+export function countSchemaProperties(schema: Schema): number {
+  let count = 0;
+  if (schema.properties) {
+    for (const child of Object.values(schema.properties)) {
+      count += 1;
+      count += countSchemaProperties(child);
+    }
+  }
+  if (schema.items) {
+    count += countSchemaProperties(schema.items);
+  }
+  return count;
+}
+
+export function resolveActiveOperationTypes(
+  scope: AgentContextScope
+): BosqueOperationType[] {
+  const ops: BosqueOperationType[] = [];
+  if (scope.trading) {
+    ops.push("TRADE_CREATE", "TRADE_HEALTH_CHECK", "TRADE_REMINDER", "TRADE_UPDATE");
+  }
+  if (scope.routines) {
+    ops.push("ROUTINE_LOG");
+  }
+  if (scope.activity) {
+    ops.push("EXERCISE_LOG", "WORK_SESSION");
+  }
+  if (scope.reflection) {
+    ops.push("JOURNAL_NOTE", "PANIC_LOG", "BOOK_NOTE", "TRUTH_LOG");
+  }
+  if (scope.calendar) {
+    ops.push("CALENDAR_EVENT");
+  }
+  if (scope.palabra) {
+    ops.push("WORD_CAPTURE");
+  }
+  if (scope.partner) {
+    ops.push("PARTNER_ACTION");
+  }
+  if (scope.settings) {
+    ops.push("PUSH_PREFS_UPDATE");
+  }
+  if (scope.finance) {
+    ops.push("FINANCE_TX", "FINANCE_ACCOUNT", "FINANCE_RECURRING", "FINANCE_INVESTMENT");
+  }
+  // Always keep lightweight MEMORY_SAVE (4 fields) available across targeted turns
+  ops.push("MEMORY_SAVE");
+  return [...new Set(ops)];
+}
+
+function buildResponseSchemaForOperations(
+  operationTypes: readonly BosqueOperationType[]
+): Schema {
+  const opProperties: Record<string, Schema> = {
+    state: { type: Type.STRING, enum: [...AGENT_DRAFT_STATES] },
+    missing_fields: { type: Type.ARRAY, items: { type: Type.STRING } },
+    follow_up_question: { type: Type.STRING, nullable: true },
+    operation_type: { type: Type.STRING, enum: [...operationTypes] },
+    confidence: { type: Type.STRING, enum: [...AGENT_CONFIDENCE_LEVELS] },
+    human_summary: { type: Type.STRING },
+    date: { type: Type.STRING, description: "YYYY-MM-DD" },
+    warnings: { type: Type.ARRAY, items: { type: Type.STRING } },
+  };
+
+  for (const opType of operationTypes) {
+    const entry = OPERATION_PAYLOAD_SCHEMAS[opType];
+    opProperties[entry.field] = entry.schema;
+  }
+
+  return {
+    type: Type.OBJECT,
+    required: ["conversation_action", "operations"],
+    properties: {
+      conversation_action: {
+        type: Type.STRING,
+        enum: [...AGENT_CONVERSATION_ACTIONS],
+      },
+      target_draft_index: { type: Type.INTEGER, nullable: true },
+      assistant_reply: { type: Type.STRING, nullable: true },
+      operations: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          required: ["state", "operation_type", "confidence", "human_summary", "date"],
+          properties: opProperties,
+        },
+      },
     },
-    target_draft_index: { type: Type.INTEGER, nullable: true },
-    assistant_reply: { type: Type.STRING, nullable: true },
-    operations: {
-      type: Type.ARRAY,
-      items: operationResponseSchema,
-    },
-  },
-};
+  };
+}
+
+export interface ScopedAgentResponseSchemaResult {
+  schema: Schema | undefined;
+  activeOperations: BosqueOperationType[];
+  propertyCount: number;
+  mode: "scoped" | "json_only";
+}
+
+/**
+ * Builds a domain-scoped Gemini `responseSchema` within the FSM serving budget.
+ * For broad overview / untagged multimodal turns (`compactOverview` or over-budget scopes),
+ * returns `schema: undefined` so the router uses `responseMimeType: "application/json"` + Zod.
+ */
+export function buildAgentResponseSchema(
+  scope: AgentContextScope
+): ScopedAgentResponseSchemaResult {
+  const activeOperations = resolveActiveOperationTypes(scope);
+  const candidate = buildResponseSchemaForOperations(activeOperations);
+  const propertyCount = countSchemaProperties(candidate);
+
+  if (
+    scope.compactOverview ||
+    activeOperations.length > MAX_CONSTRAINED_SCHEMA_OPS ||
+    propertyCount > MAX_CONSTRAINED_SCHEMA_PROPERTIES
+  ) {
+    return {
+      schema: undefined,
+      activeOperations,
+      propertyCount,
+      mode: "json_only",
+    };
+  }
+
+  return {
+    schema: candidate,
+    activeOperations,
+    propertyCount,
+    mode: "scoped",
+  };
+}
+
+/**
+ * Full monolithic schema kept for reference/backwards compatibility.
+ * Prefer `buildAgentResponseSchema(scope)` on live Gemini requests to stay within FSM limits.
+ */
+export const BOSQUE_AGENT_RESPONSE_SCHEMA: Schema = buildResponseSchemaForOperations(
+  BOSQUE_OPERATION_TYPES
+);
 
 /**
  * Server-side defensive business-rule normalizer: strips incompatible sub-objects,

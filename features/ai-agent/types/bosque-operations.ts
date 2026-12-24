@@ -485,9 +485,19 @@ export const bosqueOperationSchema = z
     missing_fields: z.array(z.string()).optional().default([]),
     follow_up_question: z.string().nullable().optional().default(null),
     operation_type: z.enum(BOSQUE_OPERATION_TYPES),
-    confidence: z.enum(AGENT_CONFIDENCE_LEVELS),
+    confidence: z
+      .enum(AGENT_CONFIDENCE_LEVELS)
+      .nullable()
+      .optional()
+      .transform((v) => v ?? "MEDIUM"),
     human_summary: z.string().min(1),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    date: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((v) =>
+        v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : ""
+      ),
     warnings: z.array(z.string()).optional().default([]),
     trade_create_data: tradeCreateDataSchema.nullable().optional().default(null),
     trade_health_data: tradeHealthDataSchema.nullable().optional().default(null),

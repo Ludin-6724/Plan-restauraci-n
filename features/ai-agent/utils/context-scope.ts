@@ -46,11 +46,17 @@ const PROGRESS_RE =
 const SPEND_RE =
   /\b(token|tokens|credito|creditos|cache|gemini|api|ia)\b/;
 
+const OPTIONS_TRADING_SPECIFIC_RE =
+  /\b(ticket|tickets|trade|trades|trading|opcion|opciones|ibkr|tws|call|calls|put|puts|strike|invalidation|invalidacion|dte|prima|pnl|breakeven|theta|delta|gamma|subyacente)\b/;
+
+const FINANCE_NON_TRADING_RE =
+  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|pague|pagar|pago|pagos|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|mensualidad|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
+
 const FINANCE_SPECIFIC_RE =
-  /\b(finanza|finanzas|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|netflix|spotify|youtube|icloud|chatgpt|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
+  /\b(finanza|finanzas|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|mensualidad|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
 
 const FINANCE_RE =
-  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|netflix|spotify|youtube|icloud|chatgpt|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
+  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|saldo|limite|efectivo|banco|cuenta|cuentas|transferencia|transferi|suscripcion|suscripciones|mensualidad|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|luz|agua|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|inversion|inversiones|inverti|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura)\b/;
 
 const OVERVIEW_RE =
   /\b(como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|hoy|esta semana|arranque|brief|cierre)\b/;
@@ -115,6 +121,7 @@ export function resolveContextScope(input: {
     compactOverview: false,
   };
 
+  let hasFinanceDraft = false;
   for (const opType of input.draftQueueTypes ?? []) {
     const patch = scopeFromOperationType(opType);
     if (patch.trading) scope.trading = true;
@@ -125,7 +132,10 @@ export function resolveContextScope(input: {
     if (patch.palabra) scope.palabra = true;
     if (patch.partner) scope.partner = true;
     if (patch.settings) scope.settings = true;
-    if (patch.finance) scope.finance = true;
+    if (patch.finance) {
+      scope.finance = true;
+      hasFinanceDraft = true;
+    }
   }
 
   const combined = normalizeVoiceText(
@@ -144,7 +154,16 @@ export function resolveContextScope(input: {
   if (PROGRESS_RE.test(combined)) scope.progress = true;
   if (SPEND_RE.test(combined)) scope.spend = true;
   if (FINANCE_RE.test(combined)) scope.finance = true;
-  if (scope.spend && !FINANCE_SPECIFIC_RE.test(combined)) {
+  if (scope.spend && !FINANCE_SPECIFIC_RE.test(combined) && !hasFinanceDraft) {
+    scope.finance = false;
+  }
+  if (
+    scope.trading &&
+    scope.finance &&
+    !hasFinanceDraft &&
+    OPTIONS_TRADING_SPECIFIC_RE.test(combined) &&
+    !FINANCE_NON_TRADING_RE.test(combined)
+  ) {
     scope.finance = false;
   }
 

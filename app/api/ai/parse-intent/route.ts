@@ -6,7 +6,7 @@ import { GeminiConfigError } from "@/lib/gemini/client";
 import { chatTurnSchema } from "@/features/ai-agent/types/envelope";
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
 import {
-  BOSQUE_AGENT_RESPONSE_SCHEMA,
+  buildAgentResponseSchema,
   normalizeBosqueOperation,
   STATIC_AGENT_RULES,
 } from "@/features/ai-agent/utils/prompt-and-schema";
@@ -124,12 +124,14 @@ export async function POST(request: Request) {
       scope,
     });
 
+    const scopedSchema = buildAgentResponseSchema(scope);
+
     const result = await runAgentIntentRouter({
       message,
       image: parsedImage,
       staticRulesPrefix: STATIC_AGENT_RULES,
       dynamicContextLines: hydrated.dynamicContextLines,
-      responseSchema: BOSQUE_AGENT_RESPONSE_SCHEMA,
+      responseSchema: scopedSchema.schema,
       operationSchema: bosqueOperationSchema,
       history,
       draftQueue,
@@ -209,6 +211,7 @@ export async function POST(request: Request) {
       action: result.data.conversation_action,
       fallback: String(result.usage.usedFallback),
       multimodal: String(hasImage),
+      schema_mode: result.schemaMode,
     });
 
     return NextResponse.json({

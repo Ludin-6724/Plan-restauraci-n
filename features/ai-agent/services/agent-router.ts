@@ -73,6 +73,26 @@ function isThinkingConfigError(err: unknown): boolean {
 }
 
 /**
+ * Detects Gemini 400 INVALID_ARGUMENT rejections caused by constrained-decoding FSM
+ * state explosions so the router can transparently retry in pure JSON mode + Zod.
+ */
+export function isSchemaTooComplexError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const isBadArg =
+    msg.includes("400") ||
+    msg.includes("invalid_argument") ||
+    msg.includes("invalid argument");
+  return (
+    isBadArg &&
+    (msg.includes("too many states") ||
+      msg.includes("constraint that has too many") ||
+      (msg.includes("schema") && msg.includes("too complex")))
+  );
+}
+
+export type AgentSchemaMode = "scoped" | "json_only" | "json_fallback";
+
+/**
  * Recursively strips `null`, `undefined`, and empty arrays so `OPEN DRAFT QUEUE`
  * does not burn ~180 tokens per draft serializing unused sibling payload slots.
  */
@@ -174,7 +194,7 @@ async function generateWithTimeout(params: {
   model: string;
   contents: string | Part[];
   systemInstruction: string;
-  responseSchema: Schema;
+  responseSchema?: Schema;
   maxOutputTokens: number;
   usedFallback: boolean;
   hasImage: boolean;
@@ -182,7 +202,10 @@ async function generateWithTimeout(params: {
   timeoutMs: number;
 }) {
   const ai = getGeminiClient();
-  const runCall = async (includeOptionalHints: boolean) => {
+  const runCall = async (
+    includeOptionalHints: boolean,
+    includeResponseSchema: boolean
+  ) => {
     const thinkingConfig = includeOptionalHints
       ? buildThinkingConfigForModel(params.model)
       : undefined;
@@ -190,6 +213,7 @@ async function generateWithTimeout(params: {
       includeOptionalHints && params.hasImage
         ? MediaResolution.MEDIA_RESOLUTION_HIGH
         : undefined;
+    const activeSchema = includeResponseSchema ? params.responseSchema : undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const requestPromise = ai.models.generateContent({
@@ -198,7 +222,7 @@ async function generateWithTimeout(params: {
         config: {
           systemInstruction: params.systemInstruction,
           responseMimeType: "application/json",
-          responseSchema: params.responseSchema,
+          ...(activeSchema ? { responseSchema: activeSchema } : {}),
           temperature: 0.1,
           maxOutputTokens: params.maxOutputTokens,
           ...(thinkingConfig ? { thinkingConfig } : {}),
@@ -224,15 +248,32 @@ async function generateWithTimeout(params: {
     }
   };
 
-  try {
-    return await runCall(true);
-  } catch (err) {
-    // Graceful recovery if a specific preview endpoint rejects thinkingConfig
-    if (isThinkingConfigError(err)) {
-      return await runCall(false);
+  let includeOptionalHints = true;
+  let includeResponseSchema = Boolean(params.responseSchema);
+  let usedSchemaFallback = false;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await runCall(includeOptionalHints, includeResponseSchema);
+      return { response, usedSchemaFallback };
+    } catch (err) {
+      // Graceful recovery if a specific preview endpoint rejects thinkingConfig
+      if (includeOptionalHints && isThinkingConfigError(err)) {
+        includeOptionalHints = false;
+        continue;
+      }
+      // Graceful recovery if Gemini rejects responseSchema for FSM state complexity
+      if (includeResponseSchema && isSchemaTooComplexError(err)) {
+        includeResponseSchema = false;
+        usedSchemaFallback = true;
+        continue;
+      }
+      throw err;
     }
-    throw err;
   }
+
+  const response = await runCall(includeOptionalHints, includeResponseSchema);
+  return { response, usedSchemaFallback };
 }
 
 export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
@@ -240,7 +281,7 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   image?: { mimeType: string; base64Data: string } | null;
   staticRulesPrefix: string;
   dynamicContextLines: string[];
-  responseSchema: Schema;
+  responseSchema?: Schema;
   operationSchema: TOperationSchema;
   history?: ChatTurn[];
   draftQueue?: Array<z.infer<TOperationSchema>>;
@@ -257,6 +298,7 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
 export interface RunAgentRouterResult<TOperation> {
   data: AgentEnvelope<TOperation>;
   usage: AiRequestUsageMeta;
+  schemaMode: AgentSchemaMode;
 }
 
 /**
@@ -316,10 +358,11 @@ export async function runAgentIntentRouter<
 
   let modelUsed = primaryModel;
   let usedFallback = false;
+  let usedSchemaFallback = false;
   let response;
 
   const parseAndValidateEnvelope = (
-    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>,
+    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>["response"],
     meta: AiRequestUsageMeta
   ): AgentEnvelope<z.infer<TOperationSchema>> => {
     const rawText = rawResponse.text?.trim();
@@ -353,7 +396,7 @@ export async function runAgentIntentRouter<
   };
 
   const buildUsage = (
-    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>,
+    rawResponse: Awaited<ReturnType<typeof generateWithTimeout>>["response"],
     model: string,
     fallbackFlag: boolean
   ): AiRequestUsageMeta => {
@@ -384,7 +427,7 @@ export async function runAgentIntentRouter<
   let envelope: AgentEnvelope<z.infer<TOperationSchema>>;
 
   try {
-    response = await generateWithTimeout({
+    const primaryRes = await generateWithTimeout({
       model: primaryModel,
       contents,
       systemInstruction,
@@ -395,6 +438,8 @@ export async function runAgentIntentRouter<
       startedAtMs,
       timeoutMs,
     });
+    response = primaryRes.response;
+    usedSchemaFallback = primaryRes.usedSchemaFallback;
     usage = buildUsage(response, primaryModel, false);
     envelope = parseAndValidateEnvelope(response, usage);
 
@@ -405,26 +450,39 @@ export async function runAgentIntentRouter<
       );
     }
   } catch (err) {
-    if (primaryModel !== fallbackModel && (isTransientError(err) || hasImage)) {
+    const canRetryParseInJsonMode =
+      err instanceof AiParseError && (!input.responseSchema || usedSchemaFallback);
+    if (
+      primaryModel !== fallbackModel &&
+      (isTransientError(err) || hasImage || canRetryParseInJsonMode)
+    ) {
       modelUsed = fallbackModel;
       usedFallback = true;
-      response = await generateWithTimeout({
+      const fallbackRes = await generateWithTimeout({
         model: fallbackModel,
         contents,
         systemInstruction,
-        responseSchema: input.responseSchema,
+        responseSchema: usedSchemaFallback ? undefined : input.responseSchema,
         maxOutputTokens,
         usedFallback: true,
         hasImage,
         startedAtMs,
         timeoutMs,
       });
+      response = fallbackRes.response;
+      usedSchemaFallback = usedSchemaFallback || fallbackRes.usedSchemaFallback;
       usage = buildUsage(response, modelUsed, usedFallback);
       envelope = parseAndValidateEnvelope(response, usage);
     } else {
       throw err;
     }
   }
+
+  const schemaMode: AgentSchemaMode = !input.responseSchema
+    ? "json_only"
+    : usedSchemaFallback
+      ? "json_fallback"
+      : "scoped";
 
   const normalizedOps = input.normalizeOperation
     ? envelope.operations.map(input.normalizeOperation)
@@ -454,5 +512,6 @@ export async function runAgentIntentRouter<
           : normalizedOps,
     },
     usage,
+    schemaMode,
   };
 }
