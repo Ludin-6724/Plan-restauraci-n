@@ -1623,6 +1623,56 @@ export function FinanceWorkspace() {
                   : 0;
                 const hasMinAmount = minPrimary > 0 || minSecondary > 0;
 
+                const contadoCombinedInBase =
+                  convertAmountBetweenCurrencies(
+                    contadoPrimary,
+                    card.currency,
+                    baseCur,
+                    baseCur,
+                    fxRates
+                  ) +
+                  (isBimonetary && card.secondary_currency
+                    ? convertAmountBetweenCurrencies(
+                        contadoSecondary,
+                        card.secondary_currency,
+                        baseCur,
+                        baseCur,
+                        fxRates
+                      )
+                    : 0);
+
+                const minCombinedInBase =
+                  convertAmountBetweenCurrencies(
+                    minPrimary,
+                    card.currency,
+                    baseCur,
+                    baseCur,
+                    fxRates
+                  ) +
+                  (isBimonetary && card.secondary_currency
+                    ? convertAmountBetweenCurrencies(
+                        minSecondary,
+                        card.secondary_currency,
+                        baseCur,
+                        baseCur,
+                        fxRates
+                      )
+                    : 0);
+
+                const hasAvail =
+                  (card.available_credit !== null && card.available_credit !== undefined) ||
+                  (isBimonetary &&
+                    card.secondary_available_credit !== null &&
+                    card.secondary_available_credit !== undefined);
+                const isOverLimit =
+                  (card.available_credit !== null &&
+                    card.available_credit !== undefined &&
+                    card.available_credit <= 0) ||
+                  (isBimonetary &&
+                    card.secondary_available_credit !== null &&
+                    card.secondary_available_credit !== undefined &&
+                    card.secondary_available_credit <= 0);
+
                 const statusPill = cyc?.isPaidThisCycle
                   ? {
                       label: "✓ Ciclo pagado",
@@ -1669,6 +1719,11 @@ export function FinanceWorkspace() {
                               className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusPill.cls}`}
                             >
                               {statusPill.label}
+                            </span>
+                          )}
+                          {isOverLimit && (
+                            <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-text">
+                              Sin disponible
                             </span>
                           )}
                         </div>
@@ -1724,6 +1779,35 @@ export function FinanceWorkspace() {
                       </div>
                     </div>
 
+                    {/* Available Credit / Over-Limit Banner */}
+                    {hasAvail && (
+                      <div
+                        className={`rounded-xl border px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 tabular-nums ${
+                          isOverLimit
+                            ? "border-danger-line bg-danger-soft/55 text-danger-text"
+                            : "border-line bg-surface-soft/35 text-muted"
+                        }`}
+                      >
+                        <span className="font-semibold">
+                          {isOverLimit
+                            ? "Sin disponible para gastar (sobregirada)"
+                            : "Crédito disponible"}
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {card.available_credit !== null &&
+                          card.available_credit !== undefined
+                            ? formatMoney(card.available_credit, card.currency)
+                            : ""}
+                          {isBimonetary &&
+                          card.secondary_currency &&
+                          card.secondary_available_credit !== null &&
+                          card.secondary_available_credit !== undefined
+                            ? `${card.available_credit !== null && card.available_credit !== undefined ? " · " : ""}${formatMoney(card.secondary_available_credit, card.secondary_currency)}`
+                            : ""}
+                        </span>
+                      </div>
+                    )}
+
                     {/* Fresh cut-off statement capture prompt */}
                     {cyc?.needsFreshStatementCapture && (
                       <button
@@ -1741,13 +1825,21 @@ export function FinanceWorkspace() {
                       </button>
                     )}
 
-                    {/* 3-cell Bimonetary Financial Breakdown */}
+                    {/* 3-cell Bimonetary Debt & Payments Breakdown */}
                     <div className="grid grid-cols-3 gap-2 tabular-nums">
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] uppercase tracking-wide text-subtle">
-                          Saldo total
+                        <p className="text-[10px] uppercase tracking-wide font-semibold text-warning">
+                          Deuda total
                         </p>
-                        <p className="text-sm font-bold text-ink mt-0.5">
+                        <p
+                          className={`text-sm font-bold mt-0.5 ${
+                            isOverLimit
+                              ? "text-danger-text"
+                              : card.current_balance > 0
+                                ? "text-warning"
+                                : "text-ink"
+                          }`}
+                        >
                           {formatMoney(card.current_balance, card.currency)}
                         </p>
                         {isBimonetary && card.secondary_currency && (
@@ -1757,13 +1849,13 @@ export function FinanceWorkspace() {
                         )}
                         {(isBimonetary || card.currency !== displayCur) && (
                           <p className="text-[10px] text-subtle mt-0.5">
-                            ≈ {fmtDisplay(card.balanceInBase)}
+                            Total ≈ {fmtDisplay(card.balanceInBase)}
                           </p>
                         )}
                       </div>
 
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                        <p className="text-[10px] uppercase tracking-wide font-semibold text-subtle">
                           Pago Contado
                         </p>
                         <p className="text-sm font-bold text-ink mt-0.5">
@@ -1774,10 +1866,16 @@ export function FinanceWorkspace() {
                             {formatMoney(contadoSecondary, card.secondary_currency)}
                           </p>
                         )}
+                        {(isBimonetary || card.currency !== displayCur) &&
+                          contadoCombinedInBase > 0 && (
+                            <p className="text-[10px] text-subtle mt-0.5">
+                              Total ≈ {fmtDisplay(contadoCombinedInBase)}
+                            </p>
+                          )}
                       </div>
 
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] uppercase tracking-wide text-subtle">
+                        <p className="text-[10px] uppercase tracking-wide font-semibold text-subtle">
                           Pago Mínimo
                         </p>
                         <p className="text-sm font-bold text-muted mt-0.5">
@@ -1794,6 +1892,12 @@ export function FinanceWorkspace() {
                               : "—"}
                           </p>
                         )}
+                        {(isBimonetary || card.currency !== displayCur) &&
+                          minCombinedInBase > 0 && (
+                            <p className="text-[10px] text-subtle mt-0.5">
+                              Total ≈ {fmtDisplay(minCombinedInBase)}
+                            </p>
+                          )}
                       </div>
                     </div>
 

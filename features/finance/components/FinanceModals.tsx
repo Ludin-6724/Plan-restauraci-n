@@ -414,8 +414,10 @@ export function AccountFormModal({
     last4: string;
     currency: string;
     current_balance: number;
+    available_credit: number | null;
     secondary_currency: string | null;
     secondary_balance: number;
+    secondary_available_credit: number | null;
     secondary_statement_balance: number | null;
     secondary_minimum_payment: number | null;
     credit_limit: number | null;
@@ -451,12 +453,23 @@ export function AccountFormModal({
       ? String(initial.minimum_payment)
       : ""
   );
+  const [availableCredit, setAvailableCredit] = useState(
+    initial?.available_credit !== null && initial?.available_credit !== undefined
+      ? String(initial.available_credit)
+      : ""
+  );
   const [hasSecondary, setHasSecondary] = useState(Boolean(initial?.secondary_currency));
   const [secondaryCurrency, setSecondaryCurrency] = useState(
     initial?.secondary_currency ?? (currency === "USD" ? "GTQ" : "USD")
   );
   const [secondaryBalance, setSecondaryBalance] = useState(
     initial?.secondary_currency ? String(initial.secondary_balance ?? 0) : ""
+  );
+  const [secondaryAvailableCredit, setSecondaryAvailableCredit] = useState(
+    initial?.secondary_available_credit !== null &&
+      initial?.secondary_available_credit !== undefined
+      ? String(initial.secondary_available_credit)
+      : ""
   );
   const [secondaryStatementBalance, setSecondaryStatementBalance] = useState(
     initial?.secondary_statement_balance !== null &&
@@ -504,8 +517,18 @@ export function AccountFormModal({
         last4: last4.replace(/\D/g, "").slice(-4),
         currency,
         current_balance: Number(balance) || 0,
+        available_credit:
+          isCard && availableCredit.trim() !== "" && Number.isFinite(Number(availableCredit))
+            ? Number(availableCredit)
+            : null,
         secondary_currency: secActive ? secondaryCurrency : null,
         secondary_balance: secActive ? Math.max(0, Number(secondaryBalance) || 0) : 0,
+        secondary_available_credit:
+          secActive &&
+          secondaryAvailableCredit.trim() !== "" &&
+          Number.isFinite(Number(secondaryAvailableCredit))
+            ? Number(secondaryAvailableCredit)
+            : null,
         secondary_statement_balance:
           secActive && secondaryStatementBalance.trim() !== ""
             ? Math.max(0, Number(secondaryStatementBalance) || 0)
@@ -698,25 +721,40 @@ export function AccountFormModal({
                 />
               </label>
               {isCard && (
-                <div className="flex items-end pb-1">
-                  <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hasSecondary}
-                      onChange={(e) => setHasSecondary(e.target.checked)}
-                      className="rounded border-line"
-                    />
-                    <span>Tarjeta bimoneda (también tiene USD)</span>
-                  </label>
-                </div>
+                <label className="space-y-1">
+                  <span className="text-xs font-medium text-muted">
+                    Disponible ({currency}, puede ser negativo)
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={availableCredit}
+                    onChange={(e) => setAvailableCredit(e.target.value)}
+                    placeholder="Ej. -890.24"
+                    className="input-field text-xs tabular-nums"
+                  />
+                </label>
               )}
             </div>
+
+            {isCard && (
+              <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hasSecondary}
+                  onChange={(e) => setHasSecondary(e.target.checked)}
+                  className="rounded border-line"
+                />
+                <span>Tarjeta bimoneda (también tiene deuda en USD)</span>
+              </label>
+            )}
 
             {isCard && hasSecondary && (
               <div className="rounded-xl border border-primary/30 bg-primary/6 p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright">
-                    Saldo en segunda moneda
+                    Deuda y pagos en segunda moneda
                   </span>
                   <select
                     aria-label="Moneda secundaria"
@@ -731,10 +769,10 @@ export function AccountFormModal({
                     ))}
                   </select>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <label className="space-y-1">
                     <span className="text-[11px] font-medium text-muted">
-                      Saldo ({secondaryCurrency})
+                      Deuda ({secondaryCurrency})
                     </span>
                     <input
                       type="number"
@@ -774,6 +812,20 @@ export function AccountFormModal({
                       value={secondaryMinimumPayment}
                       onChange={(e) => setSecondaryMinimumPayment(e.target.value)}
                       placeholder="Opcional"
+                      className="input-field text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-medium text-muted">
+                      Disp. ({secondaryCurrency})
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      value={secondaryAvailableCredit}
+                      onChange={(e) => setSecondaryAvailableCredit(e.target.value)}
+                      placeholder="-111.28"
                       className="input-field text-xs tabular-nums"
                     />
                   </label>

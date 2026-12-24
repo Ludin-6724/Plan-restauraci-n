@@ -101,6 +101,17 @@ describe("billing-cycle engine", () => {
     expect(best?.accountId).toBe("card-a");
     expect(best?.last4).toBe("4532");
     expect(best!.daysOfFinancing).toBeGreaterThan(45);
+
+    // Over-limit card with negative available credit must NEVER be recommended for spending
+    const overLimitCardA: FinanceAccountWithCycle = {
+      ...cardA,
+      available_credit: -890.24,
+      secondary_currency: "USD",
+      secondary_available_credit: -111.28,
+    };
+    const bestExcludingOverLimit = recommendBestCardForToday([cardB, overLimitCardA]);
+    expect(bestExcludingOverLimit?.accountId).toBe("card-b");
+    expect(recommendBestCardForToday([overLimitCardA])).toBeNull();
   });
 
   it("advances recurring due dates accurately and normalizes cadences to monthly run-rate", () => {

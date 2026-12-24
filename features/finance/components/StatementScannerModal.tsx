@@ -44,12 +44,14 @@ interface EditableOcrRow {
   debtCategory: FinanceDebtCategory;
   currency: string;
   currentBalance: string;
+  availableCredit: string;
   statementBalance: string;
   minimumPayment: string;
   creditLimit: string;
   hasSecondary: boolean;
   secondaryCurrency: string;
   secondaryBalance: string;
+  secondaryAvailableCredit: string;
   secondaryStatementBalance: string;
   secondaryMinimumPayment: string;
   cutOffDay: string;
@@ -63,6 +65,13 @@ function toOptionalNum(raw: string): number | null {
   if (!trimmed) return null;
   const n = Number(trimmed);
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+
+function toOptionalSignedNum(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
 function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrRow {
@@ -83,12 +92,22 @@ function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrR
     debtCategory: ex.debt_category,
     currency: ex.currency,
     currentBalance: String(ex.current_balance),
+    availableCredit:
+      ex.available_credit !== null && ex.available_credit !== undefined
+        ? String(ex.available_credit)
+        : "",
     statementBalance: ex.statement_balance !== null ? String(ex.statement_balance) : "",
     minimumPayment: ex.minimum_payment !== null ? String(ex.minimum_payment) : "",
     creditLimit: ex.credit_limit !== null ? String(ex.credit_limit) : "",
     hasSecondary,
     secondaryCurrency: ex.secondary_currency ?? (ex.currency === "USD" ? "GTQ" : "USD"),
     secondaryBalance: hasSecondary ? String(ex.secondary_balance) : "",
+    secondaryAvailableCredit:
+      hasSecondary &&
+      ex.secondary_available_credit !== null &&
+      ex.secondary_available_credit !== undefined
+        ? String(ex.secondary_available_credit)
+        : "",
     secondaryStatementBalance:
       hasSecondary && ex.secondary_statement_balance !== null
         ? String(ex.secondary_statement_balance)
@@ -289,6 +308,7 @@ export function StatementScannerModal({
             last4: row.last4.replace(/\D/g, "").slice(-4),
             currency: row.currency,
             current_balance: isCard ? Math.max(0, currentBalance) : currentBalance,
+            available_credit: isCard ? toOptionalSignedNum(row.availableCredit) : null,
             credit_limit: isCard ? toOptionalNum(row.creditLimit) : null,
             statement_balance: isCard ? toOptionalNum(row.statementBalance) : null,
             minimum_payment: isCard ? toOptionalNum(row.minimumPayment) : null,
@@ -296,6 +316,9 @@ export function StatementScannerModal({
             secondary_balance: secEnabled
               ? Math.max(0, Number(row.secondaryBalance) || 0)
               : 0,
+            secondary_available_credit: secEnabled
+              ? toOptionalSignedNum(row.secondaryAvailableCredit)
+              : null,
             secondary_statement_balance: secEnabled
               ? toOptionalNum(row.secondaryStatementBalance)
               : null,
@@ -851,13 +874,21 @@ export function StatementScannerModal({
 
                           {/* Primary Currency Balances */}
                           <div className="rounded-xl border border-line bg-surface-soft/45 p-2.5 space-y-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-                              Montos en {row.currency}
-                            </p>
-                            <div className="grid grid-cols-3 gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
+                                Deuda y pagos en {row.currency}
+                              </p>
+                              {row.availableCredit.trim() !== "" &&
+                                Number(row.availableCredit) <= 0 && (
+                                  <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-text">
+                                    Sin disponible (sobregiro)
+                                  </span>
+                                )}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <label className="space-y-1">
-                                <span className="text-[11px] font-medium text-muted">
-                                  Saldo total
+                                <span className="text-[11px] font-medium text-warning">
+                                  Deuda total
                                 </span>
                                 <input
                                   type="number"
@@ -903,6 +934,22 @@ export function StatementScannerModal({
                                   className="input-field !py-1.5 text-xs font-semibold tabular-nums"
                                 />
                               </label>
+                              <label className="space-y-1">
+                                <span className="text-[11px] font-medium text-muted">
+                                  Disponible
+                                </span>
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  step="0.01"
+                                  value={row.availableCredit}
+                                  onChange={(e) =>
+                                    updateRow(idx, { availableCredit: e.target.value })
+                                  }
+                                  placeholder="Ej. -890.24"
+                                  className="input-field !py-1.5 text-xs font-semibold tabular-nums"
+                                />
+                              </label>
                             </div>
                           </div>
 
@@ -916,14 +963,14 @@ export function StatementScannerModal({
                               }
                               className="rounded border-line"
                             />
-                            <span>Tarjeta bimoneda (incluir saldo en {row.secondaryCurrency})</span>
+                            <span>Tarjeta bimoneda (incluir deuda en {row.secondaryCurrency})</span>
                           </label>
 
                           {row.hasSecondary && (
                             <div className="rounded-xl border border-primary/30 bg-primary/6 p-2.5 space-y-2">
                               <div className="flex items-center justify-between gap-2">
                                 <p className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
-                                  Montos en {row.secondaryCurrency}
+                                  Deuda y pagos en {row.secondaryCurrency}
                                 </p>
                                 <select
                                   aria-label="Moneda secundaria"
@@ -944,10 +991,10 @@ export function StatementScannerModal({
                                   ))}
                                 </select>
                               </div>
-                              <div className="grid grid-cols-3 gap-2">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                 <label className="space-y-1">
-                                  <span className="text-[11px] font-medium text-muted">
-                                    Saldo {row.secondaryCurrency}
+                                  <span className="text-[11px] font-medium text-warning">
+                                    Deuda {row.secondaryCurrency}
                                   </span>
                                   <input
                                     type="number"
@@ -996,6 +1043,24 @@ export function StatementScannerModal({
                                         secondaryMinimumPayment: e.target.value,
                                       })
                                     }
+                                    className="input-field !py-1.5 text-xs font-semibold tabular-nums"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="text-[11px] font-medium text-muted">
+                                    Disp. {row.secondaryCurrency}
+                                  </span>
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.01"
+                                    value={row.secondaryAvailableCredit}
+                                    onChange={(e) =>
+                                      updateRow(idx, {
+                                        secondaryAvailableCredit: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Ej. -111.28"
                                     className="input-field !py-1.5 text-xs font-semibold tabular-nums"
                                   />
                                 </label>

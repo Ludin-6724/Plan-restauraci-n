@@ -16,16 +16,18 @@ describe("statement-vision-extractor normalization", () => {
             last4: "4487-XXXX-XXXX-3383",
             currency: "Q",
             current_balance: 1768.16,
+            available_credit: -890.24,
             statement_balance: 1270.94,
             minimum_payment: 4.83,
             credit_limit: null,
             secondary_currency: "US$",
             secondary_balance: 290.26,
+            secondary_available_credit: -111.28,
             secondary_statement_balance: 280.15,
             secondary_minimum_payment: 38.36,
             cut_off_day: 25,
             payment_due_day: 19,
-            notes: "Disponible negativo ignorado",
+            notes: "Sobregirada",
           },
         ],
       },
@@ -42,10 +44,12 @@ describe("statement-vision-extractor normalization", () => {
     expect(card.last4).toBe("3383");
     expect(card.currency).toBe("GTQ");
     expect(card.current_balance).toBe(1768.16);
+    expect(card.available_credit).toBe(-890.24);
     expect(card.statement_balance).toBe(1270.94);
     expect(card.minimum_payment).toBe(4.83);
     expect(card.secondary_currency).toBe("USD");
     expect(card.secondary_balance).toBe(290.26);
+    expect(card.secondary_available_credit).toBe(-111.28);
     expect(card.secondary_statement_balance).toBe(280.15);
     expect(card.secondary_minimum_payment).toBe(38.36);
     expect(card.cut_off_day).toBe(25);

@@ -176,8 +176,10 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       last4?: string;
       currency?: string;
       current_balance?: number;
+      available_credit?: number | null;
       secondary_currency?: string | null;
       secondary_balance?: number;
+      secondary_available_credit?: number | null;
       secondary_statement_balance?: number | null;
       secondary_minimum_payment?: number | null;
       credit_limit?: number | null;

@@ -277,14 +277,30 @@ export function recommendBestCardForToday(
   daysOfFinancing: number;
   nextCutOffDate: string;
 } | null {
-  const candidates = accounts.filter(
-    (a) =>
-      a.is_active &&
-      a.account_type === "credit_card" &&
-      a.cycle?.daysOfFinancingIfBuyToday !== null &&
-      a.cycle?.daysOfFinancingIfBuyToday !== undefined &&
-      Boolean(a.cycle?.nextCutOffDate)
-  );
+  const candidates = accounts.filter((a) => {
+    if (
+      !a.is_active ||
+      a.account_type !== "credit_card" ||
+      a.cycle?.daysOfFinancingIfBuyToday === null ||
+      a.cycle?.daysOfFinancingIfBuyToday === undefined ||
+      !a.cycle?.nextCutOffDate
+    ) {
+      return false;
+    }
+    // Never recommend a maxed-out or over-limit card with zero/negative available credit
+    const primaryNoRoom =
+      a.available_credit !== null &&
+      a.available_credit !== undefined &&
+      a.available_credit <= 0;
+    const secondaryNoRoom =
+      a.secondary_available_credit !== null &&
+      a.secondary_available_credit !== undefined &&
+      a.secondary_available_credit <= 0;
+    if (primaryNoRoom && (!a.secondary_currency || secondaryNoRoom)) {
+      return false;
+    }
+    return true;
+  });
   if (candidates.length === 0) return null;
 
   candidates.sort((a, b) => {

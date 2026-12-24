@@ -35,11 +35,13 @@ export interface ExtractedStatementItem {
   debt_category: FinanceDebtCategory;
   currency: string;
   current_balance: number;
+  available_credit: number | null;
   statement_balance: number | null;
   minimum_payment: number | null;
   credit_limit: number | null;
   secondary_currency: string | null;
   secondary_balance: number;
+  secondary_available_credit: number | null;
   secondary_statement_balance: number | null;
   secondary_minimum_payment: number | null;
   cut_off_day: number | null;
@@ -64,11 +66,13 @@ const rawItemSchema = z.object({
   debt_category: z.enum(FINANCE_DEBT_CATEGORIES).nullable().optional().default(null),
   currency: z.string().nullable().optional().default(null),
   current_balance: z.number().nullable().optional().default(null),
+  available_credit: z.number().nullable().optional().default(null),
   statement_balance: z.number().nullable().optional().default(null),
   minimum_payment: z.number().nullable().optional().default(null),
   credit_limit: z.number().nullable().optional().default(null),
   secondary_currency: z.string().nullable().optional().default(null),
   secondary_balance: z.number().nullable().optional().default(null),
+  secondary_available_credit: z.number().nullable().optional().default(null),
   secondary_statement_balance: z.number().nullable().optional().default(null),
   secondary_minimum_payment: z.number().nullable().optional().default(null),
   cut_off_day: z.number().nullable().optional().default(null),
@@ -109,11 +113,13 @@ const STATEMENT_RESPONSE_SCHEMA: Schema = {
           },
           currency: { type: Type.STRING, nullable: true },
           current_balance: { type: Type.NUMBER, nullable: true },
+          available_credit: { type: Type.NUMBER, nullable: true },
           statement_balance: { type: Type.NUMBER, nullable: true },
           minimum_payment: { type: Type.NUMBER, nullable: true },
           credit_limit: { type: Type.NUMBER, nullable: true },
           secondary_currency: { type: Type.STRING, nullable: true },
           secondary_balance: { type: Type.NUMBER, nullable: true },
+          secondary_available_credit: { type: Type.NUMBER, nullable: true },
           secondary_statement_balance: { type: Type.NUMBER, nullable: true },
           secondary_minimum_payment: { type: Type.NUMBER, nullable: true },
           cut_off_day: { type: Type.INTEGER, nullable: true },
@@ -145,10 +151,11 @@ REGLAS CRÍTICAS PARA TARJETAS DE CRÉDITO (kind="credit_card"):
    - Si el número empieza con 4 -> Visa; con 5 -> Mastercard; con 3 -> Amex.
    - Si reconoces el portal (ej. encabezado azul oscuro "Tarjetas de Crédito" con columnas NÚMERO DE TARJETA | NOMBRE | FECHA CORTE | FECHA PAGO | MON. | DISPONIBLE | SALDO | PAGO MÍNIMO | PAGO CONTADO), institution="Banco Industrial" (o la institución visible) y name="BI Visa" (o "<Banco> <Red>").
 4. SALDOS Y DISPONIBLE:
-   - SALDO = current_balance (deuda total acumulada, siempre positiva si hay deuda).
-   - PAGO CONTADO / Pago para no generar intereses = statement_balance.
-   - PAGO MÍNIMO = minimum_payment.
-   - NO confundas DISPONIBLE (especialmente si es negativo por sobregiro) con SALDO ni con credit_limit. Solo llena credit_limit si aparece explícitamente como "Límite de crédito".
+   - SALDO = current_balance (DEUDA total acumulada, siempre positiva si hay deuda; en secundaria = secondary_balance).
+   - DISPONIBLE = available_credit (en moneda principal) y secondary_available_credit (en moneda secundaria). CONSERVA EL SIGNO NEGATIVO EXACTO cuando esté sobregirada (ej. "Q -890.24" -> available_credit=-890.24, "$ -111.28" -> secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit.
+   - PAGO CONTADO / Pago para no generar intereses = statement_balance (y secondary_statement_balance).
+   - PAGO MÍNIMO = minimum_payment (y secondary_minimum_payment).
+   - Solo llena credit_limit si aparece explícitamente como "Límite de crédito".
    - Convierte comas de miles correctamente ("1,768.16" -> 1768.16).
 
 OTROS DOCUMENTOS:
@@ -166,6 +173,11 @@ function clampDay(v: number | null | undefined): number | null {
 function cleanNonNegative(v: number | null | undefined): number | null {
   if (v === null || v === undefined || !Number.isFinite(v)) return null;
   return round2(Math.max(0, v));
+}
+
+function cleanSigned(v: number | null | undefined): number | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  return round2(v);
 }
 
 function cleanLast4(raw: string | null | undefined): string {
@@ -198,6 +210,9 @@ export function normalizeExtractedStatementPayload(
       : null;
     const hasSecondaryNumbers =
       (raw.secondary_balance !== null && raw.secondary_balance !== undefined && raw.secondary_balance > 0) ||
+      (raw.secondary_available_credit !== null &&
+        raw.secondary_available_credit !== undefined &&
+        raw.secondary_available_credit !== 0) ||
       (raw.secondary_statement_balance !== null &&
         raw.secondary_statement_balance !== undefined &&
         raw.secondary_statement_balance > 0) ||
@@ -217,6 +232,7 @@ export function normalizeExtractedStatementPayload(
           : round2(Math.max(0, raw.current_balance))
         : 0;
 
+    const availableCredit = kind === "credit_card" ? cleanSigned(raw.available_credit) : null;
     const statementBalance = cleanNonNegative(raw.statement_balance);
     const minimumPayment = cleanNonNegative(raw.minimum_payment);
     const creditLimit = cleanNonNegative(raw.credit_limit);
@@ -224,6 +240,9 @@ export function normalizeExtractedStatementPayload(
     const secondaryBalance = secondaryCurrency
       ? round2(Math.max(0, raw.secondary_balance ?? 0))
       : 0;
+    const secondaryAvailableCredit = secondaryCurrency
+      ? cleanSigned(raw.secondary_available_credit)
+      : null;
     const secondaryStatementBalance = secondaryCurrency
       ? cleanNonNegative(raw.secondary_statement_balance)
       : null;
@@ -266,11 +285,13 @@ export function normalizeExtractedStatementPayload(
       debt_category: raw.debt_category ?? "loan",
       currency: primaryCurrency,
       current_balance: currentBalance,
+      available_credit: availableCredit,
       statement_balance: statementBalance,
       minimum_payment: minimumPayment,
       credit_limit: creditLimit,
       secondary_currency: secondaryCurrency,
       secondary_balance: secondaryBalance,
+      secondary_available_credit: secondaryAvailableCredit,
       secondary_statement_balance: secondaryStatementBalance,
       secondary_minimum_payment: secondaryMinimumPayment,
       cut_off_day: clampDay(raw.cut_off_day),

@@ -106,8 +106,10 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
     last4: String(row.last4 ?? ""),
     currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
     current_balance: round2(num(row.current_balance)),
+    available_credit: nullableNum(row.available_credit),
     secondary_currency: secCurRaw ? normalizeCurrencyCode(secCurRaw, "USD") : null,
     secondary_balance: round2(num(row.secondary_balance)),
+    secondary_available_credit: nullableNum(row.secondary_available_credit),
     secondary_statement_balance: nullableNum(row.secondary_statement_balance),
     secondary_minimum_payment: nullableNum(row.secondary_minimum_payment),
     credit_limit: nullableNum(row.credit_limit),
@@ -393,8 +395,10 @@ export interface CreateFinanceAccountInput {
   last4?: string;
   currency?: string;
   current_balance?: number;
+  available_credit?: number | null;
   secondary_currency?: string | null;
   secondary_balance?: number;
+  secondary_available_credit?: number | null;
   secondary_statement_balance?: number | null;
   secondary_minimum_payment?: number | null;
   credit_limit?: number | null;
@@ -481,8 +485,18 @@ export async function createFinanceAccount(
       last4,
       currency,
       current_balance: round2(input.current_balance ?? 0),
+      available_credit:
+        input.available_credit !== undefined && input.available_credit !== null
+          ? round2(input.available_credit)
+          : null,
       secondary_currency: secondaryCurrency,
       secondary_balance: secondaryCurrency ? round2(Math.max(0, input.secondary_balance ?? 0)) : 0,
+      secondary_available_credit:
+        secondaryCurrency &&
+        input.secondary_available_credit !== undefined &&
+        input.secondary_available_credit !== null
+          ? round2(input.secondary_available_credit)
+          : null,
       secondary_statement_balance:
         secondaryCurrency &&
         input.secondary_statement_balance !== undefined &&
@@ -590,6 +604,20 @@ export async function updateFinanceAccount(
       : {}),
     ...(patch.secondary_balance !== undefined
       ? { secondary_balance: round2(Math.max(0, patch.secondary_balance)) }
+      : {}),
+    ...(patch.available_credit !== undefined
+      ? {
+          available_credit:
+            patch.available_credit === null ? null : round2(patch.available_credit),
+        }
+      : {}),
+    ...(patch.secondary_available_credit !== undefined
+      ? {
+          secondary_available_credit:
+            patch.secondary_available_credit === null
+              ? null
+              : round2(patch.secondary_available_credit),
+        }
       : {}),
     ...(patch.secondary_statement_balance !== undefined
       ? {
