@@ -4,6 +4,7 @@ import {
   clampDayOfMonth,
   computeCreditCardCycle,
   computeInvestmentMetrics,
+  convertAmountBetweenCurrencies,
   convertToBaseCurrency,
   inferFinanceCategorySlug,
   normalizeMonthlyAmount,
@@ -158,5 +159,12 @@ describe("billing-cycle engine", () => {
     );
     expect(inferFinanceCategorySlug("Pago tarjeta BAC", "card_payment")).toBe("pago_tarjeta");
     expect(inferFinanceCategorySlug("Abono deuda Carlos", "debt_payment")).toBe("cuotas_deudas");
+  });
+
+  it("converts amounts cleanly between GTQ, USD, and cross currencies", () => {
+    expect(convertAmountBetweenCurrencies(30, "USD", "GTQ", "GTQ", { USD: 7.75 })).toBe(232.5);
+    expect(convertAmountBetweenCurrencies(775, "GTQ", "USD", "GTQ", { USD: 7.75 })).toBe(100);
+    expect(convertAmountBetweenCurrencies(123.45, "USD", "USD", "GTQ", { USD: 7.75 })).toBe(123.45);
+    expect(convertAmountBetweenCurrencies(100, "GTQ", "GTQ", "GTQ", { USD: 7.75 })).toBe(100);
   });
 });

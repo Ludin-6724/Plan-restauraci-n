@@ -1448,10 +1448,34 @@ export function DraftCard({
       {/* Inline quick-edit inputs for Finance drafts missing fields */}
       {op.operation_type === "FINANCE_TX" && op.finance_tx_data && (
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Monto ({op.finance_tx_data.currency || "GTQ"}) *
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Monto ({op.finance_tx_data.currency || "GTQ"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_tx_data?.currency || "GTQ") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_tx_data: { ...op.finance_tx_data!, currency: cur },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <input
               type="number"
               inputMode="decimal"
@@ -1472,7 +1496,7 @@ export function DraftCard({
               placeholder="Ej. 85.00"
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
-          </label>
+          </div>
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
               Concepto / Comercio
@@ -1498,10 +1522,34 @@ export function DraftCard({
 
       {op.operation_type === "FINANCE_ACCOUNT" && op.finance_account_data && (
         <div className="grid grid-cols-2 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-4">
-          <label className="col-span-2 block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Nombre / Banco *
-            </span>
+          <div className="col-span-2 space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Nombre / Banco ({op.finance_account_data.currency || "GTQ"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_account_data?.currency || "GTQ") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_account_data: { ...op.finance_account_data!, currency: cur },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <input
               type="text"
               value={op.finance_account_data.name ?? ""}
@@ -1517,7 +1565,7 @@ export function DraftCard({
               placeholder="Ej. BAC Visa"
               className="input-field min-h-10 !py-2 text-xs"
             />
-          </label>
+          </div>
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
               Día corte
@@ -1591,10 +1639,34 @@ export function DraftCard({
               className="input-field min-h-10 !py-2 text-xs"
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Monto *
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Monto ({op.finance_recurring_data.currency || "GTQ"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_recurring_data?.currency || "GTQ") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_recurring_data: { ...op.finance_recurring_data!, currency: cur },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <input
               type="number"
               inputMode="decimal"
@@ -1612,10 +1684,10 @@ export function DraftCard({
                   },
                 });
               }}
-              placeholder="Ej. 99.00"
+              placeholder="Ej. 30.00"
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
-          </label>
+          </div>
         </div>
       )}
 
@@ -1641,10 +1713,34 @@ export function DraftCard({
               className="input-field min-h-10 !py-2 text-xs"
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Monto ({op.finance_investment_data.currency || "USD"}) *
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Monto ({op.finance_investment_data.currency || "USD"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_investment_data?.currency || "USD") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_investment_data: { ...op.finance_investment_data!, currency: cur },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <input
               type="number"
               inputMode="decimal"
@@ -1665,7 +1761,7 @@ export function DraftCard({
               placeholder="Ej. 500.00"
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
-          </label>
+          </div>
         </div>
       )}
 
@@ -1691,10 +1787,34 @@ export function DraftCard({
               className="input-field min-h-10 !py-2 text-xs"
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Monto ({op.finance_debt_data.currency || "GTQ"}) *
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Monto ({op.finance_debt_data.currency || "GTQ"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_debt_data?.currency || "GTQ") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_debt_data: { ...op.finance_debt_data!, currency: cur },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <input
               type="number"
               inputMode="decimal"
@@ -1715,7 +1835,7 @@ export function DraftCard({
               placeholder="Ej. 2500.00"
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
-          </label>
+          </div>
         </div>
       )}
 

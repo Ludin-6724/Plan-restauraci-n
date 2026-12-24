@@ -361,6 +361,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       id: string,
       opts?: {
         paid_amount?: number;
+        currency?: string;
         from_account_id?: string | null;
         tx_date?: string;
         notes?: string;
@@ -371,6 +372,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         body: JSON.stringify({
           action: "record_payment",
           paid_amount: opts?.paid_amount,
+          ...(opts?.currency ? { currency: opts.currency } : {}),
           from_account_id: opts?.from_account_id ?? null,
           tx_date: opts?.tx_date ?? today,
           notes: opts?.notes,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -51,7 +51,10 @@ import {
   type FinanceTransaction,
   type FinanceTxType,
 } from "../types";
-import { shiftYearMonth } from "../engine/billing-cycle";
+import {
+  convertAmountBetweenCurrencies,
+  shiftYearMonth,
+} from "../engine/billing-cycle";
 import {
   openColibriForFinance,
   useFinanceOverview,
@@ -91,6 +94,42 @@ const COLIBRI_VOICE_EXAMPLES = [
   "«Tengo deuda de Q4,200 en Visa BAC terminación 4532, corta el 15 y paga el 5»",
   "«Me entraron Q3,500 por un trabajo de desarrollo»",
 ];
+
+const DISPLAY_CUR_STORAGE_KEY = "bosque:finance-display-currency:v1";
+
+function subscribeDisplayCurrency(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("bosque:finance-display-cur", cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener("bosque:finance-display-cur", cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+function getDisplayCurrencySnapshot(): "GTQ" | "USD" | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const v = window.localStorage.getItem(DISPLAY_CUR_STORAGE_KEY);
+    return v === "GTQ" || v === "USD" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredDisplayCurrency(cur: "GTQ" | "USD") {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DISPLAY_CUR_STORAGE_KEY, cur);
+  } catch {
+    // Ignore restricted storage environments
+  }
+  window.dispatchEvent(new CustomEvent("bosque:finance-display-cur"));
+}
+
+function nextQuickCurrency(current: string): "GTQ" | "USD" {
+  return current.trim().toUpperCase() === "USD" ? "GTQ" : "USD";
+}
 
 function formatMonthLabelEs(monthYm: string): string {
   const m = /^(\d{4})-(\d{2})$/.exec(monthYm);
@@ -230,7 +269,16 @@ export function FinanceWorkspace() {
   const [txSearch, setTxSearch] = useState("");
   const [txTypeFilter, setTxTypeFilter] = useState<string>("all");
   const [txAccountFilter, setTxAccountFilter] = useState<string>("all");
-  const [actionToast, setActionToast] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<{
+    message: string;
+    undo?: () => Promise<void>;
+  } | null>(null);
+
+  const storedDisplayCur = useSyncExternalStore(
+    subscribeDisplayCurrency,
+    getDisplayCurrencySnapshot,
+    () => null
+  );
 
   const {
     overview,
@@ -259,6 +307,33 @@ export function FinanceWorkspace() {
   } = useFinanceOverview({ month, today });
 
   const baseCur = overview?.preferences.base_currency ?? "GTQ";
+  const fxRates = useMemo(
+    () => overview?.preferences.fx_rates ?? { USD: 7.75 },
+    [overview]
+  );
+  const displayCur = storedDisplayCur ?? baseCur;
+
+  const fmtDisplay = (
+    amountInBase: number,
+    options?: { signed?: boolean; compact?: boolean }
+  ) =>
+    formatMoney(
+      convertAmountBetweenCurrencies(
+        amountInBase,
+        baseCur,
+        displayCur,
+        baseCur,
+        fxRates
+      ),
+      displayCur,
+      options
+    );
+
+  const fmtEquivalentInDisplay = (amount: number, itemCur: string) =>
+    formatMoney(
+      convertAmountBetweenCurrencies(amount, itemCur, displayCur, baseCur, fxRates),
+      displayCur
+    );
   const accounts = useMemo(() => overview?.accounts ?? [], [overview]);
   const debts = useMemo(() => overview?.debts ?? [], [overview]);
   const accountMap = useMemo(
@@ -323,9 +398,12 @@ export function FinanceWorkspace() {
     });
   }, [overview, txSearch, txTypeFilter, txAccountFilter, accountMap]);
 
-  const showToast = (msg: string) => {
-    setActionToast(msg);
-    window.setTimeout(() => setActionToast((cur) => (cur === msg ? null : cur)), 3200);
+  const showToast = (message: string, undo?: () => Promise<void>) => {
+    setActionToast({ message, undo });
+    window.setTimeout(
+      () => setActionToast((cur) => (cur?.message === message ? null : cur)),
+      undo ? 5500 : 3200
+    );
   };
 
   const shiftMonth = (delta: number) => {
@@ -397,6 +475,33 @@ export function FinanceWorkspace() {
             </button>
           </div>
 
+          {/* 1-tap display currency toggle (Q GTQ | $ USD) */}
+          <div
+            role="group"
+            aria-label="Moneda de visualización"
+            title="Alterna la moneda en que ves los totales (sin alterar los registros)"
+            className="inline-flex items-center rounded-xl border border-line bg-surface-raised p-1"
+          >
+            {(["GTQ", "USD"] as const).map((cur) => {
+              const active = displayCur === cur;
+              return (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setStoredDisplayCurrency(cur)}
+                  aria-pressed={active}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-primary text-on-primary"
+                      : "text-muted hover:text-ink hover:bg-hover"
+                  }`}
+                >
+                  {cur === "GTQ" ? "Q" : "$"}
+                </button>
+              );
+            })}
+          </div>
+
           <PrimaryButton
             onClick={() => openColibriForFinance({ voice: true })}
             className="!py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
@@ -440,16 +545,32 @@ export function FinanceWorkspace() {
       {actionToast && (
         <div
           role="status"
-          className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success flex items-center justify-between"
+          className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success flex items-center justify-between gap-2"
         >
-          <span>{actionToast}</span>
-          <button
-            type="button"
-            onClick={() => setActionToast(null)}
-            className="text-xs underline"
-          >
-            Cerrar
-          </button>
+          <span>{actionToast.message}</span>
+          <div className="flex items-center gap-3 shrink-0">
+            {actionToast.undo && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  const fn = actionToast.undo;
+                  setActionToast(null);
+                  if (fn) await fn();
+                }}
+                className="rounded-lg border border-success-line bg-surface-raised px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
+              >
+                Deshacer
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActionToast(null)}
+              className="text-xs underline cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
       )}
 
@@ -474,9 +595,7 @@ export function FinanceWorkspace() {
               <Wallet size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
             </div>
             <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
-              {loading || !summary
-                ? "—"
-                : formatMoney(summary.liquidAssetsInBase, baseCur)}
+              {loading || !summary ? "—" : fmtDisplay(summary.liquidAssetsInBase)}
             </p>
             {summary && (
               <p
@@ -490,7 +609,7 @@ export function FinanceWorkspace() {
               >
                 {liquidAccounts.length === 0
                   ? "+ Registra tu efectivo o banco"
-                  : `Libre (30d): ${formatMoney(summary.projectedFreeLiquidityInBase, baseCur, { compact: true })}`}
+                  : `Libre (30d): ${fmtDisplay(summary.projectedFreeLiquidityInBase, { compact: true })}`}
               </p>
             )}
           </GlassCard>
@@ -507,14 +626,14 @@ export function FinanceWorkspace() {
           >
             {loading || !summary
               ? "—"
-              : formatMoney(summary.monthNetCashflowInBase, baseCur, { signed: true })}
+              : fmtDisplay(summary.monthNetCashflowInBase, { signed: true })}
           </p>
           {summary && (
             <p className="text-[11px] text-muted tabular-nums truncate">
-              +{formatMoney(summary.monthIncomeInBase, baseCur, { compact: true })} · -
-              {formatMoney(summary.monthExpenseInBase, baseCur, { compact: true })}
+              +{fmtDisplay(summary.monthIncomeInBase, { compact: true })} · -
+              {fmtDisplay(summary.monthExpenseInBase, { compact: true })}
               {summary.monthDebtPaymentsInBase > 0
-                ? ` · Abonos -${formatMoney(summary.monthDebtPaymentsInBase, baseCur, { compact: true })}`
+                ? ` · Abonos -${fmtDisplay(summary.monthDebtPaymentsInBase, { compact: true })}`
                 : ""}
             </p>
           )}
@@ -537,12 +656,12 @@ export function FinanceWorkspace() {
                 (summary?.totalDebtInBase ?? 0) > 0 ? "text-warning" : "text-ink"
               }`}
             >
-              {loading || !summary ? "—" : formatMoney(summary.totalDebtInBase, baseCur)}
+              {loading || !summary ? "—" : fmtDisplay(summary.totalDebtInBase)}
             </p>
             {summary && (
               <p className="text-[11px] text-muted tabular-nums truncate">
-                Tarjetas {formatMoney(summary.totalCardDebtInBase, baseCur, { compact: true })} ·
-                Generales {formatMoney(summary.totalGeneralDebtInBase, baseCur, { compact: true })}
+                Tarjetas {fmtDisplay(summary.totalCardDebtInBase, { compact: true })} ·
+                Generales {fmtDisplay(summary.totalGeneralDebtInBase, { compact: true })}
               </p>
             )}
           </GlassCard>
@@ -558,13 +677,11 @@ export function FinanceWorkspace() {
               Gastos del mes
             </p>
             <p className="text-lg sm:text-2xl font-bold text-ink tabular-nums">
-              {loading || !summary
-                ? "—"
-                : formatMoney(summary.monthExpenseInBase, baseCur)}
+              {loading || !summary ? "—" : fmtDisplay(summary.monthExpenseInBase)}
             </p>
             {summary && (
               <p className="text-[11px] text-muted tabular-nums truncate">
-                Fijos/mes: {formatMoney(summary.monthlyRecurringExpensesInBase, baseCur, { compact: true })}
+                Fijos/mes: {fmtDisplay(summary.monthlyRecurringExpensesInBase, { compact: true })}
               </p>
             )}
           </GlassCard>
@@ -582,16 +699,15 @@ export function FinanceWorkspace() {
             <p className="text-lg sm:text-2xl font-bold text-primary-bright tabular-nums">
               {loading || !summary
                 ? "—"
-                : formatMoney(
+                : fmtDisplay(
                     summary.totalInvestmentsValueInBase +
-                      (overview?.tradingBridge.openPremiumInBase ?? 0),
-                    baseCur
+                      (overview?.tradingBridge.openPremiumInBase ?? 0)
                   )}
             </p>
             {summary && (
               <p className="text-[11px] text-muted tabular-nums truncate">
                 Retorno:{" "}
-                {formatMoney(summary.totalInvestmentsReturnInBase, baseCur, {
+                {fmtDisplay(summary.totalInvestmentsReturnInBase, {
                   signed: true,
                   compact: true,
                 })}
@@ -609,7 +725,7 @@ export function FinanceWorkspace() {
               (summary?.netWorthInBase ?? 0) >= 0 ? "text-ink" : "text-danger-text"
             }`}
           >
-            {loading || !summary ? "—" : formatMoney(summary.netWorthInBase, baseCur)}
+            {loading || !summary ? "—" : fmtDisplay(summary.netWorthInBase)}
           </p>
           <p className="text-[11px] text-muted truncate">
             Capital + Inversiones − Deudas
@@ -777,13 +893,13 @@ export function FinanceWorkspace() {
                     <div className="flex justify-between">
                       <span className="text-muted">Capital actual disponible</span>
                       <span className="font-semibold text-ink">
-                        {formatMoney(summary.liquidAssetsInBase, baseCur)}
+                        {fmtDisplay(summary.liquidAssetsInBase)}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted">Compromisos 30d (sin pagar)</span>
                       <span className="font-semibold text-warning">
-                        −{formatMoney(summary.upcomingUnpaid30dInBase, baseCur)}
+                        −{fmtDisplay(summary.upcomingUnpaid30dInBase)}
                       </span>
                     </div>
                     <div className="flex justify-between pt-1.5 border-t border-line font-bold">
@@ -795,7 +911,7 @@ export function FinanceWorkspace() {
                             : "text-danger-text"
                         }
                       >
-                        {formatMoney(summary.projectedFreeLiquidityInBase, baseCur)}
+                        {fmtDisplay(summary.projectedFreeLiquidityInBase)}
                       </span>
                     </div>
                   </div>
@@ -813,13 +929,13 @@ export function FinanceWorkspace() {
                             : "text-danger-text"
                         }`}
                       >
-                        {formatMoney(summary.monthNetCashflowInBase, baseCur, { signed: true })}
+                        {fmtDisplay(summary.monthNetCashflowInBase, { signed: true })}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted">Abonos a tarjetas y deudas</span>
                       <span className="font-semibold text-primary-bright">
-                        −{formatMoney(summary.monthDebtPaymentsInBase, baseCur)}
+                        −{fmtDisplay(summary.monthDebtPaymentsInBase)}
                       </span>
                     </div>
                     <div className="flex justify-between pt-1.5 border-t border-line font-bold">
@@ -831,7 +947,7 @@ export function FinanceWorkspace() {
                             : "text-danger-text"
                         }
                       >
-                        {formatMoney(summary.monthRealCashflowInBase, baseCur, { signed: true })}
+                        {fmtDisplay(summary.monthRealCashflowInBase, { signed: true })}
                       </span>
                     </div>
                   </div>
@@ -843,7 +959,7 @@ export function FinanceWorkspace() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink">Gastos del mes por categoría</h3>
                 <span className="text-xs font-semibold text-muted tabular-nums">
-                  {summary ? formatMoney(summary.monthExpenseInBase, baseCur) : "—"}
+                  {summary ? fmtDisplay(summary.monthExpenseInBase) : "—"}
                 </span>
               </div>
 
@@ -869,7 +985,7 @@ export function FinanceWorkspace() {
                             <span className="text-[11px] text-subtle">({cat.txCount})</span>
                           </span>
                           <span className="tabular-nums font-semibold text-ink shrink-0">
-                            {formatMoney(cat.totalInBase, baseCur)}{" "}
+                            {fmtDisplay(cat.totalInBase)}{" "}
                             <span className="text-[11px] text-subtle font-normal">
                               {cat.sharePct}%
                             </span>
@@ -894,7 +1010,7 @@ export function FinanceWorkspace() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink">Ingresos del mes por fuente</h3>
                 <span className="text-xs font-semibold text-success tabular-nums">
-                  {summary ? formatMoney(summary.monthIncomeInBase, baseCur, { signed: true }) : "—"}
+                  {summary ? fmtDisplay(summary.monthIncomeInBase, { signed: true }) : "—"}
                 </span>
               </div>
 
@@ -912,7 +1028,7 @@ export function FinanceWorkspace() {
                           <span className="text-[11px] text-subtle">({cat.txCount})</span>
                         </span>
                         <span className="tabular-nums font-semibold text-success shrink-0">
-                          {formatMoney(cat.totalInBase, baseCur, { signed: true })}{" "}
+                          {fmtDisplay(cat.totalInBase, { signed: true })}{" "}
                           <span className="text-[11px] text-subtle font-normal">
                             {cat.sharePct}%
                           </span>
@@ -1138,14 +1254,33 @@ export function FinanceWorkspace() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        title={`Cambiar moneda a ${nextQuickCurrency(tx.currency)} (mantiene el monto y recalcula equivalencia)`}
+                        onClick={async () => {
+                          const prevCur = tx.currency;
+                          const nextCur = nextQuickCurrency(prevCur);
+                          await updateTransaction(tx.id, { currency: nextCur });
+                          showToast(
+                            `Movimiento cambiado a ${nextCur} (${formatMoney(tx.amount, nextCur)}).`,
+                            async () => {
+                              await updateTransaction(tx.id, { currency: prevCur });
+                            }
+                          );
+                        }}
+                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
+                      >
+                        {tx.currency}
+                      </button>
                       <div className="text-right tabular-nums">
                         <p className={`font-bold ${tone.colorClass}`}>
                           {tone.sign}
                           {formatMoney(tx.amount, tx.currency)}
                         </p>
-                        {tx.currency !== baseCur && (
+                        {tx.currency !== displayCur && (
                           <p className="text-[10px] text-subtle">
-                            ≈ {formatMoney(tx.amount_in_base, baseCur)}
+                            ≈ {fmtEquivalentInDisplay(tx.amount, tx.currency)}
                           </p>
                         )}
                       </div>
@@ -1294,6 +1429,25 @@ export function FinanceWorkspace() {
                       </span>
                       <button
                         type="button"
+                        disabled={saving}
+                        title={`Cambiar moneda a ${nextQuickCurrency(acc.currency)}`}
+                        onClick={async () => {
+                          const prevCur = acc.currency;
+                          const nextCur = nextQuickCurrency(prevCur);
+                          await updateAccount(acc.id, { currency: nextCur });
+                          showToast(
+                            `${acc.name} cambiada a ${nextCur}.`,
+                            async () => {
+                              await updateAccount(acc.id, { currency: prevCur });
+                            }
+                          );
+                        }}
+                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
+                      >
+                        {acc.currency}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setQuickBalanceAcc(acc);
                           setQuickBalanceValue(String(acc.current_balance));
@@ -1372,9 +1526,30 @@ export function FinanceWorkspace() {
                             {formatAccountDisplayName(card)}
                           </h4>
                         </div>
-                        <p className="text-[11px] text-subtle mt-0.5">
-                          {card.institution || "Tarjeta de crédito"} · {card.currency}
-                          {card.is_default ? " · Principal" : ""}
+                        <p className="text-[11px] text-subtle mt-0.5 flex items-center gap-1.5">
+                          <span>
+                            {card.institution || "Tarjeta de crédito"}
+                            {card.is_default ? " · Principal" : ""}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            title={`Cambiar moneda de tarjeta a ${nextQuickCurrency(card.currency)}`}
+                            onClick={async () => {
+                              const prevCur = card.currency;
+                              const nextCur = nextQuickCurrency(prevCur);
+                              await updateAccount(card.id, { currency: nextCur });
+                              showToast(
+                                `${card.name} cambiada a ${nextCur}.`,
+                                async () => {
+                                  await updateAccount(card.id, { currency: prevCur });
+                                }
+                              );
+                            }}
+                            className="rounded border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
+                          >
+                            {card.currency}
+                          </button>
                         </p>
                       </div>
 
@@ -1633,15 +1808,36 @@ export function FinanceWorkspace() {
 
                     <div className="grid grid-cols-2 gap-2">
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
-                        <p className="text-[10px] uppercase tracking-wide text-subtle">
-                          Saldo pendiente
-                        </p>
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-[10px] uppercase tracking-wide text-subtle">
+                            Saldo pendiente
+                          </p>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            title={`Cambiar moneda a ${nextQuickCurrency(debt.currency)}`}
+                            onClick={async () => {
+                              const prevCur = debt.currency;
+                              const nextCur = nextQuickCurrency(prevCur);
+                              await updateDebt(debt.id, { currency: nextCur });
+                              showToast(
+                                `Deuda con ${debt.creditor} cambiada a ${nextCur} (${formatMoney(debt.remaining_balance, nextCur)}).`,
+                                async () => {
+                                  await updateDebt(debt.id, { currency: prevCur });
+                                }
+                              );
+                            }}
+                            className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
+                          >
+                            {debt.currency} ⇄
+                          </button>
+                        </div>
                         <p className="text-base font-bold text-warning tabular-nums">
                           {formatMoney(debt.remaining_balance, debt.currency)}
                         </p>
-                        {debt.currency !== baseCur && (
+                        {debt.currency !== displayCur && (
                           <p className="text-[10px] text-subtle tabular-nums">
-                            ≈ {formatMoney(debt.remainingInBase, baseCur)}
+                            ≈ {fmtEquivalentInDisplay(debt.remaining_balance, debt.currency)}
                           </p>
                         )}
                       </div>
@@ -1874,13 +2070,35 @@ export function FinanceWorkspace() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        title={`Cambiar moneda a ${nextQuickCurrency(rec.currency)}`}
+                        onClick={async () => {
+                          const prevCur = rec.currency;
+                          const nextCur = nextQuickCurrency(prevCur);
+                          await updateRecurring(rec.id, { currency: nextCur });
+                          showToast(
+                            `${rec.name} cambiado a ${nextCur} (${formatMoney(rec.amount, nextCur)}).`,
+                            async () => {
+                              await updateRecurring(rec.id, { currency: prevCur });
+                            }
+                          );
+                        }}
+                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
+                      >
+                        {rec.currency}
+                      </button>
                       <div className="text-right tabular-nums">
                         <p className="font-bold text-ink">
                           {formatMoney(rec.amount, rec.currency)}
                         </p>
-                        {rec.frequency !== "monthly" && (
+                        {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
                           <p className="text-[10px] text-subtle">
-                            ≈ {formatMoney(rec.monthlyNormalizedInBase, baseCur)}/mes
+                            ≈{" "}
+                            {rec.frequency !== "monthly"
+                              ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
+                              : fmtEquivalentInDisplay(rec.amount, rec.currency)}
                           </p>
                         )}
                       </div>
@@ -2202,6 +2420,7 @@ export function FinanceWorkspace() {
           initial={txModal.editing}
           defaultDate={today}
           baseCurrency={baseCur}
+          fxRates={fxRates}
           accounts={accounts}
           investments={overview?.investments ?? []}
           debts={debts}
@@ -2224,6 +2443,7 @@ export function FinanceWorkspace() {
           initial={accountModal.editing}
           defaultAccountType={accountModal.defaultType}
           baseCurrency={baseCur}
+          fxRates={fxRates}
           saving={saving}
           onClose={() => setAccountModal({ open: false, editing: null })}
           onSubmit={async (payload) => {
@@ -2242,6 +2462,7 @@ export function FinanceWorkspace() {
         <DebtFormModal
           initial={debtModal.editing}
           baseCurrency={baseCur}
+          fxRates={fxRates}
           saving={saving}
           onClose={() => setDebtModal({ open: false, editing: null })}
           onSubmit={async (payload) => {
@@ -2260,6 +2481,8 @@ export function FinanceWorkspace() {
         <DebtPaymentModal
           debt={debtPaymentModal.debt}
           defaultDate={today}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
           prefillFull={debtPaymentModal.prefillFull}
           accounts={accounts}
           saving={saving}
@@ -2275,6 +2498,7 @@ export function FinanceWorkspace() {
         <RecurringFormModal
           initial={recurringModal.editing}
           baseCurrency={baseCur}
+          fxRates={fxRates}
           accounts={accounts}
           saving={saving}
           onClose={() => setRecurringModal({ open: false, editing: null })}
@@ -2305,6 +2529,8 @@ export function FinanceWorkspace() {
       {investmentModal.open && (
         <InvestmentFormModal
           initial={investmentModal.editing}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
           saving={saving}
           onClose={() => setInvestmentModal({ open: false, editing: null })}
           onSubmit={async (payload) => {
@@ -2334,12 +2560,19 @@ export function FinanceWorkspace() {
         />
       )}
 
-      {/* Subtle footer hint */}
-      <div className="flex items-center justify-center gap-1.5 text-[11px] text-subtle pt-2">
-        <Wallet size={12} aria-hidden="true" />
-        <span>
-          Moneda base: {baseCur} · 1 USD = {overview?.preferences.fx_rates.USD ?? 7.75} {baseCur}
-        </span>
+      {/* Subtle clickable FX footer hint */}
+      <div className="flex items-center justify-center pt-2">
+        <button
+          type="button"
+          onClick={() => setPrefsModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft/50 px-3 py-1 text-[11px] text-subtle hover:border-primary/50 hover:text-ink transition cursor-pointer"
+        >
+          <Wallet size={12} aria-hidden="true" />
+          <span>
+            Vista: <strong className="text-ink">{displayCur}</strong> · Base: {baseCur} · 1 USD ={" "}
+            {fxRates.USD ?? 7.75} {baseCur} · Editar TC
+          </span>
+        </button>
       </div>
     </div>
   );

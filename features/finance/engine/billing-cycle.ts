@@ -343,6 +343,27 @@ export function convertToBaseCurrency(
 }
 
 /**
+ * Converts an amount between any two currency codes using the user's configured
+ * base currency and FX rates, guaranteeing exact identity when currencies match.
+ */
+export function convertAmountBetweenCurrencies(
+  amount: number,
+  fromCurrency: string,
+  toCurrency: string,
+  baseCurrency: string,
+  fxRates: Record<string, number>
+): number {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const src = normalizeCurrencyCode(fromCurrency, baseCurrency);
+  const dst = normalizeCurrencyCode(toCurrency, baseCurrency);
+  if (src === dst) return round2(safe);
+  const inBase = convertToBaseCurrency(safe, src, baseCurrency, fxRates).amountInBase;
+  const dstPerUnit = convertToBaseCurrency(1, dst, baseCurrency, fxRates).fxRateToBase;
+  if (dstPerUnit <= 0) return round2(inBase);
+  return round2(inBase / dstPerUnit);
+}
+
+/**
  * Deterministic investment return calculator (unrealized + realized + dividends + base-currency rollups).
  */
 export function computeInvestmentMetrics(

@@ -35,6 +35,7 @@ import {
   advanceRecurringDueDate,
   computeCreditCardCycle,
   computeInvestmentMetrics,
+  convertAmountBetweenCurrencies,
   convertToBaseCurrency,
   diffDaysYmd,
   inferFinanceCategorySlug,
@@ -237,13 +238,13 @@ export function convertBetweenCurrencies(
   baseCurrency: string,
   fxRates: Record<string, number>
 ): number {
-  const src = normalizeCurrencyCode(fromCurrency, baseCurrency);
-  const dst = normalizeCurrencyCode(toCurrency, baseCurrency);
-  if (src === dst) return round2(amount);
-  const inBase = convertToBaseCurrency(amount, src, baseCurrency, fxRates).amountInBase;
-  const dstPerUnit = convertToBaseCurrency(1, dst, baseCurrency, fxRates).fxRateToBase;
-  if (dstPerUnit <= 0) return round2(inBase);
-  return round2(inBase / dstPerUnit);
+  return convertAmountBetweenCurrencies(
+    amount,
+    fromCurrency,
+    toCurrency,
+    baseCurrency,
+    fxRates
+  );
 }
 
 export function sanitizeLast4(raw?: string | null): string {

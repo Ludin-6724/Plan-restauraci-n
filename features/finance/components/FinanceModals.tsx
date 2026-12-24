@@ -2,6 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { CurrencyToggle } from "./CurrencyToggle";
+import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import {
   COMMON_CURRENCIES,
   DEFAULT_FINANCE_CATEGORIES,
@@ -82,6 +84,7 @@ export function TransactionFormModal({
   initial,
   defaultDate,
   baseCurrency,
+  fxRates = { USD: 7.75 },
   accounts,
   investments,
   debts = [],
@@ -92,6 +95,7 @@ export function TransactionFormModal({
   initial?: FinanceTransaction | null;
   defaultDate: string;
   baseCurrency: string;
+  fxRates?: Record<string, number>;
   accounts: FinanceAccountWithCycle[];
   investments: FinanceInvestmentWithMetrics[];
   debts?: FinanceDebtWithMetrics[];
@@ -221,8 +225,8 @@ export function TransactionFormModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <label className="col-span-2 space-y-1">
+        <div className="space-y-2">
+          <label className="block space-y-1">
             <span className="text-xs font-medium text-muted">Monto *</span>
             <input
               type="number"
@@ -236,20 +240,15 @@ export function TransactionFormModal({
               required
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CurrencyToggle
+            value={currency}
+            onChange={setCurrency}
+            amount={Number(amount) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={initial?.currency ?? null}
+            onConvertAmount={initial ? (v) => setAmount(String(v)) : undefined}
+          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -397,6 +396,7 @@ export function AccountFormModal({
   initial,
   defaultAccountType = "credit_card",
   baseCurrency,
+  fxRates = { USD: 7.75 },
   saving,
   onClose,
   onSubmit,
@@ -404,6 +404,7 @@ export function AccountFormModal({
   initial?: FinanceAccountWithCycle | null;
   defaultAccountType?: FinanceAccountType;
   baseCurrency: string;
+  fxRates?: Record<string, number>;
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -503,8 +504,8 @@ export function AccountFormModal({
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label className="space-y-1">
+        <div className="space-y-2.5">
+          <label className="block space-y-1">
             <span className="text-xs font-medium text-muted">Tipo</span>
             <select
               value={accountType}
@@ -518,20 +519,15 @@ export function AccountFormModal({
               ))}
             </select>
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CurrencyToggle
+            value={currency}
+            onChange={setCurrency}
+            amount={Number(balance) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={initial?.currency ?? null}
+            onConvertAmount={initial ? (v) => setBalance(String(v)) : undefined}
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -691,9 +687,13 @@ export function AccountFormModal({
   );
 }
 
+const USD_RECURRING_HINT_RE =
+  /\b(vercel|supabase|chatgpt|openai|claude|cursor|github|netflix|spotify|icloud|apple|youtube|aws|cloudflare|figma|notion|linear|hosting|dominio|adobe|disney|hbo|max|prime)\b/i;
+
 export function RecurringFormModal({
   initial,
   baseCurrency,
+  fxRates = { USD: 7.75 },
   accounts,
   saving,
   onClose,
@@ -701,6 +701,7 @@ export function RecurringFormModal({
 }: {
   initial?: FinanceRecurringWithMetrics | null;
   baseCurrency: string;
+  fxRates?: Record<string, number>;
   accounts: FinanceAccountWithCycle[];
   saving: boolean;
   onClose: () => void;
@@ -723,6 +724,7 @@ export function RecurringFormModal({
   const [name, setName] = useState(initial?.name ?? "");
   const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
   const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
+  const [currencyTouched, setCurrencyTouched] = useState(Boolean(initial));
   const [frequency, setFrequency] = useState<FinanceRecurringFrequency>(
     initial?.frequency ?? "monthly"
   );
@@ -813,15 +815,21 @@ export function RecurringFormModal({
           <input
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ej. Netflix, Internet, Visacuota laptop"
+            onChange={(e) => {
+              const nextName = e.target.value;
+              setName(nextName);
+              if (!currencyTouched && USD_RECURRING_HINT_RE.test(nextName)) {
+                setCurrency("USD");
+              }
+            }}
+            placeholder="Ej. Vercel, Netflix, Internet, Visacuota laptop"
             className="input-field text-xs"
             required
           />
         </label>
 
-        <div className="grid grid-cols-3 gap-2">
-          <label className="col-span-2 space-y-1">
+        <div className="space-y-2">
+          <label className="block space-y-1">
             <span className="text-xs font-medium text-muted">Monto *</span>
             <input
               type="number"
@@ -830,24 +838,22 @@ export function RecurringFormModal({
               min="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="input-field text-xs tabular-nums"
+              className="input-field text-sm font-semibold tabular-nums"
               required
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CurrencyToggle
+            value={currency}
+            onChange={(next) => {
+              setCurrencyTouched(true);
+              setCurrency(next);
+            }}
+            amount={Number(amount) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={initial?.currency ?? null}
+            onConvertAmount={initial ? (v) => setAmount(String(v)) : undefined}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -956,11 +962,15 @@ export function RecurringFormModal({
 
 export function InvestmentFormModal({
   initial,
+  baseCurrency = "GTQ",
+  fxRates = { USD: 7.75 },
   saving,
   onClose,
   onSubmit,
 }: {
   initial?: FinanceInvestmentWithMetrics | null;
+  baseCurrency?: string;
+  fxRates?: Record<string, number>;
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -1055,7 +1065,7 @@ export function InvestmentFormModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">Clase</span>
             <select
@@ -1080,21 +1090,28 @@ export function InvestmentFormModal({
               className="input-field text-xs"
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
+
+        <CurrencyToggle
+          value={currency}
+          onChange={setCurrency}
+          amount={Number(currentValue || invested) || null}
+          baseCurrency={baseCurrency}
+          fxRates={fxRates}
+          originalCurrency={initial?.currency ?? null}
+          onConvertAmount={
+            initial
+              ? (v) => {
+                  const prevVal = Number(currentValue) || 0;
+                  const ratio = prevVal > 0 ? v / prevVal : 1;
+                  setCurrentValue(String(v));
+                  if (Number(invested) > 0) {
+                    setInvested(String(Math.round(Number(invested) * ratio * 100) / 100));
+                  }
+                }
+              : undefined
+          }
+        />
 
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
@@ -1293,12 +1310,14 @@ export function FinancePrefsModal({
 export function DebtFormModal({
   initial,
   baseCurrency,
+  fxRates = { USD: 7.75 },
   saving,
   onClose,
   onSubmit,
 }: {
   initial?: FinanceDebtWithMetrics | null;
   baseCurrency: string;
+  fxRates?: Record<string, number>;
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -1414,54 +1433,65 @@ export function DebtFormModal({
           />
         </label>
 
-        <div className="grid grid-cols-3 gap-2">
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Monto total *</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              value={originalAmount}
-              onChange={(e) => {
-                setOriginalAmount(e.target.value);
-                if (!remainingTouched) setRemainingBalance(e.target.value);
-              }}
-              placeholder="0.00"
-              className="input-field text-xs font-semibold tabular-nums"
-              required
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Saldo pendiente</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              value={remainingBalance}
-              onChange={(e) => {
-                setRemainingTouched(true);
-                setRemainingBalance(e.target.value);
-              }}
-              placeholder="Igual al total"
-              className="input-field text-xs font-semibold tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Monto total *</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                value={originalAmount}
+                onChange={(e) => {
+                  setOriginalAmount(e.target.value);
+                  if (!remainingTouched) setRemainingBalance(e.target.value);
+                }}
+                placeholder="0.00"
+                className="input-field text-xs font-semibold tabular-nums"
+                required
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Saldo pendiente</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                value={remainingBalance}
+                onChange={(e) => {
+                  setRemainingTouched(true);
+                  setRemainingBalance(e.target.value);
+                }}
+                placeholder="Igual al total"
+                className="input-field text-xs font-semibold tabular-nums"
+              />
+            </label>
+          </div>
+          <CurrencyToggle
+            value={currency}
+            onChange={setCurrency}
+            amount={Number(remainingBalance || originalAmount) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={initial?.currency ?? null}
+            onConvertAmount={
+              initial
+                ? (convertedRem) => {
+                    const prevRem = Number(remainingBalance) || 0;
+                    const prevOrig = Number(originalAmount) || 0;
+                    setRemainingBalance(String(convertedRem));
+                    if (prevRem > 0 && prevOrig > 0) {
+                      const ratio = convertedRem / prevRem;
+                      setOriginalAmount(String(Math.round(prevOrig * ratio * 100) / 100));
+                    } else {
+                      setOriginalAmount(String(convertedRem));
+                    }
+                  }
+                : undefined
+            }
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -1518,6 +1548,8 @@ export function DebtFormModal({
 export function DebtPaymentModal({
   debt,
   defaultDate,
+  baseCurrency = "GTQ",
+  fxRates = { USD: 7.75 },
   prefillFull = false,
   accounts,
   saving,
@@ -1526,12 +1558,15 @@ export function DebtPaymentModal({
 }: {
   debt: FinanceDebtWithMetrics;
   defaultDate: string;
+  baseCurrency?: string;
+  fxRates?: Record<string, number>;
   prefillFull?: boolean;
   accounts: FinanceAccountWithCycle[];
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
     paid_amount: number;
+    currency: string;
     from_account_id: string | null;
     tx_date: string;
     notes: string;
@@ -1552,11 +1587,35 @@ export function DebtPaymentModal({
       ? debt.monthly_payment
       : debt.remaining_balance;
 
+  const [payCurrency, setPayCurrency] = useState(debt.currency);
   const [amount, setAmount] = useState(String(suggestedAmount));
   const [fromAccountId, setFromAccountId] = useState(defaultLiquidId);
   const [txDate, setTxDate] = useState(defaultDate);
   const [notes, setNotes] = useState("");
   const [err, setErr] = useState<string | null>(null);
+
+  const selectedSourceAccount = liquidAccounts.find((a) => a.id === fromAccountId) ?? null;
+  const numericAmt = Number(amount) || 0;
+  const appliedToDebt =
+    numericAmt > 0 && payCurrency !== debt.currency
+      ? convertAmountBetweenCurrencies(
+          numericAmt,
+          payCurrency,
+          debt.currency,
+          baseCurrency,
+          fxRates
+        )
+      : null;
+  const deductedFromAccount =
+    numericAmt > 0 && selectedSourceAccount && payCurrency !== selectedSourceAccount.currency
+      ? convertAmountBetweenCurrencies(
+          numericAmt,
+          payCurrency,
+          selectedSourceAccount.currency,
+          baseCurrency,
+          fxRates
+        )
+      : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1569,6 +1628,7 @@ export function DebtPaymentModal({
     try {
       await onSubmit({
         paid_amount: numAmt,
+        currency: payCurrency,
         from_account_id: fromAccountId || null,
         tx_date: txDate,
         notes: notes.trim(),
@@ -1594,12 +1654,21 @@ export function DebtPaymentModal({
           <label className="space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted">
-                Monto ({debt.currency}) *
+                Monto ({payCurrency}) *
               </span>
               <button
                 type="button"
-                onClick={() => setAmount(String(debt.remaining_balance))}
-                className="text-[11px] font-semibold text-primary-bright hover:underline"
+                onClick={() => {
+                  const fullInPayCur = convertAmountBetweenCurrencies(
+                    debt.remaining_balance,
+                    debt.currency,
+                    payCurrency,
+                    baseCurrency,
+                    fxRates
+                  );
+                  setAmount(String(fullInPayCur));
+                }}
+                className="text-[11px] font-semibold text-primary-bright hover:underline cursor-pointer"
               >
                 Liquidar total
               </button>
@@ -1626,6 +1695,32 @@ export function DebtPaymentModal({
             />
           </label>
         </div>
+
+        <CurrencyToggle
+          label="Moneda del abono"
+          value={payCurrency}
+          onChange={setPayCurrency}
+          amount={numericAmt || null}
+          baseCurrency={baseCurrency}
+          fxRates={fxRates}
+          originalCurrency={debt.currency}
+          onConvertAmount={(v) => setAmount(String(v))}
+        />
+
+        {(appliedToDebt !== null || deductedFromAccount !== null) && (
+          <div className="rounded-xl border border-primary/30 bg-primary/8 px-3 py-2 text-[11px] text-ink space-y-0.5 tabular-nums">
+            {appliedToDebt !== null && (
+              <p>
+                Se descontarán <strong>{formatMoney(appliedToDebt, debt.currency)}</strong> de la deuda con {debt.creditor}.
+              </p>
+            )}
+            {deductedFromAccount !== null && selectedSourceAccount && (
+              <p>
+                Saldrán <strong>{formatMoney(deductedFromAccount, selectedSourceAccount.currency)}</strong> de {formatAccountDisplayName(selectedSourceAccount)}.
+              </p>
+            )}
+          </div>
+        )}
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted">
