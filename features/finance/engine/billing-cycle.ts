@@ -138,16 +138,20 @@ export function computeCreditCardCycle(
     Partial<
       Pick<
         FinanceAccount,
+        | "currency"
         | "minimum_payment"
+        | "available_credit"
         | "secondary_currency"
         | "secondary_balance"
+        | "secondary_available_credit"
         | "secondary_statement_balance"
         | "secondary_minimum_payment"
         | "last_paid_min_cycle_key"
         | "last_statement_captured_at"
       >
     >,
-  todayYmd: string
+  todayYmd: string,
+  fxContext?: { baseCurrency?: string; fxRates?: Record<string, number> }
 ): CreditCardCycleStatus | null {
   if (account.account_type !== "credit_card" && account.account_type !== "loan") {
     return null;
@@ -219,10 +223,30 @@ export function computeCreditCardCycle(
       (!capturedDateYmd || capturedDateYmd < lastCutOffDate)
   );
 
-  const utilizationPct =
-    account.credit_limit && account.credit_limit > 0
-      ? Math.round((currentDebt / account.credit_limit) * 1000) / 10
-      : null;
+  // Credit-limit utilization on shared bimonetary limits:
+  // 1. Prefer bank-reported signed `available_credit` (exact bank FX + pending holds): used = limit - available.
+  // 2. Otherwise combine primary debt + secondary debt converted into primary currency.
+  let utilizationPct: number | null = null;
+  if (account.credit_limit && account.credit_limit > 0) {
+    let usedAgainstLimit: number;
+    if (account.available_credit !== null && account.available_credit !== undefined) {
+      usedAgainstLimit = Math.max(0, account.credit_limit - Number(account.available_credit));
+    } else if (hasSecondary && account.secondary_currency && secDebt > 0) {
+      const primaryCur = normalizeCurrencyCode(account.currency ?? "GTQ", "GTQ");
+      const baseCur = normalizeCurrencyCode(fxContext?.baseCurrency ?? primaryCur, "GTQ");
+      const secInPrimary = convertAmountBetweenCurrencies(
+        secDebt,
+        account.secondary_currency,
+        primaryCur,
+        baseCur,
+        fxContext?.fxRates ?? {}
+      );
+      usedAgainstLimit = currentDebt + secInPrimary;
+    } else {
+      usedAgainstLimit = currentDebt;
+    }
+    utilizationPct = Math.round((usedAgainstLimit / account.credit_limit) * 1000) / 10;
+  }
 
   let urgency: CardUrgency = "unconfigured";
   if (nextDueDate && daysUntilDue !== null) {
@@ -289,7 +313,7 @@ export function recommendBestCardForToday(
     ) {
       return false;
     }
-    // Never recommend a maxed-out or over-limit card with zero/negative available credit
+    // Never recommend a maxed-out or over-limit card with zero/negative available credit or >=100% shared-limit utilization
     const primaryNoRoom =
       a.available_credit !== null &&
       a.available_credit !== undefined &&
@@ -298,7 +322,11 @@ export function recommendBestCardForToday(
       a.secondary_available_credit !== null &&
       a.secondary_available_credit !== undefined &&
       a.secondary_available_credit <= 0;
-    if (primaryNoRoom && (!a.secondary_currency || secondaryNoRoom)) {
+    const maxedOut =
+      a.cycle?.utilizationPct !== null &&
+      a.cycle?.utilizationPct !== undefined &&
+      a.cycle.utilizationPct >= 100;
+    if (maxedOut || (primaryNoRoom && (!a.secondary_currency || secondaryNoRoom))) {
       return false;
     }
     return true;

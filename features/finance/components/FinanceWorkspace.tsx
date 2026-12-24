@@ -1725,7 +1725,8 @@ export function FinanceWorkspace() {
                   (isBimonetary &&
                     card.secondary_available_credit !== null &&
                     card.secondary_available_credit !== undefined &&
-                    card.secondary_available_credit <= 0);
+                    card.secondary_available_credit <= 0) ||
+                  (util !== null && util >= 100);
 
                 const statusPill = cyc?.isPaidThisCycle
                   ? {

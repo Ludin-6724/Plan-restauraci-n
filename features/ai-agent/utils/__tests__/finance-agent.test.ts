@@ -551,4 +551,107 @@ describe("Colibrí personal finance integration", () => {
     expect(draft.isReadyToConfirm).toBe(true);
     expect(draft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
   });
+
+  it("preserves negative available_credit on FINANCE_ACCOUNT and matches existing Banrural card without last4", () => {
+    const catalogsWithBanrural: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        accounts: [
+          ...BASE_CATALOGS.finance!.accounts,
+          {
+            id: "55555555-5555-4555-8555-555555555555",
+            name: "Banrural Sueña Visa",
+            accountType: "credit_card",
+            institution: "Banrural",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 4703.38,
+            secondaryCurrency: "USD",
+            secondaryBalance: 244.79,
+            creditLimit: 6400,
+            statementBalance: 4703.38,
+            cutOffDay: 5,
+            paymentDueDay: 31,
+            nextDueDate: "2026-12-31",
+            daysUntilDue: 7,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+      },
+    };
+
+    const op = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Actualizar Banrural Sueña Visa sobregirada",
+        date: "2026-12-24",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "CREATE",
+          account_ref: null,
+          name: "Banrural Sueña Visa",
+          account_type: "credit_card",
+          institution: "Banrural",
+          last4: null,
+          currency: "GTQ",
+          current_balance: 4703.38,
+          credit_limit: 6400,
+          available_credit: -261.7,
+          statement_balance: 4703.38,
+          minimum_payment: 645,
+          secondary_currency: "USD",
+          secondary_balance: 244.79,
+          secondary_available_credit: -32.71,
+          secondary_statement_balance: 244.79,
+          secondary_minimum_payment: 25,
+          cut_off_day: 5,
+          payment_due_day: 31,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          paid_amount: null,
+          from_account_ref: null,
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-24"
+    );
+
+    expect(op.finance_account_data?.available_credit).toBe(-261.7);
+    expect(op.finance_account_data?.secondary_available_credit).toBe(-32.71);
+
+    const draft = buildBosqueActionDraft(op, catalogsWithBanrural, "2026-12-24");
+    expect(draft.badgeLabel).toBe("Actualizar Tarjeta");
+    expect(draft.resolvedFinanceAccount?.id).toBe(
+      "55555555-5555-4555-8555-555555555555"
+    );
+    expect(
+      draft.detailRows.some((r) => r.label === "Disponible (sobregirada)")
+    ).toBe(true);
+  });
 });

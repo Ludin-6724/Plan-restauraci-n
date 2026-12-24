@@ -292,4 +292,54 @@ describe("billing-cycle engine", () => {
       fxRateToBase: 7.75,
     });
   });
+
+  it("computes shared bimonetary utilization from signed available_credit or combined GTQ+USD debt", () => {
+    const banruralWithAvail = computeCreditCardCycle(
+      {
+        account_type: "credit_card",
+        currency: "GTQ",
+        current_balance: 4703.38,
+        credit_limit: 6400,
+        available_credit: -261.7,
+        statement_balance: 4703.38,
+        minimum_payment: 645,
+        secondary_currency: "USD",
+        secondary_balance: 244.79,
+        secondary_available_credit: -32.71,
+        secondary_statement_balance: 244.79,
+        secondary_minimum_payment: 25,
+        cut_off_day: 5,
+        payment_due_day: 31,
+        last_paid_cycle_key: "",
+      },
+      "2026-12-24",
+      { baseCurrency: "GTQ", fxRates: { USD: 7.75 } }
+    );
+    // (6400 - (-261.70)) / 6400 = 104.089% -> 104.1%
+    expect(banruralWithAvail?.utilizationPct).toBe(104.1);
+
+    const banruralWithoutAvail = computeCreditCardCycle(
+      {
+        account_type: "credit_card",
+        currency: "GTQ",
+        current_balance: 4703.38,
+        credit_limit: 6400,
+        available_credit: null,
+        statement_balance: 4703.38,
+        minimum_payment: 645,
+        secondary_currency: "USD",
+        secondary_balance: 244.79,
+        secondary_available_credit: null,
+        secondary_statement_balance: 244.79,
+        secondary_minimum_payment: 25,
+        cut_off_day: 5,
+        payment_due_day: 31,
+        last_paid_cycle_key: "",
+      },
+      "2026-12-24",
+      { baseCurrency: "GTQ", fxRates: { USD: 7.75 } }
+    );
+    // (4703.38 + 244.79 * 7.75 = 6600.50) / 6400 = 103.1%
+    expect(banruralWithoutAvail?.utilizationPct).toBe(103.1);
+  });
 });

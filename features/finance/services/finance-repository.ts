@@ -2321,7 +2321,10 @@ export async function getFinanceOverview(params: {
         : 0;
     return {
       ...acc,
-      cycle: computeCreditCardCycle(acc, today),
+      cycle: computeCreditCardCycle(acc, today, {
+        baseCurrency: prefs.base_currency,
+        fxRates: prefs.fx_rates,
+      }),
       balanceInBase: round2(primaryInBase + secondaryInBase),
     };
   });

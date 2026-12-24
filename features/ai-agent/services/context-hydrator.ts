@@ -650,10 +650,15 @@ export async function hydrateAgentContext(params: {
           ((a.minimum_payment ?? 0) > 0 || (a.secondary_minimum_payment ?? 0) > 0)
             ? ` min=${formatMoney(a.minimum_payment ?? 0, a.currency)}${a.secondary_currency ? `+${formatMoney(a.secondary_minimum_payment ?? 0, a.secondary_currency)}` : ""}`
             : "";
+        const availPart =
+          a.account_type === "credit_card" &&
+          (a.available_credit !== null && a.available_credit !== undefined)
+            ? ` disp=${formatMoney(a.available_credit, a.currency)}${a.secondary_currency && a.secondary_available_credit !== null && a.secondary_available_credit !== undefined ? `/${formatMoney(a.secondary_available_credit, a.secondary_currency)}` : ""}${a.available_credit <= 0 ? " (SOBREGIRADA)" : ""}`
+            : "";
         const cyclePart = a.cycle
           ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.isMinimumPaidThisCycle ? "MIN_PAGADO" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"}${a.cycle.needsFreshStatementCapture ? "|FALTA_CAPTURA_CORTE" : ""})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, a.currency)}` : ""}`
           : "";
-        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${secPart}${contadoPart}${minPart}${cyclePart}`;
+        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${secPart}${availPart}${contadoPart}${minPart}${cyclePart}`;
       });
       summaryLines.push(`FINANCE_ACCOUNTS:\n${accLines.join("\n")}`);
     } else {

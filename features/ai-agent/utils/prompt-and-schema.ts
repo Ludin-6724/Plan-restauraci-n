@@ -132,7 +132,7 @@ OPERACIONES (operation_type — rellena SOLO el sub-objeto correspondiente y omi
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
 - "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash) o tarjetas de crédito (credit_card) en finance_account_data (NUNCA uses FINANCE_ACCOUNT para deudas con personas — usa FINANCE_DEBT — ni para suscripciones de software/servicios como Vercel o Netflix — usa FINANCE_RECURRING):
   * sub_action="CREATE": alta de capital actual ("mi capital actual es Q15,000 en cuenta BI", "tengo Q2,000 en efectivo") -> account_type="checking"|"savings"|"cash", name="Cuenta BI"|"Efectivo", current_balance=15000; o alta de tarjeta ("tengo una deuda de 4,200 en la tarjeta BAC Visa terminación 4532, corta el 15 y se paga el 5") -> account_type="credit_card", name="BAC Visa", institution="BAC", last4="4532", current_balance=4200, cut_off_day=15, payment_due_day=5, credit_limit opcional, statement_balance (Pago Contado) y minimum_payment (Pago Mínimo) opcionales.
-  * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q, minimum_payment=PAGO MÍNIMO Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19). Ignora DISPONIBLE (aunque sea negativo) y NO lo confundas con SALDO ni límite. Si la tarjeta (por last4) ya existe en FINANCE_ACCOUNTS, usa sub_action="UPDATE" con account_ref=last4.
+  * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71; "Q -890.24 / $ -111.28" -> available_credit=-890.24, secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> el primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19, "05/12/2026" -> cut_off_day=5, "31/12/2026" -> payment_due_day=31). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 O por institución/nombre cuando la app móvil oculta last4, ej. "Banrural Sueña Visa"), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente.
   * sub_action="UPDATE"|"SET_BALANCE": actualizar saldo/capital actual, deuda de tarjeta (Q y/o US$), Pago Contado, Pago Mínimo, límite, fecha de corte o pago de una cuenta existente en FINANCE_ACCOUNTS (account_ref por ID, last4 o nombre).
   * sub_action="MARK_CARD_PAID": cuando diga "ya pagué la tarjeta 4532" -> account_ref="4532", paid_amount opcional, from_account_ref opcional (silencia los recordatorios del ciclo y registra el pago en Q y US$ si es bimoneda).
 - "FINANCE_DEBT": Deudas generales que le debes a personas ("le debo Q2,500 a Carlos", "mi mamá me prestó Q1,000"), préstamos personales, impuestos (SAT) o deudas puntuales con proveedores/terceros en finance_debt_data:
@@ -492,10 +492,12 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         currency: { type: Type.STRING, nullable: true },
         current_balance: { type: Type.NUMBER, nullable: true },
         credit_limit: { type: Type.NUMBER, nullable: true },
+        available_credit: { type: Type.NUMBER, nullable: true },
         statement_balance: { type: Type.NUMBER, nullable: true },
         minimum_payment: { type: Type.NUMBER, nullable: true },
         secondary_currency: { type: Type.STRING, nullable: true },
         secondary_balance: { type: Type.NUMBER, nullable: true },
+        secondary_available_credit: { type: Type.NUMBER, nullable: true },
         secondary_statement_balance: { type: Type.NUMBER, nullable: true },
         secondary_minimum_payment: { type: Type.NUMBER, nullable: true },
         cut_off_day: { type: Type.INTEGER, nullable: true },
@@ -1367,6 +1369,12 @@ export function normalizeBosqueOperation(
           raw.credit_limit !== null && raw.credit_limit !== undefined && Number.isFinite(raw.credit_limit)
             ? Math.max(0, Math.round(raw.credit_limit * 100) / 100)
             : null,
+        available_credit:
+          raw.available_credit !== null &&
+          raw.available_credit !== undefined &&
+          Number.isFinite(raw.available_credit)
+            ? Math.round(raw.available_credit * 100) / 100
+            : null,
         statement_balance:
           raw.statement_balance !== null && raw.statement_balance !== undefined && Number.isFinite(raw.statement_balance)
             ? Math.max(0, Math.round(raw.statement_balance * 100) / 100)
@@ -1382,6 +1390,13 @@ export function normalizeBosqueOperation(
           raw.secondary_balance !== undefined &&
           Number.isFinite(raw.secondary_balance)
             ? Math.max(0, Math.round(raw.secondary_balance * 100) / 100)
+            : null,
+        secondary_available_credit:
+          secCur &&
+          raw.secondary_available_credit !== null &&
+          raw.secondary_available_credit !== undefined &&
+          Number.isFinite(raw.secondary_available_credit)
+            ? Math.round(raw.secondary_available_credit * 100) / 100
             : null,
         secondary_statement_balance:
           secCur &&

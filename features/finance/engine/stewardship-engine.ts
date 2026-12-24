@@ -201,7 +201,10 @@ export function computeStewardshipSnapshot(
       (Boolean(c.secondary_currency) &&
         c.secondary_available_credit !== null &&
         c.secondary_available_credit !== undefined &&
-        c.secondary_available_credit <= 0)
+        c.secondary_available_credit <= 0) ||
+      (c.cycle?.utilizationPct !== null &&
+        c.cycle?.utilizationPct !== undefined &&
+        c.cycle.utilizationPct >= 100)
   );
 
   let unpaidCardMinimums30dInBase = 0;

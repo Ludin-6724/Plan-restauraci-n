@@ -1969,28 +1969,68 @@ export function buildBosqueActionDraft(
         if (d?.credit_limit !== null && d?.credit_limit !== undefined) {
           detailRows.push({ label: "Límite", value: formatMoney(d.credit_limit, cur) });
         }
+        if (
+          (d?.available_credit !== null && d?.available_credit !== undefined) ||
+          (d?.secondary_currency &&
+            d.secondary_available_credit !== null &&
+            d.secondary_available_credit !== undefined)
+        ) {
+          const isOver =
+            (d?.available_credit !== null &&
+              d?.available_credit !== undefined &&
+              d.available_credit <= 0) ||
+            (d?.secondary_available_credit !== null &&
+              d?.secondary_available_credit !== undefined &&
+              d.secondary_available_credit <= 0);
+          const availParts: string[] = [];
+          if (d?.available_credit !== null && d?.available_credit !== undefined) {
+            availParts.push(formatMoney(d.available_credit, cur));
+          }
+          if (
+            d?.secondary_currency &&
+            d.secondary_available_credit !== null &&
+            d.secondary_available_credit !== undefined
+          ) {
+            availParts.push(formatMoney(d.secondary_available_credit, d.secondary_currency));
+          }
+          detailRows.push({
+            label: isOver ? "Disponible (sobregirada)" : "Disponible",
+            value: availParts.join(" · "),
+          });
+        }
         break;
       }
 
-      // CREATE account / credit card (auto-detect existing card by last4 so draft shows update)
+      // CREATE account / credit card (auto-detect existing card by last4 or name/institution so draft shows update)
       const accType = d?.account_type ?? "credit_card";
-      const existingCardByLast4 =
+      let existingCard =
         accType === "credit_card" && d?.last4
           ? accounts.find(
               (a) => a.accountType === "credit_card" && a.last4 === d.last4
             ) ?? null
           : null;
-      if (existingCardByLast4) {
-        resolvedFinanceAccount = existingCardByLast4;
+      if (!existingCard && accType === "credit_card" && (d?.name || d?.institution)) {
+        const creditCards = accounts.filter((a) => a.accountType === "credit_card");
+        const byName = resolveFinanceAccountReference(
+          d?.name || d?.institution,
+          creditCards,
+          { preferCreditCards: true }
+        );
+        if (byName.account && (!d?.last4 || !byName.account.last4 || byName.account.last4 === d.last4)) {
+          existingCard = byName.account;
+        }
+      }
+      if (existingCard) {
+        resolvedFinanceAccount = existingCard;
       }
       const cur = d?.currency || baseCur;
-      badgeLabel = existingCardByLast4
+      badgeLabel = existingCard
         ? "Actualizar Tarjeta"
         : accType === "credit_card"
           ? "Nueva Tarjeta"
           : "Nueva Cuenta";
       const derivedName =
-        existingCardByLast4?.name ||
+        existingCard?.name ||
         d?.name?.trim() ||
         (d?.institution && d?.last4
           ? `${d.institution} ••••${d.last4}`
@@ -2041,6 +2081,35 @@ export function buildBosqueActionDraft(
       }
       if (d?.credit_limit !== null && d?.credit_limit !== undefined) {
         detailRows.push({ label: "Límite de crédito", value: formatMoney(d.credit_limit, cur) });
+      }
+      if (
+        (d?.available_credit !== null && d?.available_credit !== undefined) ||
+        (d?.secondary_currency &&
+          d.secondary_available_credit !== null &&
+          d.secondary_available_credit !== undefined)
+      ) {
+        const isOver =
+          (d?.available_credit !== null &&
+            d?.available_credit !== undefined &&
+            d.available_credit <= 0) ||
+          (d?.secondary_available_credit !== null &&
+            d?.secondary_available_credit !== undefined &&
+            d.secondary_available_credit <= 0);
+        const availParts: string[] = [];
+        if (d?.available_credit !== null && d?.available_credit !== undefined) {
+          availParts.push(formatMoney(d.available_credit, cur));
+        }
+        if (
+          d?.secondary_currency &&
+          d.secondary_available_credit !== null &&
+          d.secondary_available_credit !== undefined
+        ) {
+          availParts.push(formatMoney(d.secondary_available_credit, d.secondary_currency));
+        }
+        detailRows.push({
+          label: isOver ? "Disponible (sobregirada)" : "Disponible",
+          value: availParts.join(" · "),
+        });
       }
       if (d?.cut_off_day) detailRows.push({ label: "Fecha de corte", value: `Día ${d.cut_off_day}` });
       if (d?.payment_due_day) {

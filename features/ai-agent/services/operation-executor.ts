@@ -1678,8 +1678,10 @@ export async function executeBosqueOperation(params: {
       const hasStatementSnapshot =
         d.statement_balance !== null ||
         d.minimum_payment !== null ||
+        d.available_credit !== null ||
         d.secondary_statement_balance !== null ||
-        d.secondary_minimum_payment !== null;
+        d.secondary_minimum_payment !== null ||
+        d.secondary_available_credit !== null;
 
       if (sub === "MARK_CARD_PAID") {
         const card = mapped.resolvedFinanceAccount!;
@@ -1737,6 +1739,9 @@ export async function executeBosqueOperation(params: {
         ...(d.credit_limit !== null && d.credit_limit !== undefined
           ? { credit_limit: d.credit_limit }
           : {}),
+        ...(d.available_credit !== null && d.available_credit !== undefined
+          ? { available_credit: d.available_credit }
+          : {}),
         ...(d.statement_balance !== null && d.statement_balance !== undefined
           ? { statement_balance: d.statement_balance }
           : {}),
@@ -1748,6 +1753,10 @@ export async function executeBosqueOperation(params: {
               secondary_currency: d.secondary_currency,
               ...(d.secondary_balance !== null && d.secondary_balance !== undefined
                 ? { secondary_balance: d.secondary_balance }
+                : {}),
+              ...(d.secondary_available_credit !== null &&
+              d.secondary_available_credit !== undefined
+                ? { secondary_available_credit: d.secondary_available_credit }
                 : {}),
               ...(d.secondary_statement_balance !== null &&
               d.secondary_statement_balance !== undefined
@@ -1771,12 +1780,49 @@ export async function executeBosqueOperation(params: {
         ...(d.notes ? { notes: d.notes } : {}),
       });
 
-      const autoMatchedExistingForCreate =
-        sub === "CREATE" && (d.account_type ?? "credit_card") === "credit_card" && d.last4
-          ? (await listFinanceAccounts(userId, false)).find(
-              (a) => a.account_type === "credit_card" && a.last4 === d.last4
-            ) ?? null
-          : null;
+      const normalizeCardKey = (raw: string) =>
+        raw
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+      let autoMatchedExistingForCreate = null;
+      if (sub === "CREATE" && (d.account_type ?? "credit_card") === "credit_card") {
+        const allCards = (await listFinanceAccounts(userId, false)).filter(
+          (a) => a.account_type === "credit_card"
+        );
+        if (d.last4) {
+          autoMatchedExistingForCreate =
+            allCards.find((a) => a.last4 === d.last4) ?? null;
+        }
+        if (!autoMatchedExistingForCreate && (d.name || d.institution)) {
+          const targetKey = normalizeCardKey(`${d.institution ?? ""} ${d.name ?? ""}`);
+          const nameKey = normalizeCardKey(d.name ?? "");
+          const instKey = normalizeCardKey(d.institution ?? "");
+          const candidates = allCards.filter((a) => {
+            if (d.last4 && a.last4 && a.last4 !== d.last4) return false;
+            const accFull = normalizeCardKey(`${a.institution} ${a.name}`);
+            const accName = normalizeCardKey(a.name);
+            const accInst = normalizeCardKey(a.institution);
+            if (nameKey.length >= 4 && (accName === nameKey || accFull.includes(nameKey) || nameKey.includes(accName))) {
+              return true;
+            }
+            if (targetKey.length >= 4 && (accFull === targetKey || accFull.includes(targetKey))) {
+              return true;
+            }
+            if (!d.last4 && !a.last4 && instKey.length >= 4 && accInst === instKey) {
+              return true;
+            }
+            return false;
+          });
+          if (candidates.length === 1) {
+            autoMatchedExistingForCreate = candidates[0]!;
+          }
+        }
+      }
 
       if (sub === "UPDATE" || sub === "SET_BALANCE" || autoMatchedExistingForCreate) {
         const targetId = autoMatchedExistingForCreate?.id ?? mapped.resolvedFinanceAccount!.id;
@@ -1796,6 +1842,11 @@ export async function executeBosqueOperation(params: {
           receiptTitle: `Cuenta actualizada · ${formatAccountDisplayName(account)}`,
           receiptDetail: `${account.account_type === "credit_card" || account.account_type === "loan" ? "Deuda" : "Saldo"} ${formatMoney(account.current_balance, account.currency)}${secDebtText}`,
           detailLines: [
+            ...(account.available_credit !== null && account.available_credit !== undefined
+              ? [
+                  `${account.available_credit <= 0 ? "Sin disponible (sobregirada)" : "Disponible"}: ${formatMoney(account.available_credit, account.currency)}${account.secondary_currency && account.secondary_available_credit !== null && account.secondary_available_credit !== undefined ? ` · ${formatMoney(account.secondary_available_credit, account.secondary_currency)}` : ""}`,
+                ]
+              : []),
             ...(account.statement_balance !== null
               ? [
                   `Pago Contado: ${formatMoney(account.statement_balance, account.currency)}${account.secondary_currency && account.secondary_statement_balance !== null ? ` + ${formatMoney(account.secondary_statement_balance ?? 0, account.secondary_currency)}` : ""}`,
@@ -1814,8 +1865,10 @@ export async function executeBosqueOperation(params: {
               last4: previous.last4,
               currency: previous.currency,
               current_balance: previous.current_balance,
+              available_credit: previous.available_credit ?? null,
               secondary_currency: previous.secondary_currency ?? null,
               secondary_balance: previous.secondary_balance ?? 0,
+              secondary_available_credit: previous.secondary_available_credit ?? null,
               secondary_statement_balance: previous.secondary_statement_balance ?? null,
               secondary_minimum_payment: previous.secondary_minimum_payment ?? null,
               credit_limit: previous.credit_limit,
@@ -1853,8 +1906,12 @@ export async function executeBosqueOperation(params: {
           last4: d.last4 ?? "",
           currency: d.currency || baseCur,
           current_balance: d.current_balance ?? 0,
+          available_credit: d.available_credit ?? null,
           secondary_currency: d.secondary_currency ?? null,
           secondary_balance: d.secondary_currency ? d.secondary_balance ?? 0 : 0,
+          secondary_available_credit: d.secondary_currency
+            ? d.secondary_available_credit ?? null
+            : null,
           secondary_statement_balance: d.secondary_currency
             ? d.secondary_statement_balance ?? null
             : null,
@@ -1878,6 +1935,11 @@ export async function executeBosqueOperation(params: {
 
       const cycle = computeCreditCardCycle(created, catalogs.today);
       const detailLines: string[] = [];
+      if (created.available_credit !== null && created.available_credit !== undefined) {
+        detailLines.push(
+          `${created.available_credit <= 0 ? "Sin disponible (sobregirada)" : "Disponible"}: ${formatMoney(created.available_credit, created.currency)}${created.secondary_currency && created.secondary_available_credit !== null && created.secondary_available_credit !== undefined ? ` · ${formatMoney(created.secondary_available_credit, created.secondary_currency)}` : ""}`
+        );
+      }
       if (created.statement_balance !== null) {
         detailLines.push(
           `Pago Contado: ${formatMoney(created.statement_balance, created.currency)}${created.secondary_currency && created.secondary_statement_balance !== null ? ` + ${formatMoney(created.secondary_statement_balance ?? 0, created.secondary_currency)}` : ""}`
