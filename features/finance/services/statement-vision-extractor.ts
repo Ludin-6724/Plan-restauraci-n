@@ -21,7 +21,12 @@ import {
 } from "../types";
 import { round2 } from "../engine/billing-cycle";
 
-const STATEMENT_OCR_TIMEOUT_MS = 22_000;
+const STATEMENT_OCR_TIMEOUT_MS = 30_000;
+
+export interface StatementImageInput {
+  base64Data: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+}
 
 export const STATEMENT_ITEM_KINDS = ["credit_card", "bank_account", "debt"] as const;
 export type StatementItemKind = (typeof STATEMENT_ITEM_KINDS)[number];
@@ -151,12 +156,15 @@ REGLAS CRÍTICAS PARA TARJETAS DE CRÉDITO (kind="credit_card"):
    - Si el número empieza con 4 -> Visa; con 5 -> Mastercard; con 3 -> Amex.
    - Si reconoces el portal (ej. encabezado azul oscuro "Tarjetas de Crédito" con columnas NÚMERO DE TARJETA | NOMBRE | FECHA CORTE | FECHA PAGO | MON. | DISPONIBLE | SALDO | PAGO MÍNIMO | PAGO CONTADO), institution="Banco Industrial" (o la institución visible) y name="BI Visa" (o "<Banco> <Red>").
 4. SALDOS Y DISPONIBLE:
-   - SALDO = current_balance (DEUDA total acumulada, siempre positiva si hay deuda; en secundaria = secondary_balance).
-   - DISPONIBLE = available_credit (en moneda principal) y secondary_available_credit (en moneda secundaria). CONSERVA EL SIGNO NEGATIVO EXACTO cuando esté sobregirada (ej. "Q -890.24" -> available_credit=-890.24, "$ -111.28" -> secondary_available_credit=-111.28). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit.
-   - PAGO CONTADO / Pago para no generar intereses = statement_balance (y secondary_statement_balance).
+   - SALDO / "Saldo al día" = current_balance (DEUDA total acumulada, siempre positiva si hay deuda; en secundaria = secondary_balance).
+   - DISPONIBLE / "Disponible para compras" = available_credit (en moneda principal) y secondary_available_credit (en moneda secundaria). CONSERVA EL SIGNO NEGATIVO EXACTO cuando esté sobregirada (ej. "Q -890.24" -> available_credit=-890.24, "$ -111.28" -> secondary_available_credit=-111.28, "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit.
+   - PAGO CONTADO / "Saldo al corte" / Pago para no generar intereses = statement_balance (y secondary_statement_balance).
    - PAGO MÍNIMO = minimum_payment (y secondary_minimum_payment).
-   - Solo llena credit_limit si aparece explícitamente como "Límite de crédito".
+   - Solo llena credit_limit si aparece explícitamente como "Límite de crédito" (usa el monto en moneda principal, ej. "Q6,400.00" -> credit_limit=6400).
    - Convierte comas de miles correctamente ("1,768.16" -> 1768.16).
+5. MÚLTIPLES CAPTURAS DE UNA MISMA PANTALLA MÓVIL (scroll en app bancaria como Banrural, BAC, BI Móvil, Promerica):
+   - Cuando recibas 2 a 4 imágenes que corresponden a la MISMA tarjeta desplazada verticalmente (ej. imagen 1 muestra marca/nombre como "SUEÑA BANRURAL VISA", Saldo al corte, Saldo al día, Disponible, Fecha de corte y Fecha de pago; e imagen 2 muestra las mismas fechas arriba + Pago mínimo y Límite de crédito abajo), FUSIONA todos los campos en UN SOLO objeto credit_card completo. NUNCA emitas dos tarjetas parciales ni dupliques.
+   - Si las capturas muestran tarjetas CLARAMENTE distintas (distintos last4, bancos o productos distintos), emite un objeto por cada tarjeta distinta.
 
 OTROS DOCUMENTOS:
 - Cuentas monetarias / ahorro / saldo bancario -> kind="bank_account", account_type="checking"|"savings", current_balance.
@@ -184,6 +192,135 @@ function cleanLast4(raw: string | null | undefined): string {
   if (!raw) return "";
   const digits = raw.replace(/\D/g, "");
   return digits.length >= 4 ? digits.slice(-4) : "";
+}
+
+function normalizeMergeKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGenericCardName(name: string): boolean {
+  const n = normalizeMergeKey(name);
+  return (
+    !n ||
+    n === "tarjeta de credito" ||
+    n === "tarjeta" ||
+    n === "credit card" ||
+    n === "visa" ||
+    n === "mastercard"
+  );
+}
+
+function shouldMergeCreditCardItems(
+  a: ExtractedStatementItem,
+  b: ExtractedStatementItem
+): boolean {
+  if (a.kind !== "credit_card" || b.kind !== "credit_card") return false;
+  // Different explicit last4 -> definitely distinct cards
+  if (a.last4 && b.last4 && a.last4 !== b.last4) return false;
+  // Same explicit last4 -> definitely same card
+  if (a.last4 && b.last4 && a.last4 === b.last4) return true;
+
+  // One partial scrolled screenshot has balance=0 while carrying minimum_payment / credit_limit,
+  // and shares matching cut_off/due days or institution/name
+  const sameDates =
+    (a.cut_off_day !== null && b.cut_off_day !== null && a.cut_off_day === b.cut_off_day) ||
+    (a.payment_due_day !== null &&
+      b.payment_due_day !== null &&
+      a.payment_due_day === b.payment_due_day);
+  const nameA = normalizeMergeKey(a.name);
+  const nameB = normalizeMergeKey(b.name);
+  const sameNamedIdentity =
+    Boolean(nameA && nameB) &&
+    !isGenericCardName(a.name) &&
+    !isGenericCardName(b.name) &&
+    (nameA === nameB || nameA.includes(nameB) || nameB.includes(nameA));
+
+  const oneIsPartialComplementary =
+    (a.current_balance === 0 && b.current_balance > 0) ||
+    (b.current_balance === 0 && a.current_balance > 0);
+
+  if (sameNamedIdentity && (sameDates || oneIsPartialComplementary)) {
+    return true;
+  }
+  if (oneIsPartialComplementary && sameDates) {
+    return true;
+  }
+  return false;
+}
+
+function mergeTwoCreditCardItems(
+  a: ExtractedStatementItem,
+  b: ExtractedStatementItem
+): ExtractedStatementItem {
+  const primary = a.current_balance >= b.current_balance ? a : b;
+  const secondary = primary === a ? b : a;
+
+  const pickName =
+    !isGenericCardName(primary.name)
+      ? primary.name
+      : !isGenericCardName(secondary.name)
+        ? secondary.name
+        : primary.name;
+
+  const secondaryCurrency = primary.secondary_currency || secondary.secondary_currency;
+  const secondaryBalance =
+    primary.secondary_balance > 0 ? primary.secondary_balance : secondary.secondary_balance;
+
+  const mergedNotes = [primary.notes, secondary.notes]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((v, idx, arr) => arr.indexOf(v) === idx)
+    .join(" · ")
+    .slice(0, 500);
+
+  return {
+    ...primary,
+    name: pickName,
+    institution: primary.institution || secondary.institution,
+    last4: primary.last4 || secondary.last4,
+    current_balance:
+      primary.current_balance > 0 ? primary.current_balance : secondary.current_balance,
+    available_credit: primary.available_credit ?? secondary.available_credit,
+    statement_balance: primary.statement_balance ?? secondary.statement_balance,
+    minimum_payment: primary.minimum_payment ?? secondary.minimum_payment,
+    credit_limit: primary.credit_limit ?? secondary.credit_limit,
+    secondary_currency: secondaryCurrency,
+    secondary_balance: secondaryCurrency ? secondaryBalance : 0,
+    secondary_available_credit: secondaryCurrency
+      ? primary.secondary_available_credit ?? secondary.secondary_available_credit
+      : null,
+    secondary_statement_balance: secondaryCurrency
+      ? primary.secondary_statement_balance ?? secondary.secondary_statement_balance
+      : null,
+    secondary_minimum_payment: secondaryCurrency
+      ? primary.secondary_minimum_payment ?? secondary.secondary_minimum_payment
+      : null,
+    cut_off_day: primary.cut_off_day ?? secondary.cut_off_day,
+    payment_due_day: primary.payment_due_day ?? secondary.payment_due_day,
+    due_date: primary.due_date ?? secondary.due_date,
+    notes: mergedNotes,
+  };
+}
+
+function mergeScrolledDuplicates(items: ExtractedStatementItem[]): ExtractedStatementItem[] {
+  const merged: ExtractedStatementItem[] = [];
+  for (const item of items) {
+    const matchIdx = merged.findIndex((existing) =>
+      shouldMergeCreditCardItems(existing, item)
+    );
+    if (matchIdx >= 0) {
+      merged[matchIdx] = mergeTwoCreditCardItems(merged[matchIdx]!, item);
+    } else {
+      merged.push(item);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -305,13 +442,14 @@ export function normalizeExtractedStatementPayload(
     sourceInstitution,
     summaryNote,
     extractionConfidence: parsed.extraction_confidence,
-    items,
+    items: mergeScrolledDuplicates(items),
   };
 }
 
 export async function extractFinanceStatementFromImage(params: {
-  imageBase64: string;
-  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  images?: StatementImageInput[];
+  imageBase64?: string;
+  mimeType?: "image/png" | "image/jpeg" | "image/webp";
   baseCurrency: string;
   hintText?: string | null;
 }): Promise<{
@@ -320,15 +458,31 @@ export async function extractFinanceStatementFromImage(params: {
   modelUsed: string;
   usedFallbackModel: boolean;
 }> {
+  const imageList: StatementImageInput[] =
+    params.images && params.images.length > 0
+      ? params.images
+      : params.imageBase64 && params.mimeType
+        ? [{ base64Data: params.imageBase64, mimeType: params.mimeType }]
+        : [];
+
+  if (imageList.length === 0) {
+    throw new Error("Debes adjuntar al menos una captura bancaria.");
+  }
+
   const ai = getGeminiClient();
   const primaryModel = getGeminiVisionModel();
   const fallbackModel =
     getGeminiModel() !== primaryModel ? getGeminiModel() : FALLBACK_GEMINI_MODEL;
   const startedAt = performance.now();
 
+  const multiLead =
+    imageList.length > 1
+      ? `Recibes ${imageList.length} capturas bancarias juntas. Si son partes desplazadas (scroll) de la MISMA tarjeta de crédito, fusiona todos los campos (deuda/saldo al día, saldo al corte/pago contado, disponible con signo, pago mínimo, límite de crédito, fechas de corte y pago) en UN SOLO registro bimoneda sin duplicar.`
+      : "Extrae todas las tarjetas de crédito (incluyendo saldos bimoneda Q y US$, disponible con signo, corte, pago, pago mínimo, límite y pago contado), cuentas bancarias o deudas visibles en esta captura.";
+
   const promptText = params.hintText
-    ? `Extrae todas las tarjetas, cuentas o deudas visibles en esta captura bancaria.\nContexto del usuario: ${params.hintText}`
-    : "Extrae todas las tarjetas de crédito (incluyendo saldos bimoneda Q y US$, corte, pago, pago mínimo y pago contado), cuentas bancarias o deudas visibles en esta captura.";
+    ? `${multiLead}\nContexto del usuario: ${params.hintText}`
+    : multiLead;
 
   const runModel = async (model: string, includeOptionalHints: boolean) => {
     const thinkingConfig = includeOptionalHints
@@ -340,12 +494,12 @@ export async function extractFinanceStatementFromImage(params: {
         model,
         contents: [
           { text: promptText },
-          {
+          ...imageList.map((img) => ({
             inlineData: {
-              mimeType: params.mimeType,
-              data: params.imageBase64,
+              mimeType: img.mimeType,
+              data: img.base64Data,
             },
-          },
+          })),
         ],
         config: {
           systemInstruction: STATEMENT_SYSTEM_PROMPT,

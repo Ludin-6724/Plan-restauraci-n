@@ -9,6 +9,7 @@ import {
   HandCoins,
   Landmark,
   Loader2,
+  Plus,
   RefreshCw,
   Sparkles,
   Upload,
@@ -123,6 +124,13 @@ function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrR
   };
 }
 
+const MAX_SCAN_IMAGES = 4;
+
+interface StagedImage {
+  id: string;
+  dataUrl: string;
+}
+
 export interface StatementScannerModalProps {
   targetAccount?: FinanceAccountWithCycle | null;
   accounts: FinanceAccountWithCycle[];
@@ -131,7 +139,7 @@ export interface StatementScannerModalProps {
   saving: boolean;
   onClose: () => void;
   onScan: (payload: {
-    imageDataUrl: string;
+    imageDataUrls: string[];
     targetAccountId?: string | null;
     hintText?: string | null;
   }) => Promise<StatementOcrResponse>;
@@ -161,8 +169,10 @@ export function StatementScannerModal({
   onDone,
 }: StatementScannerModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [stagedImages, setStagedImages] = useState<StagedImage[]>([]);
+  const [hasAnalyzed, setHasAnalyzed] = useState(false);
   const [hintText, setHintText] = useState("");
+  const [compressing, setCompressing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -174,73 +184,127 @@ export function StatementScannerModal({
   } | null>(null);
   const [rows, setRows] = useState<EditableOcrRow[]>([]);
 
-  const processImageFile = useCallback(
-    async (file: File | Blob) => {
+  const addImageFiles = useCallback(
+    async (files: Array<File | Blob>) => {
+      const imageFiles = files.filter((f) => !f.type || f.type.startsWith("image/"));
+      if (imageFiles.length === 0) return;
+
       setError(null);
-      setScanning(true);
-      setRows([]);
-      setScanMeta(null);
+      setCompressing(true);
       try {
-        const compressed = await compressImageForVision(file, {
-          maxDimension: 2048,
-          quality: 0.9,
-          skipIfBelowBytes: 420 * 1024,
-          maxSkipDimension: 2400,
-        });
-        setPreviewUrl(compressed.dataUrl);
-
-        const res = await onScan({
-          imageDataUrl: compressed.dataUrl,
-          targetAccountId: targetAccount?.id ?? null,
-          hintText: hintText.trim() || null,
-        });
-
-        setScanMeta({
-          sourceInstitution: res.sourceInstitution,
-          summaryNote: res.summaryNote,
-          confidence: res.extractionConfidence,
-        });
-        setRows(res.items.map((item, idx) => toEditableRow(item, idx)));
+        const remainingSlots = Math.max(0, MAX_SCAN_IMAGES - stagedImages.length);
+        if (remainingSlots === 0) {
+          setError(`Máximo ${MAX_SCAN_IMAGES} capturas por escaneo. Elimina una para agregar otra.`);
+          return;
+        }
+        const batch = imageFiles.slice(0, remainingSlots);
+        const compressedBatch: StagedImage[] = [];
+        for (let i = 0; i < batch.length; i++) {
+          const compressed = await compressImageForVision(batch[i]!, {
+            maxDimension: 1600,
+            quality: 0.85,
+            skipIfBelowBytes: 220 * 1024,
+            maxSkipDimension: 2048,
+          });
+          compressedBatch.push({
+            id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+            dataUrl: compressed.dataUrl,
+          });
+        }
+        setStagedImages((prev) => [...prev, ...compressedBatch].slice(0, MAX_SCAN_IMAGES));
+        setHasAnalyzed(false);
+        setRows([]);
+        setScanMeta(null);
+        if (imageFiles.length > remainingSlots) {
+          setError(`Se agregaron ${remainingSlots} capturas (límite máximo: ${MAX_SCAN_IMAGES} por escaneo).`);
+        }
       } catch (err) {
         setError(
           err instanceof Error
             ? err.message
-            : "No se pudo leer la captura. Intenta con una imagen más nítida."
+            : "No se pudo procesar alguna de las imágenes seleccionadas."
         );
       } finally {
-        setScanning(false);
+        setCompressing(false);
       }
     },
-    [hintText, onScan, targetAccount]
+    [stagedImages.length]
   );
 
-  // Global clipboard paste support (Cmd+V / Ctrl+V) while modal is open
+  const runAnalysis = useCallback(async () => {
+    if (stagedImages.length === 0 || scanning || compressing) return;
+    setError(null);
+    setScanning(true);
+    setHasAnalyzed(true);
+    setRows([]);
+    setScanMeta(null);
+    try {
+      const res = await onScan({
+        imageDataUrls: stagedImages.map((img) => img.dataUrl),
+        targetAccountId: targetAccount?.id ?? null,
+        hintText: hintText.trim() || null,
+      });
+      setScanMeta({
+        sourceInstitution: res.sourceInstitution,
+        summaryNote: res.summaryNote,
+        confidence: res.extractionConfidence,
+      });
+      setRows(res.items.map((item, idx) => toEditableRow(item, idx)));
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron leer las capturas. Intenta con imágenes más nítidas."
+      );
+    } finally {
+      setScanning(false);
+    }
+  }, [stagedImages, scanning, compressing, onScan, targetAccount, hintText]);
+
+  // Global clipboard paste support (Cmd+V / Ctrl+V) — appends up to 4 images!
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (scanning || applying) return;
+      if (scanning || applying || compressing) return;
       const items = e.clipboardData?.items;
       if (!items) return;
+      const blobs: Blob[] = [];
       for (const item of Array.from(items)) {
         if (item.type.startsWith("image/")) {
           const blob = item.getAsFile();
-          if (blob) {
-            e.preventDefault();
-            void processImageFile(blob);
-            return;
-          }
+          if (blob) blobs.push(blob);
         }
+      }
+      if (blobs.length > 0) {
+        e.preventDefault();
+        void addImageFiles(blobs);
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [scanning, applying, processImageFile]);
+  }, [scanning, applying, compressing, addImageFiles]);
 
   const updateRow = (idx: number, patch: Partial<EditableOcrRow>) => {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   };
 
-  const resetCapture = () => {
-    setPreviewUrl(null);
+  const removeStagedImage = (id: string) => {
+    setStagedImages((prev) => prev.filter((img) => img.id !== id));
+    setHasAnalyzed(false);
+    setRows([]);
+    setScanMeta(null);
+    setError(null);
+  };
+
+  const backToStaging = () => {
+    setHasAnalyzed(false);
+    setRows([]);
+    setScanMeta(null);
+    setError(null);
+  };
+
+  const resetAllCaptures = () => {
+    setStagedImages([]);
+    setHasAnalyzed(false);
     setRows([]);
     setScanMeta(null);
     setError(null);
@@ -397,7 +461,7 @@ export function StatementScannerModal({
                 : "Subir o pegar captura bancaria"}
             </h3>
             <p className="text-xs text-subtle mt-0.5">
-              Detecta tarjetas bimoneda (Q y US$), fecha de corte, fecha de pago, Pago Contado, Pago Mínimo, cuentas y préstamos.
+              Sube o pega de 1 a {MAX_SCAN_IMAGES} capturas juntas (ideal para pantallas móviles con scroll como Banrural, BAC o BI). Fusiona saldos Q/US$, disponible, corte, pago contado, mínimo y límite.
             </p>
           </div>
           <button
@@ -410,8 +474,22 @@ export function StatementScannerModal({
           </button>
         </div>
 
-        {/* Upload / Paste Zone */}
-        {!previewUrl && (
+        {/* Hidden multi-file input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            if (list.length > 0) void addImageFiles(list);
+            e.target.value = "";
+          }}
+        />
+
+        {/* Step 1: Upload / Paste / Multi-Image Staging Tray */}
+        {!hasAnalyzed && (
           <div className="space-y-3">
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted">
@@ -421,88 +499,185 @@ export function StatementScannerModal({
                 type="text"
                 value={hintText}
                 onChange={(e) => setHintText(e.target.value)}
-                placeholder="Ej. Tarjeta BI Visa, estado de cuenta BAC, préstamo personal…"
+                placeholder="Ej. Tarjeta Banrural Sueña Visa, estado de cuenta BI o BAC…"
                 className="input-field text-xs"
               />
             </label>
 
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                const file = e.dataTransfer.files?.[0];
-                if (file && file.type.startsWith("image/")) {
-                  void processImageFile(file);
-                }
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+            {stagedImages.length === 0 ? (
+              <div
+                onDragOver={(e) => {
                   e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              className={`rounded-2xl border-2 border-dashed p-7 text-center transition cursor-pointer space-y-2.5 ${
-                dragging
-                  ? "border-primary bg-primary/10"
-                  : "border-line bg-surface-soft/45 hover:border-primary/60 hover:bg-surface-soft/75"
-              }`}
-            >
-              <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/35 bg-primary/12 text-primary-bright">
-                <Upload size={20} aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-ink">
-                  Pega tu captura (Cmd+V / Ctrl+V) o haz clic para subir
-                </p>
-                <p className="text-xs text-subtle">
-                  Soporta PNG, JPEG o WEBP de BI en Línea, BAC, Banrural, Promerica, estados de cuenta o deudas.
-                </p>
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void processImageFile(f);
-                  e.target.value = "";
+                  setDragging(true);
                 }}
-              />
-            </div>
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const list = Array.from(e.dataTransfer.files ?? []);
+                  if (list.length > 0) void addImageFiles(list);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className={`rounded-2xl border-2 border-dashed p-7 text-center transition cursor-pointer space-y-2.5 ${
+                  dragging
+                    ? "border-primary bg-primary/10"
+                    : "border-line bg-surface-soft/45 hover:border-primary/60 hover:bg-surface-soft/75"
+                }`}
+              >
+                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/35 bg-primary/12 text-primary-bright">
+                  {compressing ? (
+                    <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload size={20} aria-hidden="true" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-ink">
+                    Selecciona 1 a {MAX_SCAN_IMAGES} capturas o pega (Cmd+V / Ctrl+V)
+                  </p>
+                  <p className="text-xs text-subtle">
+                    En celular puedes elegir varias capturas a la vez (parte superior e inferior) para fusionarlas en una sola tarjeta.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const list = Array.from(e.dataTransfer.files ?? []);
+                  if (list.length > 0) void addImageFiles(list);
+                }}
+                className={`rounded-2xl border p-3.5 space-y-3 transition ${
+                  dragging
+                    ? "border-primary bg-primary/10"
+                    : "border-line bg-surface-soft/40"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    Capturas listas para analizar ({stagedImages.length}/{MAX_SCAN_IMAGES})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetAllCaptures}
+                    className="text-[11px] font-medium text-muted hover:text-danger-text cursor-pointer"
+                  >
+                    Quitar todas
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {stagedImages.map((img, idx) => (
+                    <div
+                      key={img.id}
+                      className="relative group rounded-xl overflow-hidden border border-line bg-surface-raised aspect-[4/3]"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={img.dataUrl}
+                        alt={`Captura ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute left-1.5 top-1.5 rounded-md bg-canvas/85 border border-line px-1.5 py-0.5 text-[10px] font-mono font-semibold text-ink">
+                        #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeStagedImage(img.id)}
+                        aria-label={`Quitar captura ${idx + 1}`}
+                        className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas/90 border border-line text-muted hover:text-danger-text cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+
+                  {stagedImages.length < MAX_SCAN_IMAGES && (
+                    <button
+                      type="button"
+                      disabled={compressing}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="rounded-xl border-2 border-dashed border-line bg-surface-soft/50 hover:border-primary/60 hover:bg-surface-soft aspect-[4/3] flex flex-col items-center justify-center gap-1 text-muted hover:text-primary-bright transition cursor-pointer p-2"
+                    >
+                      {compressing ? (
+                        <Loader2 size={18} className="animate-spin" />
+                      ) : (
+                        <Plus size={18} />
+                      )}
+                      <span className="text-[11px] font-semibold text-center leading-tight">
+                        Agregar otra ({stagedImages.length}/{MAX_SCAN_IMAGES})
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-[11px] text-subtle">
+                    {stagedImages.length === 1
+                      ? "Puedes pegar (Cmd+V) o agregar más capturas antes de analizar."
+                      : "Se leerán juntas y se fusionarán los datos de la misma tarjeta automáticamente."}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={compressing || scanning}
+                    onClick={() => void runAnalysis()}
+                    className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles size={13} />
+                    {stagedImages.length === 1
+                      ? "Analizar captura"
+                      : `Analizar ${stagedImages.length} capturas juntas`}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Preview + Scanning State */}
-        {previewUrl && (
+        {/* Step 2: Preview + Scanning / Review State */}
+        {hasAnalyzed && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/45 p-2.5">
-              <div className="flex items-center gap-3 min-w-0">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={previewUrl}
-                  alt="Vista previa de captura bancaria"
-                  className="h-12 w-20 rounded-lg object-cover border border-line bg-surface-raised shrink-0"
-                />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/45 p-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center -space-x-2 shrink-0">
+                  {stagedImages.map((img, i) => (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      key={img.id}
+                      src={img.dataUrl}
+                      alt={`Captura analizada ${i + 1}`}
+                      className="h-11 w-14 rounded-lg object-cover border border-line bg-surface-raised"
+                    />
+                  ))}
+                </div>
                 <div className="min-w-0">
                   {scanning ? (
                     <p className="text-xs font-semibold text-primary-bright flex items-center gap-1.5">
                       <Loader2 size={14} className="animate-spin shrink-0" />
-                      Leyendo montos, fechas de corte, Contado y Mínimo…
+                      {stagedImages.length > 1
+                        ? `Fusionando ${stagedImages.length} capturas (deuda, disponible, corte, Contado y Mínimo)…`
+                        : "Leyendo deuda, disponible, corte, Contado y Mínimo…"}
                     </p>
                   ) : scanMeta ? (
                     <>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-semibold text-ink truncate">
-                          {scanMeta.sourceInstitution || "Captura analizada"}
+                          {scanMeta.sourceInstitution ||
+                            `${stagedImages.length} ${stagedImages.length === 1 ? "captura analizada" : "capturas fusionadas"}`}
                         </span>
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
@@ -528,26 +703,40 @@ export function StatementScannerModal({
                       )}
                     </>
                   ) : (
-                    <p className="text-xs text-muted">Captura cargada</p>
+                    <p className="text-xs text-muted">
+                      {stagedImages.length}{" "}
+                      {stagedImages.length === 1 ? "captura cargada" : "capturas cargadas"}
+                    </p>
                   )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={scanning || applying}
-                onClick={resetCapture}
-                className="btn-secondary !py-1.5 !px-2.5 text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-              >
-                <RefreshCw size={12} />
-                Otra captura
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={scanning || applying}
+                  onClick={backToStaging}
+                  className="btn-secondary !py-1.5 !px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus size={12} />
+                  Agregar / cambiar
+                </button>
+                <button
+                  type="button"
+                  disabled={scanning || applying}
+                  onClick={resetAllCaptures}
+                  aria-label="Reiniciar capturas"
+                  className="btn-secondary !py-1.5 !px-2 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw size={12} />
+                </button>
+              </div>
             </div>
 
             {!scanning && rows.length === 0 && !error && (
               <div className="rounded-xl border border-warning-line bg-warning-soft/50 p-4 text-center space-y-2">
                 <p className="text-xs font-semibold text-warning">
-                  No detecté tarjetas, cuentas ni deudas legibles en esta imagen.
+                  No detecté tarjetas, cuentas ni deudas legibles en las capturas.
                 </p>
                 <p className="text-[11px] text-muted">
                   Asegúrate de incluir los montos y encabezados de la tabla e intenta subir una captura más nítida.

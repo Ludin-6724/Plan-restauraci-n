@@ -147,4 +147,64 @@ describe("statement-vision-extractor normalization", () => {
     // Non-ISO date strings are nulled out safely
     expect(normalized.items[2]!.due_date).toBeNull();
   });
+
+  it("defensively merges two partial scrolled screenshots of the same Banrural mobile card into one complete item", () => {
+    const normalized = normalizeExtractedStatementPayload(
+      {
+        source_institution: "Banrural",
+        extraction_confidence: "high",
+        items: [
+          {
+            // Screen 1 (top): name, Saldo al corte, Saldo al día, Disponible, dates
+            kind: "credit_card",
+            name: "Banrural Sueña Visa",
+            institution: "Banrural",
+            currency: "GTQ",
+            current_balance: 4703.38,
+            statement_balance: 4703.38,
+            available_credit: -261.7,
+            secondary_currency: "USD",
+            secondary_balance: 244.79,
+            secondary_statement_balance: 244.79,
+            secondary_available_credit: -32.71,
+            cut_off_day: 5,
+            payment_due_day: 31,
+          },
+          {
+            // Screen 2 (scrolled down): same dates + Pago mínimo + Límite de crédito
+            kind: "credit_card",
+            name: "Tarjeta de crédito",
+            institution: "Banrural",
+            currency: "GTQ",
+            current_balance: 0,
+            minimum_payment: 645,
+            credit_limit: 6400,
+            secondary_currency: "USD",
+            secondary_balance: 0,
+            secondary_minimum_payment: 25,
+            cut_off_day: 5,
+            payment_due_day: 31,
+          },
+        ],
+      },
+      "GTQ"
+    );
+
+    expect(normalized.items).toHaveLength(1);
+    const card = normalized.items[0]!;
+    expect(card.name).toBe("Banrural Sueña Visa");
+    expect(card.institution).toBe("Banrural");
+    expect(card.current_balance).toBe(4703.38);
+    expect(card.statement_balance).toBe(4703.38);
+    expect(card.available_credit).toBe(-261.7);
+    expect(card.minimum_payment).toBe(645);
+    expect(card.credit_limit).toBe(6400);
+    expect(card.secondary_currency).toBe("USD");
+    expect(card.secondary_balance).toBe(244.79);
+    expect(card.secondary_statement_balance).toBe(244.79);
+    expect(card.secondary_available_credit).toBe(-32.71);
+    expect(card.secondary_minimum_payment).toBe(25);
+    expect(card.cut_off_day).toBe(5);
+    expect(card.payment_due_day).toBe(31);
+  });
 });

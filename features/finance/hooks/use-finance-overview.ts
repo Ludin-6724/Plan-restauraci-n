@@ -236,7 +236,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
 
   const scanStatementImage = useCallback(
     async (payload: {
-      imageDataUrl: string;
+      imageDataUrls?: string[];
+      imageDataUrl?: string;
       targetAccountId?: string | null;
       hintText?: string | null;
     }): Promise<StatementOcrResponse> => {

@@ -17,7 +17,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
 
-const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024;
+const MAX_IMAGES_PER_SCAN = 4;
+const MAX_TOTAL_BASE64_CHARS = 4_200_000;
 
 function normalizeName(raw: string): string {
   return raw
@@ -178,25 +179,47 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json().catch(() => null)) as {
+      imageDataUrls?: unknown;
       imageDataUrl?: unknown;
       targetAccountId?: unknown;
       hintText?: unknown;
     } | null;
 
-    if (
-      !body ||
-      typeof body.imageDataUrl !== "string" ||
-      body.imageDataUrl.length > MAX_IMAGE_BASE64_CHARS
-    ) {
+    const rawUrls: string[] = [];
+    if (body && Array.isArray(body.imageDataUrls)) {
+      for (const entry of body.imageDataUrls) {
+        if (typeof entry === "string" && entry.trim()) {
+          rawUrls.push(entry);
+        }
+      }
+    } else if (body && typeof body.imageDataUrl === "string" && body.imageDataUrl.trim()) {
+      rawUrls.push(body.imageDataUrl);
+    }
+
+    if (rawUrls.length === 0 || rawUrls.length > MAX_IMAGES_PER_SCAN) {
       outcome = "bad_request";
       return NextResponse.json(
-        { error: "Adjunta una captura válida (PNG, JPEG o WEBP de hasta 5 MB)." },
+        {
+          error: `Adjunta entre 1 y ${MAX_IMAGES_PER_SCAN} capturas válidas (PNG, JPEG o WEBP).`,
+        },
         { status: 400 }
       );
     }
 
-    const parsedImage = parseImageDataUrl(body.imageDataUrl);
-    if (!parsedImage) {
+    const totalChars = rawUrls.reduce((sum, u) => sum + u.length, 0);
+    if (totalChars > MAX_TOTAL_BASE64_CHARS) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        {
+          error:
+            "Las capturas superan el tamaño máximo conjunto permitido. Intenta con menos capturas o recórtalas un poco.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const parsedImages = rawUrls.map((u) => parseImageDataUrl(u));
+    if (parsedImages.some((img) => !img)) {
       outcome = "bad_request";
       return NextResponse.json(
         { error: "Formato de imagen no soportado. Usa PNG, JPEG o WEBP." },
@@ -204,10 +227,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const validImages = parsedImages.filter(
+      (img): img is NonNullable<typeof img> => Boolean(img)
+    );
+
     const targetAccountId =
-      typeof body.targetAccountId === "string" ? body.targetAccountId.trim() : null;
+      typeof body?.targetAccountId === "string" ? body.targetAccountId.trim() : null;
     const hintText =
-      typeof body.hintText === "string" ? body.hintText.trim().slice(0, 300) : null;
+      typeof body?.hintText === "string" ? body.hintText.trim().slice(0, 300) : null;
 
     const [prefs, accounts, debts] = await Promise.all([
       getOrInitFinancePreferences(user.id),
@@ -220,8 +247,7 @@ export async function POST(request: Request) {
       : null;
 
     const visionRes = await extractFinanceStatementFromImage({
-      imageBase64: parsedImage.base64Data,
-      mimeType: parsedImage.mimeType,
+      images: validImages,
       baseCurrency: prefs.base_currency,
       hintText: targetAccount
         ? `Tarjeta/cuenta objetivo: ${targetAccount.name}${targetAccount.last4 ? ` terminación ${targetAccount.last4}` : ""}. ${hintText ?? ""}`.trim()
@@ -249,6 +275,7 @@ export async function POST(request: Request) {
     outcome = "success";
     metric("finance.statement_ocr.completed", 1, {
       outcome: "success",
+      images_count: String(validImages.length),
       items_count: String(Math.min(items.length, 5)),
       fallback: String(visionRes.usedFallbackModel),
     });
