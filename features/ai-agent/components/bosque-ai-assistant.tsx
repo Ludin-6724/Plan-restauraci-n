@@ -55,7 +55,7 @@ import {
 } from "../utils/thread-storage";
 import { formatUsd } from "../utils/usage-pricing";
 import { useSpeechDictation } from "../hooks/use-speech-dictation";
-import { ChatComposer } from "./chat-composer";
+import { ChatComposer, type ComposerPendingImage } from "./chat-composer";
 import { DraftCard } from "./draft-card";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { MarkdownMessage } from "./markdown-message";
@@ -310,8 +310,7 @@ export function BosqueAiAssistant({
   }));
   const [activeDraftMsgId, setActiveDraftMsgId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
-  const [pendingImageDataUrl, setPendingImageDataUrl] = useState<string | null>(null);
-  const [pendingImageInfo, setPendingImageInfo] = useState<string | null>(null);
+  const [pendingImages, setPendingImages] = useState<ComposerPendingImage[]>([]);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzingHasImage, setAnalyzingHasImage] = useState(false);
@@ -718,25 +717,27 @@ export function BosqueAiAssistant({
   }, [messages, openDraftMessages.length]);
 
   const sendMessage = useCallback(
-    async (rawText: string, explicitImageDataUrl?: string | null) => {
+    async (rawText: string, explicitImageDataUrls?: string[] | null) => {
       const text = rawText.trim();
-      const imageToSend =
-        explicitImageDataUrl !== undefined
-          ? explicitImageDataUrl
-          : pendingImageDataUrl;
-      if (!text && !imageToSend) return;
+      const imagesToSend =
+        explicitImageDataUrls !== undefined
+          ? explicitImageDataUrls ?? []
+          : pendingImages.map((img) => img.dataUrl);
+      const hasImagesToSend = imagesToSend.length > 0;
+      if (!text && !hasImagesToSend) return;
       localEditedRef.current = true;
       const effectiveMessage =
         text ||
-        "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).";
+        (imagesToSend.length > 1
+          ? `Analiza estas ${imagesToSend.length} capturas juntas. Si son partes desplazadas (scroll) de la misma tarjeta o estado de cuenta bancario, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT; si son distintas posiciones de IBKR o recibos, clasifica cada una en el módulo correcto.`
+          : "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).");
 
       setVoiceError(null);
       setInputText("");
-      setPendingImageDataUrl(null);
-      setPendingImageInfo(null);
+      setPendingImages([]);
 
       // 1) Local <5ms fast-path ONLY when an active draft exists and NO image is attached
-      if (resolvedActiveDraftId && !imageToSend) {
+      if (resolvedActiveDraftId && !hasImagesToSend) {
         const activeDraftMsg = openDraftMessages.find(
           (m) => m.id === resolvedActiveDraftId
         );
@@ -805,8 +806,9 @@ export function BosqueAiAssistant({
           id: makeId(),
           kind: "user",
           text: effectiveMessage,
-          hadImage: Boolean(imageToSend),
-          imagePreviewUrl: imageToSend,
+          hadImage: hasImagesToSend,
+          imagePreviewUrl: imagesToSend[0] ?? null,
+          imagePreviewUrls: imagesToSend.length > 1 ? imagesToSend : undefined,
         },
       ]);
 
@@ -819,7 +821,7 @@ export function BosqueAiAssistant({
         CLIENT_TIMEOUT_MS
       );
 
-      setAnalyzingHasImage(Boolean(imageToSend));
+      setAnalyzingHasImage(hasImagesToSend);
       setIsAnalyzing(true);
       try {
         const draftQueueOps = openDraftMessages.map((m) => m.operation);
@@ -838,7 +840,8 @@ export function BosqueAiAssistant({
             activeDraftIndex: activeIdx !== null && activeIdx >= 0 ? activeIdx : null,
             clientDate: todayISO(),
             clientTimezoneOffsetMin: new Date().getTimezoneOffset(),
-            imageDataUrl: imageToSend,
+            imageDataUrl: imagesToSend[0] ?? null,
+            imageDataUrls: imagesToSend,
           }),
         });
 
@@ -1038,7 +1041,8 @@ export function BosqueAiAssistant({
                   ? err.message
                   : "No se pudo conectar con el asistente.",
             retryText: effectiveMessage,
-            retryImageDataUrl: imageToSend,
+            retryImageDataUrl: imagesToSend[0] ?? null,
+            retryImageDataUrls: imagesToSend.length > 0 ? imagesToSend : undefined,
           },
         ]);
       } finally {
@@ -1056,7 +1060,7 @@ export function BosqueAiAssistant({
       notifyDomainUpdated,
       onUsageReported,
       openDraftMessages,
-      pendingImageDataUrl,
+      pendingImages,
       resolvedActiveDraftId,
     ]
   );
@@ -1104,8 +1108,7 @@ export function BosqueAiAssistant({
     void clearCloudColibriThread();
     setMessages([]);
     setActiveDraftMsgId(null);
-    setPendingImageDataUrl(null);
-    setPendingImageInfo(null);
+    setPendingImages([]);
     setVoiceError(null);
     setLastUsage(null);
   }, [speech, userId]);
@@ -1115,8 +1118,16 @@ export function BosqueAiAssistant({
     () => ({
       attachSharedPayload: ({ imageDataUrl, text }) => {
         if (imageDataUrl) {
-          setPendingImageDataUrl(imageDataUrl);
-          setPendingImageInfo("Compartida desde Android");
+          setPendingImages((prev) =>
+            [
+              ...prev,
+              {
+                id: makeId(),
+                dataUrl: imageDataUrl,
+                info: "Compartida desde Android",
+              },
+            ].slice(0, 4)
+          );
           setVoiceError(null);
         }
         if (text) {
@@ -1132,51 +1143,100 @@ export function BosqueAiAssistant({
     [handleResetThread, speech]
   );
 
-  const handleSelectImageFile = useCallback(async (file: File) => {
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setVoiceError("Formato no soportado. Usa PNG, JPEG o WEBP.");
-      return;
+  const handleSelectImageFiles = useCallback(async (files: Array<File | Blob>) => {
+    if (files.length === 0) return;
+    setVoiceError(null);
+
+    const added: ComposerPendingImage[] = [];
+    for (const file of files.slice(0, 4)) {
+      if (file.type && !ALLOWED_IMAGE_TYPES.has(file.type) && !file.type.startsWith("image/")) {
+        setVoiceError("Formato no soportado. Usa PNG, JPEG o WEBP.");
+        continue;
+      }
+      if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+        setVoiceError("Cada imagen debe pesar menos de 5 MB.");
+        continue;
+      }
+      try {
+        const compressed = await compressImageForVision(file, {
+          maxDimension: 1600,
+          quality: 0.85,
+          skipIfBelowBytes: 220 * 1024,
+          maxSkipDimension: 2048,
+        });
+        const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
+        const kbOrig = Math.max(1, Math.round(compressed.originalBytes / 1024));
+        added.push({
+          id: makeId(),
+          dataUrl: compressed.dataUrl,
+          info:
+            compressed.wasCompressed && kbNow < kbOrig
+              ? `${kbOrig} KB → ${kbNow} KB`
+              : `${kbNow} KB`,
+        });
+      } catch {
+        setVoiceError("No se pudo leer una de las imágenes seleccionadas.");
+      }
     }
-    if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-      setVoiceError("La imagen debe pesar menos de 5 MB.");
-      return;
-    }
-    try {
-      const compressed = await compressImageForVision(file, {
-        maxDimension: 1800,
-        quality: 0.88,
+
+    if (added.length > 0) {
+      setPendingImages((prev) => {
+        const next = [...prev, ...added];
+        if (next.length > 4) {
+          setVoiceError("Máximo 4 capturas por mensaje en Colibrí.");
+        }
+        return next.slice(0, 4);
       });
-      setPendingImageDataUrl(compressed.dataUrl);
-      const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
-      const kbOrig = Math.max(1, Math.round(compressed.originalBytes / 1024));
-      setPendingImageInfo(
-        compressed.wasCompressed && kbNow < kbOrig
-          ? `Optimizada ${kbOrig} KB → ${kbNow} KB (${compressed.width}×${compressed.height})`
-          : `${kbNow} KB`
-      );
-      setVoiceError(null);
-    } catch {
-      setVoiceError("No se pudo leer la imagen seleccionada.");
     }
+  }, []);
+
+  const extractClipboardImages = useCallback((dt: DataTransfer | null): Blob[] => {
+    if (!dt) return [];
+    const blobs: Blob[] = [];
+    if (dt.items && dt.items.length > 0) {
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === "file" && (!item.type || item.type.startsWith("image/"))) {
+          const blob = item.getAsFile();
+          if (blob && blob.size > 0) blobs.push(blob);
+        }
+      }
+    }
+    if (blobs.length === 0 && dt.files && dt.files.length > 0) {
+      for (const file of Array.from(dt.files)) {
+        if (!file.type || file.type.startsWith("image/")) {
+          if (file.size > 0) blobs.push(file);
+        }
+      }
+    }
+    return blobs;
   }, []);
 
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of items) {
-        if (item.type.startsWith("image/")) {
-          const blob = item.getAsFile();
-          if (blob) {
-            e.preventDefault();
-            void handleSelectImageFile(blob);
-            break;
-          }
-        }
+      if (e.defaultPrevented) return;
+      const blobs = extractClipboardImages(e.clipboardData);
+      if (blobs.length > 0) {
+        e.preventDefault();
+        void handleSelectImageFiles(blobs);
       }
     },
-    [handleSelectImageFile]
+    [extractClipboardImages, handleSelectImageFiles]
   );
+
+  // Global window paste support while Colibrí is open (works even if textarea isn't focused)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || isAnalyzing) return;
+      const blobs = extractClipboardImages(e.clipboardData);
+      if (blobs.length > 0) {
+        e.preventDefault();
+        void handleSelectImageFiles(blobs);
+      }
+    };
+    window.addEventListener("paste", onWindowPaste);
+    return () => window.removeEventListener("paste", onWindowPaste);
+  }, [isOpen, isAnalyzing, extractClipboardImages, handleSelectImageFiles]);
 
   // CRITICAL 60fps optimization: memoize message thread strictly WITHOUT `inputText`
   const renderedMessages = useMemo(() => {
@@ -1185,7 +1245,26 @@ export function BosqueAiAssistant({
         return (
           <div key={msg.id} className="colibri-msg-in flex justify-end">
             <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm text-on-primary space-y-2 shadow-xs">
-              {msg.imagePreviewUrl ? (
+              {msg.imagePreviewUrls && msg.imagePreviewUrls.length > 1 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {msg.imagePreviewUrls.map((url, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setLightboxImageUrl(url)}
+                      aria-label={`Ver captura ${idx + 1} en pantalla completa`}
+                      className="block rounded-lg overflow-hidden border border-on-primary/25 bg-on-primary-soft hover:opacity-95 transition"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Captura adjunta ${idx + 1}`}
+                        className="h-24 w-24 object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : msg.imagePreviewUrl ? (
                 <button
                   type="button"
                   onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
@@ -1351,7 +1430,11 @@ export function BosqueAiAssistant({
               <button
                 type="button"
                 onClick={() =>
-                  void sendMessage(msg.retryText!, msg.retryImageDataUrl ?? null)
+                  void sendMessage(
+                    msg.retryText!,
+                    msg.retryImageDataUrls ??
+                      (msg.retryImageDataUrl ? [msg.retryImageDataUrl] : [])
+                  )
                 }
                 className="inline-flex items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary"
               >
@@ -1390,7 +1473,7 @@ export function BosqueAiAssistant({
   // Contextual follow-up chips positioned within thumb reach above composer
   const contextualChips = useMemo<string[]>(() => {
     if (isAnalyzing || speech.isListening) return [];
-    if (pendingImageDataUrl) return [...IMAGE_CONTEXT_CHIPS];
+    if (pendingImages.length > 0) return [...IMAGE_CONTEXT_CHIPS];
     if (messages.length === 0 || openDraftMessages.length > 0) return [];
     const lastMsg = messages[messages.length - 1];
     if (lastMsg?.kind === "receipt" && !lastMsg.undone) {
@@ -1407,7 +1490,7 @@ export function BosqueAiAssistant({
       return ["¿Qué me falta hoy?", "¿Cuánto llevo gastado en IA?"];
     }
     return [];
-  }, [isAnalyzing, messages, openDraftMessages.length, pendingImageDataUrl, speech.isListening]);
+  }, [isAnalyzing, messages, openDraftMessages.length, pendingImages.length, speech.isListening]);
 
   const analyzingText = analyzingHasImage
     ? analyzingStage === 0
@@ -1605,13 +1688,12 @@ export function BosqueAiAssistant({
           isListening={speech.isListening}
           speechSupported={speech.speechSupported}
           onToggleVoice={handleToggleVoice}
-          onPickImageFile={(f) => void handleSelectImageFile(f)}
-          pendingImageDataUrl={pendingImageDataUrl}
-          pendingImageInfo={pendingImageInfo}
-          onClearPendingImage={() => {
-            setPendingImageDataUrl(null);
-            setPendingImageInfo(null);
-          }}
+          onPickImageFiles={(files) => void handleSelectImageFiles(files)}
+          pendingImages={pendingImages}
+          onRemovePendingImage={(id) =>
+            setPendingImages((prev) => prev.filter((img) => img.id !== id))
+          }
+          onClearAllPendingImages={() => setPendingImages([])}
           voiceError={voiceError}
         />
 

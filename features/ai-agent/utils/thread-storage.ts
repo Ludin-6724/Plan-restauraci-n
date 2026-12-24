@@ -8,6 +8,7 @@ export type PersistedChatMessage =
       text: string;
       hadImage?: boolean;
       imagePreviewUrl?: string | null;
+      imagePreviewUrls?: string[];
     }
   | {
       id: string;
@@ -37,6 +38,7 @@ export type PersistedChatMessage =
       text: string;
       retryText?: string;
       retryImageDataUrl?: string | null;
+      retryImageDataUrls?: string[];
     };
 
 const LEGACY_STORAGE_KEY = "bosque:colibri-thread:v1";

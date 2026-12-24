@@ -279,6 +279,7 @@ async function generateWithTimeout(params: {
 export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   message: string;
   image?: { mimeType: string; base64Data: string } | null;
+  images?: Array<{ mimeType: string; base64Data: string }>;
   staticRulesPrefix: string;
   dynamicContextLines: string[];
   responseSchema?: Schema;
@@ -332,19 +333,27 @@ export async function runAgentIntentRouter<
         })
       : input.message;
 
-  const contents: string | Part[] = input.image
-    ? [
-        { text: textPayload },
-        {
-          inlineData: {
-            mimeType: input.image.mimeType,
-            data: input.image.base64Data,
-          },
-        },
-      ]
-    : textPayload;
+  const imageList =
+    input.images && input.images.length > 0
+      ? input.images
+      : input.image
+        ? [input.image]
+        : [];
 
-  const hasImage = Boolean(input.image);
+  const contents: string | Part[] =
+    imageList.length > 0
+      ? [
+          { text: textPayload },
+          ...imageList.map((img) => ({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: img.base64Data,
+            },
+          })),
+        ]
+      : textPayload;
+
+  const hasImage = imageList.length > 0;
   const primaryModel = hasImage ? getGeminiVisionModel() : getGeminiModel();
   const fallbackModel = hasImage
     ? getGeminiModel() !== primaryModel

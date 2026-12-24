@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { ArrowUp, ImagePlus, Mic, MicOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, ImagePlus, Mic, MicOff, Plus, X } from "lucide-react";
+
+export interface ComposerPendingImage {
+  id: string;
+  dataUrl: string;
+  info: string | null;
+}
+
+const MAX_COMPOSER_IMAGES = 4;
 
 interface ChatComposerProps {
   value: string;
@@ -11,16 +19,16 @@ interface ChatComposerProps {
   isListening: boolean;
   speechSupported: boolean;
   onToggleVoice: () => void;
-  onPickImageFile: (file: File) => void;
-  pendingImageDataUrl: string | null;
-  pendingImageInfo: string | null;
-  onClearPendingImage: () => void;
+  onPickImageFiles: (files: File[]) => void;
+  pendingImages: ComposerPendingImage[];
+  onRemovePendingImage: (id: string) => void;
+  onClearAllPendingImages: () => void;
   voiceError: string | null;
 }
 
 /**
  * Mobile-first auto-growing chat composer (1..4 lines, 40-44px touch targets)
- * with morphing Mic/Send prominence and image preview bar.
+ * with morphing Mic/Send prominence and multi-image (1..4) preview strip.
  */
 export function ChatComposer({
   value,
@@ -30,14 +38,15 @@ export function ChatComposer({
   isListening,
   speechSupported,
   onToggleVoice,
-  onPickImageFile,
-  pendingImageDataUrl,
-  pendingImageInfo,
-  onClearPendingImage,
+  onPickImageFiles,
+  pendingImages,
+  onRemovePendingImage,
+  onClearAllPendingImages,
   voiceError,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   // Auto-resize height up to 4 lines without layout thrash
   useEffect(() => {
@@ -48,44 +57,88 @@ export function ChatComposer({
     el.style.height = `${nextHeight}px`;
   }, [value]);
 
-  const canSend = !disabled && (value.trim().length > 0 || Boolean(pendingImageDataUrl));
+  const canSend = !disabled && (value.trim().length > 0 || pendingImages.length > 0);
 
   return (
-    <div className="space-y-2">
+    <div
+      className="space-y-2"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        const files = Array.from(e.dataTransfer.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        );
+        if (files.length > 0) onPickImageFiles(files);
+      }}
+    >
       {voiceError && (
         <p role="alert" className="text-[11px] text-danger-text px-1">
           {voiceError}
         </p>
       )}
 
-      {pendingImageDataUrl && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-surface-soft/70 px-2.5 py-1.5">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={pendingImageDataUrl}
-              alt="Vista previa IBKR"
-              className="h-10 w-10 rounded-lg object-cover border border-line shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium text-ink truncate">
-                Captura lista para Colibrí
-              </p>
-              {pendingImageInfo && (
-                <p className="text-[10px] font-mono text-subtle truncate tabular-nums">
-                  {pendingImageInfo}
-                </p>
-              )}
-            </div>
+      {pendingImages.length > 0 && (
+        <div className="rounded-xl border border-primary/40 bg-surface-soft/75 px-2.5 py-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold text-ink">
+              {pendingImages.length === 1
+                ? "1 captura lista (puedes pegar o agregar hasta 4)"
+                : `${pendingImages.length} capturas listas para analizar juntas`}
+            </p>
+            <button
+              type="button"
+              onClick={onClearAllPendingImages}
+              className="text-[10px] font-medium text-subtle hover:text-danger-text cursor-pointer"
+            >
+              Quitar todas
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClearPendingImage}
-            aria-label="Quitar imagen"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle hover:bg-surface-raised hover:text-ink shrink-0"
-          >
-            <X size={14} />
-          </button>
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            {pendingImages.map((img, idx) => (
+              <div
+                key={img.id}
+                className="relative shrink-0 h-14 w-16 rounded-lg overflow-hidden border border-line bg-surface-raised"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={img.dataUrl}
+                  alt={`Captura ${idx + 1}`}
+                  className="h-full w-full object-cover"
+                />
+                <span className="absolute left-1 top-1 rounded bg-canvas/85 px-1 text-[9px] font-mono font-bold text-ink">
+                  #{idx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onRemovePendingImage(img.id)}
+                  aria-label={`Quitar captura ${idx + 1}`}
+                  className="absolute right-0.5 top-0.5 inline-flex h-5 w-5 items-center justify-center rounded bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ))}
+
+            {pendingImages.length < MAX_COMPOSER_IMAGES && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Agregar otra captura"
+                title="Agregar otra captura (hasta 4)"
+                className="shrink-0 h-14 w-14 rounded-lg border border-dashed border-line bg-surface-raised/60 hover:border-primary/60 text-muted hover:text-primary-bright inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer"
+              >
+                <Plus size={14} />
+                <span>
+                  {pendingImages.length}/{MAX_COMPOSER_IMAGES}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -97,26 +150,29 @@ export function ChatComposer({
         className={`flex items-end gap-1.5 rounded-2xl border p-1.5 transition ${
           isListening
             ? "border-danger-line bg-danger-soft"
-            : "border-line bg-surface-soft/55 focus-within:border-primary/70"
+            : dragging
+              ? "border-primary bg-primary/10"
+              : "border-line bg-surface-soft/55 focus-within:border-primary/70"
         }`}
       >
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          aria-label="Adjuntar captura de IBKR"
-          title="Adjuntar captura de compra o cotización (o Ctrl+V)"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition"
+          aria-label="Adjuntar hasta 4 capturas"
+          title="Adjuntar 1 a 4 capturas (o pegar con Cmd+V / Ctrl+V)"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer"
         >
           <ImagePlus size={17} />
         </button>
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept="image/png,image/jpeg,image/webp"
           className="hidden"
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onPickImageFile(f);
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            if (list.length > 0) onPickImageFiles(list);
             e.target.value = "";
           }}
         />
@@ -136,7 +192,7 @@ export function ChatComposer({
           placeholder={
             isListening
               ? "Escuchando… habla ahora"
-              : "Escribe, dicta o pega captura…"
+              : "Escribe, dicta o pega 1–4 capturas…"
           }
           className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none leading-snug"
         />

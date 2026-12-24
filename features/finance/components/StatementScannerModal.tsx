@@ -261,17 +261,26 @@ export function StatementScannerModal({
     }
   }, [stagedImages, scanning, compressing, onScan, targetAccount, hintText]);
 
-  // Global clipboard paste support (Cmd+V / Ctrl+V) — appends up to 4 images!
+  // Global clipboard paste support (Cmd+V / Ctrl+V) — checks both items and files, appends up to 4 images!
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (scanning || applying || compressing) return;
-      const items = e.clipboardData?.items;
-      if (!items) return;
+      const dt = e.clipboardData;
+      if (!dt) return;
       const blobs: Blob[] = [];
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith("image/")) {
-          const blob = item.getAsFile();
-          if (blob) blobs.push(blob);
+      if (dt.items && dt.items.length > 0) {
+        for (const item of Array.from(dt.items)) {
+          if (item.kind === "file" && (!item.type || item.type.startsWith("image/"))) {
+            const blob = item.getAsFile();
+            if (blob && blob.size > 0) blobs.push(blob);
+          }
+        }
+      }
+      if (blobs.length === 0 && dt.files && dt.files.length > 0) {
+        for (const file of Array.from(dt.files)) {
+          if ((!file.type || file.type.startsWith("image/")) && file.size > 0) {
+            blobs.push(file);
+          }
         }
       }
       if (blobs.length > 0) {

@@ -31,7 +31,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary
+const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary (single image)
+const MAX_IMAGES_PER_TURN = 4;
+const MAX_TOTAL_IMAGES_BASE64_CHARS = 4_200_000; // safely under Vercel's 4.5 MB body cap
 
 const requestBodySchema = z.object({
   message: z.string().trim().min(1).max(1500),
@@ -44,6 +46,11 @@ const requestBodySchema = z.object({
     .optional(),
   clientTimezoneOffsetMin: z.number().int().min(-840).max(840).optional().default(360),
   imageDataUrl: z.string().max(MAX_IMAGE_BASE64_CHARS).nullable().optional().default(null),
+  imageDataUrls: z
+    .array(z.string().max(MAX_IMAGE_BASE64_CHARS))
+    .max(MAX_IMAGES_PER_TURN)
+    .optional()
+    .default([]),
 });
 
 function parseImageDataUrl(
@@ -95,17 +102,46 @@ export async function POST(request: Request) {
       activeDraftIndex,
       clientTimezoneOffsetMin,
       imageDataUrl,
+      imageDataUrls,
     } = parsedBody.data;
 
-    const parsedImage = parseImageDataUrl(imageDataUrl);
-    if (imageDataUrl && !parsedImage) {
+    const rawImageUrls =
+      imageDataUrls.length > 0
+        ? imageDataUrls
+        : imageDataUrl
+          ? [imageDataUrl]
+          : [];
+
+    if (rawImageUrls.length > MAX_IMAGES_PER_TURN) {
       outcome = "bad_request";
       return NextResponse.json(
-        { error: "Imagen inválida. Usa PNG, JPEG o WEBP de hasta 5 MB." },
+        { error: `Puedes adjuntar máximo ${MAX_IMAGES_PER_TURN} imágenes a la vez.` },
         { status: 400 }
       );
     }
-    hasImage = Boolean(parsedImage);
+
+    const totalBase64Chars = rawImageUrls.reduce((sum, u) => sum + u.length, 0);
+    if (totalBase64Chars > MAX_TOTAL_IMAGES_BASE64_CHARS) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "Las imágenes juntas exceden el tamaño permitido. Intenta con menos capturas." },
+        { status: 400 }
+      );
+    }
+
+    const parsedImages: Array<{ mimeType: string; base64Data: string }> = [];
+    for (const url of rawImageUrls) {
+      const parsedImg = parseImageDataUrl(url);
+      if (!parsedImg) {
+        outcome = "bad_request";
+        return NextResponse.json(
+          { error: "Imagen inválida. Usa PNG, JPEG o WEBP." },
+          { status: 400 }
+        );
+      }
+      parsedImages.push(parsedImg);
+    }
+    hasImage = parsedImages.length > 0;
 
     const now = new Date();
     const today = parsedBody.data.clientDate ?? now.toISOString().slice(0, 10);
@@ -128,7 +164,7 @@ export async function POST(request: Request) {
 
     const result = await runAgentIntentRouter({
       message,
-      image: parsedImage,
+      images: parsedImages,
       staticRulesPrefix: STATIC_AGENT_RULES,
       dynamicContextLines: hydrated.dynamicContextLines,
       responseSchema: scopedSchema.schema,
