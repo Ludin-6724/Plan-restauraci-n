@@ -718,7 +718,7 @@ export const POST = handleSchedule(async (metadata) => {
                 ? `💼 Mañana esperas cobro: ${rec.client_name}`
                 : `💼 En ${daysUntil} días cobro: ${rec.client_name}`;
         const body = `${rec.project_title} · Pendiente ${formatMoney(rec.remaining_amount, rec.currency)} (esperado ${rec.expected_date}).`;
-        const actionUrl = "/finanzas?tab=deudas&subtab=cobrar";
+        const actionUrl = "/finanzas?tab=cobrar";
 
         const claimed = await claimFinanceReminderSlot({
           userId,

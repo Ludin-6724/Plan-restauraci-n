@@ -3089,7 +3089,7 @@ export function buildBosqueActionDraft(
     }
 
     case "FINANCE_RECEIVABLE": {
-      manualHref = "/finanzas?tab=deudas&subtab=cobrar";
+      manualHref = "/finanzas?tab=cobrar";
       const d = op.finance_receivable_data;
       const fin = catalogs.finance;
       const accounts = fin?.accounts ?? [];

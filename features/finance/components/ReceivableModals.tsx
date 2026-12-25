@@ -73,12 +73,14 @@ function ReceivableModalFrame({
 
 export function ReceivableFormModal({
   initial,
+  defaultCategory,
   baseCurrency,
   saving,
   onClose,
   onSubmit,
 }: {
   initial?: FinanceReceivableWithMetrics | null;
+  defaultCategory?: FinanceReceivableCategory;
   baseCurrency: string;
   saving: boolean;
   onClose: () => void;
@@ -96,8 +98,10 @@ export function ReceivableFormModal({
   const [clientName, setClientName] = useState(initial?.client_name ?? "");
   const [projectTitle, setProjectTitle] = useState(initial?.project_title ?? "");
   const [category, setCategory] = useState<FinanceReceivableCategory>(
-    initial?.category ?? "project"
+    initial?.category ?? defaultCategory ?? "project"
   );
+  const isOwedToMeMode =
+    category === "personal_loan" || category === "reimbursement" || category === "other";
   const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
   const [originalAmount, setOriginalAmount] = useState(
     initial ? String(initial.original_amount) : ""
@@ -141,25 +145,63 @@ export function ReceivableFormModal({
 
   return (
     <ReceivableModalFrame
-      title={initial ? "Editar cuenta por cobrar" : "Nueva cuenta por cobrar"}
-      subtitle="Lleva control de proyectos, anticipos y ventas pendientes. Al cobrar, entra a tu capital y activa tu Plan de Reparto."
+      title={initial ? "Editar cuenta por cobrar" : "Nuevo próximo ingreso / por cobrar"}
+      subtitle="Dinero que va a entrar a tu favor. Al cobrarlo, se suma a tu capital y activa tu Plan de Reparto."
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        {/* 2-type mental-model selector */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
+          <button
+            type="button"
+            aria-pressed={!isOwedToMeMode}
+            onClick={() => {
+              if (isOwedToMeMode) setCategory("project");
+            }}
+            className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              !isOwedToMeMode
+                ? "bg-primary text-on-primary shadow-sm"
+                : "text-muted hover:text-ink hover:bg-hover"
+            }`}
+          >
+            Cobro de trabajo / venta
+          </button>
+          <button
+            type="button"
+            aria-pressed={isOwedToMeMode}
+            onClick={() => {
+              if (!isOwedToMeMode) setCategory("personal_loan");
+            }}
+            className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              isOwedToMeMode
+                ? "bg-primary text-on-primary shadow-sm"
+                : "text-muted hover:text-ink hover:bg-hover"
+            }`}
+          >
+            Dinero que me deben
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Cliente / persona</span>
+            <span className="text-xs font-medium text-muted">
+              {isOwedToMeMode ? "Persona que te debe" : "Cliente / empresa"}
+            </span>
             <input
               type="text"
               required
               value={clientName}
               onChange={(e) => setClientName(e.target.value)}
-              placeholder="Ej. Clínica Central, Juan Pérez"
+              placeholder={
+                isOwedToMeMode
+                  ? "Ej. Carlos, familiar o amigo"
+                  : "Ej. Clínica Central, cliente X"
+              }
               className="input-field text-xs"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Categoría</span>
+            <span className="text-xs font-medium text-muted">Tipo específico</span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as FinanceReceivableCategory)}
@@ -175,12 +217,18 @@ export function ReceivableFormModal({
         </div>
 
         <label className="block space-y-1">
-          <span className="text-xs font-medium text-muted">Proyecto o concepto</span>
+          <span className="text-xs font-medium text-muted">
+            {isOwedToMeMode ? "Motivo del préstamo o reembolso" : "Proyecto, servicio o venta"}
+          </span>
           <input
             type="text"
             value={projectTitle}
             onChange={(e) => setProjectTitle(e.target.value)}
-            placeholder="Ej. Desarrollo app móvil · Entrega fase 2"
+            placeholder={
+              isOwedToMeMode
+                ? "Ej. Préstamo personal, reembolso de compra"
+                : "Ej. Desarrollo app móvil · Entrega fase 2"
+            }
             className="input-field text-xs"
           />
         </label>

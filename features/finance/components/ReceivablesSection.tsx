@@ -1,15 +1,36 @@
 "use client";
 
-import { ArrowDownLeft, Briefcase, Check, Mic, Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  ArrowDownLeft,
+  Briefcase,
+  Check,
+  HandCoins,
+  Mic,
+  Pencil,
+  Plus,
+  Repeat,
+  Trash2,
+} from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import {
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
+  FINANCE_RECURRING_FREQUENCY_LABELS,
   formatMoney,
+  type FinanceReceivableCategory,
   type FinanceReceivableWithMetrics,
+  type FinanceRecurringWithMetrics,
 } from "../types";
+
+type ReceivableGroupFilter = "all" | "work_sales" | "owed_to_me";
+
+function isWorkOrSalesCategory(cat: FinanceReceivableCategory): boolean {
+  return cat === "project" || cat === "retainer" || cat === "sale";
+}
 
 export function ReceivablesSection({
   receivables,
+  recurringIncomes = [],
   totalReceivablesInBase,
   receivables30dInBase,
   displayCur,
@@ -23,41 +44,70 @@ export function ReceivablesSection({
   onDelete,
 }: {
   receivables: FinanceReceivableWithMetrics[];
+  recurringIncomes?: FinanceRecurringWithMetrics[];
   totalReceivablesInBase: number;
   receivables30dInBase: number;
   displayCur: string;
   saving: boolean;
   fmtDisplay: (amountInBase: number, opts?: { signed?: boolean; compact?: boolean }) => string;
   fmtEquivalentInDisplay: (amount: number, itemCur: string) => string;
-  onNew: () => void;
+  onNew: (defaultCategory?: FinanceReceivableCategory) => void;
   onDictate?: () => void;
   onEdit: (item: FinanceReceivableWithMetrics) => void;
   onCollect: (item: FinanceReceivableWithMetrics) => void;
   onDelete: (item: FinanceReceivableWithMetrics) => Promise<void>;
 }) {
-  const activeReceivables = receivables.filter(
-    (r) => r.status === "pending" || r.status === "partial"
+  const [groupFilter, setGroupFilter] = useState<ReceivableGroupFilter>("all");
+
+  const activeReceivables = useMemo(
+    () => receivables.filter((r) => r.status === "pending" || r.status === "partial"),
+    [receivables]
   );
-  const closedReceivables = receivables.filter(
-    (r) => r.status === "collected" || r.status === "cancelled"
+  const closedReceivables = useMemo(
+    () => receivables.filter((r) => r.status === "collected" || r.status === "cancelled"),
+    [receivables]
   );
+
+  const workSalesItems = useMemo(
+    () => activeReceivables.filter((r) => isWorkOrSalesCategory(r.category)),
+    [activeReceivables]
+  );
+  const owedToMeItems = useMemo(
+    () => activeReceivables.filter((r) => !isWorkOrSalesCategory(r.category)),
+    [activeReceivables]
+  );
+
+  const workSalesTotalInBase = useMemo(
+    () => workSalesItems.reduce((sum, r) => sum + Math.max(0, r.remainingInBase), 0),
+    [workSalesItems]
+  );
+  const owedToMeTotalInBase = useMemo(
+    () => owedToMeItems.reduce((sum, r) => sum + Math.max(0, r.remainingInBase), 0),
+    [owedToMeItems]
+  );
+
+  const visibleActive = useMemo(() => {
+    if (groupFilter === "work_sales") return workSalesItems;
+    if (groupFilter === "owed_to_me") return owedToMeItems;
+    return activeReceivables;
+  }, [groupFilter, workSalesItems, owedToMeItems, activeReceivables]);
 
   return (
     <div className="space-y-4">
-      {/* Executive Receivable Radar Summary */}
-      <GlassCard className="border-success-line/50 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* Executive Incoming Cashflow Header (strictly incoming, never mixed with debts) */}
+      <GlassCard className="border-success-line/50 space-y-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5">
             <p className="text-[11px] uppercase tracking-wider text-success font-semibold flex items-center gap-1.5">
               <Briefcase size={13} aria-hidden="true" />
-              Radar de cuentas por cobrar
+              Próximos ingresos · Cuentas por cobrar
             </p>
-            <p className="text-xl sm:text-2xl font-bold text-ink tabular-nums mt-0.5">
+            <p className="text-2xl sm:text-3xl font-bold text-ink tabular-nums tracking-tight">
               {fmtDisplay(totalReceivablesInBase)}
             </p>
-            <p className="text-xs text-subtle mt-0.5 tabular-nums">
+            <p className="text-xs text-subtle tabular-nums">
               {activeReceivables.length}{" "}
-              {activeReceivables.length === 1 ? "cobro pendiente" : "cobros pendientes"}
+              {activeReceivables.length === 1 ? "ingreso pendiente" : "ingresos pendientes"}
               {receivables30dInBase > 0 && (
                 <>
                   {" · "}Esperado en 30d:{" "}
@@ -66,34 +116,143 @@ export function ReceivablesSection({
               )}
             </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNew("project")}
+              className="btn-primary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Cobro de proyecto / venta
+            </button>
+            <button
+              type="button"
+              onClick={() => onNew("personal_loan")}
+              className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <HandCoins size={13} aria-hidden="true" />
+              Dinero que me deben
+            </button>
+          </div>
+        </div>
+
+        {/* Clean breakdown between the 2 incoming types */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1 tabular-nums">
           <button
             type="button"
-            onClick={onNew}
-            className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+            onClick={() =>
+              setGroupFilter((prev) => (prev === "work_sales" ? "all" : "work_sales"))
+            }
+            className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+              groupFilter === "work_sales"
+                ? "border-primary bg-primary/8"
+                : "border-line bg-surface-soft/45 hover:border-line-strong"
+            }`}
           >
-            <Plus size={14} aria-hidden="true" />
-            Nueva cuenta por cobrar
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-muted">
+                Proyectos, servicios y ventas
+              </span>
+              <span className="text-[10px] font-mono text-subtle">
+                {workSalesItems.length}
+              </span>
+            </div>
+            <p className="text-base font-bold text-ink mt-0.5">
+              {fmtDisplay(workSalesTotalInBase)}
+            </p>
+            <p className="text-[10px] text-subtle">
+              Cobros que gestionas para recibir ingreso
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setGroupFilter((prev) => (prev === "owed_to_me" ? "all" : "owed_to_me"))
+            }
+            className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+              groupFilter === "owed_to_me"
+                ? "border-primary bg-primary/8"
+                : "border-line bg-surface-soft/45 hover:border-line-strong"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-muted">
+                Dinero que me deben / reembolsos
+              </span>
+              <span className="text-[10px] font-mono text-subtle">
+                {owedToMeItems.length}
+              </span>
+            </div>
+            <p className="text-base font-bold text-ink mt-0.5">
+              {fmtDisplay(owedToMeTotalInBase)}
+            </p>
+            <p className="text-[10px] text-subtle">
+              Préstamos hechos a terceros o pagos que te deben
+            </p>
           </button>
         </div>
       </GlassCard>
 
-      {activeReceivables.length === 0 ? (
+      {/* Segmented Filter */}
+      {activeReceivables.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Filtrar cuentas por cobrar"
+          className="inline-flex flex-wrap rounded-xl border border-line bg-surface-soft p-1 gap-1"
+        >
+          {(
+            [
+              { id: "all", label: `Todos (${activeReceivables.length})` },
+              { id: "work_sales", label: `Proyectos y ventas (${workSalesItems.length})` },
+              { id: "owed_to_me", label: `Me deben (${owedToMeItems.length})` },
+            ] as const
+          ).map((item) => {
+            const active = groupFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setGroupFilter(item.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-primary text-on-primary shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {visibleActive.length === 0 ? (
         <GlassCard className="text-center py-8 space-y-3">
           <Briefcase size={24} className="mx-auto text-subtle" aria-hidden="true" />
           <div className="space-y-1">
-            <p className="text-sm font-medium text-ink">Sin cuentas por cobrar pendientes</p>
+            <p className="text-sm font-medium text-ink">
+              {activeReceivables.length === 0
+                ? "Aún no tienes ingresos por cobrar registrados"
+                : "Sin registros en esta categoría"}
+            </p>
             <p className="text-xs text-subtle max-w-md mx-auto">
-              Registra proyectos, anticipos o ventas pendientes. Al marcarlos cobrados, entran a tu capital y abren tu Plan de Reparto.
+              Registra proyectos/ventas que debes cobrar o dinero que otras personas te deben pagar. Al cobrarlo, se suma a tu cuenta y abre tu Plan de Reparto.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              onClick={onNew}
+              onClick={() =>
+                onNew(groupFilter === "owed_to_me" ? "personal_loan" : "project")
+              }
               className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus size={14} aria-hidden="true" />
-              Nueva cuenta por cobrar
+              Agregar por cobrar
             </button>
             {onDictate && (
               <button
@@ -109,7 +268,7 @@ export function ReceivablesSection({
         </GlassCard>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {activeReceivables.map((rec) => {
+          {visibleActive.map((rec) => {
             const dueTone =
               rec.daysUntilExpected === null
                 ? "border-line bg-surface-soft text-muted"
@@ -155,7 +314,7 @@ export function ReceivablesSection({
                     <span className="text-xs text-muted">Por cobrar</span>
                     <div className="text-right">
                       <span className="text-base font-bold text-success">
-                        {formatMoney(rec.remaining_amount, rec.currency)}
+                        +{formatMoney(rec.remaining_amount, rec.currency)}
                       </span>
                       {rec.currency !== displayCur && (
                         <span className="ml-1.5 text-[11px] text-subtle">
@@ -223,6 +382,35 @@ export function ReceivablesSection({
             );
           })}
         </div>
+      )}
+
+      {/* Optional Recurring Expected Incomes block (keeps all incoming cashflow unified) */}
+      {recurringIncomes.length > 0 && (
+        <GlassCard className="space-y-2.5">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
+            <Repeat size={13} aria-hidden="true" />
+            Ingresos recurrentes programados ({recurringIncomes.length})
+          </h4>
+          <div className="divide-y divide-line">
+            {recurringIncomes.map((inc) => (
+              <div
+                key={inc.id}
+                className="py-2 flex items-center justify-between gap-2 text-xs tabular-nums"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-ink truncate">{inc.name}</p>
+                  <p className="text-[11px] text-subtle">
+                    {FINANCE_RECURRING_FREQUENCY_LABELS[inc.frequency]} · Próximo:{" "}
+                    {inc.next_due_date}
+                  </p>
+                </div>
+                <span className="font-semibold text-success shrink-0">
+                  +{formatMoney(inc.effectiveAmount, inc.currency)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
       )}
 
       {closedReceivables.length > 0 && (

@@ -2667,7 +2667,7 @@ export async function executeBosqueOperation(params: {
             },
           },
           domainRefresh: "finance",
-          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+          domainHref: "/finanzas?tab=cobrar",
         };
       }
 
@@ -2728,7 +2728,7 @@ export async function executeBosqueOperation(params: {
             createdTxId: res.transaction.id,
           },
           domainRefresh: "finance",
-          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+          domainHref: "/finanzas?tab=cobrar",
           ...(autopilotPrompt ? { autopilotPrompt } : {}),
         };
       }
@@ -2773,7 +2773,7 @@ export async function executeBosqueOperation(params: {
             },
           },
           domainRefresh: "finance",
-          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+          domainHref: "/finanzas?tab=cobrar",
         };
       }
 
