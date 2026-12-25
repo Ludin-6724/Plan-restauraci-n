@@ -435,6 +435,7 @@ export function AccountFormModal({
     credit_limit: number | null;
     statement_balance: number | null;
     minimum_payment: number | null;
+    monthly_interest_rate_pct: number | null;
     cut_off_day: number | null;
     payment_due_day: number | null;
     cut_off_reminder_enabled: boolean;
@@ -463,6 +464,12 @@ export function AccountFormModal({
   const [minimumPayment, setMinimumPayment] = useState(
     initial?.minimum_payment !== null && initial?.minimum_payment !== undefined
       ? String(initial.minimum_payment)
+      : ""
+  );
+  const [monthlyInterestRate, setMonthlyInterestRate] = useState(
+    initial?.monthly_interest_rate_pct !== null &&
+      initial?.monthly_interest_rate_pct !== undefined
+      ? String(initial.monthly_interest_rate_pct)
       : ""
   );
   const [availableCredit, setAvailableCredit] = useState(
@@ -552,6 +559,12 @@ export function AccountFormModal({
         credit_limit: creditLimit ? Number(creditLimit) : null,
         statement_balance: statementBalance ? Number(statementBalance) : null,
         minimum_payment: minimumPayment ? Number(minimumPayment) : null,
+        monthly_interest_rate_pct:
+          isDebt &&
+          monthlyInterestRate.trim() !== "" &&
+          Number.isFinite(Number(monthlyInterestRate))
+            ? Math.max(0, Math.min(25, Number(monthlyInterestRate)))
+            : null,
         cut_off_day: cutOffDay ? Math.max(1, Math.min(31, Number(cutOffDay))) : null,
         payment_due_day: dueDay ? Math.max(1, Math.min(31, Number(dueDay))) : null,
         cut_off_reminder_enabled: cutOffReminder,
@@ -716,7 +729,9 @@ export function AccountFormModal({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div
+              className={`grid grid-cols-1 gap-2 ${isCard ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+            >
               <label className="space-y-1">
                 <span className="text-xs font-medium text-muted">
                   Pago mínimo ({currency})
@@ -748,6 +763,22 @@ export function AccountFormModal({
                   />
                 </label>
               )}
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted">
+                  Tasa mensual % (opc.)
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  max="25"
+                  value={monthlyInterestRate}
+                  onChange={(e) => setMonthlyInterestRate(e.target.value)}
+                  placeholder="Ej. 4.0"
+                  className="input-field text-xs tabular-nums"
+                />
+              </label>
             </div>
 
             {isCard && (

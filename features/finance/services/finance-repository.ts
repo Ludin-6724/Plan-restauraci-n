@@ -144,6 +144,7 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
     credit_limit: nullableNum(row.credit_limit),
     statement_balance: nullableNum(row.statement_balance),
     minimum_payment: nullableNum(row.minimum_payment),
+    monthly_interest_rate_pct: nullableNum(row.monthly_interest_rate_pct),
     cut_off_day: nullableNum(row.cut_off_day),
     payment_due_day: nullableNum(row.payment_due_day),
     reminder_days_before: numArray(row.reminder_days_before, [5, 2, 0]),
@@ -478,6 +479,7 @@ export interface CreateFinanceAccountInput {
   credit_limit?: number | null;
   statement_balance?: number | null;
   minimum_payment?: number | null;
+  monthly_interest_rate_pct?: number | null;
   cut_off_day?: number | null;
   payment_due_day?: number | null;
   reminder_days_before?: number[];
@@ -594,6 +596,12 @@ export async function createFinanceAccount(
       minimum_payment:
         input.minimum_payment !== undefined && input.minimum_payment !== null
           ? round2(Math.max(0, input.minimum_payment))
+          : null,
+      monthly_interest_rate_pct:
+        input.account_type === "credit_card" &&
+        input.monthly_interest_rate_pct !== undefined &&
+        input.monthly_interest_rate_pct !== null
+          ? round2(Math.max(0, Math.min(25, input.monthly_interest_rate_pct)))
           : null,
       cut_off_day: input.cut_off_day ?? null,
       payment_due_day: input.payment_due_day ?? null,
@@ -729,6 +737,14 @@ export async function updateFinanceAccount(
             patch.minimum_payment === null
               ? null
               : round2(Math.max(0, patch.minimum_payment)),
+        }
+      : {}),
+    ...(patch.monthly_interest_rate_pct !== undefined
+      ? {
+          monthly_interest_rate_pct:
+            patch.monthly_interest_rate_pct === null
+              ? null
+              : round2(Math.max(0, Math.min(25, patch.monthly_interest_rate_pct))),
         }
       : {}),
     ...(patch.cut_off_day !== undefined ? { cut_off_day: patch.cut_off_day } : {}),

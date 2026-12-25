@@ -27,6 +27,7 @@ import {
   STEWARDSHIP_STAGE_ORDER,
 } from "../engine/stewardship-engine";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
+import { DebtPayoffPanel } from "./DebtPayoffPanel";
 import {
   type FinanceAccountWithCycle,
   type FinanceCoachBriefing,
@@ -705,6 +706,9 @@ export function StewardshipPanel({
           </GlassCard>
         </div>
       </div>
+
+      {/* 3B. Debt Payoff Projection & Real Interest Bleed Simulator */}
+      <DebtPayoffPanel overview={overview} fmtDisplay={fmtDisplay} />
 
       {/* 4. Stewardship Rules Configuration */}
       <GlassCard className="space-y-3">

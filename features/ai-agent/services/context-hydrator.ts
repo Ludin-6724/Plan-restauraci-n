@@ -27,6 +27,10 @@ import { getCompactAiSpendSummary } from "./usage-service";
 import { getFinanceOverview } from "@/features/finance/services/finance-repository";
 import { computeStewardshipSnapshot } from "@/features/finance/engine/stewardship-engine";
 import {
+  formatYmShortEs,
+  simulateDebtPayoffPlan,
+} from "@/features/finance/engine/debt-payoff-engine";
+import {
   computeUpcomingObligationsWindows,
   formatFinanceAccountContextLine,
   formatUpcomingObligationLine,
@@ -615,6 +619,19 @@ export async function hydrateAgentContext(params: {
     ];
 
     const stewardship = computeStewardshipSnapshot(financeOverview);
+    const payoffPreview = simulateDebtPayoffPlan({
+      accounts: financeOverview.accounts,
+      debts: financeOverview.debts,
+      extraMonthlyInBase: 0,
+      strategy: "avalanche",
+      today,
+      baseCurrency: baseCur,
+      fxRates: fx,
+    });
+    const interestPart =
+      payoffPreview.currentMonthlyInterestBleedInBase > 0
+        ? ` | card_interest_bleed_month=${formatMoney(payoffPreview.currentMonthlyInterestBleedInBase, baseCur)}${payoffPreview.hasEstimatedRates ? "(est.4%/mes)" : ""} | card_free_min_plan=${payoffPreview.cardFreeYm ? formatYmShortEs(payoffPreview.cardFreeYm) : ">10a"}`
+        : "";
     const topQueueCompact = stewardship.priorityQueue
       .slice(0, scope.compactOverview ? 3 : 6)
       .map(
@@ -623,7 +640,7 @@ export async function hydrateAgentContext(params: {
       )
       .join(" | ");
     summaryLines.push(
-      `FINANCE_STEWARDSHIP: stage=${stewardship.stage.stageNumber}/6 (${stewardship.stage.shortTitle}) | essential_month=${formatMoney(stewardship.monthlyEssentialExpenses, baseCur)} | oxygen_floor_15d=${formatMoney(stewardship.essentialReserveTargetInBase, baseCur)} | emergency_target=${formatMoney(stewardship.emergencyFundTargetInBase, baseCur)} | giving_pct_new_income=${stewardship.givingPct}% | obligations_14d=${formatMoney(stewardship.obligations14dInBase, baseCur)} | free_margin_14d=${formatMoney(stewardship.freeCashAbove14dInBase, baseCur)} | overlimit_cards=${stewardship.hasOverLimitCards} | investing_gate=${stewardship.investingGate.optionsRealCapitalUnlocked ? "OPTIONS_UNLOCKED" : stewardship.investingGate.etfStocksUnlocked ? "ETF_ONLY" : "LOCKED_PAPER_ONLY"} | next_milestone="${stewardship.nextStageMilestone}"${topQueueCompact ? ` | payment_queue=[${topQueueCompact}]` : ""}`
+      `FINANCE_STEWARDSHIP: stage=${stewardship.stage.stageNumber}/6 (${stewardship.stage.shortTitle}) | essential_month=${formatMoney(stewardship.monthlyEssentialExpenses, baseCur)} | oxygen_floor_15d=${formatMoney(stewardship.essentialReserveTargetInBase, baseCur)} | emergency_target=${formatMoney(stewardship.emergencyFundTargetInBase, baseCur)} | giving_pct_new_income=${stewardship.givingPct}% | obligations_14d=${formatMoney(stewardship.obligations14dInBase, baseCur)} | free_margin_14d=${formatMoney(stewardship.freeCashAbove14dInBase, baseCur)} | overlimit_cards=${stewardship.hasOverLimitCards}${interestPart} | investing_gate=${stewardship.investingGate.optionsRealCapitalUnlocked ? "OPTIONS_UNLOCKED" : stewardship.investingGate.etfStocksUnlocked ? "ETF_ONLY" : "LOCKED_PAPER_ONLY"} | next_milestone="${stewardship.nextStageMilestone}"${topQueueCompact ? ` | payment_queue=[${topQueueCompact}]` : ""}`
     );
 
     if (financeOverview.tradingBridge.openTradesCount > 0 || financeOverview.tradingBridge.allTimeRealizedPnlUsd !== 0) {

@@ -542,6 +542,7 @@ export interface FinanceAccount {
   credit_limit: number | null;
   statement_balance: number | null;
   minimum_payment: number | null;
+  monthly_interest_rate_pct?: number | null;
   cut_off_day: number | null;
   payment_due_day: number | null;
   reminder_days_before: number[];

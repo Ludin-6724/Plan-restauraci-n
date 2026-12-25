@@ -73,6 +73,7 @@ async function claimFinanceReminderSlot(params: {
   targetKind:
     | "card_payment"
     | "card_cutoff"
+    | "card_overlimit_pre_cutoff"
     | "recurring_due"
     | "debt_due"
     | "weekly_recurring_digest";
@@ -123,6 +124,7 @@ export const POST = handleSchedule(async (metadata) => {
 
   let cardAlertsSent = 0;
   let cutOffAlertsSent = 0;
+  let overlimitAlertsSent = 0;
   let recurringAlertsSent = 0;
   let weeklyDigestsSent = 0;
   let debtAlertsSent = 0;
@@ -218,8 +220,16 @@ export const POST = handleSchedule(async (metadata) => {
       list.push({
         ...c,
         current_balance: Number(c.current_balance ?? 0),
+        available_credit:
+          c.available_credit !== null && c.available_credit !== undefined
+            ? Number(c.available_credit)
+            : null,
         secondary_currency: c.secondary_currency ? String(c.secondary_currency) : null,
         secondary_balance: Number(c.secondary_balance ?? 0),
+        secondary_available_credit:
+          c.secondary_available_credit !== null && c.secondary_available_credit !== undefined
+            ? Number(c.secondary_available_credit)
+            : null,
         secondary_statement_balance:
           c.secondary_statement_balance !== null && c.secondary_statement_balance !== undefined
             ? Number(c.secondary_statement_balance)
@@ -231,6 +241,10 @@ export const POST = handleSchedule(async (metadata) => {
         credit_limit: c.credit_limit !== null ? Number(c.credit_limit) : null,
         statement_balance: c.statement_balance !== null ? Number(c.statement_balance) : null,
         minimum_payment: c.minimum_payment !== null ? Number(c.minimum_payment) : null,
+        monthly_interest_rate_pct:
+          c.monthly_interest_rate_pct !== null && c.monthly_interest_rate_pct !== undefined
+            ? Number(c.monthly_interest_rate_pct)
+            : null,
         cut_off_day: c.cut_off_day !== null ? Number(c.cut_off_day) : null,
         payment_due_day: c.payment_due_day !== null ? Number(c.payment_due_day) : null,
         last_paid_min_cycle_key: String(c.last_paid_min_cycle_key ?? ""),
@@ -460,6 +474,77 @@ export const POST = handleSchedule(async (metadata) => {
             cutOffAlertsSent += 1;
           }
         }
+
+        // Pre-cutoff overlimit alert (2 days and 1 day before cutoff) to prevent bank overlimit penalties
+        const isPreCutoffOverlimitWindow =
+          card.account_type === "credit_card" &&
+          cycle.nextCutOffDate !== null &&
+          (cycle.daysUntilCutOff === 2 || cycle.daysUntilCutOff === 1);
+        const primaryOverlimit =
+          typeof card.available_credit === "number" && card.available_credit < 0
+            ? Math.abs(card.available_credit)
+            : card.credit_limit !== null &&
+                card.credit_limit > 0 &&
+                card.current_balance > card.credit_limit
+              ? Number((card.current_balance - card.credit_limit).toFixed(2))
+              : 0;
+        const secondaryOverlimit =
+          card.secondary_currency &&
+          typeof card.secondary_available_credit === "number" &&
+          card.secondary_available_credit < 0
+            ? Math.abs(card.secondary_available_credit)
+            : 0;
+        const isOverlimit =
+          primaryOverlimit > 0 ||
+          secondaryOverlimit > 0 ||
+          (cycle.utilizationPct !== null && cycle.utilizationPct >= 100);
+
+        if (isPreCutoffOverlimitWindow && isOverlimit && cycle.nextCutOffDate) {
+          const daysToCut = cycle.daysUntilCutOff!;
+          const cutCycleKey = cycle.nextCutOffDate.slice(0, 7);
+          const overlimitParts: string[] = [];
+          if (primaryOverlimit > 0) {
+            overlimitParts.push(formatMoney(primaryOverlimit, card.currency));
+          }
+          if (secondaryOverlimit > 0 && card.secondary_currency) {
+            overlimitParts.push(formatMoney(secondaryOverlimit, card.secondary_currency));
+          }
+          const title =
+            daysToCut === 1
+              ? `⚠️ Mañana corta ${cardLabel} en sobregiro`
+              : `⚠️ En 2 días corta ${cardLabel} en sobregiro`;
+          const body =
+            overlimitParts.length > 0
+              ? `Sobregiro estimado: ${overlimitParts.join(" + ")}. Abona antes del corte (${cycle.nextCutOffDate}) para evitar penalidad bancaria.`
+              : `Uso al ${cycle.utilizationPct}% del límite. Abona antes del corte (${cycle.nextCutOffDate}) para evitar comisión por sobregiro.`;
+          const actionUrl = `/finanzas?tab=tarjetas&card=${card.id}`;
+
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "card_overlimit_pre_cutoff",
+            targetId: card.id,
+            cycleKey: cutCycleKey,
+            daysBefore: daysToCut,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-overlimit-${card.id}-${cutCycleKey}-${daysToCut}`,
+                urgency: "high",
+                actionLabel: "Abonar antes de corte",
+              }).catch(() => undefined);
+            }
+            overlimitAlertsSent += 1;
+          }
+        }
       }
 
       // 2) Subscriptions, fixed/variable bills, and installments
@@ -597,6 +682,11 @@ export const POST = handleSchedule(async (metadata) => {
     }
     if (cutOffAlertsSent > 0) {
       metric("finance.reminders.sent", cutOffAlertsSent, { kind: "card_cutoff" });
+    }
+    if (overlimitAlertsSent > 0) {
+      metric("finance.reminders.sent", overlimitAlertsSent, {
+        kind: "card_overlimit_pre_cutoff",
+      });
     }
     if (recurringAlertsSent > 0) {
       metric("finance.reminders.sent", recurringAlertsSent, { kind: "recurring_due" });

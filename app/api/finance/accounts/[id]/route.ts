@@ -31,6 +31,7 @@ const patchAccountSchema = z.object({
   credit_limit: z.number().nonnegative().nullable().optional(),
   statement_balance: z.number().nonnegative().nullable().optional(),
   minimum_payment: z.number().nonnegative().nullable().optional(),
+  monthly_interest_rate_pct: z.number().min(0).max(25).nullable().optional(),
   cut_off_day: z.number().int().min(1).max(31).nullable().optional(),
   payment_due_day: z.number().int().min(1).max(31).nullable().optional(),
   reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
