@@ -6,11 +6,14 @@ import {
   COMMON_CURRENCIES,
   FINANCE_RECEIVABLE_CATEGORIES,
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
+  FINANCE_RECURRING_FREQUENCIES,
+  FINANCE_RECURRING_FREQUENCY_LABELS,
   formatAccountDisplayName,
   formatMoney,
   type FinanceAccountWithCycle,
   type FinanceReceivableCategory,
   type FinanceReceivableWithMetrics,
+  type FinanceRecurringFrequency,
 } from "../types";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 
@@ -74,14 +77,21 @@ function ReceivableModalFrame({
 export function ReceivableFormModal({
   initial,
   defaultCategory,
+  defaultRecurring = false,
+  accounts = [],
   baseCurrency,
+  today,
   saving,
   onClose,
   onSubmit,
+  onSubmitRecurring,
 }: {
   initial?: FinanceReceivableWithMetrics | null;
   defaultCategory?: FinanceReceivableCategory;
+  defaultRecurring?: boolean;
+  accounts?: FinanceAccountWithCycle[];
   baseCurrency: string;
+  today?: string;
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: {
@@ -94,7 +104,20 @@ export function ReceivableFormModal({
     expected_date: string | null;
     notes: string;
   }) => Promise<void>;
+  onSubmitRecurring?: (payload: {
+    name: string;
+    amount: number;
+    currency: string;
+    frequency: FinanceRecurringFrequency;
+    billing_day: number | null;
+    next_due_date: string;
+    account_id: string | null;
+    notes: string;
+  }) => Promise<void>;
 }) {
+  const [isRecurringMode, setIsRecurringMode] = useState(
+    !initial && Boolean(defaultRecurring && onSubmitRecurring)
+  );
   const [clientName, setClientName] = useState(initial?.client_name ?? "");
   const [projectTitle, setProjectTitle] = useState(initial?.project_title ?? "");
   const [category, setCategory] = useState<FinanceReceivableCategory>(
@@ -110,8 +133,18 @@ export function ReceivableFormModal({
     initial ? String(initial.received_amount) : "0"
   );
   const [expectedDate, setExpectedDate] = useState(initial?.expected_date ?? "");
+  const [frequency, setFrequency] = useState<FinanceRecurringFrequency>("monthly");
+  const [billingDay, setBillingDay] = useState("");
+  const [destAccountId, setDestAccountId] = useState("");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
+
+  const liquidAccounts = accounts.filter(
+    (a) =>
+      a.account_type === "checking" ||
+      a.account_type === "savings" ||
+      a.account_type === "cash"
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,9 +157,33 @@ export function ReceivableFormModal({
       setErr("Ingresa un monto por cobrar mayor a cero.");
       return;
     }
-    const numRec = Math.max(0, Number(receivedAmount) || 0);
     setErr(null);
     try {
+      if (isRecurringMode && onSubmitRecurring && !initial) {
+        const label = projectTitle.trim()
+          ? `${projectTitle.trim()} · ${clientName.trim()}`
+          : clientName.trim();
+        const parsedDay = billingDay.trim()
+          ? Math.max(1, Math.min(31, Math.round(Number(billingDay))))
+          : expectedDate
+            ? Number(expectedDate.slice(8, 10)) || null
+            : null;
+        await onSubmitRecurring({
+          name: label.slice(0, 140),
+          amount: numOrig,
+          currency,
+          frequency,
+          billing_day: parsedDay,
+          next_due_date:
+            expectedDate.trim() || today || new Date().toISOString().slice(0, 10),
+          account_id: destAccountId || null,
+          notes: notes.trim(),
+        });
+        onClose();
+        return;
+      }
+
+      const numRec = Math.max(0, Number(receivedAmount) || 0);
       await onSubmit({
         client_name: clientName.trim(),
         project_title: projectTitle.trim() || `Cobro ${clientName.trim()}`,
@@ -146,46 +203,84 @@ export function ReceivableFormModal({
   return (
     <ReceivableModalFrame
       title={initial ? "Editar cuenta por cobrar" : "Nuevo próximo ingreso / por cobrar"}
-      subtitle="Dinero que va a entrar a tu favor. Al cobrarlo, se suma a tu capital y activa tu Plan de Reparto."
+      subtitle={
+        isRecurringMode
+          ? "Cobro periódico (membresía, iguala o mensualidad). Te avisará antes de cada fecha de cobro."
+          : "Dinero que va a entrar a tu favor. Al cobrarlo, se suma a tu capital y activa tu Plan de Reparto."
+      }
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-        {/* 2-type mental-model selector */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
-          <button
-            type="button"
-            aria-pressed={!isOwedToMeMode}
-            onClick={() => {
-              if (isOwedToMeMode) setCategory("project");
-            }}
-            className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
-              !isOwedToMeMode
-                ? "bg-primary text-on-primary shadow-sm"
-                : "text-muted hover:text-ink hover:bg-hover"
-            }`}
-          >
-            Cobro de trabajo / venta
-          </button>
-          <button
-            type="button"
-            aria-pressed={isOwedToMeMode}
-            onClick={() => {
-              if (!isOwedToMeMode) setCategory("personal_loan");
-            }}
-            className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
-              isOwedToMeMode
-                ? "bg-primary text-on-primary shadow-sm"
-                : "text-muted hover:text-ink hover:bg-hover"
-            }`}
-          >
-            Dinero que me deben
-          </button>
-        </div>
+        {/* Unique vs Recurring toggle (new items only) */}
+        {!initial && onSubmitRecurring && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
+            <button
+              type="button"
+              aria-pressed={!isRecurringMode}
+              onClick={() => setIsRecurringMode(false)}
+              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                !isRecurringMode
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink hover:bg-hover"
+              }`}
+            >
+              Cobro único
+            </button>
+            <button
+              type="button"
+              aria-pressed={isRecurringMode}
+              onClick={() => setIsRecurringMode(true)}
+              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                isRecurringMode
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink hover:bg-hover"
+              }`}
+            >
+              Cobro recurrente
+            </button>
+          </div>
+        )}
+
+        {/* 2-type mental-model selector (for unique receivables) */}
+        {!isRecurringMode && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
+            <button
+              type="button"
+              aria-pressed={!isOwedToMeMode}
+              onClick={() => {
+                if (isOwedToMeMode) setCategory("project");
+              }}
+              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                !isOwedToMeMode
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink hover:bg-hover"
+              }`}
+            >
+              Cobro de trabajo / venta
+            </button>
+            <button
+              type="button"
+              aria-pressed={isOwedToMeMode}
+              onClick={() => {
+                if (!isOwedToMeMode) setCategory("personal_loan");
+              }}
+              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                isOwedToMeMode
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink hover:bg-hover"
+              }`}
+            >
+              Dinero que me deben
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">
-              {isOwedToMeMode ? "Persona que te debe" : "Cliente / empresa"}
+              {!isRecurringMode && isOwedToMeMode
+                ? "Persona que te debe"
+                : "Cliente / empresa"}
             </span>
             <input
               type="text"
@@ -193,45 +288,101 @@ export function ReceivableFormModal({
               value={clientName}
               onChange={(e) => setClientName(e.target.value)}
               placeholder={
-                isOwedToMeMode
+                !isRecurringMode && isOwedToMeMode
                   ? "Ej. Carlos, familiar o amigo"
-                  : "Ej. Clínica Central, cliente X"
+                  : "Ej. Granja La Bendición, cliente X"
               }
               className="input-field text-xs"
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Tipo específico</span>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as FinanceReceivableCategory)}
-              className="input-field text-xs"
-            >
-              {FINANCE_RECEIVABLE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {FINANCE_RECEIVABLE_CATEGORY_LABELS[c]}
-                </option>
-              ))}
-            </select>
-          </label>
+          {isRecurringMode ? (
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Frecuencia</span>
+              <select
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value as FinanceRecurringFrequency)}
+                className="input-field text-xs"
+              >
+                {FINANCE_RECURRING_FREQUENCIES.map((f) => (
+                  <option key={f} value={f}>
+                    {FINANCE_RECURRING_FREQUENCY_LABELS[f]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Tipo específico</span>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as FinanceReceivableCategory)}
+                className="input-field text-xs"
+              >
+                {FINANCE_RECEIVABLE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {FINANCE_RECEIVABLE_CATEGORY_LABELS[c]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted">
-            {isOwedToMeMode ? "Motivo del préstamo o reembolso" : "Proyecto, servicio o venta"}
+            {isRecurringMode
+              ? "Membresía, plan o servicio"
+              : isOwedToMeMode
+                ? "Motivo del préstamo o reembolso"
+                : "Proyecto, servicio o venta"}
           </span>
           <input
             type="text"
             value={projectTitle}
             onChange={(e) => setProjectTitle(e.target.value)}
             placeholder={
-              isOwedToMeMode
-                ? "Ej. Préstamo personal, reembolso de compra"
-                : "Ej. Desarrollo app móvil · Entrega fase 2"
+              isRecurringMode
+                ? "Ej. Membresía de Samy, soporte mensual"
+                : isOwedToMeMode
+                  ? "Ej. Préstamo personal, reembolso de compra"
+                  : "Ej. Desarrollo app móvil · Entrega fase 2"
             }
             className="input-field text-xs"
           />
         </label>
+
+        {isRecurringMode && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Día de cobro (1-31)</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="31"
+                value={billingDay}
+                onChange={(e) => setBillingDay(e.target.value)}
+                placeholder="Ej. 10"
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Cuenta destino (opc.)</span>
+              <select
+                value={destAccountId}
+                onChange={(e) => setDestAccountId(e.target.value)}
+                className="input-field text-xs"
+              >
+                <option value="">Elegir al cobrar</option>
+                {liquidAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {formatAccountDisplayName(a)} ({a.currency})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label className="space-y-1">

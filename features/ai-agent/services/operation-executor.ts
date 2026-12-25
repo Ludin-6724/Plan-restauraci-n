@@ -63,6 +63,7 @@ import {
   formatMoney,
   getFinanceCategoryLabel,
   isProductiveAssetType,
+  type FinanceReceivableCategory,
   type FinanceTxType,
 } from "@/features/finance/types";
 import { INCOME_AUTOPILOT_MIN_THRESHOLD_BASE } from "@/features/finance/engine/income-autopilot";
@@ -70,6 +71,30 @@ import {
   computeCreditCardCycle,
   convertToBaseCurrency,
 } from "@/features/finance/engine/billing-cycle";
+
+function inferReceivableCategory(
+  clientName: string,
+  projectTitle: string,
+  notes: string
+): FinanceReceivableCategory {
+  const text = `${clientName} ${projectTitle} ${notes}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (/\b(membres|mensualidad|soporte|mantenimiento|retainer|suscripci|iguala|plan mensual)\b/.test(text)) {
+    return "retainer";
+  }
+  if (/\b(reembolso|devolucion|viatico|reintegro)\b/.test(text)) {
+    return "reimbursement";
+  }
+  if (/\b(prestamo|preste|prestado|familiar|amigo|personal)\b/.test(text)) {
+    return "personal_loan";
+  }
+  if (/\b(venta|producto|pedido|mercaderia|equipo vendido)\b/.test(text)) {
+    return "sale";
+  }
+  return "project";
+}
 
 function formatCalendarReceiptTime(iso: string, offsetMin: number): string {
   const local = formatIsoWithClientOffset(iso, offsetMin);
@@ -2134,9 +2159,21 @@ export async function executeBosqueOperation(params: {
           logTransaction: true,
           source: "AGENT",
         });
+        const isIncomeRec = res.item.kind === "income";
+        const txInBase = res.createdTx?.transaction.amount_in_base ?? 0;
+        const autopilotPrompt =
+          isIncomeRec && txInBase >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE
+            ? {
+                amountInBase: txInBase,
+                accountId: mapped.resolvedFinanceAccount?.id ?? res.item.account_id ?? null,
+                label: res.item.name,
+              }
+            : undefined;
         return {
           ok: true,
-          receiptTitle: `Pago recurrente registrado · ${res.item.name}`,
+          receiptTitle: isIncomeRec
+            ? `Cobro recurrente registrado · ${res.item.name}`
+            : `Pago recurrente registrado · ${res.item.name}`,
           receiptDetail: `${formatMoney(res.paidAmount, res.paidCurrency)} · Próx. ${res.item.next_due_date}`,
           detailLines: [
             res.item.total_installments
@@ -2156,7 +2193,8 @@ export async function executeBosqueOperation(params: {
             createdTxId: res.createdTx?.transaction.id ?? null,
           },
           domainRefresh: "finance",
-          domainHref: "/finanzas?tab=suscripciones",
+          domainHref: isIncomeRec ? "/finanzas?tab=cobrar" : "/finanzas?tab=suscripciones",
+          ...(autopilotPrompt ? { autopilotPrompt } : {}),
         };
       }
 
@@ -2231,6 +2269,7 @@ export async function executeBosqueOperation(params: {
       );
 
       const isVar = created.amount_mode === "variable";
+      const isIncomeRec = created.kind === "income";
       const createdAmountLabel = isVar
         ? created.amount
           ? `Variable (est. ~${formatMoney(created.amount, created.currency)})`
@@ -2239,12 +2278,16 @@ export async function executeBosqueOperation(params: {
 
       return {
         ok: true,
-        receiptTitle: `${isVar ? "Recordatorio recurrente guardado" : "Gasto recurrente guardado"} · ${created.name}`,
+        receiptTitle: isIncomeRec
+          ? `Cobro recurrente guardado · ${created.name}`
+          : `${isVar ? "Recordatorio recurrente guardado" : "Gasto recurrente guardado"} · ${created.name}`,
         receiptDetail: `${createdAmountLabel} · Próx. ${created.next_due_date}`,
         detailLines: [
-          isVar
-            ? "Te avisaremos al inicio de semana, 1 día antes y el mismo día para que ingreses el monto real del mes."
-            : "Avisos automáticos activados al inicio de semana, 1 día antes y el mismo día del cobro.",
+          isIncomeRec
+            ? "Avisos automáticos activados 1 día antes y el mismo día para cobrarlo."
+            : isVar
+              ? "Te avisaremos al inicio de semana, 1 día antes y el mismo día para que ingreses el monto real del mes."
+              : "Avisos automáticos activados al inicio de semana, 1 día antes y el mismo día del cobro.",
           ...(created.total_installments
             ? [`Plan de ${created.total_installments} cuotas (${created.paid_installments} pagadas).`]
             : []),
@@ -2254,7 +2297,7 @@ export async function executeBosqueOperation(params: {
           recurringId: created.id,
         },
         domainRefresh: "finance",
-        domainHref: "/finanzas?tab=suscripciones",
+        domainHref: isIncomeRec ? "/finanzas?tab=cobrar" : "/finanzas?tab=suscripciones",
       };
     }
 
@@ -2778,13 +2821,17 @@ export async function executeBosqueOperation(params: {
       }
 
       // CREATE receivable
+      const cleanClient = d.client_name!.trim();
+      const cleanTitle = d.project_title?.trim() || `Cobro ${cleanClient}`;
+      const cleanNotes = d.notes ?? "";
       const created = await createFinanceReceivable(userId, {
-        client_name: d.client_name!.trim(),
-        project_title: d.project_title ?? `Cobro ${d.client_name!.trim()}`,
+        client_name: cleanClient,
+        project_title: cleanTitle,
+        category: inferReceivableCategory(cleanClient, cleanTitle, cleanNotes),
         currency: d.currency || baseCur,
         original_amount: d.amount!,
         expected_date: d.expected_date ?? null,
-        notes: d.notes ?? "",
+        notes: cleanNotes,
       });
 
       return {
@@ -2801,7 +2848,7 @@ export async function executeBosqueOperation(params: {
           receivableId: created.id,
         },
         domainRefresh: "finance",
-        domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+        domainHref: "/finanzas?tab=cobrar",
       };
     }
   }

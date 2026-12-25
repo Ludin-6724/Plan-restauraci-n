@@ -601,19 +601,25 @@ export const POST = handleSchedule(async (metadata) => {
           }
         }
 
-        if (rec.kind === "income") continue;
+        const isIncomeRec = rec.kind === "income";
         if (rec.reminder_days_before.includes(daysUntil)) {
-          const title = isVariable
+          const title = isIncomeRec
             ? daysUntil === 0
-              ? `🔔 Hoy toca pagar: ${rec.name}`
+              ? `💼 Hoy toca cobrar: ${rec.name}`
               : daysUntil === 1
-                ? `🔔 Mañana vence: ${rec.name}`
-                : `🔔 En ${daysUntil} días vence: ${rec.name}`
-            : daysUntil === 0
-              ? `🔁 Hoy se cobra: ${rec.name}`
-              : daysUntil === 1
-                ? `🔁 Mañana se cobra: ${rec.name}`
-                : `🔁 En ${daysUntil} días: ${rec.name}`;
+                ? `💼 Mañana toca cobrar: ${rec.name}`
+                : `💼 En ${daysUntil} días cobras: ${rec.name}`
+            : isVariable
+              ? daysUntil === 0
+                ? `🔔 Hoy toca pagar: ${rec.name}`
+                : daysUntil === 1
+                  ? `🔔 Mañana vence: ${rec.name}`
+                  : `🔔 En ${daysUntil} días vence: ${rec.name}`
+              : daysUntil === 0
+                ? `🔁 Hoy se cobra: ${rec.name}`
+                : daysUntil === 1
+                  ? `🔁 Mañana se cobra: ${rec.name}`
+                  : `🔁 En ${daysUntil} días: ${rec.name}`;
 
           const variableRef = rec.last_paid_amount
             ? ` (último: ${formatMoney(rec.last_paid_amount, rec.currency)})`
@@ -621,15 +627,19 @@ export const POST = handleSchedule(async (metadata) => {
               ? ` (est. ~${formatMoney(rec.amount, rec.currency)})`
               : "";
 
-          const body = isVariable
-            ? `Gasto variable${variableRef} · Fecha ${rec.next_due_date} · Toca para registrar cuánto gastaste este mes.`
-            : `${formatMoney(rec.amount ?? 0, rec.currency)} · Fecha ${rec.next_due_date}${
-                rec.total_installments
-                  ? ` · Cuota ${rec.paid_installments + 1}/${rec.total_installments}`
-                  : ""
-              }`;
+          const body = isIncomeRec
+            ? `Cobro recurrente: ${formatMoney(rec.amount ?? 0, rec.currency)} · Fecha ${rec.next_due_date} · Toca para registrar el ingreso.`
+            : isVariable
+              ? `Gasto variable${variableRef} · Fecha ${rec.next_due_date} · Toca para registrar cuánto gastaste este mes.`
+              : `${formatMoney(rec.amount ?? 0, rec.currency)} · Fecha ${rec.next_due_date}${
+                  rec.total_installments
+                    ? ` · Cuota ${rec.paid_installments + 1}/${rec.total_installments}`
+                    : ""
+                }`;
 
-          const actionUrl = `/finanzas?tab=suscripciones&payRecurring=${rec.id}`;
+          const actionUrl = isIncomeRec
+            ? `/finanzas?tab=cobrar&payRecurring=${rec.id}`
+            : `/finanzas?tab=suscripciones&payRecurring=${rec.id}`;
 
           const claimed = await claimFinanceReminderSlot({
             userId,
@@ -651,7 +661,11 @@ export const POST = handleSchedule(async (metadata) => {
                 url: actionUrl,
                 tag: `fin-rec-${rec.id}-${rec.next_due_date}-${daysUntil}`,
                 urgency: daysUntil === 0 ? "high" : "normal",
-                actionLabel: isVariable ? "Registrar monto" : "Ver / Pagar",
+                actionLabel: isIncomeRec
+                  ? "Registrar cobro"
+                  : isVariable
+                    ? "Registrar monto"
+                    : "Ver / Pagar",
               }).catch(() => undefined);
             }
             recurringAlertsSent += 1;

@@ -1280,12 +1280,26 @@ export function RecurringPaymentModal({
     notes: string;
   }) => Promise<void>;
 }) {
+  const isIncome = item.kind === "income";
   const isVariable = item.isVariable || item.amount_mode === "variable";
+  const selectableAccounts = isIncome
+    ? accounts.filter(
+        (a) =>
+          a.account_type === "checking" ||
+          a.account_type === "savings" ||
+          a.account_type === "cash"
+      )
+    : accounts;
   const [paidAmount, setPaidAmount] = useState(
     !isVariable && item.amount !== null ? String(item.amount) : ""
   );
   const [currency, setCurrency] = useState(item.currency);
-  const [accountId, setAccountId] = useState(item.account_id ?? "");
+  const [accountId, setAccountId] = useState(
+    item.account_id ??
+      (isIncome
+        ? selectableAccounts.find((a) => a.is_default)?.id ?? selectableAccounts[0]?.id ?? ""
+        : "")
+  );
   const [txDate, setTxDate] = useState(today);
   const [logTransaction, setLogTransaction] = useState(true);
   const [notes, setNotes] = useState("");
@@ -1317,11 +1331,13 @@ export function RecurringPaymentModal({
 
   return (
     <ModalFrame
-      title={`Registrar pago · ${item.name}`}
+      title={isIncome ? `Registrar cobro · ${item.name}` : `Registrar pago · ${item.name}`}
       subtitle={
-        isVariable
-          ? `Gasto variable · Vence ${item.next_due_date}. Ingresa cuánto se gastó este mes.`
-          : `Gasto fijo · Vence ${item.next_due_date}. Confirma o ajusta el monto de este mes.`
+        isIncome
+          ? `Cobro recurrente · Fecha ${item.next_due_date}. Al confirmar, suma a tu cuenta y mueve el próximo aviso automáticamente.`
+          : isVariable
+            ? `Gasto variable · Vence ${item.next_due_date}. Ingresa cuánto se gastó este mes.`
+            : `Gasto fijo · Vence ${item.next_due_date}. Confirma o ajusta el monto de este mes.`
       }
       onClose={onClose}
     >
@@ -1353,7 +1369,7 @@ export function RecurringPaymentModal({
         <div className="space-y-2">
           <label className="block space-y-1">
             <span className="text-xs font-medium text-muted">
-              Monto pagado este mes ({currency}) *
+              {isIncome ? `Monto cobrado (${currency}) *` : `Monto pagado este mes (${currency}) *`}
             </span>
             <input
               type="number"
@@ -1380,14 +1396,16 @@ export function RecurringPaymentModal({
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Cuenta / Tarjeta de pago</span>
+            <span className="text-xs font-medium text-muted">
+              {isIncome ? "Cuenta destino del ingreso" : "Cuenta / Tarjeta de pago"}
+            </span>
             <select
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
               className="input-field text-xs"
             >
               <option value="">Sin afectar saldo de cuenta</option>
-              {accounts.map((a) => (
+              {selectableAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {formatAccountDisplayName(a)} ({a.currency})
                 </option>
@@ -1395,7 +1413,9 @@ export function RecurringPaymentModal({
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Fecha de pago</span>
+            <span className="text-xs font-medium text-muted">
+              {isIncome ? "Fecha de cobro" : "Fecha de pago"}
+            </span>
             <input
               type="date"
               value={txDate}
@@ -1412,7 +1432,11 @@ export function RecurringPaymentModal({
             onChange={(e) => setLogTransaction(e.target.checked)}
             className="rounded border-line"
           />
-          <span>Registrar el movimiento en el historial de gastos</span>
+          <span>
+            {isIncome
+              ? "Registrar el ingreso en Movimientos"
+              : "Registrar el movimiento en el historial de gastos"}
+          </span>
         </label>
 
         <label className="block space-y-1">
@@ -1421,7 +1445,9 @@ export function RecurringPaymentModal({
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Ej. Recibo EEGSA diciembre"
+            placeholder={
+              isIncome ? "Ej. Transferencia recibida, efectivo" : "Ej. Recibo EEGSA diciembre"
+            }
             className="input-field text-xs"
           />
         </label>
@@ -1433,7 +1459,7 @@ export function RecurringPaymentModal({
             Cancelar
           </button>
           <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
-            {saving ? "Registrando…" : "Confirmar pago"}
+            {saving ? "Registrando…" : isIncome ? "Confirmar cobro" : "Confirmar pago"}
           </button>
         </div>
       </form>

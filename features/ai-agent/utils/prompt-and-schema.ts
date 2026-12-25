@@ -173,7 +173,7 @@ const FINANCE_AGENT_RULES = `
 - "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), saldos atrasados de servicios/suscripciones ("voy atrasado con Vercel y debo pagar $60 antes del 7" -> category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date="YYYY-MM-07"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
-- "FINANCE_RECEIVABLE": Cuentas por cobrar que clientes o personas TE DEBEN (proyectos, anticipos, ventas, préstamos a terceros) en finance_receivable_data (NUNCA uses FINANCE_DEBT para lo que TE deben):
+- "FINANCE_RECEIVABLE": Cuentas por cobrar ÚNICAS que TE DEBEN (proyectos, ventas, préstamos a terceros) en finance_receivable_data (NUNCA uses FINANCE_DEBT para lo que TE deben; si es cobro RECURRENTE/membresía mensual usa FINANCE_RECURRING con kind="income"):
   * CREATE: client_name, project_title, amount, currency (default GTQ), expected_date opcional.
   * COLLECT: cobro parcial/total -> receivable_ref, amount opcional, currency, to_account_ref (cuenta líquida destino si la indicó; null si no).
   * UPDATE|DELETE: editar o eliminar en FINANCE_RECEIVABLES.

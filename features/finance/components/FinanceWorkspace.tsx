@@ -429,6 +429,7 @@ export function FinanceWorkspace() {
     open: boolean;
     editing: FinanceReceivableWithMetrics | null;
     defaultCategory?: FinanceReceivableCategory;
+    defaultRecurring?: boolean;
   }>({ open: false, editing: null });
   const [receivableCollectModal, setReceivableCollectModal] =
     useState<FinanceReceivableWithMetrics | null>(null);
@@ -568,6 +569,13 @@ export function FinanceWorkspace() {
     () =>
       receivables.filter((r) => r.status === "pending" || r.status === "partial").length,
     [receivables]
+  );
+  const recurringIncomes = useMemo(
+    () =>
+      (overview?.recurring ?? []).filter(
+        (r) => r.status === "active" && r.kind === "income"
+      ),
+    [overview]
   );
   const hasWeeklyCloseAttention = useMemo(() => {
     const hasVar7d = (overview?.recurring ?? []).some(
@@ -760,7 +768,10 @@ export function FinanceWorkspace() {
     if (!overview) return null;
     if (id === "movimientos") return overview.transactions.length || null;
     if (id === "tarjetas") return accounts.length || null;
-    if (id === "cobrar") return activeReceivablesCount || null;
+    if (id === "cobrar") {
+      const total = activeReceivablesCount + recurringIncomes.length;
+      return total || null;
+    }
     if (id === "deudas") return activeDebts.length || null;
     if (id === "suscripciones") return activeRecurringCount || null;
     if (id === "inversiones") return overview.investments.length || null;
@@ -2727,21 +2738,25 @@ export function FinanceWorkspace() {
         </div>
       )}
 
-      {/* TAB: POR COBRAR (PRÓXIMOS INGRESOS — SEPARADO DE DEUDAS) */}
+      {/* TAB: POR COBRAR (PRÓXIMOS INGRESOS — ÚNICOS Y RECURRENTES, SEPARADO DE DEUDAS) */}
       {tab === "cobrar" && (
         <ReceivablesSection
           receivables={receivables}
-          recurringIncomes={(overview?.recurring ?? []).filter(
-            (r) => r.status === "active" && r.kind === "income"
-          )}
+          recurringIncomes={recurringIncomes}
           totalReceivablesInBase={summary?.totalReceivablesInBase ?? 0}
           receivables30dInBase={summary?.receivables30dInBase ?? 0}
+          upcomingObligations30dInBase={summary?.upcomingUnpaid30dInBase ?? 0}
           displayCur={displayCur}
           saving={saving}
           fmtDisplay={fmtDisplay}
           fmtEquivalentInDisplay={fmtEquivalentInDisplay}
-          onNew={(defaultCategory) =>
-            setReceivableModal({ open: true, editing: null, defaultCategory })
+          onNew={(opts) =>
+            setReceivableModal({
+              open: true,
+              editing: null,
+              defaultCategory: opts?.defaultCategory,
+              defaultRecurring: opts?.defaultRecurring,
+            })
           }
           onDictate={() => openColibriForFinance({ voice: true })}
           onEdit={(item) => setReceivableModal({ open: true, editing: item })}
@@ -2749,6 +2764,12 @@ export function FinanceWorkspace() {
           onDelete={async (item) => {
             await deleteReceivable(item.id);
             showToast(`Cuenta por cobrar de ${item.client_name} eliminada.`);
+          }}
+          onCollectRecurring={(rec) => setRecurringPaymentModal(rec)}
+          onEditRecurring={(rec) => setRecurringModal({ open: true, editing: rec })}
+          onDeleteRecurring={async (rec) => {
+            await deleteRecurring(rec.id);
+            showToast(`Cobro recurrente «${rec.name}» eliminado.`);
           }}
         />
       )}
@@ -4080,10 +4101,27 @@ export function FinanceWorkspace() {
             if (payRecurringParam) setDismissedPayRecurringParam(payRecurringParam);
           }}
           onSubmit={async (payload) => {
-            await markRecurringPaid(activeRecurringPaymentModal.id, payload);
+            const target = activeRecurringPaymentModal;
+            await markRecurringPaid(target.id, payload);
+            const isIncomeRec = target.kind === "income";
             showToast(
-              `Pago registrado: ${activeRecurringPaymentModal.name} (${formatMoney(payload.paid_amount, payload.currency)}).`
+              `${isIncomeRec ? "Cobro registrado" : "Pago registrado"}: ${target.name} (${formatMoney(payload.paid_amount, payload.currency)}).`
             );
+            if (isIncomeRec && payload.log_transaction) {
+              const amtInBase = convertToBaseCurrency(
+                payload.paid_amount,
+                payload.currency,
+                baseCur,
+                fxRates
+              ).amountInBase;
+              if (amtInBase >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE) {
+                setAutopilotPrompt({
+                  amountInBase: amtInBase,
+                  sourceAccountId: payload.from_account_id,
+                  label: target.name,
+                });
+              }
+            }
           }}
         />
       )}
@@ -4217,7 +4255,10 @@ export function FinanceWorkspace() {
         <ReceivableFormModal
           initial={receivableModal.editing}
           defaultCategory={receivableModal.defaultCategory}
+          defaultRecurring={receivableModal.defaultRecurring}
+          accounts={accounts}
           baseCurrency={baseCur}
+          today={today}
           saving={saving}
           onClose={() => setReceivableModal({ open: false, editing: null })}
           onSubmit={async (payload) => {
@@ -4228,6 +4269,23 @@ export function FinanceWorkspace() {
               await createReceivable(payload);
               showToast(`Cuenta por cobrar de ${payload.client_name} guardada.`);
             }
+          }}
+          onSubmitRecurring={async (payload) => {
+            await createRecurring({
+              kind: "income",
+              amount_mode: "fixed",
+              name: payload.name,
+              amount: payload.amount,
+              currency: payload.currency,
+              category_slug: "trabajo_proyecto",
+              account_id: payload.account_id,
+              frequency: payload.frequency,
+              billing_day: payload.billing_day,
+              next_due_date: payload.next_due_date,
+              auto_log: false,
+              notes: payload.notes,
+            });
+            showToast(`Cobro recurrente «${payload.name}» guardado con avisos automáticos.`);
           }}
         />
       )}
