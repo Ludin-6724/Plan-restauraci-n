@@ -55,7 +55,6 @@ import {
 } from "./spanish-datetime-parser";
 import { normalizeCurrencyCode } from "@/features/finance/types";
 import {
-  advanceRecurringDueDate,
   inferFinanceCategorySlug,
   nextMonthlyDayOccurrence,
 } from "@/features/finance/engine/billing-cycle";
@@ -178,7 +177,7 @@ const FINANCE_AGENT_RULES = `
     - amount_mode="fixed" (monto igual cada ciclo, ej. alquiler Q3,500, plan celular Q250) vs amount_mode="variable" (monto cambia cada mes y funciona como casilla de recordatorio, ej. energía eléctrica, agua, consumo variable).
     - En amount_mode="variable": deja amount=null si el usuario solo quiere recordatorio sin monto fijo (state="READY" igualmente), o coloca su estimado aproximado si dijo "más o menos Q400"; SIEMPRE auto_log=false.
     - SIEMPRE rellena billing_day (1..31) cuando mencione el día del mes ("cada 7 del mes" -> billing_day=7, "el día 15" -> billing_day=15).
-    - ATRASO DE MES ACTUAL SIN DOBLE CONTEO: si dice que va atrasado y debe pagar el acumulado antes del próximo corte ("Vercel $30/mes cada 7, voy atrasado con el mes actual, antes del 7 debo pagar $60"), emite 2 operaciones: (1) FINANCE_DEBT (category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date=próximo día 7) y (2) FINANCE_RECURRING (name="Vercel", amount=30, currency="USD", billing_day=7, next_due_date=un mes después de ese día 7 para no cobrar doble). NUNCA emitas FINANCE_TX por dinero que aún no ha pagado.
+    - ATRASO DE MES ACTUAL SIN DOBLE CONTEO: si dice que va atrasado con el mes actual ("Vercel $30/mes cada 7, voy atrasado con el mes actual, antes del 7 debo pagar $60"), emite 2 operaciones sin duplicar el próximo ciclo: (1) FINANCE_RECURRING (name="Vercel", amount=30, currency="USD", billing_day=7, next_due_date=próximo día 7 real, ej. 2027-01-07) y (2) FINANCE_DEBT (category="service_bill", creditor="Vercel", title="Mes atrasado Vercel", amount=30 — SOLO el saldo atrasado del mes vencido, para que $30 atraso + $30 próximo cobro = $60 exactos —, currency="USD", due_date=próximo día 7). NUNCA emitas FINANCE_TX por dinero que aún no ha pagado.
     - Si el usuario dicta varios gastos recurrentes juntos ("registra alquiler Q3,500 el 1, celular Q250 el 10 y energía eléctrica variable el 15"), emite UNA operación FINANCE_RECURRING por cada uno (hasta 5).
     - Campos: name, amount_mode, amount, currency (default GTQ salvo servicios en USD), account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
   * sub_action="MARK_PAID": cuando diga que ya pagó un gasto recurrente existente de FINANCE_RECURRING ("ya pagué la energía eléctrica de este mes, fueron Q485 desde cuenta BI", "ya pagué el alquiler desde BI") -> recurring_ref (nombre o ID), amount (monto real pagado este mes — obligatorio si es variable o si cambió), currency opcional, account_ref (cuenta/tarjeta origen si la mencionó; null si no la indicó), skip_account_balance=true solo si pide no mover cuentas.
@@ -2049,14 +2048,8 @@ export function normalizeBosqueOperation(
       const frequency = raw.frequency ?? "monthly";
       let nextDueDate = sanitizeLocalDate(raw.next_due_date);
       if (subAction === "CREATE" && billingDay !== null) {
-        const upcomingOccurrence = nextMonthlyDayOccurrence(fallbackToday, billingDay);
-        const mentionsArrearsDebtCoveringCycle =
-          /\b(voy\s+atrasad[oa]|atrasad[oa]\s+con\s+el\s+mes)\b/.test(normRawMsg) &&
-          /\b(debo\s+(?:de\s+)?pagar|tengo\s+que\s+pagar)\b/.test(normRawMsg);
         if (!nextDueDate || nextDueDate === fallbackToday) {
-          nextDueDate = mentionsArrearsDebtCoveringCycle
-            ? advanceRecurringDueDate(upcomingOccurrence, frequency, billingDay)
-            : upcomingOccurrence;
+          nextDueDate = nextMonthlyDayOccurrence(fallbackToday, billingDay);
         }
       }
       base.finance_recurring_data = {

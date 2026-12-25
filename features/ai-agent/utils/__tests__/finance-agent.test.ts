@@ -1402,7 +1402,7 @@ describe("Colibrí personal finance integration", () => {
     const userPrompt =
       "Agrega el gasto recurrente de Vercel, con un precio de 30 dólares mensuales, y se cobra cada 7 del mes. Solo que en este caso voy atrasado con el mes actual, o sea que, antes del 7 debo de pagar 60 dólares.";
 
-    // 1) Recurring op with omitted billing_day recovers day=7 and shifts next_due_date to Feb 7 (no double count with $60 arrears debt)
+    // 1) Recurring op with omitted billing_day recovers day=7 and keeps next_due_date on the real next occurrence (Jan 7)
     const vercelRec = normalizeBosqueOperation(
       {
         state: "READY",
@@ -1457,7 +1457,7 @@ describe("Colibrí personal finance integration", () => {
       { rawMessage: userPrompt }
     );
     expect(vercelRec.finance_recurring_data?.billing_day).toBe(7);
-    expect(vercelRec.finance_recurring_data?.next_due_date).toBe("2027-02-07");
+    expect(vercelRec.finance_recurring_data?.next_due_date).toBe("2027-01-07");
 
     // 2) Normal recurring without arrears gets next_due_date = 2027-01-07
     const normalVercelRec = normalizeBosqueOperation(

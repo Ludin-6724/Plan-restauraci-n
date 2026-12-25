@@ -1888,6 +1888,14 @@ export async function deleteFinanceRecurringItem(
     .eq("id", recurringId)
     .eq("user_id", userId);
   if (error) throw new Error(`No se pudo eliminar el compromiso: ${error.message}`);
+
+  // Clean up mirrored calendar event (non-blocking)
+  await admin
+    .from("calendar_events")
+    .delete()
+    .eq("user_id", userId)
+    .eq("source_ref", `fin:rec:${recurringId}`)
+    .then(() => undefined, () => undefined);
 }
 
 export interface CreateFinanceInvestmentInput {
@@ -2530,6 +2538,15 @@ export async function deleteFinanceDebt(
   if (error) {
     throw new Error(`No se pudo eliminar la deuda: ${error.message}`);
   }
+
+  // Clean up mirrored calendar event(s) (non-blocking)
+  await admin
+    .from("calendar_events")
+    .delete()
+    .eq("user_id", userId)
+    .like("source_ref", `fin:debt:${debtId}:%`)
+    .then(() => undefined, () => undefined);
+
   return existing;
 }
 
