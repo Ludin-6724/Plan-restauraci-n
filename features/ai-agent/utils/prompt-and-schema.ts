@@ -54,7 +54,11 @@ import {
   localDateTimeToUtcIso,
 } from "./spanish-datetime-parser";
 import { normalizeCurrencyCode } from "@/features/finance/types";
-import { inferFinanceCategorySlug } from "@/features/finance/engine/billing-cycle";
+import {
+  advanceRecurringDueDate,
+  inferFinanceCategorySlug,
+  nextMonthlyDayOccurrence,
+} from "@/features/finance/engine/billing-cycle";
 
 const CORE_AGENT_RULES_HEADER = `
 Eres Colibrí, el Asistente Conversacional de Bosque de Restauración (texto, voz e imágenes).
@@ -152,6 +156,7 @@ const FINANCE_AGENT_RULES = `
   * REGLA ADITIVA VS SALDO EXACTO: cuando el usuario diga "agrega / deposita / súmale / entraron Q77.15 a mi cuenta Ahorros Banrural", usa SIEMPRE FINANCE_TX (sub_action="CREATE", tx_type="income", amount=77.15, currency="GTQ", account_ref="Ahorros Banrural", merchant="Depósito") para SUMAR al saldo actual y dejar registro en Movimientos (NUNCA sobrescribas con SET_BALANCE).
   * REGLA ESTRICTA DE CUENTAS: rellena account_ref SOLO cuando el usuario mencione explícitamente una cuenta o método ("en efectivo", "desde cuenta BI", "en ahorros Banrural", "con la tarjeta 3383"). Si menciona una cuenta que NO existe en FINANCE_ACCOUNTS (ej. "cuenta BI"), IGUAL pon ese nombre exacto en account_ref para que el sistema detecte que no existe y le avise. Si NO menciona de dónde salió o a dónde entró el dinero ("gasté 85 en almuerzo"), deja account_ref=null para que el sistema le pregunte al usuario antes de guardar. Pon skip_account_balance=true SOLO si el usuario pide explícitamente registrarlo sin mover cuentas ("sin tocar mis cuentas", "paso directo sin cuenta").
   * FLUJO SIMULTÁNEO (ENTRÓ Y SALIÓ A LA VEZ): si el usuario dice "me entraron Q500 en efectivo y de una vez pagué Q500 de alquiler" o "me depositaron Q1,000 a ahorros Banrural y de una vez pagué el mínimo de la tarjeta", emite 2 operaciones en operations en orden (1. income, 2. expense o pago de tarjeta/deuda) para que ambos queden registrados y el saldo neto cuadre exacto.
+  * REGLA DE PAGO REAL VS PENDIENTE: usa FINANCE_TX SOLO para dinero YA gastado, pagado, recibido o transferido ("gasté", "pagué", "compré", "me depositaron"). NUNCA uses FINANCE_TX para pagos futuros o saldos atrasados que aún NO has pagado ("debo de pagar", "tengo que pagar", "voy atrasado", "antes del 7 debo pagar"): eso va en FINANCE_DEBT (category="service_bill").
   * sub_action="CREATE" (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
     - Gasto ("gasté 85 en almuerzo en efectivo", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="Efectivo" (o null si no dijo de dónde salió), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
     - Ingreso / Depósito ("agrega 77.15 a mi cuenta de ahorro banrural", "me entraron 3,500 a ahorros Banrural por un trabajo de software"): tx_type="income", amount=77.15, account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
@@ -165,13 +170,15 @@ const FINANCE_AGENT_RULES = `
   * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando pida cuadrar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (exacto de FINANCE_ACCOUNTS), current_balance=140, notes opcional. SIEMPRE requiere autorización del usuario.
   * sub_action="UPDATE"|"SET_BALANCE": solo para actualizar datos/límite/fechas o establecer un saldo absoluto exacto ("pon el saldo de Ahorros Banrural en Q77.15", "mi saldo en Ahorros Banrural es Q77.15") -> account_ref (nombre o ID de FINANCE_ACCOUNTS), current_balance=77.15, currency="GTQ".
   * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", paid_amount=645, currency="GTQ"|"USD", secondary_paid_amount opcional, from_account_ref="Cuenta BI" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto).
-- "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
+- "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), saldos atrasados de servicios/suscripciones ("voy atrasado con Vercel y debo pagar $60 antes del 7" -> category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date="YYYY-MM-07"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
 - "FINANCE_RECURRING": Gastos recurrentes fijos o variables (alquiler, energía eléctrica, agua, teléfono celular, internet, condominio), suscripciones de software (Vercel, Supabase, ChatGPT, Netflix), cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
   * sub_action="CREATE": kind="bill" (alquiler, luz/energía eléctrica, agua, teléfono celular, internet, gas, mantenimiento), "subscription" (software/streaming), "installment" (cuotas/visacuotas) o "income".
     - amount_mode="fixed" (monto igual cada ciclo, ej. alquiler Q3,500, plan celular Q250) vs amount_mode="variable" (monto cambia cada mes y funciona como casilla de recordatorio, ej. energía eléctrica, agua, consumo variable).
     - En amount_mode="variable": deja amount=null si el usuario solo quiere recordatorio sin monto fijo (state="READY" igualmente), o coloca su estimado aproximado si dijo "más o menos Q400"; SIEMPRE auto_log=false.
+    - SIEMPRE rellena billing_day (1..31) cuando mencione el día del mes ("cada 7 del mes" -> billing_day=7, "el día 15" -> billing_day=15).
+    - ATRASO DE MES ACTUAL SIN DOBLE CONTEO: si dice que va atrasado y debe pagar el acumulado antes del próximo corte ("Vercel $30/mes cada 7, voy atrasado con el mes actual, antes del 7 debo pagar $60"), emite 2 operaciones: (1) FINANCE_DEBT (category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date=próximo día 7) y (2) FINANCE_RECURRING (name="Vercel", amount=30, currency="USD", billing_day=7, next_due_date=un mes después de ese día 7 para no cobrar doble). NUNCA emitas FINANCE_TX por dinero que aún no ha pagado.
     - Si el usuario dicta varios gastos recurrentes juntos ("registra alquiler Q3,500 el 1, celular Q250 el 10 y energía eléctrica variable el 15"), emite UNA operación FINANCE_RECURRING por cada uno (hasta 5).
     - Campos: name, amount_mode, amount, currency (default GTQ salvo servicios en USD), account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
   * sub_action="MARK_PAID": cuando diga que ya pagó un gasto recurrente existente de FINANCE_RECURRING ("ya pagué la energía eléctrica de este mes, fueron Q485 desde cuenta BI", "ya pagué el alquiler desde BI") -> recurring_ref (nombre o ID), amount (monto real pagado este mes — obligatorio si es variable o si cambió), currency opcional, account_ref (cuenta/tarjeta origen si la mencionó; null si no la indicó), skip_account_balance=true solo si pide no mover cuentas.
@@ -592,7 +599,16 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
-      required: ["sub_action", "recurring_ref", "kind", "amount_mode", "name", "amount", "currency"],
+      required: [
+        "sub_action",
+        "recurring_ref",
+        "kind",
+        "amount_mode",
+        "name",
+        "amount",
+        "currency",
+        "billing_day",
+      ],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_RECURRING_SUB_ACTIONS] },
         recurring_ref: { type: Type.STRING, nullable: true },
@@ -855,6 +871,25 @@ function extractPrimaryMoneyAmount(rawText: string): number | null {
   if (!m?.[1]) return null;
   const parsed = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : null;
+}
+
+function extractRecurringBillingDay(normLowerText: string): number | null {
+  if (!normLowerText) return null;
+  const patterns = [
+    /\b(?:cada|todos\s+los|los\s+dias?)\s+(?:dia\s+)?([1-9]|[12]\d|3[01])(?:\s+(?:del\s+mes|de\s+cada\s+mes))?(?!\s*(?:dolar|dolares|quetzal|quetzales|usd|gtq|euro|euros|peso|pesos|mes|meses|ano|anos|semana|semanas|dia|dias|cuota|cuotas))\b/,
+    /\b(?:se\s+cobra|vence|se\s+paga)\s+(?:el\s+|cada\s+|los\s+)?(?:dia\s+)?([1-9]|[12]\d|3[01])(?:\s+(?:del\s+mes|de\s+cada\s+mes))?(?!\s*(?:dolar|dolares|quetzal|quetzales|usd|gtq|euro|euros|peso|pesos))\b/,
+    /\b(?:el\s+dia|dia)\s+([1-9]|[12]\d|3[01])\b/,
+    /\bantes\s+del\s+(?:dia\s+)?([1-9]|[12]\d|3[01])\b/,
+    /\bel\s+([1-9]|[12]\d|3[01])\s+(?:del\s+mes|de\s+cada\s+mes)\b/,
+  ];
+  for (const re of patterns) {
+    const match = re.exec(normLowerText);
+    if (match?.[1]) {
+      const day = Number(match[1]);
+      if (Number.isInteger(day) && day >= 1 && day <= 31) return day;
+    }
+  }
+  return null;
 }
 
 function recoverKnownFinanceAccount(
@@ -1588,6 +1623,54 @@ export function normalizeBosqueOperation(
         base.follow_up_question = null;
       }
 
+      // Guardrail: never record an UNPAID future/overdue obligation ("debo de pagar", "voy atrasado")
+      // as an already-paid FINANCE_TX expense; convert it cleanly into FINANCE_DEBT (service_bill).
+      const normTxPrompt = (ctx?.rawMessage ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const expressesUnpaidObligation =
+        sub === "CREATE" &&
+        txType === "expense" &&
+        amount !== null &&
+        /\b(debo\s+de\s+pagar|debo\s+pagar|tengo\s+que\s+pagar|voy\s+atrasad[oa]|atrasad[oa]\s+con\s+el\s+mes|pendiente\s+(?:de|por)\s+pagar)\b/.test(
+          normTxPrompt
+        ) &&
+        !/\b(ya\s+pague|pague|gaste|compre|transferi|abone|deposite)\b/.test(normTxPrompt);
+
+      if (expressesUnpaidObligation) {
+        const dueDay = extractRecurringBillingDay(normTxPrompt);
+        const inferredDueDate = dueDay
+          ? nextMonthlyDayOccurrence(fallbackToday, dueDay)
+          : null;
+        const creditor = merchant || "Servicio";
+        const debtCurrency = raw.currency
+          ? normalizeCurrencyCode(raw.currency, "GTQ")
+          : /\b(dolar|dolares|usd)\b|\$/.test(normTxPrompt)
+            ? "USD"
+            : "GTQ";
+        base.operation_type = "FINANCE_DEBT";
+        base.finance_tx_data = null;
+        base.missing_fields = base.missing_fields.filter((f) => f !== "account_ref");
+        if (base.missing_fields.length === 0) {
+          base.state = "READY";
+          base.follow_up_question = null;
+        }
+        base.finance_debt_data = {
+          sub_action: "CREATE",
+          debt_ref: null,
+          creditor,
+          title: `Saldo pendiente · ${creditor}`,
+          category: "service_bill",
+          amount,
+          currency: debtCurrency,
+          due_date: inferredDueDate,
+          from_account_ref: null,
+          notes: description,
+        };
+        break;
+      }
+
       base.finance_tx_data = {
         sub_action: sub,
         tx_ref: raw.tx_ref?.trim() || null,
@@ -1948,10 +2031,34 @@ export function normalizeBosqueOperation(
             : subAction === "CREATE"
               ? "fixed"
               : null;
-      const billingDay =
+      const parsedBillingDay =
         raw.billing_day !== null && raw.billing_day !== undefined && Number.isFinite(raw.billing_day)
           ? Math.max(1, Math.min(31, Math.round(raw.billing_day)))
           : null;
+      const billingDay =
+        parsedBillingDay ??
+        (subAction === "CREATE"
+          ? extractRecurringBillingDay(normRawMsg) ??
+            extractRecurringBillingDay(
+              (op.human_summary ?? "")
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+            )
+          : null);
+      const frequency = raw.frequency ?? "monthly";
+      let nextDueDate = sanitizeLocalDate(raw.next_due_date);
+      if (subAction === "CREATE" && billingDay !== null) {
+        const upcomingOccurrence = nextMonthlyDayOccurrence(fallbackToday, billingDay);
+        const mentionsArrearsDebtCoveringCycle =
+          /\b(voy\s+atrasad[oa]|atrasad[oa]\s+con\s+el\s+mes)\b/.test(normRawMsg) &&
+          /\b(debo\s+(?:de\s+)?pagar|tengo\s+que\s+pagar)\b/.test(normRawMsg);
+        if (!nextDueDate || nextDueDate === fallbackToday) {
+          nextDueDate = mentionsArrearsDebtCoveringCycle
+            ? advanceRecurringDueDate(upcomingOccurrence, frequency, billingDay)
+            : upcomingOccurrence;
+        }
+      }
       base.finance_recurring_data = {
         sub_action: subAction,
         recurring_ref: raw.recurring_ref?.trim() || null,
@@ -1972,9 +2079,9 @@ export function normalizeBosqueOperation(
         ),
         account_ref: raw.account_ref?.trim() || null,
         skip_account_balance: Boolean(raw.skip_account_balance),
-        frequency: raw.frequency ?? "monthly",
+        frequency,
         billing_day: billingDay,
-        next_due_date: sanitizeLocalDate(raw.next_due_date),
+        next_due_date: nextDueDate,
         total_installments:
           raw.total_installments !== null && raw.total_installments !== undefined && raw.total_installments >= 1
             ? Math.round(raw.total_installments)

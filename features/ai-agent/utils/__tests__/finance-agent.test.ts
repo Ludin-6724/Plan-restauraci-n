@@ -1397,4 +1397,146 @@ describe("Colibrí personal finance integration", () => {
     expect(readyPayDraft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
     expect(isAutoExecutableOperation(payComplete, readyPayDraft)).toBe(true);
   });
+
+  it("recovers billing_day from 'cada 7 del mes', avoids double-counting arrears, and converts unpaid 'debo de pagar' FINANCE_TX into FINANCE_DEBT", () => {
+    const userPrompt =
+      "Agrega el gasto recurrente de Vercel, con un precio de 30 dólares mensuales, y se cobra cada 7 del mes. Solo que en este caso voy atrasado con el mes actual, o sea que, antes del 7 debo de pagar 60 dólares.";
+
+    // 1) Recurring op with omitted billing_day recovers day=7 and shifts next_due_date to Feb 7 (no double count with $60 arrears debt)
+    const vercelRec = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_RECURRING",
+        confidence: "HIGH",
+        human_summary: "Gasto recurrente Vercel $30/mes",
+        date: "2026-12-25",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: {
+          sub_action: "CREATE",
+          recurring_ref: null,
+          kind: "subscription",
+          amount_mode: "fixed",
+          name: "Vercel",
+          amount: 30,
+          currency: "USD",
+          category_slug: null,
+          account_ref: null,
+          skip_account_balance: false,
+          frequency: "monthly",
+          billing_day: null,
+          next_due_date: null,
+          total_installments: null,
+          paid_installments: null,
+          auto_log: null,
+          notes: null,
+        },
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-25",
+      { rawMessage: userPrompt }
+    );
+    expect(vercelRec.finance_recurring_data?.billing_day).toBe(7);
+    expect(vercelRec.finance_recurring_data?.next_due_date).toBe("2027-02-07");
+
+    // 2) Normal recurring without arrears gets next_due_date = 2027-01-07
+    const normalVercelRec = normalizeBosqueOperation(
+      {
+        ...vercelRec,
+        finance_recurring_data: {
+          ...vercelRec.finance_recurring_data!,
+          billing_day: null,
+          next_due_date: null,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Agrega el gasto recurrente de Vercel de 30 dólares cada 7 del mes" }
+    );
+    expect(normalVercelRec.finance_recurring_data?.billing_day).toBe(7);
+    expect(normalVercelRec.finance_recurring_data?.next_due_date).toBe("2027-01-07");
+
+    // 3) Misclassified FINANCE_TX ($60) for unpaid "antes del 7 debo de pagar 60 dólares" is converted to FINANCE_DEBT (service_bill)
+    const misclassifiedTx = normalizeBosqueOperation(
+      {
+        ...vercelRec,
+        operation_type: "FINANCE_TX",
+        human_summary: "Gasto $60 Vercel",
+        missing_fields: ["account_ref"],
+        finance_recurring_data: null,
+        finance_tx_data: {
+          sub_action: "CREATE",
+          tx_ref: null,
+          tx_type: "expense",
+          amount: 60,
+          currency: "USD",
+          category_slug: "suscripciones",
+          merchant: "Vercel",
+          description: null,
+          account_ref: null,
+          counterparty_account_ref: null,
+          investment_ref: null,
+          skip_account_balance: false,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: userPrompt }
+    );
+    expect(misclassifiedTx.operation_type).toBe("FINANCE_DEBT");
+    expect(misclassifiedTx.finance_tx_data).toBeNull();
+    expect(misclassifiedTx.finance_debt_data?.category).toBe("service_bill");
+    expect(misclassifiedTx.finance_debt_data?.creditor).toBe("Vercel");
+    expect(misclassifiedTx.finance_debt_data?.amount).toBe(60);
+    expect(misclassifiedTx.finance_debt_data?.currency).toBe("USD");
+    expect(misclassifiedTx.finance_debt_data?.due_date).toBe("2027-01-07");
+    const debtDraft = buildBosqueActionDraft(misclassifiedTx, BASE_CATALOGS, "2026-12-25");
+    expect(debtDraft.isReadyToConfirm).toBe(true);
+
+    // 4) Past-tense paid expense MUST remain FINANCE_TX (not converted to debt)
+    const paidTx = normalizeBosqueOperation(
+      {
+        ...vercelRec,
+        operation_type: "FINANCE_TX",
+        human_summary: "Pago Vercel $60",
+        finance_recurring_data: null,
+        finance_tx_data: {
+          sub_action: "CREATE",
+          tx_ref: null,
+          tx_type: "expense",
+          amount: 60,
+          currency: "USD",
+          category_slug: "suscripciones",
+          merchant: "Vercel",
+          description: null,
+          account_ref: "Cuenta BI",
+          counterparty_account_ref: null,
+          investment_ref: null,
+          skip_account_balance: false,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Ya pagué 60 dólares de Vercel desde mi cuenta BI" }
+    );
+    expect(paidTx.operation_type).toBe("FINANCE_TX");
+    expect(paidTx.finance_debt_data).toBeNull();
+  });
 });

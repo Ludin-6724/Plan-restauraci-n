@@ -1572,15 +1572,17 @@ export function BosqueAiAssistant({
 
       {/* Floating Scroll-to-Bottom Pill when reading older messages */}
       {showScrollDown && (
-        <button
-          type="button"
-          onClick={() => scrollToBottom(true)}
-          aria-label="Bajar al último mensaje"
-          className="absolute bottom-24 right-4 z-20 inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface-raised/95 px-2.5 text-[11px] font-medium text-ink shadow-lg backdrop-blur-md transition hover:border-primary"
-        >
-          <ArrowDown size={12} />
-          <span>Último</span>
-        </button>
+        <div className="pointer-events-none absolute bottom-24 right-4 z-20 flex justify-end">
+          <button
+            type="button"
+            onClick={() => scrollToBottom(true)}
+            aria-label="Bajar al último mensaje"
+            className="pointer-events-auto inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface-raised/95 px-2.5 text-[11px] font-medium text-ink shadow-lg backdrop-blur-md transition hover:border-primary"
+          >
+            <ArrowDown size={12} />
+            <span>Último</span>
+          </button>
+        </div>
       )}
 
       {/* Multi-Draft Queue Bar (shown only when 2+ active drafts are open) */}
