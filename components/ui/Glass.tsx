@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 export function GlassCard({
   children,
@@ -22,10 +22,16 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">{title}</h1>
-        {subtitle && <p className="mt-1 text-muted text-sm sm:text-base max-w-2xl">{subtitle}</p>}
+    <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink text-balance">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="mt-1 text-muted text-sm sm:text-base max-w-2xl text-pretty">
+            {subtitle}
+          </p>
+        )}
       </div>
       {action}
     </div>
@@ -124,12 +130,13 @@ export function TextInput({
   /** Modo "commit al salir": estado local por tecla, guarda solo en blur/Enter */
   onCommit?: (v: string) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
+  const [draft, setDraft] = useState<string | null>(null);
+  const currentDraft = draft ?? String(value);
 
   if (onCommit) {
     const commit = () => {
-      if (draft !== String(value)) onCommit(draft);
+      if (draft !== null && draft !== String(value)) onCommit(draft);
+      setDraft(null);
     };
     return (
       <label className="block space-y-1.5">
@@ -137,7 +144,7 @@ export function TextInput({
         <input
           className="input-field"
           type={type}
-          value={draft}
+          value={currentDraft}
           placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}

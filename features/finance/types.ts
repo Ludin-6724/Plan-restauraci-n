@@ -918,6 +918,15 @@ export interface TradingBridgeSummary {
   allTimeRealizedPnlInBase: number;
 }
 
+export interface FinanceMonthlyCashflowPoint {
+  month: string; // YYYY-MM
+  label: string; // Short localized month label (e.g. "Dic")
+  incomeInBase: number;
+  expenseInBase: number;
+  debtPaymentsInBase: number;
+  netInBase: number;
+}
+
 export interface FinanceOverviewPayload {
   month: string; // YYYY-MM
   today: string; // YYYY-MM-DD
@@ -930,6 +939,7 @@ export interface FinanceOverviewPayload {
   debts: FinanceDebtWithMetrics[];
   tradingBridge: TradingBridgeSummary;
   upcomingObligations: FinanceUpcomingObligation[];
+  monthlyTrend?: FinanceMonthlyCashflowPoint[];
   bestCardToday: {
     accountId: string;
     name: string;

@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
+import { useData } from "@/lib/data-context";
+import { shiftYearMonth } from "../engine/billing-cycle";
 import type {
   FinanceAccountType,
   FinanceCoachBriefing,
@@ -25,7 +27,162 @@ export interface StatementOcrResponse {
   items: StatementOcrMatchedItem[];
 }
 
+const SESSION_CACHE_PREFIX = "bosque:finance-overview:v2:";
+const STALE_TIME_MS = 20_000;
+
+interface CacheEntry {
+  data: FinanceOverviewPayload;
+  fetchedAt: number;
+  stale: boolean;
+}
+
+const memoryCache = new Map<string, CacheEntry>();
+const lastByUser = new Map<string, FinanceOverviewPayload>();
+const inflightRequests = new Map<
+  string,
+  Promise<{ data: FinanceOverviewPayload | null; error: string | null }>
+>();
+const storeListeners = new Set<() => void>();
+
+function emitStoreChange() {
+  storeListeners.forEach((cb) => cb());
+}
+
+function subscribeOverviewStore(cb: () => void) {
+  storeListeners.add(cb);
+  return () => {
+    storeListeners.delete(cb);
+  };
+}
+
+function buildCacheKey(userScope: string, month: string, today: string): string {
+  return `${userScope}|${month}|${today}`;
+}
+
+function readCachedEntry(cacheKey: string): CacheEntry | null {
+  const mem = memoryCache.get(cacheKey);
+  if (mem) return mem;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: FinanceOverviewPayload; fetchedAt?: number };
+    if (parsed?.data && typeof parsed.fetchedAt === "number") {
+      const entry: CacheEntry = {
+        data: parsed.data,
+        fetchedAt: parsed.fetchedAt,
+        stale: true,
+      };
+      memoryCache.set(cacheKey, entry);
+      const userScope = cacheKey.split("|")[0] ?? "guest";
+      if (!lastByUser.has(userScope)) {
+        lastByUser.set(userScope, parsed.data);
+      }
+      return entry;
+    }
+  } catch {
+    // Ignore restricted sessionStorage errors
+  }
+  return null;
+}
+
+function getOverviewSnapshot(
+  cacheKey: string,
+  userScope: string
+): FinanceOverviewPayload | null {
+  const exact = readCachedEntry(cacheKey);
+  if (exact) return exact.data;
+  return lastByUser.get(userScope) ?? null;
+}
+
+function writeCachedEntry(
+  cacheKey: string,
+  userScope: string,
+  data: FinanceOverviewPayload
+) {
+  const entry: CacheEntry = {
+    data,
+    fetchedAt: Date.now(),
+    stale: false,
+  };
+  memoryCache.set(cacheKey, entry);
+  lastByUser.set(userScope, data);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(
+        `${SESSION_CACHE_PREFIX}${cacheKey}`,
+        JSON.stringify({ data, fetchedAt: entry.fetchedAt })
+      );
+    } catch {
+      // Ignore quota or privacy mode errors
+    }
+  }
+  emitStoreChange();
+}
+
+function markAllCacheStale() {
+  for (const [k, entry] of memoryCache.entries()) {
+    memoryCache.set(k, { ...entry, stale: true });
+  }
+}
+
+async function fetchOverviewDeduplicated(params: {
+  cacheKey: string;
+  userScope: string;
+  month: string;
+  today: string;
+  force?: boolean;
+}): Promise<{ data: FinanceOverviewPayload | null; error: string | null }> {
+  const { cacheKey, userScope, month, today, force } = params;
+  const existing = readCachedEntry(cacheKey);
+  if (
+    !force &&
+    existing &&
+    !existing.stale &&
+    Date.now() - existing.fetchedAt < STALE_TIME_MS
+  ) {
+    return { data: existing.data, error: null };
+  }
+
+  const inflight = inflightRequests.get(cacheKey);
+  if (inflight && !force) {
+    return inflight;
+  }
+
+  const qs = new URLSearchParams({ month, today });
+  const reqPromise = fetch(`/api/finance/overview?${qs.toString()}`, {
+    cache: "no-store",
+  })
+    .then(async (res) => {
+      if (res.status === 401) {
+        return { data: null, error: null };
+      }
+      const json = (await res.json().catch(() => ({}))) as FinanceOverviewPayload & {
+        error?: string;
+      };
+      if (!res.ok) {
+        return {
+          data: null,
+          error: json.error || "No se pudo cargar tu resumen financiero.",
+        };
+      }
+      writeCachedEntry(cacheKey, userScope, json);
+      return { data: json, error: null };
+    })
+    .catch(() => ({
+      data: null,
+      error: "Error de conexión al cargar finanzas.",
+    }))
+    .finally(() => {
+      inflightRequests.delete(cacheKey);
+    });
+
+  inflightRequests.set(cacheKey, reqPromise);
+  return reqPromise;
+}
+
 export function notifyFinanceUpdated() {
+  markAllCacheStale();
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
 }
@@ -41,60 +198,72 @@ export function openColibriForFinance(options?: { voice?: boolean }) {
 
 export function useFinanceOverview(params: { month: string; today: string }) {
   const { month, today } = params;
-  const key = `${month}|${today}`;
-  const [overview, setOverview] = useState<FinanceOverviewPayload | null>(null);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const { user } = useData();
+  const userScope = user?.id ?? "guest";
+  const cacheKey = buildCacheKey(userScope, month, today);
+
+  const overview = useSyncExternalStore(
+    subscribeOverviewStore,
+    () => getOverviewSnapshot(cacheKey, userScope),
+    () => null
+  );
+
+  const [fetchedKey, setFetchedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
     let active = true;
+    const force = tick > 0;
 
-    const qs = new URLSearchParams({ month, today });
-    fetch(`/api/finance/overview?${qs.toString()}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          return { data: null, error: null };
-        }
-        const json = (await res.json().catch(() => ({}))) as FinanceOverviewPayload & {
-          error?: string;
-        };
-        if (!res.ok) {
-          return {
-            data: null,
-            error: json.error || "No se pudo cargar tu resumen financiero.",
-          };
-        }
-        return { data: json, error: null };
-      })
-      .then((result) => {
-        if (!active) return;
-        if (result.data) setOverview(result.data);
-        setError(result.error);
-        setLoadedKey(key);
-      })
-      .catch((err: unknown) => {
-        if (
-          !active ||
-          controller.signal.aborted ||
-          (err instanceof DOMException && err.name === "AbortError")
-        ) {
-          return;
-        }
-        setError("Error de conexión al cargar finanzas.");
-        setLoadedKey(key);
-      });
+    void fetchOverviewDeduplicated({
+      cacheKey,
+      userScope,
+      month,
+      today,
+      force,
+    }).then((result) => {
+      if (!active) return;
+      setError(result.error);
+      setFetchedKey(cacheKey);
+    });
 
     return () => {
       active = false;
-      controller.abort();
     };
-  }, [month, today, key, tick]);
+  }, [cacheKey, userScope, month, today, tick]);
+
+  // Warm the previous month during idle time so "<" month navigation is instant
+  useEffect(() => {
+    if (!overview || overview.month !== month) return;
+    const [y, m] = month.split("-").map(Number);
+    if (!y || !m) return;
+    const prev = shiftYearMonth(y, m, -1);
+    const prevMonth = `${prev.year}-${String(prev.month).padStart(2, "0")}`;
+    const prevKey = buildCacheKey(userScope, prevMonth, today);
+    if (readCachedEntry(prevKey)) return;
+
+    const warmPrev = () => {
+      void fetchOverviewDeduplicated({
+        cacheKey: prevKey,
+        userScope,
+        month: prevMonth,
+        today,
+      });
+    };
+
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warmPrev, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmPrev, 1800);
+    return () => window.clearTimeout(timer);
+  }, [overview, month, today, userScope]);
 
   useEffect(() => {
     const onUpdated = () => setTick((n) => n + 1);
@@ -102,8 +271,14 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     return () => window.removeEventListener("bosque:finance-updated", onUpdated);
   }, []);
 
-  const refresh = useCallback(() => setTick((n) => n + 1), []);
-  const loading = loadedKey !== key && !overview;
+  const refresh = useCallback(() => {
+    markAllCacheStale();
+    setTick((n) => n + 1);
+  }, []);
+
+  const loading = overview === null && fetchedKey !== cacheKey;
+  const refreshing =
+    overview !== null && (overview.month !== month || fetchedKey !== cacheKey);
 
   const mutate = useCallback(async (url: string, init: RequestInit) => {
     setSaving(true);
@@ -547,6 +722,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   return {
     overview,
     loading,
+    refreshing,
     error,
     saving,
     refresh,

@@ -52,6 +52,10 @@ import {
   recommendBestCardForToday,
   round2,
 } from "../engine/billing-cycle";
+import {
+  buildMonthlyCashflowSeries,
+  getTrendWindowStartDate,
+} from "../engine/finance-charts";
 
 function num(v: unknown, fallback = 0): number {
   if (v === null || v === undefined || v === "") return fallback;
@@ -2667,6 +2671,7 @@ export async function getFinanceOverview(params: {
       ? params.month
       : today.slice(0, 7);
   const { fromDate, toDate } = monthRange(month);
+  const trendFromDate = getTrendWindowStartDate(month, 6);
   const admin = createAdminClient();
 
   const [
@@ -2674,6 +2679,7 @@ export async function getFinanceOverview(params: {
     accountsRes,
     categoriesRes,
     txRes,
+    trendTxRes,
     recurringRes,
     investmentsRes,
     debtsRes,
@@ -2702,6 +2708,13 @@ export async function getFinanceOverview(params: {
       .order("tx_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(500),
+    admin
+      .from("finance_transactions")
+      .select("tx_date, tx_type, amount_in_base, account_id")
+      .eq("user_id", userId)
+      .gte("tx_date", trendFromDate)
+      .lte("tx_date", toDate)
+      .limit(2000),
     admin
       .from("finance_recurring_items")
       .select("*")
@@ -2733,6 +2746,23 @@ export async function getFinanceOverview(params: {
   const rawAccounts = ((accountsRes.data ?? []) as Array<Record<string, unknown>>).map(mapAccount);
   const categories = ((categoriesRes.data ?? []) as Array<Record<string, unknown>>).map(mapCategory);
   const transactions = ((txRes.data ?? []) as Array<Record<string, unknown>>).map(mapTransaction);
+  const monthlyTrend = buildMonthlyCashflowSeries({
+    endMonth: month,
+    transactions: (
+      (trendTxRes.data ?? []) as Array<{
+        tx_date: string;
+        tx_type: string;
+        amount_in_base: number;
+        account_id: string | null;
+      }>
+    ).map((row) => ({
+      tx_date: String(row.tx_date ?? ""),
+      tx_type: String(row.tx_type ?? ""),
+      amount_in_base: num(row.amount_in_base),
+      account_id: row.account_id ? String(row.account_id) : null,
+    })),
+    monthsCount: 6,
+  });
   const rawRecurring = ((recurringRes.data ?? []) as Array<Record<string, unknown>>).map(mapRecurring);
   const rawInvestments = ((investmentsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapInvestment
@@ -3285,6 +3315,7 @@ export async function getFinanceOverview(params: {
     debts,
     tradingBridge,
     upcomingObligations,
+    monthlyTrend,
     bestCardToday: recommendBestCardForToday(accounts),
     summary: {
       monthIncomeInBase: round2(monthIncomeInBase),

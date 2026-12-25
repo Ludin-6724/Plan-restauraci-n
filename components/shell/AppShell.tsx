@@ -1,7 +1,9 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { HeartPulse } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { Onboarding } from "@/components/onboarding/Onboarding";
 import { AppNav } from "@/components/nav/AppNav";
@@ -28,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const pathname = usePathname();
+  const panicActive = pathname?.startsWith("/panico") ?? false;
   // Bible study, reading library, and trading use wide layout; calendar uses full viewport width
   const fullWidth = pathname?.startsWith("/calendario") ?? false;
   const wide =
@@ -90,9 +93,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[90] focus:rounded-xl focus:border focus:border-primary focus:bg-surface-raised focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-ink focus:shadow-lg"
+      >
+        Saltar al contenido principal
+      </a>
       <AppNav />
       <AiAgentShellLauncher />
-      <main className="main-pad relative">
+      <main id="main-content" className="main-pad relative">
         <div
           className={`content-center${
             fullWidth
@@ -134,6 +143,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <Link
+                href="/panico"
+                aria-label="Protocolo de pánico"
+                className={`lg:hidden inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 ${
+                  panicActive
+                    ? "bg-danger-solid border-danger-line text-on-solid"
+                    : "bg-danger-soft border-danger-line text-danger-text hover:bg-danger-solid hover:text-on-solid"
+                }`}
+              >
+                <HeartPulse size={14} className="shrink-0" aria-hidden="true" />
+                <span>Pánico</span>
+              </Link>
               <ForestAudio />
               <NotificationBell scope="app" />
             </div>

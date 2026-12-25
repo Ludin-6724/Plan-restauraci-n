@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from "react";
 import {
   Archive,
   Bird,
@@ -19,7 +19,6 @@ import {
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Settings,
   Shield,
   Sparkles,
@@ -290,25 +289,22 @@ export function AppNav() {
     getSidebarOpenClient,
     getSidebarOpenServer
   );
-  const [sheetState, setSheetState] = useState<{
-    sheet: "registrar" | "menu" | null;
+  const [menuState, setMenuState] = useState<{
+    open: boolean;
     openedPath: string;
-  }>({ sheet: null, openedPath: pathname });
+  }>({ open: false, openedPath: pathname });
 
-  const sheet = sheetState.openedPath === pathname ? sheetState.sheet : null;
-  const setSheet = (
-    updater:
-      | "registrar"
-      | "menu"
-      | null
-      | ((prev: "registrar" | "menu" | null) => "registrar" | "menu" | null)
-  ) => {
-    setSheetState((prev) => {
-      const current = prev.openedPath === pathname ? prev.sheet : null;
-      const next = typeof updater === "function" ? updater(current) : updater;
-      return { sheet: next, openedPath: pathname };
-    });
-  };
+  const menuOpen = menuState.openedPath === pathname ? menuState.open : false;
+  const setMenuOpen = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      setMenuState((prev) => {
+        const current = prev.openedPath === pathname ? prev.open : false;
+        const next = typeof updater === "function" ? updater(current) : updater;
+        return { open: next, openedPath: pathname };
+      });
+    },
+    [pathname]
+  );
 
   const primaryFocus = data.profile.settings.primary_focus || "";
   const rawFocusAreas = data.profile.settings.focus_areas;
@@ -331,9 +327,14 @@ export function AppNav() {
     [flatRegisterTasks]
   );
 
+  const menuTasks = useMemo(
+    () => flatRegisterTasks.filter((item) => item.href !== "/finanzas"),
+    [flatRegisterTasks]
+  );
+
   // Prefetch daily high-traffic routes on mount
   useEffect(() => {
-    const hrefs = ["/", "/rutina", "/diario", "/verdades", "/panico"];
+    const hrefs = ["/", "/rutina", "/finanzas", "/diario", "/panico"];
     hrefs.forEach((h) => {
       try {
         router.prefetch(h);
@@ -346,8 +347,8 @@ export function AppNav() {
   // Warm secondary routes during browser idle time
   useEffect(() => {
     const rest = [
-      "/finanzas",
       "/calendario",
+      "/verdades",
       "/palabra",
       "/ejercicio",
       "/software",
@@ -380,9 +381,9 @@ export function AppNav() {
     return () => window.clearTimeout(t);
   }, [router, tradingEnabled]);
 
-  // Eagerly prefetch register routes when opening the Registrar sheet
+  // Eagerly prefetch menu routes when opening the Menú sheet
   useEffect(() => {
-    if (sheet !== "registrar") return;
+    if (!menuOpen) return;
     registerHrefs.forEach((h) => {
       try {
         router.prefetch(h);
@@ -390,61 +391,66 @@ export function AppNav() {
         // Ignore prefetch errors
       }
     });
-  }, [sheet, registerHrefs, router]);
+  }, [menuOpen, registerHrefs, router]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("sidebar-open", open);
     document.documentElement.classList.toggle("sidebar-closed", !open);
   }, [open]);
 
-  // Lock background scroll while a mobile sheet is open
+  // Lock background scroll and allow Escape to close the mobile menu sheet
   useEffect(() => {
-    if (!sheet) return;
+    if (!menuOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [sheet]);
+  }, [menuOpen, setMenuOpen]);
 
   // Defer router push to the next frame so closing the sheet does not cancel navigation on mobile
   const goFromSheet = (href: string) => (e: MouseEvent) => {
     e.preventDefault();
-    setSheet(null);
+    setMenuOpen(false);
     requestAnimationFrame(() => {
       router.push(href);
     });
   };
 
   const openColibriFromNav = () => {
-    setSheet(null);
+    setMenuOpen(false);
     window.dispatchEvent(new CustomEvent("bosque:open-colibri"));
   };
 
-  const registrarActive =
-    sheet === "registrar" ||
-    [...registerHrefs].some((h) => isActive(pathname, h));
+  const finanzasActive = isActive(pathname, "/finanzas") && !menuOpen;
   const menuActive =
-    sheet === "menu" ||
-    ["/progreso", "/archivo", "/tablero", "/ajustes"].some((h) =>
-      isActive(pathname, h)
-    );
-  const panicActive = isActive(pathname, "/panico");
+    menuOpen ||
+    (pathname !== "/" &&
+      !isActive(pathname, "/rutina") &&
+      !isActive(pathname, "/finanzas") &&
+      !isActive(pathname, "/panico"));
 
   return (
     <>
-      {/* Desktop sidebar collapse toggle */}
-      <button
-        type="button"
-        onClick={() => writeSidebarOpen(!open)}
-        className="sidebar-toggle hidden lg:inline-flex"
-        title={open ? "Ocultar menú" : "Mostrar menú"}
-        aria-label={open ? "Ocultar menú" : "Mostrar menú"}
-        aria-expanded={open}
-      >
-        {open ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
-        <span className="sidebar-toggle-label">{open ? "Ocultar menú" : "Menú"}</span>
-      </button>
+      {/* Desktop sidebar open toggle (shown only when collapsed so it never overlaps .app-topbar) */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => writeSidebarOpen(true)}
+          className="sidebar-toggle hidden lg:inline-flex"
+          title="Mostrar menú"
+          aria-label="Mostrar menú"
+          aria-expanded={false}
+        >
+          <PanelLeftOpen size={18} />
+          <span className="sidebar-toggle-label">Menú</span>
+        </button>
+      )}
 
       {/* Desktop sidebar */}
       <aside
@@ -530,22 +536,7 @@ export function AppNav() {
         </nav>
       </aside>
 
-      {/* Mobile floating 1-tap Pánico button (clear of bottom nav and right-side mascot) */}
-      <Link
-        href="/panico"
-        aria-label="Protocolo de pánico"
-        className={`lg:hidden fixed left-3.5 z-[55] inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold text-on-solid shadow-lg shadow-danger-deep/40 transition active:scale-95 ${
-          panicActive
-            ? "bg-danger-solid border-on-solid/45"
-            : "bg-danger-deep border-danger/70"
-        }`}
-        style={{ bottom: "calc(var(--mobile-nav-height, 4.5rem) + 0.75rem)" }}
-      >
-        <HeartPulse size={18} className="shrink-0 text-on-solid" aria-hidden="true" />
-        <span>Pánico</span>
-      </Link>
-
-      {/* Mobile bottom navigation bar — 5 focused destinations */}
+      {/* Mobile bottom navigation bar — 5 focused 1-tap destinations (Pánico lives in .app-topbar to avoid overlap) */}
       <nav
         className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-[70] border-t border-line backdrop-blur-xl safe-bottom"
         aria-label="Navegación principal"
@@ -555,53 +546,38 @@ export function AppNav() {
             href="/"
             label="Hoy"
             icon={Home}
-            active={pathname === "/" && !sheet}
+            active={pathname === "/" && !menuOpen}
           />
           <BottomTab
             href="/rutina"
             label="Rutina"
             icon={Sunrise}
-            active={isActive(pathname, "/rutina") && !sheet}
+            active={isActive(pathname, "/rutina") && !menuOpen}
+          />
+          <BottomTab
+            href="/finanzas"
+            label="Finanzas"
+            icon={Wallet}
+            active={finanzasActive}
           />
           <button
             type="button"
-            onClick={() => setSheet((s) => (s === "registrar" ? null : "registrar"))}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-11 min-w-0 rounded-xl text-[10px] font-medium transition active:scale-95 ${
-              registrarActive ? "text-primary-bright" : "text-ink"
-            }`}
-            aria-expanded={sheet === "registrar"}
-          >
-            <span
-              className={`flex items-center justify-center w-10 h-7 rounded-full transition ${
-                sheet === "registrar"
-                  ? "bg-primary text-on-primary"
-                  : registrarActive
-                    ? "bg-primary/20 text-primary-bright"
-                    : "bg-primary/14 text-primary-bright"
-              }`}
-            >
-              <Plus size={19} strokeWidth={2.5} aria-hidden="true" />
-            </span>
-            + Registrar
-          </button>
-          <button
-            type="button"
             onClick={openColibriFromNav}
-            className="flex flex-col items-center justify-center gap-0.5 py-1 min-h-11 min-w-0 rounded-xl text-[10px] text-muted hover:text-ink transition active:scale-95"
+            className="flex flex-col items-center justify-center gap-0.5 py-1 min-h-11 min-w-0 rounded-xl text-[10px] font-medium text-primary-bright hover:text-ink transition active:scale-95"
             aria-label="Abrir asistente Colibrí"
           >
-            <span className="flex items-center justify-center w-9 h-7 rounded-full transition">
-              <Bird size={20} aria-hidden="true" />
+            <span className="flex items-center justify-center w-9 h-7 rounded-full bg-primary/14 transition">
+              <Bird size={19} aria-hidden="true" />
             </span>
             Colibrí
           </button>
           <button
             type="button"
-            onClick={() => setSheet((s) => (s === "menu" ? null : "menu"))}
+            onClick={() => setMenuOpen((prev) => !prev)}
             className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-11 min-w-0 rounded-xl text-[10px] transition active:scale-95 ${
-              menuActive ? "text-primary-bright" : "text-muted"
+              menuActive ? "text-primary-bright font-medium" : "text-muted"
             }`}
-            aria-expanded={sheet === "menu"}
+            aria-expanded={menuOpen}
           >
             <span
               className={`flex items-center justify-center w-9 h-7 rounded-full transition ${
@@ -610,56 +586,49 @@ export function AppNav() {
             >
               <Menu size={20} aria-hidden="true" />
             </span>
-            Más
+            Menú
           </button>
         </div>
       </nav>
 
-      {/* Mobile sheets rendered above bottom nav */}
-      {sheet && (
+      {/* Unified Mobile "Menú" sheet rendered cleanly above bottom nav */}
+      {menuOpen && (
         <div className="mobile-sheet-layer lg:hidden fixed inset-x-0 top-0 z-[60] flex flex-col justify-end pointer-events-none">
           <button
             type="button"
             className="absolute inset-0 bg-scrim pointer-events-auto"
             aria-label="Cerrar"
-            onClick={() => setSheet(null)}
+            onClick={() => setMenuOpen(false)}
           />
           <div
             className="relative mobile-sheet overflow-hidden flex flex-col rounded-t-3xl border border-line shadow-2xl pointer-events-auto"
             role="dialog"
             aria-modal="true"
-            aria-label={sheet === "registrar" ? "Registrar" : "Más"}
+            aria-label="Menú"
           >
             <div className="flex items-center justify-between px-4 pt-3 pb-2 border-b border-line shrink-0">
               <div>
-                <p className="text-base font-semibold text-ink">
-                  {sheet === "registrar" ? "Registrar" : "Más"}
-                </p>
+                <p className="text-base font-semibold text-ink">Menú</p>
                 <p className="text-[11px] text-subtle">
-                  {sheet === "registrar"
-                    ? "Elige una actividad para anotar hoy"
-                    : "Seguimiento, apariencia y ajustes"}
+                  Módulos, seguimiento, apariencia y ajustes
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSheet(null)}
+                onClick={() => setMenuOpen(false)}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-surface-soft text-muted hover:text-ink transition"
-                aria-label={sheet === "registrar" ? "Cerrar registro" : "Cerrar menú"}
+                aria-label="Cerrar menú"
               >
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
-            <div className="overflow-y-auto overscroll-contain px-3 py-3 pb-4 space-y-4 touch-pan-y">
-              {sheet === "registrar" ? (
-                <RegisterTaskList
-                  tasks={flatRegisterTasks}
-                  pathname={pathname}
-                  onGo={goFromSheet}
-                />
-              ) : (
-                <MoreMenu onGo={goFromSheet} onCloseSheet={() => setSheet(null)} />
-              )}
+            <div className="overflow-y-auto overscroll-contain px-3 py-3 pb-5 space-y-4 touch-pan-y">
+              <MoreMenu
+                tasks={menuTasks}
+                pathname={pathname}
+                onGo={goFromSheet}
+                onCloseSheet={() => setMenuOpen(false)}
+              />
             </div>
           </div>
         </div>
@@ -729,55 +698,15 @@ function BottomTab({
   );
 }
 
-/** Flat task-named registration list for the mobile Registrar sheet. */
-function RegisterTaskList({
+/** Unified Mobile "Menú" sheet: 2-column quick modules, tracking, settings, appearance, profile, and Colibrí install. */
+function MoreMenu({
   tasks,
   pathname,
   onGo,
+  onCloseSheet,
 }: {
   tasks: NavItem[];
   pathname: string;
-  onGo: (href: string) => (e: MouseEvent) => void;
-}) {
-  return (
-    <div className="nav-menu-group rounded-2xl border border-line overflow-hidden">
-      {tasks.map((item, idx) => {
-        const Icon = item.icon;
-        const active = isActive(pathname, item.href);
-        return (
-          <a
-            key={item.href}
-            href={item.href}
-            onClick={onGo(item.href)}
-            className={`nav-tile nav-tile--row nav-tile--flat flex min-h-12 items-center gap-3 px-3.5 py-3 transition active:scale-[0.99] select-none ${
-              idx > 0 ? "border-t border-line" : ""
-            } ${active ? "nav-tile--active" : ""} ${item.spiritual ? "nav-tile--spiritual" : ""}`}
-          >
-            <span className="nav-icon-box flex items-center justify-center w-9 h-9 rounded-xl shrink-0">
-              <Icon size={18} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="nav-tile__title block text-sm font-semibold leading-tight truncate">
-                {item.label}
-              </span>
-              {item.hint && (
-                <span className="nav-tile__hint block text-[11px] leading-snug truncate">
-                  {item.hint}
-                </span>
-              )}
-            </span>
-          </a>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Mobile "Más" sheet: tracking, settings, appearance, profile, and Colibrí install. */
-function MoreMenu({
-  onGo,
-  onCloseSheet,
-}: {
   onGo: (href: string) => (e: MouseEvent) => void;
   onCloseSheet: () => void;
 }) {
@@ -807,6 +736,40 @@ function MoreMenu({
 
   return (
     <div className="space-y-4">
+      {/* Compact 2-column activities & modules grid */}
+      <section className="space-y-2">
+        <p className="text-xs font-semibold text-ink px-0.5">Módulos y registro</p>
+        <div className="grid grid-cols-2 gap-2">
+          {tasks.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(pathname, item.href);
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={onGo(item.href)}
+                className={`nav-tile flex min-h-12 items-center gap-2.5 rounded-2xl px-3 py-2.5 transition active:scale-[0.98] select-none ${
+                  active ? "nav-tile--active" : ""
+                } ${item.spiritual ? "nav-tile--spiritual" : ""}`}
+              >
+                <span className="nav-icon-box flex items-center justify-center w-8 h-8 rounded-xl shrink-0">
+                  <Icon size={16} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="nav-tile__title block text-xs font-semibold leading-tight truncate">
+                    {item.label}
+                  </span>
+                  {item.hint && (
+                    <span className="nav-tile__hint block text-[10px] leading-tight truncate mt-0.5">
+                      {item.hint}
+                    </span>
+                  )}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      </section>
       {/* Tracking section: Progreso, Archivo, Tablero */}
       <section className="space-y-2">
         <p className="text-xs font-semibold text-ink px-0.5">Seguimiento</p>
