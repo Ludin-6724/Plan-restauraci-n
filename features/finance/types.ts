@@ -500,6 +500,8 @@ export interface FinancePreferences {
   default_card_reminder_days: number[];
   default_sub_reminder_days: number[];
   sync_due_dates_to_calendar: boolean;
+  weekly_digest_enabled?: boolean;
+  weekly_digest_day?: 0 | 1;
   monthly_essential_expenses?: number;
   emergency_fund_months?: number;
   giving_pct?: number;

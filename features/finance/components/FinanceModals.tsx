@@ -992,7 +992,7 @@ export function RecurringFormModal({
   return (
     <ModalFrame
       title={initial ? "Editar gasto recurrente" : "Nuevo gasto recurrente"}
-      subtitle="Recibirás aviso 2 días antes y el día del pago."
+      subtitle="Recibirás resumen al inicio de semana, aviso 1 día antes y el mismo día del pago."
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
@@ -1650,6 +1650,12 @@ export function FinancePrefsModal({
   const [usdRate, setUsdRate] = useState(String(preferences.fx_rates.USD ?? 7.75));
   const [reminderHour, setReminderHour] = useState(preferences.reminder_hour_local);
   const [syncCalendar, setSyncCalendar] = useState(preferences.sync_due_dates_to_calendar);
+  const [weeklyDigestEnabled, setWeeklyDigestEnabled] = useState(
+    preferences.weekly_digest_enabled ?? true
+  );
+  const [weeklyDigestDay, setWeeklyDigestDay] = useState<0 | 1>(
+    preferences.weekly_digest_day === 0 ? 0 : 1
+  );
   const [err, setErr] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1666,6 +1672,8 @@ export function FinancePrefsModal({
         fx_rates: { ...preferences.fx_rates, USD: rate },
         reminder_hour_local: reminderHour,
         sync_due_dates_to_calendar: syncCalendar,
+        weekly_digest_enabled: weeklyDigestEnabled,
+        weekly_digest_day: weeklyDigestDay,
       });
       onClose();
     } catch (submitErr) {
@@ -1730,8 +1738,36 @@ export function FinancePrefsModal({
             onChange={(e) => setSyncCalendar(e.target.checked)}
             className="rounded border-line"
           />
-          <span>Mostrar fechas límite de tarjetas y suscripciones en /calendario</span>
+          <span>Mostrar fechas límite de tarjetas y gastos recurrentes en /calendario</span>
         </label>
+
+        <div className="space-y-2 rounded-xl border border-line bg-surface-soft/50 p-3">
+          <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={weeklyDigestEnabled}
+              onChange={(e) => setWeeklyDigestEnabled(e.target.checked)}
+              className="rounded border-line"
+            />
+            <span>Resumen semanal de cobros programados</span>
+          </label>
+          {weeklyDigestEnabled && (
+            <label className="block space-y-1">
+              <span className="text-[11px] text-muted">Día de envío al iniciar la semana</span>
+              <select
+                value={weeklyDigestDay}
+                onChange={(e) => setWeeklyDigestDay(Number(e.target.value) === 0 ? 0 : 1)}
+                className="input-field text-xs"
+              >
+                <option value={1}>Lunes (inicio de semana)</option>
+                <option value={0}>Domingo</option>
+              </select>
+            </label>
+          )}
+          <p className="text-[11px] text-subtle">
+            Cada gasto recurrente además te avisa 1 día antes y el mismo día del cobro.
+          </p>
+        </div>
 
         {err && <p className="text-xs text-danger-text">{err}</p>}
 

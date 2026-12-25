@@ -91,11 +91,16 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
       : null,
     reminder_hour_local: String(row?.reminder_hour_local ?? "08:30"),
     default_card_reminder_days: numArray(row?.default_card_reminder_days, [5, 2, 0]),
-    default_sub_reminder_days: numArray(row?.default_sub_reminder_days, [2, 0]),
+    default_sub_reminder_days: numArray(row?.default_sub_reminder_days, [1, 0]),
     sync_due_dates_to_calendar:
       row?.sync_due_dates_to_calendar !== undefined
         ? Boolean(row.sync_due_dates_to_calendar)
         : true,
+    weekly_digest_enabled:
+      row?.weekly_digest_enabled !== undefined
+        ? Boolean(row.weekly_digest_enabled)
+        : true,
+    weekly_digest_day: row?.weekly_digest_day === 0 ? 0 : 1,
     monthly_essential_expenses: round2(
       Math.max(0, num(row?.monthly_essential_expenses, 2500))
     ),
@@ -206,7 +211,7 @@ function mapRecurring(row: Record<string, unknown>): FinanceRecurringItem {
     frequency: (row.frequency as FinanceRecurringFrequency) ?? "monthly",
     billing_day: nullableNum(row.billing_day),
     next_due_date: String(row.next_due_date),
-    reminder_days_before: numArray(row.reminder_days_before, [2, 0]),
+    reminder_days_before: numArray(row.reminder_days_before, [1, 0]),
     auto_log: amountMode === "variable" ? false : Boolean(row.auto_log),
     total_installments: nullableNum(row.total_installments),
     paid_installments: Math.max(0, Math.round(num(row.paid_installments))),
@@ -311,8 +316,10 @@ export async function getOrInitFinancePreferences(
         fx_rates: { USD: 7.75 },
         reminder_hour_local: "08:30",
         default_card_reminder_days: [5, 2, 0],
-        default_sub_reminder_days: [2, 0],
+        default_sub_reminder_days: [1, 0],
         sync_due_dates_to_calendar: true,
+        weekly_digest_enabled: true,
+        weekly_digest_day: 1,
       },
       { onConflict: "user_id" }
     )
@@ -332,6 +339,8 @@ export async function updateFinancePreferences(
     default_card_reminder_days: number[];
     default_sub_reminder_days: number[];
     sync_due_dates_to_calendar: boolean;
+    weekly_digest_enabled: boolean;
+    weekly_digest_day: 0 | 1;
     monthly_essential_expenses: number;
     emergency_fund_months: number;
     giving_pct: number;
@@ -367,6 +376,16 @@ export async function updateFinancePreferences(
           patch.sync_due_dates_to_calendar !== undefined
             ? patch.sync_due_dates_to_calendar
             : current.sync_due_dates_to_calendar,
+        weekly_digest_enabled:
+          patch.weekly_digest_enabled !== undefined
+            ? Boolean(patch.weekly_digest_enabled)
+            : (current.weekly_digest_enabled ?? true),
+        weekly_digest_day:
+          patch.weekly_digest_day !== undefined
+            ? patch.weekly_digest_day === 0
+              ? 0
+              : 1
+            : (current.weekly_digest_day ?? 1),
         monthly_essential_expenses:
           patch.monthly_essential_expenses !== undefined
             ? round2(Math.max(0, patch.monthly_essential_expenses))

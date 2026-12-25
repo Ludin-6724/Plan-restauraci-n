@@ -2223,8 +2223,8 @@ export async function executeBosqueOperation(params: {
         receiptDetail: `${createdAmountLabel} · Próx. ${created.next_due_date}`,
         detailLines: [
           isVar
-            ? "Te avisaremos 2 días antes y el día de pago para que ingreses el monto real del mes."
-            : "Avisos automáticos activados 2 días antes y el día del cobro.",
+            ? "Te avisaremos al inicio de semana, 1 día antes y el mismo día para que ingreses el monto real del mes."
+            : "Avisos automáticos activados al inicio de semana, 1 día antes y el mismo día del cobro.",
           ...(created.total_installments
             ? [`Plan de ${created.total_installments} cuotas (${created.paid_installments} pagadas).`]
             : []),

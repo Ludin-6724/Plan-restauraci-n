@@ -13,6 +13,10 @@ import {
   computeCreditCardCycle,
   diffDaysYmd,
 } from "@/features/finance/engine/billing-cycle";
+import {
+  buildWeeklyRecurringDigest,
+  getWeekdayFromYmd,
+} from "@/features/finance/engine/weekly-digest";
 import { markRecurringItemPaid } from "@/features/finance/services/finance-repository";
 
 export const runtime = "nodejs";
@@ -21,6 +25,7 @@ export const dynamic = "force-dynamic";
 interface LocalClock {
   localDate: string; // YYYY-MM-DD
   minutesOfDay: number;
+  weekday: number; // 0 = Sun, 1 = Mon, ..., 6 = Sat
 }
 
 function getLocalClock(now: Date, timeZone: string): LocalClock {
@@ -44,9 +49,11 @@ function getLocalClock(now: Date, timeZone: string): LocalClock {
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   const hourNum = Number(get("hour")) % 24;
   const minNum = Number(get("minute"));
+  const localDate = `${get("year")}-${get("month")}-${get("day")}`;
   return {
-    localDate: `${get("year")}-${get("month")}-${get("day")}`,
+    localDate,
     minutesOfDay: hourNum * 60 + minNum,
+    weekday: getWeekdayFromYmd(localDate),
   };
 }
 
@@ -63,7 +70,12 @@ function inWindow(nowMin: number, targetHHMM: string, windowMins: number): boole
 
 async function claimFinanceReminderSlot(params: {
   userId: string;
-  targetKind: "card_payment" | "card_cutoff" | "recurring_due" | "debt_due";
+  targetKind:
+    | "card_payment"
+    | "card_cutoff"
+    | "recurring_due"
+    | "debt_due"
+    | "weekly_recurring_digest";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -112,6 +124,7 @@ export const POST = handleSchedule(async (metadata) => {
   let cardAlertsSent = 0;
   let cutOffAlertsSent = 0;
   let recurringAlertsSent = 0;
+  let weeklyDigestsSent = 0;
   let debtAlertsSent = 0;
   let autoLoggedCount = 0;
 
@@ -155,7 +168,9 @@ export const POST = handleSchedule(async (metadata) => {
       admin.from("push_preferences").select("user_id, timezone").in("user_id", userIds),
       admin
         .from("finance_preferences")
-        .select("user_id, reminder_hour_local")
+        .select(
+          "user_id, reminder_hour_local, base_currency, fx_rates, weekly_digest_enabled, weekly_digest_day"
+        )
         .in("user_id", userIds),
     ]);
 
@@ -166,11 +181,31 @@ export const POST = handleSchedule(async (metadata) => {
       }
     }
 
-    const reminderHourByUser = new Map<string, string>();
-    for (const row of finPrefsRes.data ?? []) {
-      if (row.user_id && row.reminder_hour_local) {
-        reminderHourByUser.set(String(row.user_id), String(row.reminder_hour_local));
+    const finPrefsByUser = new Map<
+      string,
+      {
+        reminderHour: string;
+        baseCurrency: string;
+        fxRates: Record<string, number>;
+        weeklyDigestEnabled: boolean;
+        weeklyDigestDay: 0 | 1;
       }
+    >();
+    for (const row of finPrefsRes.data ?? []) {
+      if (!row.user_id) continue;
+      const rawRates = (row.fx_rates ?? { USD: 7.75 }) as Record<string, unknown>;
+      const fxRates: Record<string, number> = { USD: 7.75 };
+      for (const [k, v] of Object.entries(rawRates)) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) fxRates[k.trim().toUpperCase()] = n;
+      }
+      finPrefsByUser.set(String(row.user_id), {
+        reminderHour: row.reminder_hour_local ? String(row.reminder_hour_local) : "08:30",
+        baseCurrency: row.base_currency ? String(row.base_currency).toUpperCase() : "GTQ",
+        fxRates,
+        weeklyDigestEnabled: row.weekly_digest_enabled !== false,
+        weeklyDigestDay: row.weekly_digest_day === 0 ? 0 : 1,
+      });
     }
 
     const pushConfigured = isWebPushConfigured();
@@ -230,7 +265,7 @@ export const POST = handleSchedule(async (metadata) => {
         auto_log: amountMode === "variable" ? false : Boolean(r.auto_log),
         reminder_days_before: Array.isArray(r.reminder_days_before)
           ? r.reminder_days_before.map(Number)
-          : [2, 0],
+          : [1, 0],
       });
       recByUser.set(uid, list);
     }
@@ -253,11 +288,53 @@ export const POST = handleSchedule(async (metadata) => {
 
     for (const userId of userIds) {
       const tz = tzByUser.get(userId) ?? "America/Guatemala";
-      const reminderHour = reminderHourByUser.get(userId) ?? "08:30";
+      const userFinPrefs = finPrefsByUser.get(userId) ?? {
+        reminderHour: "08:30",
+        baseCurrency: "GTQ",
+        fxRates: { USD: 7.75 },
+        weeklyDigestEnabled: true,
+        weeklyDigestDay: 1 as const,
+      };
       const clock = getLocalClock(now, tz);
 
-      if (!inWindow(clock.minutesOfDay, reminderHour, 55)) {
+      if (!inWindow(clock.minutesOfDay, userFinPrefs.reminderHour, 55)) {
         continue;
+      }
+
+      // 0) Start-of-week digest of scheduled recurring bills (Monday by default, or Sunday)
+      if (userFinPrefs.weeklyDigestEnabled && clock.weekday === userFinPrefs.weeklyDigestDay) {
+        const digest = buildWeeklyRecurringDigest({
+          localDate: clock.localDate,
+          recurringItems: recByUser.get(userId) ?? [],
+          baseCurrency: userFinPrefs.baseCurrency,
+          fxRates: userFinPrefs.fxRates,
+        });
+        if (digest) {
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "weekly_recurring_digest",
+            targetId: userId,
+            cycleKey: clock.localDate,
+            daysBefore: 7,
+            title: digest.title,
+            body: digest.body,
+            actionUrl: digest.actionUrl,
+            executionId: metadata.executionId,
+          });
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title: digest.title,
+                body: digest.body,
+                url: digest.actionUrl,
+                tag: `fin-weekly-${clock.localDate}`,
+                urgency: "normal",
+                actionLabel: "Ver cobros",
+              }).catch(() => undefined);
+            }
+            weeklyDigestsSent += 1;
+          }
+        }
       }
 
       // 1) Credit cards & loans reminders
@@ -523,6 +600,9 @@ export const POST = handleSchedule(async (metadata) => {
     }
     if (recurringAlertsSent > 0) {
       metric("finance.reminders.sent", recurringAlertsSent, { kind: "recurring_due" });
+    }
+    if (weeklyDigestsSent > 0) {
+      metric("finance.reminders.sent", weeklyDigestsSent, { kind: "weekly_recurring_digest" });
     }
     if (debtAlertsSent > 0) {
       metric("finance.reminders.sent", debtAlertsSent, { kind: "debt_due" });
