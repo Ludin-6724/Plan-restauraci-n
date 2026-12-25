@@ -61,6 +61,7 @@ import {
   isProductiveAssetType,
   type FinanceTxType,
 } from "@/features/finance/types";
+import { INCOME_AUTOPILOT_MIN_THRESHOLD_BASE } from "@/features/finance/engine/income-autopilot";
 import {
   computeCreditCardCycle,
   convertToBaseCurrency,
@@ -1667,6 +1668,20 @@ export async function executeBosqueOperation(params: {
       const signPrefix =
         tx.tx_type === "expense" ? "-" : tx.tx_type === "income" || tx.tx_type === "investment_yield" ? "+" : "";
 
+      const eligibleForAutopilot =
+        (tx.tx_type === "income" || tx.tx_type === "investment_yield") &&
+        tx.amount_in_base >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE;
+
+      if (eligibleForAutopilot) {
+        detailLines.push(
+          "Plan de reparto sugerido listo — toca «Plan reparto» para distribuir este ingreso en 1 toque."
+        );
+      }
+
+      const domainHref = eligibleForAutopilot
+        ? `/finanzas?autopilotAmount=${tx.amount_in_base.toFixed(2)}${tx.account_id ? `&autopilotAccount=${encodeURIComponent(tx.account_id)}` : ""}`
+        : "/finanzas";
+
       return {
         ok: true,
         receiptTitle: `${FINANCE_TX_TYPE_LABELS[tx.tx_type]} · ${signPrefix}${formatMoney(tx.amount, tx.currency)}`,
@@ -1677,7 +1692,7 @@ export async function executeBosqueOperation(params: {
           txId: tx.id,
         },
         domainRefresh: "finance",
-        domainHref: "/finanzas",
+        domainHref,
       };
     }
 

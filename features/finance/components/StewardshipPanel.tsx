@@ -57,6 +57,7 @@ export interface StewardshipPanelProps {
   onUpdatePreferences: (payload: Record<string, unknown>) => Promise<unknown>;
   onOpenCardPayment: (card: FinanceAccountWithCycle, tier: "full" | "minimum" | "custom") => void;
   onOpenDebtPayment: (debt: FinanceDebtWithMetrics) => void;
+  onOpenAutopilot?: (amountInBase: number) => void;
   onAskColibri: () => void;
   onToast: (msg: string) => void;
 }
@@ -74,6 +75,7 @@ export function StewardshipPanel({
   onUpdatePreferences,
   onOpenCardPayment,
   onOpenDebtPayment,
+  onOpenAutopilot,
   onAskColibri,
   onToast,
 }: StewardshipPanelProps) {
@@ -547,6 +549,19 @@ export function StewardshipPanel({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {allocationPlan.steps.length > 0 && onOpenAutopilot && (
+            <div className="pt-2 border-t border-line flex justify-end">
+              <button
+                type="button"
+                onClick={() => onOpenAutopilot(simAmountInBase)}
+                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                Aplicar este reparto en 1 toque
+              </button>
             </div>
           )}
         </GlassCard>

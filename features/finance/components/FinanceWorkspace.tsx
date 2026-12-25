@@ -66,8 +66,10 @@ import {
 } from "../types";
 import {
   convertAmountBetweenCurrencies,
+  convertToBaseCurrency,
   shiftYearMonth,
 } from "../engine/billing-cycle";
+import { INCOME_AUTOPILOT_MIN_THRESHOLD_BASE } from "../engine/income-autopilot";
 import {
   openColibriForFinance,
   useFinanceOverview,
@@ -116,6 +118,10 @@ const FinancePrefsModal = dynamic(
 );
 const StatementScannerModal = dynamic(
   () => import("./StatementScannerModal").then((m) => m.StatementScannerModal),
+  { ssr: false }
+);
+const IncomeAutopilotModal = dynamic(
+  () => import("./IncomeAutopilotModal").then((m) => m.IncomeAutopilotModal),
   { ssr: false }
 );
 const StewardshipPanel = dynamic(
@@ -394,6 +400,12 @@ export function FinanceWorkspace() {
     card: FinanceAccountWithCycle;
     initialTier: "full" | "minimum" | "custom";
   } | null>(null);
+  const [autopilotPrompt, setAutopilotPrompt] = useState<{
+    amountInBase: number;
+    sourceAccountId: string | null;
+    label?: string;
+  } | null>(null);
+  const [dismissedAutopilotParam, setDismissedAutopilotParam] = useState<string | null>(null);
   const [prefsModalOpen, setPrefsModalOpen] = useState(false);
 
   // Cash reconciliation ("Arqueo de caja") inline state for Capital actual accounts
@@ -462,6 +474,7 @@ export function FinanceWorkspace() {
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,
+    executeAutopilotPlan,
   } = useFinanceOverview({ month, today });
 
   const baseCur = overview?.preferences.base_currency ?? "GTQ";
@@ -508,6 +521,33 @@ export function FinanceWorkspace() {
     const matchedCard = accounts.find((a) => a.id === scanCardParam) ?? null;
     return { open: true, targetAccount: matchedCard };
   }, [scannerModal, scanCardParam, dismissedScanCardParam, loading, accounts]);
+
+  // Derive Income Autopilot modal state when arriving from Colibrí income receipt (?autopilotAmount=...)
+  const autopilotAmountParam = searchParams.get("autopilotAmount");
+  const autopilotAccountParam = searchParams.get("autopilotAccount");
+  const activeAutopilotModal = useMemo(() => {
+    if (autopilotPrompt) return autopilotPrompt;
+    if (
+      !autopilotAmountParam ||
+      dismissedAutopilotParam === autopilotAmountParam ||
+      !overview
+    ) {
+      return null;
+    }
+    const parsed = Number(autopilotAmountParam);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return {
+      amountInBase: parsed,
+      sourceAccountId: autopilotAccountParam || null,
+      label: "Ingreso registrado",
+    };
+  }, [
+    autopilotPrompt,
+    autopilotAmountParam,
+    autopilotAccountParam,
+    dismissedAutopilotParam,
+    overview,
+  ]);
 
   // Derive modal open state when arriving from a push reminder link (?payRecurring=<id>)
   const payRecurringParam = searchParams.get("payRecurring");
@@ -1473,6 +1513,13 @@ export function FinanceWorkspace() {
             setCardPaymentModal({ card, initialTier })
           }
           onOpenDebtPayment={(debt) => setDebtPaymentModal({ debt })}
+          onOpenAutopilot={(amountInBase) =>
+            setAutopilotPrompt({
+              amountInBase,
+              sourceAccountId: liquidAccounts[0]?.id ?? null,
+              label: "Simulación de reparto",
+            })
+          }
           onAskColibri={() => openColibriForFinance({ voice: false })}
           onToast={(msg) => showToast(msg)}
         />
@@ -3630,6 +3677,24 @@ export function FinanceWorkspace() {
             } else {
               await createTransaction(payload);
               showToast("Movimiento registrado.");
+              if (
+                payload.tx_type === "income" ||
+                payload.tx_type === "investment_yield"
+              ) {
+                const { amountInBase } = convertToBaseCurrency(
+                  payload.amount,
+                  payload.currency ?? baseCur,
+                  baseCur,
+                  fxRates
+                );
+                if (amountInBase >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE) {
+                  setAutopilotPrompt({
+                    amountInBase,
+                    sourceAccountId: payload.account_id ?? null,
+                    label: payload.merchant?.trim() || "Nuevo ingreso",
+                  });
+                }
+              }
             }
           }}
         />
@@ -3832,6 +3897,34 @@ export function FinanceWorkspace() {
               `${tierLabel} para ${formatAccountDisplayName(cardPaymentModal.card)}.`
             );
           }}
+        />
+      )}
+
+      {activeAutopilotModal && overview && (
+        <IncomeAutopilotModal
+          overview={overview}
+          incomeAmountInBase={activeAutopilotModal.amountInBase}
+          initialSourceAccountId={activeAutopilotModal.sourceAccountId}
+          incomeLabel={activeAutopilotModal.label}
+          today={today}
+          saving={saving}
+          fmtDisplay={fmtDisplay}
+          onClose={() => {
+            setAutopilotPrompt(null);
+            if (autopilotAmountParam) {
+              setDismissedAutopilotParam(autopilotAmountParam);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete("autopilotAmount");
+                url.searchParams.delete("autopilotAccount");
+                window.history.replaceState(null, "", url.toString());
+              } catch {
+                // Ignore history restrictions
+              }
+            }
+          }}
+          onExecute={executeAutopilotPlan}
+          onDone={(msg) => showToast(msg)}
         />
       )}
 

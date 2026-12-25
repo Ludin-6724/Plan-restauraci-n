@@ -719,6 +719,39 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [today]
   );
 
+  const executeAutopilotPlan = useCallback(
+    async (payload: {
+      sourceAccountId: string | null;
+      txDate: string;
+      steps: Array<{
+        id: string;
+        bucket:
+          | "giving"
+          | "card_minimum"
+          | "card_overlimit"
+          | "card_contado"
+          | "card_principal"
+          | "recurring_essential"
+          | "person_installment"
+          | "person_snowball";
+        targetKind: "giving" | "card" | "debt" | "recurring";
+        targetId: string | null;
+        label: string;
+        amountInBase: number;
+      }>;
+    }) =>
+      mutate("/api/finance/autopilot/execute", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }) as Promise<{
+        ok?: boolean;
+        executedCount?: number;
+        failedCount?: number;
+        totalExecutedInBase?: number;
+      }>,
+    [mutate]
+  );
+
   return {
     overview,
     loading,
@@ -749,5 +782,6 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,
+    executeAutopilotPlan,
   };
 }

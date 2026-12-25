@@ -1369,16 +1369,23 @@ export function BosqueAiAssistant({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {msg.domainHref && !msg.undone && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenManual(msg.domainHref!)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-medium text-muted hover:border-primary hover:text-ink transition"
-                    >
-                      <span>Ver</span>
-                      <ExternalLink size={10} />
-                    </button>
-                  )}
+                  {msg.domainHref && !msg.undone && (() => {
+                    const isAutopilot = msg.domainHref.includes("autopilotAmount=");
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenManual(msg.domainHref!)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                          isAutopilot
+                            ? "border-primary/50 bg-primary/14 text-primary-bright hover:bg-primary hover:text-on-primary"
+                            : "border-line bg-surface-raised text-muted hover:border-primary hover:text-ink"
+                        }`}
+                      >
+                        <span>{isAutopilot ? "Plan reparto" : "Ver"}</span>
+                        <ExternalLink size={10} />
+                      </button>
+                    );
+                  })()}
 
                   {msg.undone ? (
                     <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-medium text-subtle">
