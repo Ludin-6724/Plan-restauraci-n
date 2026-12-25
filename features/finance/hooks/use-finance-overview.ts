@@ -377,16 +377,20 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       asset_type?: FinanceInvestmentAssetType;
       platform?: string;
       currency?: string;
+      source_account_id?: string | null;
       invested_capital?: number;
       current_value?: number;
+      realized_gains?: number;
+      dividends_received?: number;
+      operating_expenses?: number;
       quantity?: number;
       notes?: string;
     }) =>
       mutate("/api/finance/investments", {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, today }),
       }),
-    [mutate]
+    [mutate, today]
   );
 
   const updateInvestment = useCallback(

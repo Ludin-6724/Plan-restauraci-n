@@ -254,6 +254,7 @@ export type ReceiptUndoTarget =
   | {
       kind: "FINANCE_INVESTMENT_CREATED";
       investmentId: string;
+      createdTxId?: string | null;
     }
   | {
       kind: "FINANCE_INVESTMENT_RESTORE";

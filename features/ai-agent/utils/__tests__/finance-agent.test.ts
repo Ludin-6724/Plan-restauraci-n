@@ -1539,4 +1539,256 @@ describe("Colibrí personal finance integration", () => {
     expect(paidTx.operation_type).toBe("FINANCE_TX");
     expect(paidTx.finance_debt_data).toBeNull();
   });
+
+  it("handles atomic investment withdrawals and full productive asset (machine) lifecycle via Colibrí", () => {
+    // 1) Scope detects machine & productive asset phrases
+    for (const phrase of [
+      "Invertí Q5,000 en una máquina de café y lo tomé de efectivo",
+      "Hoy la máquina me generó Q350 en efectivo",
+      "Hoy la máquina me gastó Q100 en repuestos de efectivo",
+      "Retiré 200 dólares de las inversiones a mi cuenta BI",
+    ]) {
+      expect(resolveContextScope({ message: phrase }).finance).toBe(true);
+    }
+
+    const catalogsWithCashAndMachine: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        accounts: [
+          ...BASE_CATALOGS.finance!.accounts,
+          {
+            id: "33333333-3333-4333-8333-333333333333",
+            name: "Efectivo",
+            accountType: "cash",
+            institution: "",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 10000,
+            creditLimit: null,
+            statementBalance: null,
+            cutOffDay: null,
+            paymentDueDay: null,
+            nextDueDate: null,
+            daysUntilDue: null,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+        investments: [
+          {
+            id: "66666666-6666-4666-8666-666666666666",
+            name: "Máquina de café",
+            ticker: "",
+            assetType: "equipment",
+            platform: "",
+            currency: "GTQ",
+            investedCapital: 5000,
+            currentValue: 5000,
+            realizedGains: 0,
+            dividendsReceived: 0,
+            operatingExpenses: 0,
+            operatingCashflowNet: 0,
+            paybackPct: 0,
+            roiPct: 0,
+          },
+          {
+            id: "77777777-7777-4777-8777-777777777777",
+            name: "Portafolio IBKR",
+            ticker: "",
+            assetType: "stock",
+            platform: "IBKR",
+            currency: "USD",
+            investedCapital: 1000,
+            currentValue: 1400,
+            realizedGains: 0,
+            dividendsReceived: 0,
+            operatingExpenses: 0,
+            operatingCashflowNet: 0,
+            paybackPct: 0,
+            roiPct: 40,
+          },
+        ],
+      },
+    };
+
+    const emptyBaseOp: BosqueOperation = {
+      state: "READY",
+      missing_fields: [],
+      follow_up_question: null,
+      operation_type: "FINANCE_INVESTMENT",
+      confidence: "HIGH",
+      human_summary: "Inversión máquina",
+      date: "2026-12-25",
+      warnings: [],
+      trade_create_data: null,
+      trade_health_data: null,
+      trade_reminder_data: null,
+      trade_update_data: null,
+      routine_data: null,
+      exercise_data: null,
+      work_session_data: null,
+      journal_data: null,
+      panic_log_data: null,
+      book_note_data: null,
+      calendar_event_data: null,
+      word_capture_data: null,
+      truth_log_data: null,
+      partner_action_data: null,
+      push_prefs_data: null,
+      memory_save_data: null,
+      finance_tx_data: null,
+      finance_account_data: null,
+      finance_recurring_data: null,
+      finance_investment_data: null,
+      finance_debt_data: null,
+    };
+
+    // 2) Creating a machine defaults to asset_type='equipment' and currency='GTQ'
+    const createMachine = normalizeBosqueOperation(
+      {
+        ...emptyBaseOp,
+        finance_investment_data: {
+          sub_action: "CREATE",
+          investment_ref: null,
+          name: "Máquina de café",
+          ticker: null,
+          asset_type: null,
+          platform: null,
+          currency: null,
+          amount: 5000,
+          quantity: null,
+          unit_price: null,
+          account_ref: "Efectivo",
+          skip_account_balance: false,
+          is_dividend: false,
+          notes: null,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Invertí Q5,000 en una máquina de café y lo tomé de efectivo" }
+    );
+    expect(createMachine.finance_investment_data?.asset_type).toBe("equipment");
+    expect(createMachine.finance_investment_data?.currency).toBe("GTQ");
+    const createDraft = buildBosqueActionDraft(createMachine, catalogsWithCashAndMachine, "2026-12-25");
+    expect(createDraft.isReadyToConfirm).toBe(true);
+    expect(createDraft.resolvedFinanceAccount?.name).toBe("Efectivo");
+
+    // 3) Recording machine income ("la máquina" matches "Máquina de café") -> prompts account when missing, READY when "Efectivo" given
+    const machineYieldNoAccount = normalizeBosqueOperation(
+      {
+        ...emptyBaseOp,
+        finance_investment_data: {
+          sub_action: "RECORD_YIELD",
+          investment_ref: "la máquina",
+          name: null,
+          ticker: null,
+          asset_type: null,
+          platform: null,
+          currency: "GTQ",
+          amount: 350,
+          quantity: null,
+          unit_price: null,
+          account_ref: null,
+          skip_account_balance: false,
+          is_dividend: false,
+          notes: null,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Hoy la máquina me generó Q350" }
+    );
+    const yieldMissingAcc = buildBosqueActionDraft(
+      machineYieldNoAccount,
+      catalogsWithCashAndMachine,
+      "2026-12-25"
+    );
+    expect(yieldMissingAcc.resolvedFinanceInvestment?.name).toBe("Máquina de café");
+    expect(yieldMissingAcc.isReadyToConfirm).toBe(false);
+    expect(yieldMissingAcc.missingFields).toContain("account_ref");
+
+    const machineYieldCash = {
+      ...machineYieldNoAccount,
+      finance_investment_data: {
+        ...machineYieldNoAccount.finance_investment_data!,
+        account_ref: "Efectivo",
+      },
+    };
+    const yieldReady = buildBosqueActionDraft(
+      machineYieldCash,
+      catalogsWithCashAndMachine,
+      "2026-12-25"
+    );
+    expect(yieldReady.isReadyToConfirm).toBe(true);
+    expect(yieldReady.resolvedFinanceAccount?.name).toBe("Efectivo");
+    expect(isAutoExecutableOperation(machineYieldCash, yieldReady)).toBe(true);
+
+    // 4) Recording machine operating expense (allows cash OR credit card)
+    const machineExpense = normalizeBosqueOperation(
+      {
+        ...emptyBaseOp,
+        finance_investment_data: {
+          sub_action: "RECORD_EXPENSE",
+          investment_ref: "la máquina",
+          name: null,
+          ticker: null,
+          asset_type: null,
+          platform: null,
+          currency: "GTQ",
+          amount: 100,
+          quantity: null,
+          unit_price: null,
+          account_ref: "4532",
+          skip_account_balance: false,
+          is_dividend: false,
+          notes: "Repuestos",
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Hoy la máquina me gastó Q100 en repuestos con la tarjeta 4532" }
+    );
+    const expenseDraft = buildBosqueActionDraft(
+      machineExpense,
+      catalogsWithCashAndMachine,
+      "2026-12-25"
+    );
+    expect(expenseDraft.isReadyToConfirm).toBe(true);
+    expect(expenseDraft.resolvedFinanceInvestment?.name).toBe("Máquina de café");
+    expect(expenseDraft.resolvedFinanceAccount?.name).toBe("BAC Visa");
+    expect(isAutoExecutableOperation(machineExpense, expenseDraft)).toBe(true);
+
+    // 5) Withdrawing from IBKR to Cuenta BI resolves both sides atomically
+    const withdrawOp = normalizeBosqueOperation(
+      {
+        ...emptyBaseOp,
+        finance_investment_data: {
+          sub_action: "WITHDRAW",
+          investment_ref: "IBKR",
+          name: null,
+          ticker: null,
+          asset_type: null,
+          platform: null,
+          currency: "USD",
+          amount: 200,
+          quantity: null,
+          unit_price: null,
+          account_ref: "Cuenta BI",
+          skip_account_balance: false,
+          is_dividend: false,
+          notes: null,
+        },
+      },
+      "2026-12-25",
+      { rawMessage: "Retiré 200 dólares de IBKR a mi cuenta BI" }
+    );
+    const withdrawDraft = buildBosqueActionDraft(
+      withdrawOp,
+      catalogsWithCashAndMachine,
+      "2026-12-25"
+    );
+    expect(withdrawDraft.isReadyToConfirm).toBe(true);
+    expect(withdrawDraft.resolvedFinanceInvestment?.name).toBe("Portafolio IBKR");
+    expect(withdrawDraft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
+    expect(isAutoExecutableOperation(withdrawOp, withdrawDraft)).toBe(true);
+  });
 });

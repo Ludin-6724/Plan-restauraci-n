@@ -17,7 +17,7 @@ const uuidSchema = z.string().uuid();
 
 const patchInvestmentSchema = z.object({
   action: z
-    .enum(["update", "contribute", "withdraw", "record_yield", "record_loss"])
+    .enum(["update", "contribute", "withdraw", "record_yield", "record_loss", "record_expense"])
     .optional()
     .default("update"),
   name: z.string().trim().min(1).max(140).optional(),
@@ -32,6 +32,7 @@ const patchInvestmentSchema = z.object({
   current_value: z.number().nonnegative().optional(),
   realized_gains: z.number().finite().optional(),
   dividends_received: z.number().nonnegative().optional(),
+  operating_expenses: z.number().nonnegative().optional(),
   target_allocation_pct: z.number().min(0).max(100).nullable().optional(),
   notes: z.string().max(1000).optional(),
   is_active: z.boolean().optional(),
@@ -97,7 +98,9 @@ export async function PATCH(
             ? "investment_sell"
             : d.action === "record_loss"
               ? "investment_loss"
-              : "investment_yield";
+              : d.action === "record_expense"
+                ? "investment_expense"
+                : "investment_yield";
       const categorySlug =
         d.action === "contribute"
           ? "aporte_inversion"
@@ -105,9 +108,11 @@ export async function PATCH(
             ? "retiro_inversion"
             : d.action === "record_loss"
               ? "perdida_inversion"
-              : d.is_dividend
-                ? "dividendos_intereses"
-                : "ganancia_inversion";
+              : d.action === "record_expense"
+                ? "gasto_inversion"
+                : d.is_dividend
+                  ? "dividendos_intereses"
+                  : "ganancia_inversion";
 
       const txRes = await createFinanceTransaction(user.id, {
         tx_type: txType,
@@ -127,9 +132,11 @@ export async function PATCH(
                 ? "Retiro de"
                 : d.action === "record_loss"
                   ? "Pérdida en"
-                  : d.is_dividend
-                    ? "Dividendo de"
-                    : "Ganancia de"
+                  : d.action === "record_expense"
+                    ? "Gasto operativo de"
+                    : d.is_dividend
+                      ? "Dividendo de"
+                      : "Ganancia de"
           } ${existing.name}`,
         source: "MANUAL",
       });

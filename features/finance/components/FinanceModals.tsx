@@ -23,6 +23,7 @@ import {
   FINANCE_TX_TYPES,
   formatAccountDisplayName,
   formatMoney,
+  isProductiveAssetType,
   type FinanceAccountType,
   type FinanceAccountWithCycle,
   type FinanceDebtCategory,
@@ -1403,6 +1404,7 @@ export function RecurringPaymentModal({
 
 export function InvestmentFormModal({
   initial,
+  accounts = [],
   baseCurrency = "GTQ",
   fxRates = { USD: 7.75 },
   saving,
@@ -1410,6 +1412,7 @@ export function InvestmentFormModal({
   onSubmit,
 }: {
   initial?: FinanceInvestmentWithMetrics | null;
+  accounts?: FinanceAccountWithCycle[];
   baseCurrency?: string;
   fxRates?: Record<string, number>;
   saving: boolean;
@@ -1420,20 +1423,26 @@ export function InvestmentFormModal({
     asset_type: FinanceInvestmentAssetType;
     platform: string;
     currency: string;
+    source_account_id?: string | null;
     invested_capital: number;
     current_value: number;
     realized_gains: number;
     dividends_received: number;
+    operating_expenses: number;
     notes: string;
   }) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [ticker, setTicker] = useState(initial?.ticker ?? "");
   const [assetType, setAssetType] = useState<FinanceInvestmentAssetType>(
-    initial?.asset_type ?? "etf"
+    initial?.asset_type ?? "equipment"
   );
   const [platform, setPlatform] = useState(initial?.platform ?? "");
-  const [currency, setCurrency] = useState(initial?.currency ?? "USD");
+  const [currency, setCurrency] = useState(
+    initial?.currency ?? (isProductiveAssetType("equipment") ? baseCurrency : "USD")
+  );
+  const [currencyTouched, setCurrencyTouched] = useState(Boolean(initial));
+  const [sourceAccountId, setSourceAccountId] = useState("");
   const [invested, setInvested] = useState(initial ? String(initial.invested_capital) : "");
   const [currentValue, setCurrentValue] = useState(
     initial ? String(initial.current_value) : ""
@@ -1444,13 +1453,25 @@ export function InvestmentFormModal({
   const [dividends, setDividends] = useState(
     initial ? String(initial.dividends_received) : "0"
   );
+  const [operatingExpenses, setOperatingExpenses] = useState(
+    initial ? String(initial.operating_expenses ?? 0) : "0"
+  );
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
+
+  const isProductive = isProductiveAssetType(assetType);
+
+  const handleAssetTypeChange = (nextType: FinanceInvestmentAssetType) => {
+    setAssetType(nextType);
+    if (!currencyTouched) {
+      setCurrency(isProductiveAssetType(nextType) ? baseCurrency : "USD");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setErr("Ingresa el nombre de la inversión.");
+      setErr("Ingresa el nombre de la inversión o activo.");
       return;
     }
     const invNum = Math.max(0, Number(invested) || 0);
@@ -1459,14 +1480,16 @@ export function InvestmentFormModal({
     try {
       await onSubmit({
         name: name.trim(),
-        ticker: ticker.trim().toUpperCase(),
+        ticker: isProductive ? "" : ticker.trim().toUpperCase(),
         asset_type: assetType,
         platform: platform.trim(),
         currency,
+        ...(!initial ? { source_account_id: sourceAccountId || null } : {}),
         invested_capital: invNum,
         current_value: valNum,
         realized_gains: Number(realizedGains) || 0,
         dividends_received: Math.max(0, Number(dividends) || 0),
+        operating_expenses: Math.max(0, Number(operatingExpenses) || 0),
         notes: notes.trim(),
       });
       onClose();
@@ -1477,33 +1500,39 @@ export function InvestmentFormModal({
 
   return (
     <ModalFrame
-      title={initial ? "Editar inversión" : "Nueva posición de inversión"}
-      subtitle="Rastrea capital invertido, valor actual, dividendos y ganancias realizadas."
+      title={initial ? "Editar inversión / activo" : "Nueva inversión o activo productivo"}
+      subtitle="Controla inversiones bursátiles o activos reales (máquinas, negocios) con utilidad neta y sin doble conteo."
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-        <div className="grid grid-cols-3 gap-2">
-          <label className="col-span-2 space-y-1">
+        <div className={isProductive ? "block" : "grid grid-cols-3 gap-2"}>
+          <label className={isProductive ? "block space-y-1" : "col-span-2 space-y-1"}>
             <span className="text-xs font-medium text-muted">Nombre *</span>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. S&P 500 (VOO), Plazo Fijo BI, Bitcoin"
+              placeholder={
+                isProductive
+                  ? "Ej. Máquina de café, Sublimadora, Negocio local"
+                  : "Ej. S&P 500 (VOO), Plazo Fijo BI, Bitcoin"
+              }
               className="input-field text-xs"
               required
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Ticker</span>
-            <input
-              type="text"
-              value={ticker}
-              onChange={(e) => setTicker(e.target.value.toUpperCase())}
-              placeholder="VOO"
-              className="input-field text-xs font-mono uppercase"
-            />
-          </label>
+          {!isProductive && (
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Ticker</span>
+              <input
+                type="text"
+                value={ticker}
+                onChange={(e) => setTicker(e.target.value.toUpperCase())}
+                placeholder="VOO"
+                className="input-field text-xs font-mono uppercase"
+              />
+            </label>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -1511,7 +1540,7 @@ export function InvestmentFormModal({
             <span className="text-xs font-medium text-muted">Clase</span>
             <select
               value={assetType}
-              onChange={(e) => setAssetType(e.target.value as FinanceInvestmentAssetType)}
+              onChange={(e) => handleAssetTypeChange(e.target.value as FinanceInvestmentAssetType)}
               className="input-field text-xs"
             >
               {FINANCE_INVESTMENT_ASSET_TYPES.map((t) => (
@@ -1522,12 +1551,14 @@ export function InvestmentFormModal({
             </select>
           </label>
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Plataforma</span>
+            <span className="text-xs font-medium text-muted">
+              {isProductive ? "Ubicación / Referencia" : "Plataforma"}
+            </span>
             <input
               type="text"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
-              placeholder="IBKR, BI, Binance"
+              placeholder={isProductive ? "Ej. Taller, Local zona 10" : "IBKR, BI, Binance"}
               className="input-field text-xs"
             />
           </label>
@@ -1535,7 +1566,10 @@ export function InvestmentFormModal({
 
         <CurrencyToggle
           value={currency}
-          onChange={setCurrency}
+          onChange={(next) => {
+            setCurrencyTouched(true);
+            setCurrency(next);
+          }}
           amount={Number(currentValue || invested) || null}
           baseCurrency={baseCurrency}
           fxRates={fxRates}
@@ -1583,31 +1617,69 @@ export function InvestmentFormModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Ganancias realizadas</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              value={realizedGains}
-              onChange={(e) => setRealizedGains(e.target.value)}
-              className="input-field text-xs tabular-nums"
-            />
+        {!initial && accounts.length > 0 && (
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted">
+              Cuenta de origen (descontar capital inicial)
+            </span>
+            <select
+              value={sourceAccountId}
+              onChange={(e) => setSourceAccountId(e.target.value)}
+              className="input-field text-xs"
+            >
+              <option value="">Sin mover cuenta (ya estaba invertido aparte)</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  Descontar de {formatAccountDisplayName(acc)} ({formatMoney(acc.current_balance, acc.currency)})
+                </option>
+              ))}
+            </select>
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Dividendos / intereses</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              value={dividends}
-              onChange={(e) => setDividends(e.target.value)}
-              className="input-field text-xs tabular-nums"
-            />
-          </label>
-        </div>
+        )}
+
+        {initial && (
+          <div className={`grid gap-2 ${isProductive ? "grid-cols-3" : "grid-cols-2"}`}>
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">
+                {isProductive ? "Ingresos gen." : "Ganancias real."}
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                value={realizedGains}
+                onChange={(e) => setRealizedGains(e.target.value)}
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+            {isProductive && (
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted">Gastos operat.</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={operatingExpenses}
+                  onChange={(e) => setOperatingExpenses(e.target.value)}
+                  className="input-field text-xs tabular-nums"
+                />
+              </label>
+            )}
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Dividendos / int.</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                value={dividends}
+                onChange={(e) => setDividends(e.target.value)}
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+          </div>
+        )}
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted">Notas</span>

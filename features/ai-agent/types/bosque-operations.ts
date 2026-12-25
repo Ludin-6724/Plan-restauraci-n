@@ -174,6 +174,7 @@ export const FINANCE_TX_AGENT_TYPES = [
   "investment_sell",
   "investment_yield",
   "investment_loss",
+  "investment_expense",
 ] as const;
 export type FinanceTxAgentType = (typeof FINANCE_TX_AGENT_TYPES)[number];
 
@@ -236,6 +237,7 @@ export const FINANCE_INVESTMENT_SUB_ACTIONS = [
   "WITHDRAW",
   "RECORD_YIELD",
   "RECORD_LOSS",
+  "RECORD_EXPENSE",
 ] as const;
 export type FinanceInvestmentSubAction = (typeof FINANCE_INVESTMENT_SUB_ACTIONS)[number];
 
@@ -246,6 +248,7 @@ export const FINANCE_INVESTMENT_AGENT_ASSET_TYPES = [
   "fixed_income",
   "real_estate",
   "business",
+  "equipment",
   "fund",
   "other",
 ] as const;
@@ -879,6 +882,9 @@ export interface HydratedFinanceInvestmentItem {
   currentValue: number;
   realizedGains: number;
   dividendsReceived: number;
+  operatingExpenses?: number;
+  operatingCashflowNet?: number;
+  paybackPct?: number | null;
   roiPct: number | null;
 }
 

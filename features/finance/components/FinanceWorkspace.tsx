@@ -171,7 +171,7 @@ function txDirectionTone(
           badgeClass: "bg-success-soft text-success border-success-line",
         };
   }
-  if (txType === "investment_loss") {
+  if (txType === "investment_loss" || txType === "investment_expense") {
     return {
       sign: "-",
       colorClass: "text-danger-text",
@@ -301,10 +301,16 @@ export function FinanceWorkspace() {
   const [quickBalanceValue, setQuickBalanceValue] = useState("");
   const [quickBalanceNote, setQuickBalanceNote] = useState("");
 
-  // Quick inline action form for an investment (contribute / record_yield / record_loss / withdraw / update_value)
+  // Quick inline action form for an investment (contribute / record_yield / record_loss / record_expense / withdraw / update_value)
   const [quickInvAction, setQuickInvAction] = useState<{
     investment: FinanceInvestmentWithMetrics;
-    mode: "contribute" | "record_yield" | "record_loss" | "withdraw" | "update_value";
+    mode:
+      | "contribute"
+      | "record_yield"
+      | "record_loss"
+      | "record_expense"
+      | "withdraw"
+      | "update_value";
   } | null>(null);
   const [quickInvAmount, setQuickInvAmount] = useState("");
   const [quickInvIsDividend, setQuickInvIsDividend] = useState(false);
@@ -510,7 +516,11 @@ export function FinanceWorkspace() {
             ? `Retiro registrado de ${investment.name}.`
             : mode === "record_loss"
               ? `Pérdida registrada en ${investment.name}.`
-              : `Ganancia registrada en ${investment.name}.`;
+              : mode === "record_expense"
+                ? `Gasto operativo registrado en ${investment.name}.`
+                : investment.isProductive
+                  ? `Ingreso registrado en ${investment.name}.`
+                  : `Ganancia registrada en ${investment.name}.`;
       showToast(toastMsg);
     }
     setQuickInvAction(null);
@@ -2972,7 +2982,12 @@ export function FinanceWorkspace() {
             const showAccountSelect =
               quickInvAction.mode === "contribute" ||
               quickInvAction.mode === "withdraw" ||
-              quickInvAction.mode === "record_yield";
+              quickInvAction.mode === "record_yield" ||
+              quickInvAction.mode === "record_expense";
+            const selectableAccounts =
+              quickInvAction.mode === "record_expense" ? accounts : liquidAccounts;
+            const isNegativeMode =
+              quickInvAction.mode === "record_loss" || quickInvAction.mode === "record_expense";
             return (
               <GlassCard className="border-primary/50 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2980,25 +2995,25 @@ export function FinanceWorkspace() {
                     {quickInvAction.mode === "contribute"
                       ? `Registrar aporte en ${quickInvAction.investment.name}`
                       : quickInvAction.mode === "withdraw"
-                        ? `Registrar retiro de ${quickInvAction.investment.name}`
+                        ? quickInvAction.investment.isProductive
+                          ? `Registrar retiro / venta de ${quickInvAction.investment.name}`
+                          : `Registrar retiro de ${quickInvAction.investment.name}`
                         : quickInvAction.mode === "record_loss"
-                          ? `Registrar pérdida en ${quickInvAction.investment.name}`
-                          : quickInvAction.mode === "record_yield"
-                            ? `Registrar ganancia / dividendo en ${quickInvAction.investment.name}`
-                            : `Actualizar valor actual de ${quickInvAction.investment.name}`}
+                          ? `Registrar pérdida de mercado en ${quickInvAction.investment.name}`
+                          : quickInvAction.mode === "record_expense"
+                            ? `Registrar gasto operativo de ${quickInvAction.investment.name}`
+                            : quickInvAction.mode === "record_yield"
+                              ? quickInvAction.investment.isProductive
+                                ? `Registrar ingreso generado por ${quickInvAction.investment.name}`
+                                : `Registrar ganancia / dividendo en ${quickInvAction.investment.name}`
+                              : `Actualizar valor actual de ${quickInvAction.investment.name}`}
                   </p>
                   {eqBase !== null && (
                     <span className="text-[11px] text-primary-bright font-mono tabular-nums">
                       ≈{" "}
-                      {formatMoney(
-                        quickInvAction.mode === "record_loss" ? -eqBase : eqBase,
-                        baseCur,
-                        {
-                          signed:
-                            quickInvAction.mode === "record_yield" ||
-                            quickInvAction.mode === "record_loss",
-                        }
-                      )}
+                      {formatMoney(isNegativeMode ? -eqBase : eqBase, baseCur, {
+                        signed: quickInvAction.mode === "record_yield" || isNegativeMode,
+                      })}
                     </span>
                   )}
                 </div>
@@ -3027,12 +3042,19 @@ export function FinanceWorkspace() {
                     >
                       <option value="">
                         {quickInvAction.mode === "record_yield"
-                          ? "Se queda invertido (suma al valor)"
-                          : "Sin mover cuenta bancaria"}
+                          ? quickInvAction.investment.isProductive
+                            ? "Sin mover cuenta (solo registrar en utilidad)"
+                            : "Se queda invertido (suma al valor)"
+                          : "Sin mover cuenta"}
                       </option>
-                      {liquidAccounts.map((acc) => (
+                      {selectableAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {quickInvAction.mode === "contribute" ? "Descontar de " : "Depositar en "}
+                          {quickInvAction.mode === "contribute" ||
+                          quickInvAction.mode === "record_expense"
+                            ? acc.account_type === "credit_card"
+                              ? "Cargar a "
+                              : "Descontar de "
+                            : "Sumar a "}
                           {formatAccountDisplayName(acc)} ({formatMoney(acc.current_balance, acc.currency)})
                         </option>
                       ))}
@@ -3042,10 +3064,14 @@ export function FinanceWorkspace() {
                     type="text"
                     value={quickInvNote}
                     onChange={(e) => setQuickInvNote(e.target.value)}
-                    placeholder="Nota (ej. Resultado semana 4)"
+                    placeholder={
+                      quickInvAction.mode === "record_expense"
+                        ? "Concepto (ej. Repuestos, insumos)"
+                        : "Nota (ej. Venta del día / Semana 4)"
+                    }
                     className="input-field !w-52 !py-2 text-xs"
                   />
-                  {quickInvAction.mode === "record_yield" && (
+                  {quickInvAction.mode === "record_yield" && !quickInvAction.investment.isProductive && (
                     <label className="flex items-center gap-1.5 text-xs text-muted">
                       <input
                         type="checkbox"
@@ -3129,7 +3155,9 @@ export function FinanceWorkspace() {
 
                     <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] text-subtle">Valor actual</p>
+                        <p className="text-[10px] text-subtle">
+                          {inv.isProductive ? "Valor del activo" : "Valor actual"}
+                        </p>
                         <p className="font-bold text-ink mt-0.5">
                           {formatMoney(inv.current_value, inv.currency)}
                         </p>
@@ -3151,71 +3179,139 @@ export function FinanceWorkspace() {
                         )}
                       </div>
                       <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] text-subtle">Retorno total</p>
+                        <p className="text-[10px] text-subtle">
+                          {inv.isProductive ? "Utilidad neta" : "Retorno total"}
+                        </p>
                         <p
                           className={`font-bold mt-0.5 ${
-                            inv.totalReturn >= 0 ? "text-success" : "text-danger-text"
+                            (inv.isProductive ? inv.operatingCashflowNet : inv.totalReturn) >= 0
+                              ? "text-success"
+                              : "text-danger-text"
                           }`}
                         >
-                          {formatMoney(inv.totalReturn, inv.currency, { signed: true })}
-                          {inv.roiPct !== null ? ` (${inv.roiPct >= 0 ? "+" : ""}${inv.roiPct}%)` : ""}
+                          {formatMoney(
+                            inv.isProductive ? inv.operatingCashflowNet : inv.totalReturn,
+                            inv.currency,
+                            { signed: true }
+                          )}
+                          {!inv.isProductive && inv.roiPct !== null
+                            ? ` (${inv.roiPct >= 0 ? "+" : ""}${inv.roiPct}%)`
+                            : ""}
                         </p>
                         {showBaseEq && (
                           <p className="text-[10px] text-subtle mt-0.5">
-                            ≈ {formatMoney(inv.totalReturnInBase, baseCur, { signed: true })}
+                            ≈{" "}
+                            {formatMoney(
+                              inv.isProductive
+                                ? inv.operatingCashflowNetInBase
+                                : inv.totalReturnInBase,
+                              baseCur,
+                              { signed: true }
+                            )}
                           </p>
                         )}
                       </div>
                     </div>
 
+                    {inv.isProductive && (
+                      <div className="rounded-xl border border-line bg-surface-soft/35 px-3 py-2 space-y-1.5 text-[11px] tabular-nums">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted">
+                            Ingresos:{" "}
+                            <strong className="text-success">
+                              +{formatMoney(inv.realized_gains + inv.dividends_received, inv.currency)}
+                            </strong>{" "}
+                            · Gastos:{" "}
+                            <strong className="text-danger-text">
+                              −{formatMoney(inv.operating_expenses, inv.currency)}
+                            </strong>
+                          </span>
+                          {inv.paybackPct !== null && (
+                            <span className="font-semibold text-primary-bright">
+                              {inv.paybackPct >= 100
+                                ? `¡Recuperado (${inv.paybackPct}%)!`
+                                : `Recuperado: ${Math.max(0, inv.paybackPct)}%`}
+                            </span>
+                          )}
+                        </div>
+                        {inv.paybackPct !== null && (
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+                            <div
+                              className="h-full rounded-full bg-primary transition-all"
+                              style={{
+                                width: `${Math.max(0, Math.min(100, inv.paybackPct))}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap gap-1.5 pt-1 border-t border-line">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickInvAction({ investment: inv, mode: "record_yield" });
+                          setQuickInvAmount("");
+                          setQuickInvAccountId(
+                            inv.isProductive ? (inv.account_id ?? liquidAccounts[0]?.id ?? "") : ""
+                          );
+                          setQuickInvNote("");
+                        }}
+                        className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success cursor-pointer"
+                      >
+                        {inv.isProductive ? "+ Ingreso" : "+ Ganancia"}
+                      </button>
+                      {inv.isProductive ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickInvAction({ investment: inv, mode: "record_expense" });
+                            setQuickInvAmount("");
+                            setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
+                            setQuickInvNote("");
+                          }}
+                          className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
+                        >
+                          − Gasto
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickInvAction({ investment: inv, mode: "record_loss" });
+                            setQuickInvAmount("");
+                            setQuickInvAccountId("");
+                            setQuickInvNote("");
+                          }}
+                          className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
+                        >
+                          − Pérdida
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           setQuickInvAction({ investment: inv, mode: "contribute" });
                           setQuickInvAmount("");
-                          setQuickInvAccountId("");
+                          setQuickInvAccountId(inv.account_id ?? "");
                           setQuickInvNote("");
                         }}
-                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
+                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
                         + Aporte
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "record_yield" });
-                          setQuickInvAmount("");
-                          setQuickInvAccountId("");
-                          setQuickInvNote("");
-                        }}
-                        className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success"
-                      >
-                        + Ganancia
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "record_loss" });
-                          setQuickInvAmount("");
-                          setQuickInvAccountId("");
-                          setQuickInvNote("");
-                        }}
-                        className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text"
-                      >
-                        − Pérdida
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
                           setQuickInvAction({ investment: inv, mode: "withdraw" });
                           setQuickInvAmount("");
-                          setQuickInvAccountId("");
+                          setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
                           setQuickInvNote("");
                         }}
-                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
+                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
-                        − Retiro
+                        {inv.isProductive ? "− Retiro / Venta" : "− Retiro"}
                       </button>
                       <button
                         type="button"
@@ -3225,7 +3321,7 @@ export function FinanceWorkspace() {
                           setQuickInvAccountId("");
                           setQuickInvNote("");
                         }}
-                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink"
+                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink cursor-pointer"
                       >
                         Valor actual
                       </button>
@@ -3242,7 +3338,8 @@ export function FinanceWorkspace() {
                 tx.tx_type === "investment_buy" ||
                 tx.tx_type === "investment_sell" ||
                 tx.tx_type === "investment_yield" ||
-                tx.tx_type === "investment_loss"
+                tx.tx_type === "investment_loss" ||
+                tx.tx_type === "investment_expense"
             );
             if (invTxs.length === 0) return null;
             return (
@@ -3457,6 +3554,7 @@ export function FinanceWorkspace() {
       {investmentModal.open && (
         <InvestmentFormModal
           initial={investmentModal.editing}
+          accounts={liquidAccounts}
           baseCurrency={baseCur}
           fxRates={fxRates}
           saving={saving}

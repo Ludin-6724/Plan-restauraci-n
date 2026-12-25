@@ -735,7 +735,10 @@ export async function hydrateAgentContext(params: {
             i.currency !== baseCur
               ? ` / ≈ ${formatMoney(i.totalReturnInBase, baseCur, { signed: true })}`
               : "";
-          return `- [${i.id.slice(0, 8)}|${i.asset_type}] ${i.name}${i.ticker ? ` (${i.ticker})` : ""}: valor=${formatMoney(i.current_value, i.currency)}${baseValPart} invertido=${formatMoney(i.invested_capital, i.currency)} retorno=${formatMoney(i.totalReturn, i.currency, { signed: true })}${baseRetPart}${i.roiPct !== null ? ` ROI=${i.roiPct >= 0 ? "+" : ""}${i.roiPct}%` : ""}`;
+          const productiveDetail = i.isProductive
+            ? ` ingresos=${formatMoney(i.realized_gains + i.dividends_received, i.currency)} gastos=${formatMoney(i.operating_expenses, i.currency)} utilidad_flujo=${formatMoney(i.operatingCashflowNet, i.currency, { signed: true })}${i.paybackPct !== null ? ` recuperado=${i.paybackPct}%` : ""}`
+            : "";
+          return `- [${i.id.slice(0, 8)}|${i.asset_type}] ${i.name}${i.ticker ? ` (${i.ticker})` : ""}: valor=${formatMoney(i.current_value, i.currency)}${baseValPart} invertido=${formatMoney(i.invested_capital, i.currency)}${productiveDetail} retorno=${formatMoney(i.totalReturn, i.currency, { signed: true })}${baseRetPart}${i.roiPct !== null ? ` ROI=${i.roiPct >= 0 ? "+" : ""}${i.roiPct}%` : ""}`;
         });
       summaryLines.push(`FINANCE_INVESTMENTS:\n${invLines.join("\n")}`);
       const mGains = financeOverview.summary.monthInvestmentGainsInBase ?? 0;
@@ -813,6 +816,9 @@ export async function hydrateAgentContext(params: {
         currentValue: i.current_value,
         realizedGains: i.realized_gains,
         dividendsReceived: i.dividends_received,
+        operatingExpenses: i.operating_expenses,
+        operatingCashflowNet: i.operatingCashflowNet,
+        paybackPct: i.paybackPct,
         roiPct: i.roiPct,
       })),
       debts: financeOverview.debts.map((d) => ({

@@ -5,6 +5,7 @@ import {
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
+  isProductiveAssetType,
   normalizeCurrencyCode,
   type FinanceAccount,
   type FinanceAccountType,
@@ -41,6 +42,7 @@ import {
   computeCreditCardCycle,
   computeDebtCurrencyBreakdown,
   computeInvestmentMetrics,
+  computeWithdrawalSplit,
   convertAmountBetweenCurrencies,
   convertToBaseCurrency,
   diffDaysYmd,
@@ -183,6 +185,7 @@ function mapInvestment(row: Record<string, unknown>): FinanceInvestment {
     current_value: round2(num(row.current_value)),
     realized_gains: round2(num(row.realized_gains)),
     dividends_received: round2(num(row.dividends_received)),
+    operating_expenses: round2(Math.max(0, num(row.operating_expenses))),
     target_allocation_pct: nullableNum(row.target_allocation_pct),
     last_valued_at: String(row.last_valued_at ?? row.updated_at ?? ""),
     notes: String(row.notes ?? ""),
@@ -265,6 +268,10 @@ function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
     merchant: String(row.merchant ?? ""),
     description: String(row.description ?? ""),
     tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+    metadata:
+      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+        ? (row.metadata as Record<string, unknown>)
+        : {},
     source: (row.source as FinanceTxSource) ?? "MANUAL",
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
@@ -1233,15 +1240,58 @@ async function applyTransactionEffects(params: {
             prefs.base_currency,
             prefs.fx_rates
           );
-          await admin
-            .from("finance_investments")
-            .update({
-              current_value: round2(Math.max(0, inv.current_value - delta * direction)),
-              invested_capital: round2(Math.max(0, inv.invested_capital - delta * direction)),
-              last_valued_at: new Date().toISOString(),
-            })
-            .eq("id", inv.id)
-            .eq("user_id", userId);
+
+          if (direction === 1) {
+            const split = computeWithdrawalSplit({
+              currentValue: inv.current_value,
+              investedCapital: inv.invested_capital,
+              withdrawalAmount: delta,
+            });
+            await admin
+              .from("finance_investments")
+              .update({
+                current_value: split.nextCurrentValue,
+                invested_capital: split.nextInvestedCapital,
+                realized_gains: round2(inv.realized_gains + split.realizedDelta),
+                last_valued_at: new Date().toISOString(),
+              })
+              .eq("id", inv.id)
+              .eq("user_id", userId);
+
+            // Persist exact applied split on transaction metadata for 100% lossless undo/edit/delete
+            await admin
+              .from("finance_transactions")
+              .update({
+                metadata: {
+                  ...(tx.metadata ?? {}),
+                  value_delta: split.valueDelta,
+                  principal_delta: split.principalDelta,
+                  realized_delta: split.realizedDelta,
+                },
+              })
+              .eq("id", tx.id)
+              .eq("user_id", userId);
+          } else {
+            const meta = tx.metadata ?? {};
+            const hasSplitMeta =
+              typeof meta.value_delta === "number" &&
+              typeof meta.principal_delta === "number" &&
+              typeof meta.realized_delta === "number";
+            const valueDelta = hasSplitMeta ? Number(meta.value_delta) : delta;
+            const principalDelta = hasSplitMeta ? Number(meta.principal_delta) : delta;
+            const realizedDelta = hasSplitMeta ? Number(meta.realized_delta) : 0;
+
+            await admin
+              .from("finance_investments")
+              .update({
+                current_value: round2(Math.max(0, inv.current_value + valueDelta)),
+                invested_capital: round2(Math.max(0, inv.invested_capital + principalDelta)),
+                realized_gains: round2(inv.realized_gains - realizedDelta),
+                last_valued_at: new Date().toISOString(),
+              })
+              .eq("id", inv.id)
+              .eq("user_id", userId);
+          }
         }
       }
       break;
@@ -1331,6 +1381,54 @@ async function applyTransactionEffects(params: {
             .update({
               current_value: round2(Math.max(0, inv.current_value - delta * direction)),
               last_valued_at: new Date().toISOString(),
+            })
+            .eq("id", inv.id)
+            .eq("user_id", userId);
+        }
+      }
+      break;
+    }
+
+    case "investment_expense": {
+      // Operating expense of a productive asset (machine/business/real estate):
+      // Deducts from funding liquid account (or increases credit card debt) and accumulates in
+      // `operating_expenses` WITHOUT subtracting from `current_value` (zero double-subtraction).
+      if (tx.account_id) {
+        const acc = await getFinanceAccountById(userId, tx.account_id);
+        if (acc) {
+          const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
+          await adjustAccount(tx.account_id, isLiability ? tx.amount : -tx.amount);
+        }
+      }
+      if (tx.investment_id) {
+        const { data: invRow } = await admin
+          .from("finance_investments")
+          .select("*")
+          .eq("id", tx.investment_id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (invRow) {
+          const inv = mapInvestment(invRow as Record<string, unknown>);
+          investmentSnapshot = {
+            investmentId: inv.id,
+            previousInvestedCapital: inv.invested_capital,
+            previousCurrentValue: inv.current_value,
+            previousRealizedGains: inv.realized_gains,
+            previousDividendsReceived: inv.dividends_received,
+          };
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            inv.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          await admin
+            .from("finance_investments")
+            .update({
+              operating_expenses: round2(
+                Math.max(0, inv.operating_expenses + delta * direction)
+              ),
             })
             .eq("id", inv.id)
             .eq("user_id", userId);
@@ -1911,6 +2009,7 @@ export interface CreateFinanceInvestmentInput {
   current_value?: number;
   realized_gains?: number;
   dividends_received?: number;
+  operating_expenses?: number;
   target_allocation_pct?: number | null;
   notes?: string;
 }
@@ -1934,6 +2033,9 @@ export async function createFinanceInvestment(
   userId: string,
   input: CreateFinanceInvestmentInput
 ): Promise<FinanceInvestment> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const assetType: FinanceInvestmentAssetType = input.asset_type ?? "other";
+  const defaultCur = isProductiveAssetType(assetType) ? prefs.base_currency : "USD";
   const invested = round2(Math.max(0, input.invested_capital ?? input.current_value ?? 0));
   const current = round2(Math.max(0, input.current_value ?? invested));
   const admin = createAdminClient();
@@ -1944,15 +2046,16 @@ export async function createFinanceInvestment(
       account_id: input.account_id ?? null,
       name: input.name.trim().slice(0, 140),
       ticker: (input.ticker ?? "").trim().toUpperCase().slice(0, 20),
-      asset_type: input.asset_type ?? "other",
+      asset_type: assetType,
       platform: (input.platform ?? "").trim().slice(0, 80),
-      currency: normalizeCurrencyCode(input.currency, "USD"),
+      currency: normalizeCurrencyCode(input.currency, defaultCur),
       quantity: Math.max(0, input.quantity ?? 0),
       avg_cost_unit: Math.max(0, input.avg_cost_unit ?? 0),
       invested_capital: invested,
       current_value: current,
       realized_gains: round2(input.realized_gains ?? 0),
       dividends_received: round2(Math.max(0, input.dividends_received ?? 0)),
+      operating_expenses: round2(Math.max(0, input.operating_expenses ?? 0)),
       target_allocation_pct:
         input.target_allocation_pct !== undefined ? input.target_allocation_pct : null,
       last_valued_at: new Date().toISOString(),
@@ -2008,6 +2111,9 @@ export async function updateFinanceInvestment(
       : {}),
     ...(patch.dividends_received !== undefined
       ? { dividends_received: round2(Math.max(0, patch.dividends_received)) }
+      : {}),
+    ...(patch.operating_expenses !== undefined
+      ? { operating_expenses: round2(Math.max(0, patch.operating_expenses)) }
       : {}),
     ...(patch.target_allocation_pct !== undefined
       ? { target_allocation_pct: patch.target_allocation_pct }
@@ -2788,6 +2894,7 @@ export async function getFinanceOverview(params: {
   let monthExpenseInBase = 0;
   let monthInvestmentGainsInBase = 0;
   let monthInvestmentLossesInBase = 0;
+  let monthInvestmentExpensesInBase = 0;
   let monthDebtPaymentsInBase = 0;
   let monthReconciliationNetInBase = 0;
 
@@ -2819,6 +2926,17 @@ export async function getFinanceOverview(params: {
       }
     } else if (tx.tx_type === "investment_loss") {
       monthInvestmentLossesInBase += tx.amount_in_base;
+    } else if (tx.tx_type === "investment_expense") {
+      monthInvestmentExpensesInBase += tx.amount_in_base;
+      monthInvestmentLossesInBase += tx.amount_in_base;
+      // When paid out of a cash/bank/card account, include in monthly cash expenses so net cashflow matches real account deltas
+      if (tx.account_id) {
+        monthExpenseInBase += tx.amount_in_base;
+        const cur = expenseMap.get(tx.category_slug) ?? { total: 0, count: 0 };
+        cur.total += tx.amount_in_base;
+        cur.count += 1;
+        expenseMap.set(tx.category_slug, cur);
+      }
     } else if (tx.tx_type === "card_payment" || tx.tx_type === "debt_payment") {
       monthDebtPaymentsInBase += tx.amount_in_base;
     } else if (tx.tx_type === "balance_adjustment") {
@@ -3197,6 +3315,7 @@ export async function getFinanceOverview(params: {
       monthReconciliationNetInBase: round2(monthReconciliationNetInBase),
       monthInvestmentGainsInBase: round2(monthInvestmentGainsInBase),
       monthInvestmentLossesInBase: round2(monthInvestmentLossesInBase),
+      monthInvestmentExpensesInBase: round2(monthInvestmentExpensesInBase),
       monthInvestmentNetPnlInBase,
       netWorthInBase,
     },

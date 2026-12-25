@@ -58,6 +58,7 @@ import {
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
+  isProductiveAssetType,
   type FinanceTxType,
 } from "@/features/finance/types";
 import {
@@ -2283,7 +2284,8 @@ export async function executeBosqueOperation(params: {
         sub === "CONTRIBUTE" ||
         sub === "WITHDRAW" ||
         sub === "RECORD_YIELD" ||
-        sub === "RECORD_LOSS"
+        sub === "RECORD_LOSS" ||
+        sub === "RECORD_EXPENSE"
       ) {
         const target = mapped.resolvedFinanceInvestment ?? null;
         const txType: FinanceTxType =
@@ -2293,8 +2295,13 @@ export async function executeBosqueOperation(params: {
               ? "investment_sell"
               : sub === "RECORD_LOSS"
                 ? "investment_loss"
-                : "investment_yield";
-        const cur = d.currency || target?.currency || "USD";
+                : sub === "RECORD_EXPENSE"
+                  ? "investment_expense"
+                  : "investment_yield";
+        const cur =
+          d.currency ||
+          target?.currency ||
+          (isProductiveAssetType(d.asset_type) ? baseCur : "USD");
         const txRes = await createFinanceTransaction(userId, {
           tx_type: txType,
           amount: d.amount!,
@@ -2310,13 +2317,15 @@ export async function executeBosqueOperation(params: {
                 ? "retiro_inversion"
                 : sub === "RECORD_LOSS"
                   ? "perdida_inversion"
-                  : d.is_dividend
-                    ? "dividendos_intereses"
-                    : "ganancia_inversion",
+                  : sub === "RECORD_EXPENSE"
+                    ? "gasto_inversion"
+                    : d.is_dividend
+                      ? "dividendos_intereses"
+                      : "ganancia_inversion",
           merchant: target?.name ?? d.name ?? "Inversión",
           description:
             d.notes ??
-            `${FINANCE_TX_TYPE_LABELS[txType]} ${target?.name ?? d.name ?? ""}`.trim(),
+            `${FINANCE_TX_TYPE_LABELS[txType]} · ${target?.name ?? d.name ?? ""}`.trim(),
           source: "AGENT",
         });
 
@@ -2324,14 +2333,27 @@ export async function executeBosqueOperation(params: {
         if (target) {
           const refreshedInv = await getFinanceInvestmentById(userId, target.id);
           if (refreshedInv) {
+            const cashflowNet =
+              refreshedInv.realized_gains +
+              refreshedInv.dividends_received -
+              refreshedInv.operating_expenses;
             const netRet =
               refreshedInv.current_value -
               refreshedInv.invested_capital +
-              refreshedInv.realized_gains +
-              refreshedInv.dividends_received;
-            detailLines.push(
-              `Valor ahora: ${fmtWithBase(refreshedInv.current_value, refreshedInv.currency)} · Retorno: ${fmtWithBase(netRet, refreshedInv.currency, true)}`
-            );
+              cashflowNet;
+            if (isProductiveAssetType(refreshedInv.asset_type)) {
+              const paybackPct =
+                refreshedInv.invested_capital > 0
+                  ? Math.round((cashflowNet / refreshedInv.invested_capital) * 1000) / 10
+                  : null;
+              detailLines.push(
+                `Utilidad neta: ${fmtWithBase(cashflowNet, refreshedInv.currency, true)} (Ingresos ${formatMoney(refreshedInv.realized_gains + refreshedInv.dividends_received, refreshedInv.currency)} − Gastos ${formatMoney(refreshedInv.operating_expenses, refreshedInv.currency)})${paybackPct !== null ? ` · Recuperado ${paybackPct}%` : ""}`
+              );
+            } else {
+              detailLines.push(
+                `Valor ahora: ${fmtWithBase(refreshedInv.current_value, refreshedInv.currency)} · Retorno: ${fmtWithBase(netRet, refreshedInv.currency, true)}`
+              );
+            }
           }
         }
         if (mapped.resolvedFinanceAccount && sub !== "RECORD_LOSS") {
@@ -2351,13 +2373,13 @@ export async function executeBosqueOperation(params: {
           );
         }
 
-        const signedAmount =
-          sub === "RECORD_LOSS"
-            ? -txRes.transaction.amount
-            : txRes.transaction.amount;
+        const isNegativeVisual = sub === "RECORD_LOSS" || sub === "RECORD_EXPENSE";
+        const signedAmount = isNegativeVisual
+          ? -txRes.transaction.amount
+          : txRes.transaction.amount;
         return {
           ok: true,
-          receiptTitle: `${FINANCE_TX_TYPE_LABELS[txType]} · ${fmtWithBase(signedAmount, txRes.transaction.currency, sub === "RECORD_YIELD" || sub === "RECORD_LOSS")}`,
+          receiptTitle: `${FINANCE_TX_TYPE_LABELS[txType]} · ${fmtWithBase(signedAmount, txRes.transaction.currency, sub === "RECORD_YIELD" || isNegativeVisual)}`,
           receiptDetail: target?.name ?? d.name ?? "Portafolio de inversiones",
           detailLines,
           undoTarget: {
@@ -2371,12 +2393,13 @@ export async function executeBosqueOperation(params: {
 
       // CREATE investment holding (if initial amount > 0, record investment_buy tx so cashflow & funding account stay reconciled)
       const invName = d.name?.trim() || d.ticker?.trim() || "Portafolio de Inversiones";
-      const invCur = d.currency || "USD";
+      const assetType = d.asset_type ?? "other";
+      const invCur = d.currency || (isProductiveAssetType(assetType) ? baseCur : "USD");
       const initialAmt = d.amount && d.amount > 0 ? d.amount : 0;
       const created = await createFinanceInvestment(userId, {
         name: invName,
         ticker: d.ticker ?? "",
-        asset_type: d.asset_type ?? "other",
+        asset_type: assetType,
         platform: d.platform ?? "",
         currency: invCur,
         account_id: mapped.resolvedFinanceAccount?.id ?? null,
@@ -2389,8 +2412,9 @@ export async function executeBosqueOperation(params: {
 
       const detailLines: string[] = [];
       let finalValue = created.current_value;
+      let createdTxId: string | null = null;
       if (initialAmt > 0) {
-        await createFinanceTransaction(userId, {
+        const buyTx = await createFinanceTransaction(userId, {
           tx_type: "investment_buy",
           amount: initialAmt,
           currency: invCur,
@@ -2402,6 +2426,7 @@ export async function executeBosqueOperation(params: {
           description: `Capital inicial en ${created.name}`,
           source: "AGENT",
         });
+        createdTxId = buyTx.transaction.id;
         finalValue = initialAmt;
         if (mapped.resolvedFinanceAccount) {
           const refreshedAcc = await getFinanceAccountById(
@@ -2416,17 +2441,18 @@ export async function executeBosqueOperation(params: {
         }
       }
       detailLines.push(
-        `Equivalente: ${fmtWithBase(finalValue, created.currency)}${created.platform ? ` · ${created.platform}` : ""}`
+        `Capital invertido: ${fmtWithBase(finalValue, created.currency)}${created.platform ? ` · ${created.platform}` : ""}`
       );
 
       return {
         ok: true,
-        receiptTitle: `Inversión agregada · ${created.name}`,
+        receiptTitle: `${isProductiveAssetType(assetType) ? "Activo productivo agregado" : "Inversión agregada"} · ${created.name}`,
         receiptDetail: fmtWithBase(finalValue, created.currency),
         detailLines,
         undoTarget: {
           kind: "FINANCE_INVESTMENT_CREATED",
           investmentId: created.id,
+          createdTxId,
         },
         domainRefresh: "finance",
         domainHref: "/finanzas?tab=inversiones",
@@ -2991,6 +3017,9 @@ export async function undoBosqueOperation(params: {
     }
 
     case "FINANCE_INVESTMENT_CREATED": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
       await deleteFinanceInvestment(userId, undoTarget.investmentId);
       return { ok: true, domainRefresh: "finance" };
     }

@@ -1,6 +1,7 @@
 import {
   DEFAULT_FINANCE_CATEGORIES,
   FINANCE_CATEGORY_MAP,
+  isProductiveAssetType,
   normalizeCurrencyCode,
   type CardUrgency,
   type CreditCardCycleStatus,
@@ -467,7 +468,46 @@ export function convertAmountBetweenCurrencies(
 }
 
 /**
- * Deterministic investment return calculator (unrealized + realized + dividends + base-currency rollups).
+ * Profit-first withdrawal split preserving totalReturn and Net Worth invariants:
+ * - Realizes available unrealized gain first (`currentValue - investedCapital`).
+ * - Returns invested principal second.
+ * - Any sale amount above book value (`currentValue`) is captured as realized gain.
+ */
+export function computeWithdrawalSplit(params: {
+  currentValue: number;
+  investedCapital: number;
+  withdrawalAmount: number;
+}): {
+  nextCurrentValue: number;
+  nextInvestedCapital: number;
+  valueDelta: number;
+  principalDelta: number;
+  realizedDelta: number;
+} {
+  const currentValue = Math.max(0, round2(params.currentValue));
+  const investedCapital = Math.max(0, round2(params.investedCapital));
+  const withdrawal = Math.max(0, round2(params.withdrawalAmount));
+
+  const valueDelta = round2(Math.min(currentValue, withdrawal));
+  const availableGain = round2(Math.max(0, currentValue - investedCapital));
+  const excessAboveBook = round2(Math.max(0, withdrawal - currentValue));
+  const realizedFromGain = round2(Math.min(valueDelta, availableGain));
+  const principalDelta = round2(
+    Math.min(investedCapital, Math.max(0, valueDelta - realizedFromGain))
+  );
+  const realizedDelta = round2(realizedFromGain + excessAboveBook);
+
+  return {
+    nextCurrentValue: round2(Math.max(0, currentValue - valueDelta)),
+    nextInvestedCapital: round2(Math.max(0, investedCapital - principalDelta)),
+    valueDelta,
+    principalDelta,
+    realizedDelta,
+  };
+}
+
+/**
+ * Deterministic investment return calculator (unrealized + realized + dividends - operating_expenses + payback %).
  */
 export function computeInvestmentMetrics(
   inv: FinanceInvestment,
@@ -478,11 +518,15 @@ export function computeInvestmentMetrics(
   const current = Math.max(0, Number(inv.current_value) || 0);
   const realized = Number(inv.realized_gains) || 0;
   const dividends = Math.max(0, Number(inv.dividends_received) || 0);
+  const operatingExpenses = Math.max(0, Number(inv.operating_expenses) || 0);
 
   const unrealizedGain = round2(current - invested);
-  const totalReturn = round2(unrealizedGain + realized + dividends);
+  const operatingCashflowNet = round2(realized + dividends - operatingExpenses);
+  const totalReturn = round2(unrealizedGain + operatingCashflowNet);
   const roiPct =
     invested > 0 ? Math.round((totalReturn / invested) * 1000) / 10 : null;
+  const paybackPct =
+    invested > 0 ? Math.round((operatingCashflowNet / invested) * 1000) / 10 : null;
 
   const { amountInBase: investedCapitalInBase } = convertToBaseCurrency(
     invested,
@@ -496,6 +540,18 @@ export function computeInvestmentMetrics(
     baseCurrency,
     fxRates
   );
+  const { amountInBase: operatingExpensesInBase } = convertToBaseCurrency(
+    operatingExpenses,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
+  const { amountInBase: operatingCashflowNetInBase } = convertToBaseCurrency(
+    operatingCashflowNet,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
   const { amountInBase: totalReturnInBase } = convertToBaseCurrency(
     totalReturn,
     inv.currency,
@@ -505,11 +561,17 @@ export function computeInvestmentMetrics(
 
   return {
     ...inv,
+    operating_expenses: operatingExpenses,
+    isProductive: isProductiveAssetType(inv.asset_type),
     unrealizedGain,
+    operatingCashflowNet,
     totalReturn,
     roiPct,
+    paybackPct,
     investedCapitalInBase,
     currentValueInBase,
+    operatingExpensesInBase,
+    operatingCashflowNetInBase,
     totalReturnInBase,
   };
 }
@@ -545,6 +607,7 @@ export function inferFinanceCategorySlug(
   if (txType === "investment_buy") return "aporte_inversion";
   if (txType === "investment_sell") return "retiro_inversion";
   if (txType === "investment_loss") return "perdida_inversion";
+  if (txType === "investment_expense") return "gasto_inversion";
   if (txType === "investment_yield") {
     const norm = normalizeSearchText(rawText);
     if (/\b(dividendo|dividendos|interes|intereses|plazo fijo)\b/.test(norm)) {

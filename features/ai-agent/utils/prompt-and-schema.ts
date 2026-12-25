@@ -53,7 +53,7 @@ import {
   extractSpanishDateTimeFallback,
   localDateTimeToUtcIso,
 } from "./spanish-datetime-parser";
-import { normalizeCurrencyCode } from "@/features/finance/types";
+import { isProductiveAssetType, normalizeCurrencyCode } from "@/features/finance/types";
 import {
   inferFinanceCategorySlug,
   nextMonthlyDayOccurrence,
@@ -182,13 +182,20 @@ const FINANCE_AGENT_RULES = `
     - Campos: name, amount_mode, amount, currency (default GTQ salvo servicios en USD), account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
   * sub_action="MARK_PAID": cuando diga que ya pagó un gasto recurrente existente de FINANCE_RECURRING ("ya pagué la energía eléctrica de este mes, fueron Q485 desde cuenta BI", "ya pagué el alquiler desde BI") -> recurring_ref (nombre o ID), amount (monto real pagado este mes — obligatorio si es variable o si cambió), currency opcional, account_ref (cuenta/tarjeta origen si la mencionó; null si no la indicó), skip_account_balance=true solo si pide no mover cuentas.
   * sub_action="UPDATE"|"PAUSE"|"CANCEL": recurring_ref y campos a cambiar (también puede cambiar amount_mode entre fixed/variable).
-- "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data (moneda por defecto USD salvo que indique GTQ):
-  * sub_action="CREATE": posición nueva ("metí 1,000 dólares en inversiones" -> si no existe ninguna en FINANCE_INVESTMENTS, name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000). Deja account_ref=null si no mencionó cuenta bancaria origen.
-  * sub_action="CONTRIBUTE"|"WITHDRAW": agregar capital o retirar dinero (investment_ref, amount, currency, account_ref).
-  * sub_action="RECORD_YIELD": ganancia semanal o dividendo ("esta semana en inversiones me generó 400 dólares de ganancia" -> investment_ref opcional si hay 1 sola, amount=400, currency="USD", account_ref=null si se queda invertido).
-  * sub_action="RECORD_LOSS": pérdida semanal ("esta semana en inversiones me generó 150 dólares de pérdida" -> investment_ref opcional si hay 1 sola, amount=150 positivo, currency="USD").
-  * sub_action="UPDATE_VALUE": actualizar valor actual exacto (investment_ref, amount).
-  * Para preguntas financieras y ASESORÍA DE MAYORDOMÍA ("¿cuánto tengo en inversiones?", "¿cuánto tengo de capital?", "¿qué me recomiendas pagar hoy?", "¿puedo gastar Q150 en esto?", "¿ya puedo invertir/operar opciones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE FINANCE_SUMMARY / FINANCE_STEWARDSHIP / FINANCE_ACCOUNTS / FINANCE_DEBTS / FINANCE_INVESTMENTS (en inversiones muestra SIEMPRE USD y equivalente en Q).
+- "FINANCE_INVESTMENT": Portafolio de inversiones bursátiles Y activos productivos reales (máquinas, equipo, negocios, bienes raíces) en finance_investment_data:
+  * Moneda: GTQ por defecto para activos productivos (equipment|business|real_estate) salvo que diga dólares/USD; USD por defecto para bolsa/cripto/ETFs salvo que indique GTQ.
+  * sub_action="CREATE":
+    - Inversión bursátil ("metí 1,000 dólares en inversiones" -> name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000).
+    - Activo productivo ("invertí Q5,000 en una máquina de café, lo tomé de efectivo" -> name="Máquina de café", asset_type="equipment", currency="GTQ", amount=5000, account_ref="Efectivo"; "invertí Q10,000 en un negocio desde cuenta BI" -> asset_type="business", currency="GTQ", amount=10000, account_ref="Cuenta BI"). Deja account_ref=null si no mencionó de qué cuenta salió el dinero.
+  * sub_action="WITHDRAW": retirar dinero de una inversión hacia una cuenta líquida para poder gastarlo ("retiré 200 dólares de inversiones a mi cuenta Ahorros Banrural", "saqué Q1,500 de inversiones a efectivo", "vendí la máquina en Q4,500 a efectivo") -> resta automáticamente de la inversión y suma a account_ref en una sola operación sin duplicar números (investment_ref, amount, currency, account_ref).
+  * sub_action="CONTRIBUTE": inyectar más capital a una inversión o máquina existente (investment_ref, amount, currency, account_ref).
+  * sub_action="RECORD_YIELD":
+    - Ganancia bursátil reinvertida ("esta semana en inversiones me generó 400 dólares de ganancia" -> account_ref=null si se queda invertido).
+    - Ingreso generado por máquina/negocio ("hoy la máquina me generó Q350 en efectivo" -> investment_ref="máquina", amount=350, currency="GTQ", account_ref="Efectivo"). Suma a Efectivo y refleja la utilidad en la máquina sin duplicar patrimonio.
+  * sub_action="RECORD_EXPENSE": gasto operativo de una máquina/negocio/inmueble ("hoy la máquina me gastó Q100 en repuestos de efectivo", "pagué Q250 de mantenimiento de la máquina con la tarjeta 3383") -> investment_ref="máquina", amount=100, currency="GTQ", account_ref="Efectivo" (o tarjeta, o null si no dijo de dónde salió), notes="Repuestos". Descuenta de la cuenta y resta de la utilidad de la máquina sin restar doble del valor del activo.
+  * sub_action="RECORD_LOSS": pérdida de valoración/trading en bolsa ("esta semana en inversiones me generó 150 dólares de pérdida" -> amount=150 positivo, currency="USD", account_ref=null).
+  * sub_action="UPDATE_VALUE": actualizar valor actual/depreciación ("hoy la máquina vale Q4,000" -> investment_ref="máquina", amount=4000).
+  * Para preguntas financieras, utilidad de máquinas/inversiones y ASESORÍA DE MAYORDOMÍA ("¿cuánto me ha dejado de utilidad la máquina?", "¿cuánto tengo en inversiones?", "¿cuánto tengo de capital?", "¿qué me recomiendas pagar hoy?", "¿puedo gastar Q150 en esto?", "¿ya puedo invertir/operar opciones?"), usa conversation_action="CONVERSATION" leyendo EXACTAMENTE FINANCE_SUMMARY / FINANCE_STEWARDSHIP / FINANCE_ACCOUNTS / FINANCE_DEBTS / FINANCE_INVESTMENTS (muestra USD y equivalente en Q en inversiones en USD, e ingresos/gastos/utilidad/recuperado en máquinas y negocios).
 `.trim();
 
 const CORE_AGENT_RULES_FOOTER = `
@@ -2099,14 +2106,46 @@ export function normalizeBosqueOperation(
         base.finance_investment_data = null;
         break;
       }
+      const subAction = raw.sub_action ?? "CREATE";
+      const cleanName = raw.name?.trim().slice(0, 140) || null;
+      const cleanRef = raw.investment_ref?.trim() || null;
+      const normProbe = `${cleanName ?? ""} ${cleanRef ?? ""} ${ctx?.rawMessage ?? ""}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const looksLikeEquipment =
+        /\b(maquina|maquinaria|equipo|sublimadora|impresora|expendedora|lavadora|secadora|molino|horno|herramienta|vehiculo|moto|carro de trabajo)\b/.test(
+          normProbe
+        );
+      const looksLikeBusiness =
+        /\b(negocio|local|tienda|emprendimiento|venta|puesto|cafeteria)\b/.test(normProbe);
+      const inferredAssetType =
+        raw.asset_type && raw.asset_type !== "other"
+          ? raw.asset_type
+          : looksLikeEquipment
+            ? "equipment"
+            : looksLikeBusiness
+              ? "business"
+              : raw.asset_type ?? null;
+      const productive = isProductiveAssetType(inferredAssetType);
+      const explicitUsd = /\b(dolar|dolares|usd)\b|\$/.test(normProbe);
+      const explicitGtq = /\b(quetzal|quetzales|gtq)\b|(?:^|\s)q\s*\d/.test(normProbe);
+      const inferredCurrency = raw.currency
+        ? normalizeCurrencyCode(raw.currency, productive ? "GTQ" : "USD")
+        : explicitUsd && !explicitGtq
+          ? "USD"
+          : explicitGtq || (subAction === "CREATE" && productive)
+            ? "GTQ"
+            : null;
+
       base.finance_investment_data = {
-        sub_action: raw.sub_action ?? "CREATE",
-        investment_ref: raw.investment_ref?.trim() || null,
-        name: raw.name?.trim().slice(0, 140) || null,
+        sub_action: subAction,
+        investment_ref: cleanRef,
+        name: cleanName,
         ticker: raw.ticker ? raw.ticker.trim().toUpperCase().slice(0, 20) : null,
-        asset_type: raw.asset_type ?? null,
+        asset_type: inferredAssetType,
         platform: raw.platform?.trim().slice(0, 80) || null,
-        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "USD") : null,
+        currency: inferredCurrency,
         amount:
           raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount >= 0
             ? Math.round(raw.amount * 100) / 100

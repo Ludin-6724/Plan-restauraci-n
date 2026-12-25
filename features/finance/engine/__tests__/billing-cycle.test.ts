@@ -5,6 +5,7 @@ import {
   computeCreditCardCycle,
   computeDebtCurrencyBreakdown,
   computeInvestmentMetrics,
+  computeWithdrawalSplit,
   convertAmountBetweenCurrencies,
   convertToBaseCurrency,
   inferFinanceCategorySlug,
@@ -145,6 +146,7 @@ describe("billing-cycle engine", () => {
       current_value: 2300,
       realized_gains: 100,
       dividends_received: 50,
+      operating_expenses: 0,
       target_allocation_pct: null,
       last_valued_at: "",
       notes: "",
@@ -363,6 +365,7 @@ describe("billing-cycle engine", () => {
       current_value: 1400,
       realized_gains: 0,
       dividends_received: 0,
+      operating_expenses: 0,
       target_allocation_pct: null,
       last_valued_at: "2026-12-24T00:00:00Z",
       notes: "",
@@ -386,5 +389,84 @@ describe("billing-cycle engine", () => {
     expect(afterLoss.roiPct).toBe(25);
     expect(afterLoss.currentValueInBase).toBe(9687.5);
     expect(afterLoss.totalReturnInBase).toBe(1937.5);
+  });
+
+  it("preserves totalReturn invariant on profit-first withdrawals (partial, full, loss, and sale above book)", () => {
+    // 1) Invested $1,000 -> grew to $1,400 (+$400). Withdraw $400 profit to bank:
+    const withdrawProfit = computeWithdrawalSplit({
+      currentValue: 1400,
+      investedCapital: 1000,
+      withdrawalAmount: 400,
+    });
+    expect(withdrawProfit.nextCurrentValue).toBe(1000);
+    expect(withdrawProfit.nextInvestedCapital).toBe(1000);
+    expect(withdrawProfit.realizedDelta).toBe(400);
+    expect(withdrawProfit.principalDelta).toBe(0);
+
+    // 2) Withdraw FULL $1,400 -> realized_gains preserves entire +$400 profit!
+    const withdrawAll = computeWithdrawalSplit({
+      currentValue: 1400,
+      investedCapital: 1000,
+      withdrawalAmount: 1400,
+    });
+    expect(withdrawAll.nextCurrentValue).toBe(0);
+    expect(withdrawAll.nextInvestedCapital).toBe(0);
+    expect(withdrawAll.realizedDelta).toBe(400);
+    expect(withdrawAll.principalDelta).toBe(1000);
+
+    // 3) Loss case: invested $1,000 -> dropped to $700, withdraw $700 -> totalReturn remains -$300
+    const withdrawLoss = computeWithdrawalSplit({
+      currentValue: 700,
+      investedCapital: 1000,
+      withdrawalAmount: 700,
+    });
+    expect(withdrawLoss.nextCurrentValue).toBe(0);
+    expect(withdrawLoss.nextInvestedCapital).toBe(300);
+    expect(withdrawLoss.realizedDelta).toBe(0);
+
+    // 4) Selling physical machine bought for Q5,000 at Q5,800 -> +Q800 realized gain
+    const sellAboveBook = computeWithdrawalSplit({
+      currentValue: 5000,
+      investedCapital: 5000,
+      withdrawalAmount: 5800,
+    });
+    expect(sellAboveBook.nextCurrentValue).toBe(0);
+    expect(sellAboveBook.nextInvestedCapital).toBe(0);
+    expect(sellAboveBook.realizedDelta).toBe(800);
+    expect(sellAboveBook.principalDelta).toBe(5000);
+  });
+
+  it("tracks productive asset (machine) net profit, operating expenses, and payback % without double counting", () => {
+    const machine: FinanceInvestment = {
+      id: "inv-machine-1",
+      user_id: "u-1",
+      account_id: "cash-1",
+      name: "Máquina de café",
+      ticker: "",
+      asset_type: "equipment",
+      platform: "Local",
+      currency: "GTQ",
+      quantity: 1,
+      avg_cost_unit: 5000,
+      invested_capital: 5000,
+      current_value: 5000,
+      realized_gains: 350, // Generated Q350 in cash
+      dividends_received: 0,
+      operating_expenses: 100, // Spent Q100 on supplies from cash
+      target_allocation_pct: null,
+      last_valued_at: "2026-12-25T00:00:00Z",
+      notes: "",
+      is_active: true,
+      created_at: "2026-12-25T00:00:00Z",
+      updated_at: "2026-12-25T00:00:00Z",
+    };
+
+    const m = computeInvestmentMetrics(machine, "GTQ", { USD: 7.75 });
+    expect(m.isProductive).toBe(true);
+    expect(m.unrealizedGain).toBe(0);
+    expect(m.operatingCashflowNet).toBe(250); // 350 - 100
+    expect(m.totalReturn).toBe(250);
+    expect(m.paybackPct).toBe(5); // 250 / 5000 = 5%
+    expect(m.roiPct).toBe(5);
   });
 });

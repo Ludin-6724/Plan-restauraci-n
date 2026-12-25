@@ -28,6 +28,7 @@ export const FINANCE_TX_TYPES = [
   "investment_sell",
   "investment_yield",
   "investment_loss",
+  "investment_expense",
 ] as const;
 export type FinanceTxType = (typeof FINANCE_TX_TYPES)[number];
 
@@ -40,8 +41,9 @@ export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
   balance_adjustment: "Arqueo de caja",
   investment_buy: "Aporte a inversión",
   investment_sell: "Retiro de inversión",
-  investment_yield: "Ganancia de inversión",
+  investment_yield: "Ganancia / ingreso de inversión",
   investment_loss: "Pérdida de inversión",
+  investment_expense: "Gasto de inversión / negocio",
 };
 
 export const FINANCE_DEBT_CATEGORIES = [
@@ -121,6 +123,7 @@ export const FINANCE_INVESTMENT_ASSET_TYPES = [
   "fixed_income",
   "real_estate",
   "business",
+  "equipment",
   "fund",
   "other",
 ] as const;
@@ -133,9 +136,14 @@ export const FINANCE_ASSET_TYPE_LABELS: Record<FinanceInvestmentAssetType, strin
   fixed_income: "Plazo fijo / Renta fija",
   real_estate: "Bienes raíces",
   business: "Negocio / Participación",
+  equipment: "Maquinaria / Equipo productivo",
   fund: "Fondo de inversión",
   other: "Otra inversión",
 };
+
+export function isProductiveAssetType(assetType: FinanceInvestmentAssetType | string | null | undefined): boolean {
+  return assetType === "equipment" || assetType === "business" || assetType === "real_estate";
+}
 
 export const FINANCE_TX_SOURCES = [
   "MANUAL",
@@ -476,6 +484,12 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
     kind: "investment",
     keywords: ["perdida", "perdi", "drawdown", "perdida inversion"],
   },
+  {
+    slug: "gasto_inversion",
+    name: "Gasto de inversión / negocio",
+    kind: "investment",
+    keywords: ["gasto maquina", "repuesto", "insumos", "mantenimiento maquina", "gasto negocio"],
+  },
 ];
 
 export const FINANCE_CATEGORY_MAP = new Map<string, FinanceCategoryDef>(
@@ -599,6 +613,7 @@ export interface FinanceInvestment {
   current_value: number;
   realized_gains: number;
   dividends_received: number;
+  operating_expenses: number;
   target_allocation_pct: number | null;
   last_valued_at: string;
   notes: string;
@@ -608,11 +623,16 @@ export interface FinanceInvestment {
 }
 
 export interface FinanceInvestmentWithMetrics extends FinanceInvestment {
+  isProductive: boolean;
   unrealizedGain: number;
+  operatingCashflowNet: number;
   totalReturn: number;
   roiPct: number | null;
+  paybackPct: number | null;
   investedCapitalInBase: number;
   currentValueInBase: number;
+  operatingExpensesInBase: number;
+  operatingCashflowNetInBase: number;
   totalReturnInBase: number;
 }
 
@@ -696,6 +716,7 @@ export interface FinanceTransaction {
   merchant: string;
   description: string;
   tags: string[];
+  metadata?: Record<string, unknown>;
   source: FinanceTxSource;
   created_at: string;
   updated_at: string;
@@ -943,6 +964,7 @@ export interface FinanceOverviewPayload {
     monthReconciliationNetInBase?: number;
     monthInvestmentGainsInBase?: number;
     monthInvestmentLossesInBase?: number;
+    monthInvestmentExpensesInBase?: number;
     monthInvestmentNetPnlInBase?: number;
     netWorthInBase: number;
   };
