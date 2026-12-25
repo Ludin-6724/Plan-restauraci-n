@@ -27,6 +27,12 @@ import { getCompactAiSpendSummary } from "./usage-service";
 import { getFinanceOverview } from "@/features/finance/services/finance-repository";
 import { computeStewardshipSnapshot } from "@/features/finance/engine/stewardship-engine";
 import {
+  computeUpcomingObligationsWindows,
+  formatFinanceAccountContextLine,
+  formatUpcomingObligationLine,
+  formatUpcomingTotalsBlock,
+} from "@/features/finance/engine/upcoming-obligations-summary";
+import {
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
@@ -635,46 +641,34 @@ export async function hydrateAgentContext(params: {
     }
 
     if (financeOverview.accounts.length > 0) {
-      const accLines = financeOverview.accounts.slice(0, scope.compactOverview ? 8 : 20).map((a) => {
-        const last4Part = a.last4 ? `|last4=${a.last4}` : "";
-        const secPart = a.secondary_currency
-          ? ` + ${formatMoney(a.secondary_balance ?? 0, a.secondary_currency)}`
-          : "";
-        const contadoPart =
-          a.account_type === "credit_card" &&
-          (a.statement_balance !== null || a.secondary_statement_balance !== null)
-            ? ` contado=${formatMoney(a.statement_balance ?? a.current_balance, a.currency)}${a.secondary_currency ? `+${formatMoney(a.secondary_statement_balance ?? a.secondary_balance ?? 0, a.secondary_currency)}` : ""}`
-            : "";
-        const minPart =
-          a.account_type === "credit_card" &&
-          ((a.minimum_payment ?? 0) > 0 || (a.secondary_minimum_payment ?? 0) > 0)
-            ? ` min=${formatMoney(a.minimum_payment ?? 0, a.currency)}${a.secondary_currency ? `+${formatMoney(a.secondary_minimum_payment ?? 0, a.secondary_currency)}` : ""}`
-            : "";
-        const availPart =
-          a.account_type === "credit_card" &&
-          (a.available_credit !== null && a.available_credit !== undefined)
-            ? ` disp=${formatMoney(a.available_credit, a.currency)}${a.secondary_currency && a.secondary_available_credit !== null && a.secondary_available_credit !== undefined ? `/${formatMoney(a.secondary_available_credit, a.secondary_currency)}` : ""}${a.available_credit <= 0 ? " (SOBREGIRADA)" : ""}`
-            : "";
-        const cyclePart = a.cycle
-          ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.isMinimumPaidThisCycle ? "MIN_PAGADO" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"}${a.cycle.needsFreshStatementCapture ? "|FALTA_CAPTURA_CORTE" : ""})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, a.currency)}` : ""}`
-          : "";
-        return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${a.account_type === "credit_card" || a.account_type === "loan" ? "deuda=" : "saldo="}${formatMoney(a.current_balance, a.currency)}${secPart}${availPart}${contadoPart}${minPart}${cyclePart}`;
-      });
+      const accLines = financeOverview.accounts
+        .slice(0, scope.compactOverview ? 8 : 20)
+        .map((a) => formatFinanceAccountContextLine(a, baseCur, fx));
       summaryLines.push(`FINANCE_ACCOUNTS:\n${accLines.join("\n")}`);
     } else {
       summaryLines.push("FINANCE_ACCOUNTS: none");
     }
 
     if (financeOverview.upcomingObligations.length > 0) {
+      const upcomingWindows = computeUpcomingObligationsWindows({
+        obligations: financeOverview.upcomingObligations,
+        today,
+        baseCurrency: baseCur,
+        fxRates: fx,
+      });
+      const totalsBlock = formatUpcomingTotalsBlock(upcomingWindows, baseCur, fx);
+      if (totalsBlock) {
+        summaryLines.push(totalsBlock);
+      }
+
       const upLines = financeOverview.upcomingObligations
-        .filter((u) => !u.isPaid)
-        .slice(0, scope.compactOverview ? 5 : 10)
-        .map(
-          (u) =>
-            `- ${u.dueDate} (en ${u.daysUntil}d): ${u.title} · ${formatMoney(u.amount, u.currency)}`
-        );
+        .filter((u) => !u.isPaid && u.kind !== "card_cutoff")
+        .slice(0, scope.compactOverview ? 10 : 25)
+        .map((u) => formatUpcomingObligationLine(u, baseCur, fx));
       if (upLines.length > 0) {
-        summaryLines.push(`FINANCE_UPCOMING_PAYMENTS:\n${upLines.join("\n")}`);
+        summaryLines.push(
+          `FINANCE_UPCOMING_PAYMENTS (próximos 30 días, sin pagar; en tarjetas bimonetarias los saldos en distintas monedas SE SUMAN):\n${upLines.join("\n")}`
+        );
       }
     }
 
@@ -700,13 +694,17 @@ export async function hydrateAgentContext(params: {
         const inst = r.total_installments
           ? ` cuotas=${r.paid_installments}/${r.total_installments}`
           : "";
+        const baseEquiv =
+          r.currency !== baseCur && r.amountInBase > 0
+            ? ` (≈ ${formatMoney(r.amountInBase, baseCur)})`
+            : "";
         const amountLabel = r.isVariable
           ? r.last_paid_amount
-            ? `variable (último ${formatMoney(r.last_paid_amount, r.currency)})`
+            ? `variable (último ${formatMoney(r.last_paid_amount, r.currency)}${baseEquiv})`
             : r.amount
-              ? `variable (est. ~${formatMoney(r.amount, r.currency)})`
-              : "variable (sin monto)"
-          : formatMoney(r.amount ?? 0, r.currency);
+              ? `variable (est. ~${formatMoney(r.amount, r.currency)}${baseEquiv})`
+              : `variable (${r.currency}, sin monto)`
+          : `${formatMoney(r.amount ?? 0, r.currency)}${baseEquiv}`;
         return `- [${r.id.slice(0, 8)}|${r.kind}|${r.amount_mode}|${r.status}] ${r.name}: ${amountLabel}/${r.frequency} prox=${r.next_due_date}${r.accountLabel ? ` (${r.accountLabel})` : ""}${inst}`;
       });
       summaryLines.push(`FINANCE_RECURRING:\n${recLines.join("\n")}`);
@@ -716,10 +714,17 @@ export async function hydrateAgentContext(params: {
       const debtLines = financeOverview.debts
         .filter((d) => d.status === "active")
         .slice(0, scope.compactOverview ? 6 : 15)
-        .map(
-          (d) =>
-            `- [${d.id.slice(0, 8)}|${d.category}] ${d.creditor} (${d.title}): pendiente=${formatMoney(d.remaining_balance, d.currency)} de ${formatMoney(d.original_amount, d.currency)}${d.due_date ? ` vence=${d.due_date}` : ""}`
-        );
+        .map((d) => {
+          const baseEquiv =
+            d.currency !== baseCur && d.remainingInBase > 0
+              ? ` (≈ ${formatMoney(d.remainingInBase, baseCur)})`
+              : "";
+          const installmentPart =
+            d.monthly_payment && d.monthly_payment > 0
+              ? ` cuota=${formatMoney(d.monthly_payment, d.currency)}/mes`
+              : "";
+          return `- [${d.id.slice(0, 8)}|${d.category}] ${d.creditor} (${d.title}): pendiente=${formatMoney(d.remaining_balance, d.currency)}${baseEquiv} de ${formatMoney(d.original_amount, d.currency)}${installmentPart}${d.due_date ? ` vence=${d.due_date}` : ""}`;
+        });
       if (debtLines.length > 0) {
         summaryLines.push(`FINANCE_DEBTS:\n${debtLines.join("\n")}`);
       }

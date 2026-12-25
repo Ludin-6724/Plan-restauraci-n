@@ -104,9 +104,22 @@ export function FinanceQuickCard() {
                 <span className="font-medium text-ink truncate">{item.title}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                <span className="font-semibold text-ink">
-                  {formatMoney(item.amount, item.currency)}
-                </span>
+                <div className="text-right leading-tight">
+                  <span className="block font-semibold text-ink">
+                    {item.kind === "recurring_due" && item.isVariable
+                      ? item.amount > 0
+                        ? `~${formatMoney(item.amount, item.currency)}`
+                        : "Variable"
+                      : formatMoney(item.amount, item.currency)}
+                  </span>
+                  {item.secondaryAmount &&
+                  item.secondaryAmount > 0 &&
+                  item.secondaryCurrency ? (
+                    <span className="block text-[10px] font-semibold text-primary-bright">
+                      + {formatMoney(item.secondaryAmount, item.secondaryCurrency)}
+                    </span>
+                  ) : null}
+                </div>
                 <span className="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-semibold text-warning">
                   {item.daysUntil <= 0
                     ? "Hoy"

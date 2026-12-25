@@ -6,7 +6,11 @@ import {
   isAutoExecutableOperation,
   resolveFinanceAccountReference,
 } from "../map-to-domain";
-import { normalizeBosqueOperation } from "../prompt-and-schema";
+import {
+  buildAgentResponseSchema,
+  buildScopedAgentRules,
+  normalizeBosqueOperation,
+} from "../prompt-and-schema";
 import type {
   AgentContextCatalogs,
   BosqueOperation,
@@ -1790,5 +1794,22 @@ describe("Colibrí personal finance integration", () => {
     expect(withdrawDraft.resolvedFinanceInvestment?.name).toBe("Portafolio IBKR");
     expect(withdrawDraft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
     expect(isAutoExecutableOperation(withdrawOp, withdrawDraft)).toBe(true);
+  });
+
+  it("routes multi-currency upcoming commitments questions to finance scope and injects deterministic guardrails", () => {
+    const scope = resolveContextScope({
+      message:
+        "Sumando los gastos recurrentes y suscripciones, tarjetas, y todo cuánto dinero tengo que tener para inicios del otro mes?",
+    });
+    expect(scope.finance).toBe(true);
+    expect(scope.compactOverview).toBe(false);
+
+    const rules = buildScopedAgentRules(scope);
+    expect(rules).toContain("FINANCE_UPCOMING_TOTALS");
+    expect(rules).toContain("TARJETAS BIMONETARIAS SON ADITIVAS");
+    expect(rules).toContain("CONTADO VS MÍNIMO");
+
+    const schemaBuilt = buildAgentResponseSchema(scope);
+    expect(schemaBuilt.mode).toBe("scoped");
   });
 });
