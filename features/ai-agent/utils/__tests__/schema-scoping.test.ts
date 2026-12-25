@@ -424,4 +424,22 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(normalized.finance_receivable_data?.amount).toBe(3500);
     expect(normalized.finance_receivable_data?.expected_date).toBe("2027-01-15");
   });
+
+  it("keeps the 2-minute weekly financial close ritual in fast finance-only scoped mode", () => {
+    const scope = resolveContextScope({
+      message:
+        "Iniciemos mi cierre financiero semanal rápido: revisemos mis saldos líquidos, gastos variables pendientes, pagos de los próximos 7 días y cobros por recibir.",
+    });
+    expect(scope.finance).toBe(true);
+    expect(scope.reflection).toBe(false);
+    expect(scope.calendar).toBe(false);
+    expect(scope.activity).toBe(false);
+    expect(scope.compactOverview).toBe(false);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+  });
 });

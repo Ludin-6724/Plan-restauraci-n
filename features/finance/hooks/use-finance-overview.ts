@@ -190,11 +190,17 @@ export function notifyFinanceUpdated() {
   window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
 }
 
-export function openColibriForFinance(options?: { voice?: boolean }) {
+export function openColibriForFinance(options?: {
+  voice?: boolean;
+  autoSendPrompt?: string;
+}) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
     new CustomEvent("bosque:open-colibri", {
-      detail: { voice: Boolean(options?.voice) },
+      detail: {
+        voice: Boolean(options?.voice),
+        ...(options?.autoSendPrompt ? { autoSendPrompt: options.autoSendPrompt } : {}),
+      },
     })
   );
 }

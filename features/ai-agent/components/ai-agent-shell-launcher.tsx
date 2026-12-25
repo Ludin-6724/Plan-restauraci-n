@@ -122,6 +122,10 @@ export function AiAgentShellLauncher() {
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
+  const [autoPromptRequest, setAutoPromptRequest] = useState<{
+    token: number;
+    prompt: string;
+  } | null>(null);
   const [hasMessages, setHasMessages] = useState(false);
   const [hasUndoableReceipts, setHasUndoableReceipts] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -285,11 +289,20 @@ export function AiAgentShellLauncher() {
       }
     };
     const onOpenColibri = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ voice?: boolean }>).detail;
+      const detail = (
+        evt as CustomEvent<{ voice?: boolean; autoSendPrompt?: string }>
+      ).detail;
       setHasOpened(true);
       setIsOpen(true);
       if (detail?.voice) {
         setAutoListenToken((n) => n + 1);
+      }
+      const prompt = detail?.autoSendPrompt?.trim();
+      if (prompt) {
+        setAutoPromptRequest((prev) => ({
+          token: (prev?.token ?? 0) + 1,
+          prompt,
+        }));
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -536,6 +549,7 @@ export function AiAgentShellLauncher() {
           <BosqueAiAssistant
             isOpen={modalOpen}
             autoListenToken={autoListenToken}
+            autoPromptRequest={autoPromptRequest}
             onCloseModal={handleClose}
             onActivitiesMutated={refreshFromCloud}
             apiRef={assistantApiRef}

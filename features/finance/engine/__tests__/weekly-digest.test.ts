@@ -105,6 +105,6 @@ describe("weekly recurring digest builder", () => {
     expect(digest!.body).toContain("Vie 1: Energía eléctrica (variable)");
     expect(digest!.body).toContain("1 variable por confirmar");
     expect(digest!.body).not.toContain("Internet");
-    expect(digest!.actionUrl).toBe("/finanzas?tab=suscripciones");
+    expect(digest!.actionUrl).toBe("/finanzas?ritual=cierre-semanal");
   });
 });

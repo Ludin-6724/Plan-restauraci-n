@@ -36,6 +36,7 @@ import {
   formatUpcomingObligationLine,
   formatUpcomingTotalsBlock,
 } from "@/features/finance/engine/upcoming-obligations-summary";
+import { formatWeeklyCloseContextBlock } from "@/features/finance/engine/weekly-close-brief";
 import {
   formatAccountDisplayName,
   formatMoney,
@@ -692,6 +693,10 @@ export async function hydrateAgentContext(params: {
           `FINANCE_UPCOMING_PAYMENTS (próximos 30 días, sin pagar; en tarjetas bimonetarias los saldos en distintas monedas SE SUMAN):\n${upLines.join("\n")}`
         );
       }
+    }
+
+    if (!scope.compactOverview) {
+      summaryLines.push(formatWeeklyCloseContextBlock(financeOverview));
     }
 
     if (financeOverview.expensesByCategory.length > 0) {

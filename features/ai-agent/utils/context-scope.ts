@@ -55,6 +55,9 @@ const CALENDAR_EXPLICIT_RE =
 const ACTIVITY_EXPLICIT_RE =
   /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|programar|programacion|sesion|sesiones|meta semanal|entregable|minutos|hora|horas)\b/;
 
+const REFLECTION_EXPLICIT_RE =
+  /\b(diario|gracias|verdad|verdades|afirmacion|afirmaciones|manana hare|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|nota|notas|cita de libro)\b/;
+
 const FINANCE_NON_TRADING_RE =
   /\b(finanza|finanzas|gaste|gasto|gastos|gastado|gastar|pague|pagar|pago|pagos|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|cobrar|cobrando|por cobrar|cuentas por cobrar|me debe|me deben|anticipo|abonaron|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
 
@@ -132,6 +135,7 @@ export function resolveContextScope(input: {
   let hasFinanceDraft = false;
   let hasCalendarDraft = false;
   let hasActivityDraft = false;
+  let hasReflectionDraft = false;
   for (const opType of input.draftQueueTypes ?? []) {
     const patch = scopeFromOperationType(opType);
     if (patch.trading) scope.trading = true;
@@ -140,7 +144,10 @@ export function resolveContextScope(input: {
       scope.activity = true;
       hasActivityDraft = true;
     }
-    if (patch.reflection) scope.reflection = true;
+    if (patch.reflection) {
+      scope.reflection = true;
+      hasReflectionDraft = true;
+    }
     if (patch.calendar) {
       scope.calendar = true;
       hasCalendarDraft = true;
@@ -197,6 +204,14 @@ export function resolveContextScope(input: {
     !ACTIVITY_EXPLICIT_RE.test(combined)
   ) {
     scope.activity = false;
+  }
+  if (
+    scope.finance &&
+    scope.reflection &&
+    !hasReflectionDraft &&
+    !REFLECTION_EXPLICIT_RE.test(combined)
+  ) {
+    scope.reflection = false;
   }
 
   // Universal multimodal capture: when an image is shared without explicit domain keywords,

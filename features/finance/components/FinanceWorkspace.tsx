@@ -72,6 +72,7 @@ import {
   shiftYearMonth,
 } from "../engine/billing-cycle";
 import { INCOME_AUTOPILOT_MIN_THRESHOLD_BASE } from "../engine/income-autopilot";
+import { WEEKLY_CLOSE_RITUAL_PROMPT } from "../engine/weekly-close-brief";
 import {
   openColibriForFinance,
   useFinanceOverview,
@@ -340,6 +341,21 @@ export function FinanceWorkspace() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [showVoiceExamples, setShowVoiceExamples] = useState<boolean | null>(null);
   const quickAddRef = useRef<HTMLDivElement>(null);
+  const ritualLaunchedRef = useRef(false);
+
+  const ritualParam = searchParams.get("ritual");
+  useEffect(() => {
+    if (ritualParam !== "cierre-semanal" || ritualLaunchedRef.current) return;
+    ritualLaunchedRef.current = true;
+    openColibriForFinance({ autoSendPrompt: WEEKLY_CLOSE_RITUAL_PROMPT });
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("ritual");
+      window.history.replaceState(null, "", url.toString());
+    } catch {
+      // Ignore history restrictions
+    }
+  }, [ritualParam]);
 
   const selectTab = (nextTab: FinanceTab) => {
     setTab(nextTab);
@@ -761,6 +777,18 @@ export function FinanceWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                openColibriForFinance({ autoSendPrompt: WEEKLY_CLOSE_RITUAL_PROMPT })
+              }
+              title="Inicia tu cierre financiero semanal guiado de 2 minutos con Colibrí"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Cierre 2m</span>
+            </button>
+
             {/* 1-tap display currency toggle (Q GTQ | $ USD) */}
             <div
               role="group"

@@ -114,6 +114,6 @@ export function buildWeeklyRecurringDigest(params: {
     fixedCount,
     variableCount,
     fixedTotalInBase,
-    actionUrl: "/finanzas?tab=suscripciones",
+    actionUrl: "/finanzas?ritual=cierre-semanal",
   };
 }

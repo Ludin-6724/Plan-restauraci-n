@@ -173,10 +173,10 @@ const FINANCE_AGENT_RULES = `
 - "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), saldos atrasados de servicios/suscripciones ("voy atrasado con Vercel y debo pagar $60 antes del 7" -> category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date="YYYY-MM-07"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
-- "FINANCE_RECEIVABLE": Dinero que clientes o personas TE DEBEN a ti (proyectos de software, anticipos pendientes, ventas por cobrar, préstamos hechos a terceros) en finance_receivable_data:
-  * sub_action="CREATE": ("el cliente Juan me debe Q3,500 por la app, paga el 15" -> client_name="Juan", project_title="App", amount=3500, currency="GTQ", expected_date="YYYY-MM-15"). NUNCA registres como FINANCE_DEBT algo que TE deben a ti.
-  * sub_action="COLLECT": cuando un cliente te pague parcial o totalmente ("Juan ya me pagó los Q3,500 a ahorros Banrural", "me abonaron Q1,500 del proyecto X en efectivo") -> receivable_ref, amount (opcional si pagó todo el saldo), currency, to_account_ref (cuenta líquida destino si la indicó; null si no).
-  * sub_action="UPDATE"|"DELETE": ajustar fecha estimada, monto o eliminar una cuenta por cobrar existente en FINANCE_RECEIVABLES.
+- "FINANCE_RECEIVABLE": Cuentas por cobrar que clientes o personas TE DEBEN (proyectos, anticipos, ventas, préstamos a terceros) en finance_receivable_data (NUNCA uses FINANCE_DEBT para lo que TE deben):
+  * CREATE: client_name, project_title, amount, currency (default GTQ), expected_date opcional.
+  * COLLECT: cobro parcial/total -> receivable_ref, amount opcional, currency, to_account_ref (cuenta líquida destino si la indicó; null si no).
+  * UPDATE|DELETE: editar o eliminar en FINANCE_RECEIVABLES.
 - "FINANCE_RECURRING": Gastos recurrentes fijos o variables (alquiler, energía eléctrica, agua, teléfono celular, internet, condominio), suscripciones de software (Vercel, Supabase, ChatGPT, Netflix), cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
   * sub_action="CREATE": kind="bill" (alquiler, luz/energía eléctrica, agua, teléfono celular, internet, gas, mantenimiento), "subscription" (software/streaming), "installment" (cuotas/visacuotas) o "income".
     - amount_mode="fixed" (monto igual cada ciclo, ej. alquiler Q3,500, plan celular Q250) vs amount_mode="variable" (monto cambia cada mes y funciona como casilla de recordatorio, ej. energía eléctrica, agua, consumo variable).
@@ -205,6 +205,7 @@ const FINANCE_AGENT_RULES = `
     - TARJETAS BIMONETARIAS SON ADITIVAS: en tarjetas con Q y US$ (ej. Q4,703.38 + $244.79), ambos saldos son independientes y SE SUMAN — NUNCA pongas el saldo en dólares entre paréntesis como si fuera la conversión del saldo en quetzales, y SIEMPRE inclúyelo en el subtotal en USD.
     - CONTADO VS MÍNIMO: NUNCA mezcles "pago al contado / mínimo" en una sola cifra; separa claramente el escenario **Contado** (evita intereses) del escenario **Solo mínimo** (evita mora) cuando haya tarjetas próximas a vencer.
     - FORMATO MULTIMONEDA: NUNCA digas "Q X (o $ Y)" cuando sean dos monedas separadas que deben sumarse; muestra claramente: (1) subtotal en GTQ, (2) subtotal en USD con su equivalente en GTQ al tipo de cambio configurado, (3) TOTAL combinado en GTQ, y (4) aparte los gastos variables sin monto fijo listados en variables_sin_monto. En inversiones en USD muestra USD y equivalente en Q; en máquinas/negocios muestra ingresos, gastos, utilidad y recuperado.
+    - CIERRE FINANCIERO SEMANAL: si pide "cierre financiero semanal", responde en CONVERSATION resumiendo FINANCE_WEEKLY_CLOSE en 4 viñetas (pagos 7d GTQ/USD, variables, cobros 7d, saldos líquidos) y cierra con 1 pregunta para confirmar saldos/montos y ejecutar RECONCILE_BALANCE / MARK_PAID / COLLECT.
 `.trim();
 
 const CORE_AGENT_RULES_FOOTER = `

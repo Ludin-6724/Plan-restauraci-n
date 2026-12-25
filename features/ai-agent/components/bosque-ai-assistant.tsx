@@ -117,6 +117,7 @@ export interface BosqueAiAssistantHandle {
 export interface BosqueAiAssistantProps {
   isOpen: boolean;
   autoListenToken: number;
+  autoPromptRequest?: { token: number; prompt: string } | null;
   onCloseModal: () => void;
   onActivitiesMutated: () => Promise<void>;
   /** Optional imperative handle for header reset, shared media, and voice handoff. */
@@ -290,6 +291,7 @@ const EMPTY_CATALOGS: AgentContextCatalogs = {
 export function BosqueAiAssistant({
   isOpen,
   autoListenToken,
+  autoPromptRequest,
   onCloseModal,
   onActivitiesMutated,
   apiRef,
@@ -1086,6 +1088,19 @@ export function BosqueAiAssistant({
       );
     },
   });
+
+  const lastHandledAutoPromptTokenRef = useRef(0);
+  useEffect(() => {
+    if (!isOpen || !autoPromptRequest) return;
+    if (autoPromptRequest.token === lastHandledAutoPromptTokenRef.current) return;
+    const cleanPrompt = autoPromptRequest.prompt.trim();
+    if (!cleanPrompt) return;
+    lastHandledAutoPromptTokenRef.current = autoPromptRequest.token;
+    const timer = window.setTimeout(() => {
+      void sendMessage(cleanPrompt, []);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, autoPromptRequest, sendMessage]);
 
   const handleToggleVoice = useCallback(() => {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
