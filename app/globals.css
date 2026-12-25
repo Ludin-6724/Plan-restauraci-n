@@ -1732,9 +1732,9 @@ a {
 }
 
 /* ═══════════════════════════════════════════════════════════
-   FLAT STYLE (Papel / Grafito): Notion / Antigravity feel.
-   Solid surfaces, hairline borders, no glass, no forest.
-   Colors come from tokens; this block only changes SHAPE.
+   FLAT STYLE (Papel / Lino / Grafito / Obsidiana / Pizarra):
+   Studio-minimalist surfaces, hairline borders, no glass, no forest.
+   Colors come from tokens; this block only refines SHAPE & CALMNESS.
    ═══════════════════════════════════════════════════════════ */
 html[data-theme-style="flat"] .forest-root {
   display: none;
@@ -1748,8 +1748,17 @@ html[data-theme-style="flat"] .glass-btn {
   -webkit-backdrop-filter: none;
 }
 
+html[data-theme-style="flat"] .glass-card {
+  box-shadow: var(--card-shadow);
+  border-color: var(--glass-border);
+}
+
 html[data-theme-style="flat"] .mobile-sheet {
   box-shadow: var(--pop-shadow);
+}
+
+html[data-theme-style="flat"] .btn-primary {
+  box-shadow: none;
 }
 
 html[data-theme-style="flat"] .btn-primary:hover:not(:disabled) {
@@ -1778,7 +1787,7 @@ html[data-theme-style="flat"] .verdades-tab--on {
   box-shadow: none;
 }
 
-/* Notion-like hover: a quiet grey wash instead of accent glows. */
+/* Notion-like hover: a quiet neutral wash instead of accent glows. */
 html[data-theme-style="flat"] .check-row:hover,
 html[data-theme-style="flat"] .choice-card:hover:not(.choice-card--active),
 html[data-theme-style="flat"] .choice-chip:hover:not(.choice-chip--active),
@@ -1786,4 +1795,40 @@ html[data-theme-style="flat"] .glass-btn:hover,
 html[data-theme-style="flat"] .btn-secondary:hover {
   background: var(--surface-hover);
   border-color: var(--line-strong);
+}
+
+/* Clean minimalist range slider using semantic tokens */
+.minimal-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--surface-soft-solid);
+  outline: none;
+  cursor: pointer;
+}
+.minimal-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--primary);
+  border: 2px solid var(--surface-raised-solid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+.minimal-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+.minimal-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--primary);
+  border: 2px solid var(--surface-raised-solid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.minimal-slider:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }

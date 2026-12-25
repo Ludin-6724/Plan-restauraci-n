@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownLeft, Briefcase, Check, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDownLeft, Briefcase, Check, Mic, Pencil, Plus, Trash2 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import {
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
@@ -17,6 +17,7 @@ export function ReceivablesSection({
   fmtDisplay,
   fmtEquivalentInDisplay,
   onNew,
+  onDictate,
   onEdit,
   onCollect,
   onDelete,
@@ -29,6 +30,7 @@ export function ReceivablesSection({
   fmtDisplay: (amountInBase: number, opts?: { signed?: boolean; compact?: boolean }) => string;
   fmtEquivalentInDisplay: (amount: number, itemCur: string) => string;
   onNew: () => void;
+  onDictate?: () => void;
   onEdit: (item: FinanceReceivableWithMetrics) => void;
   onCollect: (item: FinanceReceivableWithMetrics) => void;
   onDelete: (item: FinanceReceivableWithMetrics) => Promise<void>;
@@ -76,12 +78,34 @@ export function ReceivablesSection({
       </GlassCard>
 
       {activeReceivables.length === 0 ? (
-        <GlassCard className="text-center py-8 space-y-2">
+        <GlassCard className="text-center py-8 space-y-3">
           <Briefcase size={24} className="mx-auto text-subtle" aria-hidden="true" />
-          <p className="text-sm font-medium text-ink">Sin cuentas por cobrar pendientes</p>
-          <p className="text-xs text-subtle max-w-md mx-auto">
-            Registra proyectos, anticipos o ventas que te deben clientes o personas (o dile a Colibrí: «El cliente Juan me debe Q3,500 por la app, paga el 15»). Al marcarlo cobrado, suma directo a tu capital y lanza tu Plan de Reparto.
-          </p>
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-ink">Sin cuentas por cobrar pendientes</p>
+            <p className="text-xs text-subtle max-w-md mx-auto">
+              Registra proyectos, anticipos o ventas pendientes. Al marcarlos cobrados, entran a tu capital y abren tu Plan de Reparto.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onNew}
+              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Nueva cuenta por cobrar
+            </button>
+            {onDictate && (
+              <button
+                type="button"
+                onClick={onDictate}
+                className="btn-secondary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Mic size={13} aria-hidden="true" />
+                Dictar a Colibrí
+              </button>
+            )}
+          </div>
         </GlassCard>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

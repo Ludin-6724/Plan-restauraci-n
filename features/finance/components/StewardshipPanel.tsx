@@ -58,10 +58,13 @@ export interface StewardshipPanelProps {
   onUpdatePreferences: (payload: Record<string, unknown>) => Promise<unknown>;
   onOpenCardPayment: (card: FinanceAccountWithCycle, tier: "full" | "minimum" | "custom") => void;
   onOpenDebtPayment: (debt: FinanceDebtWithMetrics) => void;
+  onOpenCardsTab?: () => void;
   onOpenAutopilot?: (amountInBase: number) => void;
   onAskColibri: () => void;
   onToast: (msg: string) => void;
 }
+
+type PlanSubView = "ruta" | "reparto" | "deudas";
 
 const QUICK_INCOME_PRESETS = [500, 1500, 3500, 5000, 10000];
 
@@ -76,12 +79,16 @@ export function StewardshipPanel({
   onUpdatePreferences,
   onOpenCardPayment,
   onOpenDebtPayment,
+  onOpenCardsTab,
   onOpenAutopilot,
   onAskColibri,
   onToast,
 }: StewardshipPanelProps) {
   const baseCur = overview.preferences.base_currency || "GTQ";
   const snapshot = useMemo(() => computeStewardshipSnapshot(overview), [overview]);
+
+  const [subView, setSubView] = useState<PlanSubView>("ruta");
+  const [showRulesConfig, setShowRulesConfig] = useState(false);
 
   // Saved AI Coach reports state
   const [reports, setReports] = useState<FinanceCoachReport[]>([]);
@@ -207,6 +214,50 @@ export function StewardshipPanel({
 
   return (
     <div className="space-y-4">
+      {/* Clean 3-view Segmented Sub-Navigation (eliminates endless vertical scrolling) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Vistas de Plan IA"
+          className="inline-flex rounded-xl border border-line bg-surface-soft p-1 gap-1"
+        >
+          {(
+            [
+              { id: "ruta", label: "Ruta y Coach" },
+              { id: "reparto", label: "Reparto y Gasto" },
+              { id: "deudas", label: "Salida de deudas" },
+            ] as const
+          ).map((item) => {
+            const active = subView === item.id;
+            return (
+              <button
+                key={item.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setSubView(item.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-primary text-on-primary shadow-sm"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[11px] text-subtle inline-flex items-center gap-1.5">
+          <Compass size={12} className="text-primary-bright" aria-hidden="true" />
+          Etapa {snapshot.stage.stageNumber}/6 ·{" "}
+          <strong className="text-ink">{snapshot.stage.shortTitle}</strong>
+        </span>
+      </div>
+
+      {/* VIEW 1: RUTA Y COACH IA */}
+      {subView === "ruta" && (
+        <div className="space-y-4">
       {/* 1. 6-Stage Roadmap Card */}
       <GlassCard className="border-primary/35 space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -416,7 +467,63 @@ export function StewardshipPanel({
         )}
       </GlassCard>
 
-      {/* 3. Two-Column Interactive Tools: Income Allocator + Spend Guard */}
+      {/* Investing & Options Discipline Gate (quiet strip inside Ruta & Coach) */}
+      <GlassCard className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+            {snapshot.investingGate.optionsRealCapitalUnlocked ? (
+              <Unlock size={14} className="text-success" />
+            ) : (
+              <Lock size={14} className="text-warning" />
+            )}
+            Candado: Acciones y Opciones (/trading)
+          </h4>
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              snapshot.investingGate.optionsRealCapitalUnlocked
+                ? "border-success-line bg-success-soft text-success"
+                : "border-warning-line bg-warning-soft text-warning"
+            }`}
+          >
+            {snapshot.investingGate.optionsRealCapitalUnlocked
+              ? "Desbloqueado"
+              : "Solo Paper Trading"}
+          </span>
+        </div>
+
+        <p className="text-xs text-muted leading-relaxed">
+          {snapshot.investingGate.gateMessage}
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-[11px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-4 text-subtle">
+            <span>
+              Deuda restante:{" "}
+              <strong className="text-ink">
+                {fmtDisplay(snapshot.investingGate.remainingDebtToUnlockInBase)}
+              </strong>
+            </span>
+            <span>
+              Fondo pendiente:{" "}
+              <strong className="text-ink">
+                {fmtDisplay(snapshot.investingGate.remainingEmergencyToUnlockInBase)}
+              </strong>
+            </span>
+          </div>
+          <Link
+            href="/trading"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-medium text-ink hover:border-primary/50"
+          >
+            <span>Practicar en /trading (Paper)</span>
+            <ExternalLink size={12} />
+          </Link>
+        </div>
+      </GlassCard>
+        </div>
+      )}
+
+      {/* VIEW 2: REPARTO Y GASTO */}
+      {subView === "reparto" && (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left: Waterfall Income Allocation Simulator */}
         <GlassCard className="lg:col-span-7 space-y-3">
@@ -652,77 +759,50 @@ export function StewardshipPanel({
               </div>
             )}
           </GlassCard>
-
-          {/* Investing & Options Discipline Gate */}
-          <GlassCard className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-semibold text-ink flex items-center gap-1.5">
-                {snapshot.investingGate.optionsRealCapitalUnlocked ? (
-                  <Unlock size={14} className="text-success" />
-                ) : (
-                  <Lock size={14} className="text-warning" />
-                )}
-                Candado: Acciones y Opciones (/trading)
-              </h4>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                  snapshot.investingGate.optionsRealCapitalUnlocked
-                    ? "border-success-line bg-success-soft text-success"
-                    : "border-warning-line bg-warning-soft text-warning"
-                }`}
-              >
-                {snapshot.investingGate.optionsRealCapitalUnlocked
-                  ? "Desbloqueado"
-                  : "Solo Paper Trading"}
-              </span>
-            </div>
-
-            <p className="text-xs text-muted leading-relaxed">
-              {snapshot.investingGate.gateMessage}
-            </p>
-
-            <div className="space-y-1.5 text-[11px] tabular-nums">
-              <div className="flex justify-between text-subtle">
-                <span>Deuda restante por cerrar</span>
-                <strong className="text-ink">
-                  {fmtDisplay(snapshot.investingGate.remainingDebtToUnlockInBase)}
-                </strong>
-              </div>
-              <div className="flex justify-between text-subtle">
-                <span>Fondo de tranquilidad pendiente</span>
-                <strong className="text-ink">
-                  {fmtDisplay(snapshot.investingGate.remainingEmergencyToUnlockInBase)}
-                </strong>
-              </div>
-            </div>
-
-            <Link
-              href="/trading"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-medium text-ink hover:border-primary/50"
-            >
-              <span>Practicar criterio en /trading (Paper)</span>
-              <ExternalLink size={12} />
-            </Link>
-          </GlassCard>
         </div>
       </div>
+      )}
 
-      {/* 3B. Debt Payoff Projection & Real Interest Bleed Simulator */}
-      <DebtPayoffPanel overview={overview} fmtDisplay={fmtDisplay} />
+      {/* VIEW 3: SALIDA DE DEUDAS E INTERESES */}
+      {subView === "deudas" && (
+        <DebtPayoffPanel
+          overview={overview}
+          fmtDisplay={fmtDisplay}
+          onEditCardRates={onOpenCardsTab}
+        />
+      )}
 
-      {/* 4. Stewardship Rules Configuration */}
+      {/* 4. Collapsible Stewardship Rules Configuration (stays quiet until needed) */}
       <GlassCard className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+        <button
+          type="button"
+          aria-expanded={showRulesConfig}
+          onClick={() => setShowRulesConfig((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <div className="min-w-0">
             <h4 className="text-sm font-semibold text-ink">
               Reglas de mayordomía y workflow automático
             </h4>
             <p className="text-xs text-subtle">
-              Personaliza tus metas en {displayCur} (guardadas en {baseCur}). Todo el simulador y Colibrí usan estas reglas al instante.
+              Esenciales {fmtDisplay(overview.preferences.monthly_essential_expenses ?? 2500)}/mes · Diezmo {overview.preferences.giving_pct ?? 10}% · Fondo {overview.preferences.emergency_fund_months ?? 3} meses
             </p>
           </div>
-        </div>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-primary-bright shrink-0">
+            <span>{showRulesConfig ? "Ocultar" : "Configurar"}</span>
+            {showRulesConfig ? (
+              <ChevronUp size={14} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={14} aria-hidden="true" />
+            )}
+          </span>
+        </button>
 
+        {showRulesConfig && (
+          <>
+        <p className="text-xs text-subtle pt-2 border-t border-line">
+          Personaliza tus metas en {displayCur} (guardadas en {baseCur}). El simulador y Colibrí usan estas reglas al instante.
+        </p>
         <form
           onSubmit={(e) => void handleSaveStewardshipPrefs(e)}
           className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
@@ -806,6 +886,8 @@ export function StewardshipPanel({
             Abrir Colibrí <ArrowRight size={11} />
           </button>
         </div>
+          </>
+        )}
       </GlassCard>
     </div>
   );

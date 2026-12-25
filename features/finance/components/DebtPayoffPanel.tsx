@@ -15,12 +15,14 @@ const EXTRA_PRESETS = [0, 500, 1000, 2000, 3500] as const;
 export function DebtPayoffPanel({
   overview,
   fmtDisplay,
+  onEditCardRates,
 }: {
   overview: FinanceOverviewPayload;
   fmtDisplay: (
     amountInBase: number,
     options?: { signed?: boolean; compact?: boolean }
   ) => string;
+  onEditCardRates?: () => void;
 }) {
   const baseCur = overview.preferences.base_currency || "GTQ";
   const [strategy, setStrategy] = useState<DebtPayoffStrategy>("avalanche");
@@ -89,6 +91,15 @@ export function DebtPayoffPanel({
   const accelPoints = sim.curve
     .map((pt, idx) => toPoint(idx, pt.acceleratedRemainingInBase))
     .join(" ");
+  const accelAreaPoints =
+    sim.curve.length > 1
+      ? `${padX.toFixed(1)},${(padTop + plotH).toFixed(1)} ${accelPoints} ${(viewW - padX).toFixed(1)},${(padTop + plotH).toFixed(1)}`
+      : "";
+  const sliderMax = Math.max(5000, Math.ceil(sim.totalStartingDebtInBase / 4 / 500) * 500);
+  const lastPoint = sim.curve[sim.curve.length - 1];
+  const lastAccelCoords = lastPoint
+    ? toPoint(sim.curve.length - 1, lastPoint.acceleratedRemainingInBase).split(",")
+    : null;
 
   return (
     <GlassCard className="border-warning-line/45 space-y-4">
@@ -133,38 +144,57 @@ export function DebtPayoffPanel({
         </div>
       </div>
 
-      {/* Extra monthly payment controls */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft/60 px-2.5 py-1.5 text-xs">
-          <span className="text-muted font-medium">Extra / mes ({baseCur}):</span>
+      {/* Extra monthly payment controls (continuous slider + numeric input + presets) */}
+      <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/35 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs">
+            <span className="text-muted font-medium">Extra / mes ({baseCur}):</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="100"
+              value={extraInput}
+              onChange={(e) => setExtraInput(e.target.value)}
+              className="w-24 bg-transparent text-right font-bold text-ink tabular-nums outline-none"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {EXTRA_PRESETS.map((preset) => {
+              const active = extraMonthlyInBase === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setExtraInput(String(preset))}
+                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                    active
+                      ? "border-primary bg-primary/16 text-primary-bright"
+                      : "border-line bg-surface-raised text-muted hover:text-ink"
+                  }`}
+                >
+                  +{fmtDisplay(preset, { compact: true })}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="space-y-1">
           <input
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="100"
-            value={extraInput}
+            type="range"
+            aria-label="Abono extra mensual"
+            min={0}
+            max={sliderMax}
+            step={100}
+            value={Math.min(sliderMax, extraMonthlyInBase)}
             onChange={(e) => setExtraInput(e.target.value)}
-            className="w-24 bg-transparent text-right font-bold text-ink tabular-nums outline-none"
+            className="minimal-slider w-full"
           />
-        </label>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {EXTRA_PRESETS.map((preset) => {
-            const active = extraMonthlyInBase === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setExtraInput(String(preset))}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition cursor-pointer ${
-                  active
-                    ? "border-primary bg-primary/16 text-primary-bright"
-                    : "border-line bg-surface-soft/45 text-muted hover:text-ink"
-                }`}
-              >
-                +{fmtDisplay(preset, { compact: true })}
-              </button>
-            );
-          })}
+          <div className="flex justify-between text-[10px] text-subtle tabular-nums">
+            <span>{fmtDisplay(0)}</span>
+            <span>Desliza para ver tu fecha libre cambiar al instante</span>
+            <span>{fmtDisplay(sliderMax, { compact: true })}</span>
+          </div>
         </div>
       </div>
 
@@ -179,9 +209,21 @@ export function DebtPayoffPanel({
             {fmtDisplay(sim.currentMonthlyInterestBleedInBase)}
           </p>
           <p className="text-[10px] text-subtle">
-            {sim.hasEstimatedRates
-              ? "Est. 4%/mes (edita en Tarjetas)"
-              : "Según tasa configurada"}
+            {sim.hasEstimatedRates ? (
+              onEditCardRates ? (
+                <button
+                  type="button"
+                  onClick={onEditCardRates}
+                  className="text-primary-bright hover:underline cursor-pointer"
+                >
+                  Est. 4%/mes · Editar tasas →
+                </button>
+              ) : (
+                "Est. 4%/mes (edita en Tarjetas)"
+              )
+            ) : (
+              "Según tasa configurada"
+            )}
           </p>
         </div>
 
@@ -296,6 +338,12 @@ export function DebtPayoffPanel({
               strokeLinejoin="round"
               points={baselinePoints}
             />
+            {accelAreaPoints && (
+              <polygon
+                fill="var(--chart-gain-zone)"
+                points={accelAreaPoints}
+              />
+            )}
             <polyline
               fill="none"
               stroke="var(--chart-gain)"
@@ -304,6 +352,14 @@ export function DebtPayoffPanel({
               strokeLinejoin="round"
               points={accelPoints}
             />
+            {lastAccelCoords && (
+              <circle
+                cx={lastAccelCoords[0]}
+                cy={lastAccelCoords[1]}
+                r="3.5"
+                fill="var(--chart-gain)"
+              />
+            )}
             <text
               x={padX}
               y={viewH - 6}

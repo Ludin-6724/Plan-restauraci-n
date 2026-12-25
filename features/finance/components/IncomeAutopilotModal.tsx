@@ -200,6 +200,19 @@ export function IncomeAutopilotModal({
     }
   };
 
+  const allocatedPct =
+    plan.incomingAmountInBase > 0
+      ? Math.min(100, Math.round((selectionSummary.selectedTotalInBase / plan.incomingAmountInBase) * 100))
+      : 0;
+
+  const setAllSelected = (checked: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const step of plan.executableSteps) {
+      next[step.id] = checked;
+    }
+    setSelectedMap(next);
+  };
+
   const renderExecutableRow = (row: {
     step: IncomeAutopilotStep;
     selected: boolean;
@@ -210,13 +223,13 @@ export function IncomeAutopilotModal({
     return (
       <div
         key={step.id}
-        className={`rounded-xl border p-3 transition space-y-2 ${
+        className={`rounded-xl border p-2.5 transition ${
           selected
             ? "border-primary/45 bg-primary/8"
             : "border-line bg-surface-soft/35 opacity-75"
         }`}
       >
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             role="checkbox"
@@ -225,29 +238,34 @@ export function IncomeAutopilotModal({
             onClick={() =>
               setSelectedMap((prev) => ({ ...prev, [step.id]: !selected }))
             }
-            className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition cursor-pointer ${
-              selected
-                ? "border-primary bg-primary text-on-primary"
-                : "border-line bg-surface-raised text-transparent"
-            }`}
+            className="flex min-h-11 flex-1 min-w-0 items-start gap-2.5 py-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
           >
-            <Check size={13} strokeWidth={2.75} aria-hidden="true" />
-          </button>
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                selected
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-raised text-transparent"
+              }`}
+            >
+              <Check size={13} strokeWidth={2.75} />
+            </span>
 
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-ink leading-snug">
-              {step.label}
-            </p>
-            <p className="text-[11px] text-subtle leading-snug mt-0.5">
-              {step.impactNote}
-            </p>
-            {step.nativeCurrency !== baseCur && (
-              <p className="text-[10px] font-mono text-primary-bright mt-0.5">
-                Destino en {step.nativeCurrency} (≈{" "}
-                {formatMoney(step.nativeAmount, step.nativeCurrency)})
-              </p>
-            )}
-          </div>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-ink leading-snug">
+                {step.label}
+              </span>
+              <span className="block text-[11px] text-subtle leading-snug mt-0.5">
+                {step.impactNote}
+              </span>
+              {step.nativeCurrency !== baseCur && (
+                <span className="block text-[10px] font-mono text-primary-bright mt-0.5">
+                  Destino en {step.nativeCurrency} (≈{" "}
+                  {formatMoney(step.nativeAmount, step.nativeCurrency)})
+                </span>
+              )}
+            </span>
+          </button>
 
           <div className="w-28 shrink-0">
             <label className="sr-only" htmlFor={`autopilot-amt-${step.id}`}>
@@ -290,10 +308,15 @@ export function IncomeAutopilotModal({
         role="dialog"
         aria-modal="true"
         aria-label="Plan de reparto automático"
-        className="relative z-10 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-primary/40 bg-canvas shadow-2xl"
+        className="relative z-10 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-line bg-surface-raised shadow-2xl"
       >
+        {/* Subtle mobile drag handle */}
+        <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-9 rounded-full bg-line-strong" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-start justify-between gap-2 border-b border-line px-5 pt-4 pb-3 shrink-0">
+        <div className="flex items-start justify-between gap-2 border-b border-line px-5 pt-3 sm:pt-4 pb-3 shrink-0">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
               <Sparkles size={12} aria-hidden="true" />
@@ -315,6 +338,33 @@ export function IncomeAutopilotModal({
           >
             <X size={17} aria-hidden="true" />
           </button>
+        </div>
+
+        {/* Slim Allocation Progress Strip */}
+        <div className="px-5 py-2 border-b border-line bg-surface-soft/35 space-y-1 shrink-0">
+          <div className="flex items-center justify-between text-[11px] tabular-nums">
+            <span className="text-muted">
+              Asignado: <strong className="text-ink">{allocatedPct}%</strong>
+            </span>
+            <span className="text-subtle">
+              Libre:{" "}
+              <strong
+                className={
+                  selectionSummary.exceedsIncoming ? "text-danger-text" : "text-success"
+                }
+              >
+                {fmtDisplay(selectionSummary.remainingInAccountInBase)}
+              </strong>
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-200 ${
+                selectionSummary.exceedsIncoming ? "bg-warning" : "bg-primary"
+              }`}
+              style={{ width: `${allocatedPct}%` }}
+            />
+          </div>
         </div>
 
         {/* Body */}
@@ -372,9 +422,24 @@ export function IncomeAutopilotModal({
                   Pagos a ejecutar ahora ({selectionSummary.selectedCount}/
                   {effectiveExecutableRows.length})
                 </p>
-                <span className="text-xs font-bold text-primary-bright tabular-nums">
-                  {fmtDisplay(selectionSummary.selectedTotalInBase)}
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAllSelected(
+                        selectionSummary.selectedCount < effectiveExecutableRows.length
+                      )
+                    }
+                    className="text-[11px] font-medium text-muted hover:text-primary-bright cursor-pointer"
+                  >
+                    {selectionSummary.selectedCount < effectiveExecutableRows.length
+                      ? "Todos"
+                      : "Ninguno"}
+                  </button>
+                  <span className="text-xs font-bold text-primary-bright tabular-nums">
+                    {fmtDisplay(selectionSummary.selectedTotalInBase)}
+                  </span>
+                </div>
               </div>
               <div className="space-y-2">
                 {effectiveExecutableRows.map(renderExecutableRow)}

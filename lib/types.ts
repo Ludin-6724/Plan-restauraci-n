@@ -13,8 +13,14 @@ export type ThemeId =
   | "arena"
   /** "Papel" (Notion-like white). Id kept from the former teal "Blanco" theme. */
   | "blanco"
-  /** Antigravity-like neutral black. */
+  /** Warm alabaster light minimalist theme with deep botanical sage accent. */
+  | "lino"
+  /** Antigravity-like neutral charcoal dark theme. */
   | "grafito"
+  /** Pure deep OLED dark minimalist theme with muted jade accent. */
+  | "obsidiana"
+  /** Warm charcoal-stone dark minimalist theme with restrained sand accent. */
+  | "pizarra"
   /** Follows the OS color scheme (Papel / Grafito). */
   | "auto";
 
