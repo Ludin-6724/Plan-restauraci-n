@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  FINANCE_RECURRING_AMOUNT_MODES,
   FINANCE_RECURRING_FREQUENCIES,
   FINANCE_RECURRING_KINDS,
   FINANCE_RECURRING_STATUSES,
@@ -22,7 +23,11 @@ const patchRecurringSchema = z.object({
   action: z.enum(["update", "mark_paid"]).optional().default("update"),
   kind: z.enum(FINANCE_RECURRING_KINDS).optional(),
   name: z.string().trim().min(1).max(140).optional(),
-  amount: z.number().positive().optional(),
+  amount_mode: z.enum(FINANCE_RECURRING_AMOUNT_MODES).optional(),
+  amount: z.number().positive().nullable().optional(),
+  paid_amount: z.number().positive().nullable().optional(),
+  from_account_id: z.string().uuid().nullable().optional(),
+  skip_account_balance: z.boolean().optional(),
   currency: z.string().trim().min(1).max(8).optional(),
   category_slug: z.string().trim().max(60).optional(),
   account_id: z.string().uuid().nullable().optional(),
@@ -81,6 +86,11 @@ export async function PATCH(
         userId: user.id,
         recurringId: id,
         paidDateYmd: today,
+        paidAmount: d.paid_amount ?? undefined,
+        accountId: d.from_account_id !== undefined ? d.from_account_id : undefined,
+        skipAccountBalance: d.skip_account_balance,
+        currency: d.currency,
+        notes: d.notes,
         logTransaction: d.log_transaction,
         source: "MANUAL",
       });
@@ -89,13 +99,25 @@ export async function PATCH(
       return NextResponse.json({
         item: res.item,
         transaction: res.createdTx?.transaction ?? null,
+        paid_amount: res.paidAmount,
       });
     }
 
-    const { action: _a, log_transaction: _l, today: _t, ...patch } = d;
+    const {
+      action: _a,
+      log_transaction: _l,
+      today: _t,
+      paid_amount: _p,
+      from_account_id: _f,
+      skip_account_balance: _s,
+      ...patch
+    } = d;
     void _a;
     void _l;
     void _t;
+    void _p;
+    void _f;
+    void _s;
     const { item } = await updateFinanceRecurringItem(user.id, id, patch);
     outcome = "success";
     metric("finance.recurring.mutated", 1, { action: "update", outcome: "success" });
@@ -103,7 +125,12 @@ export async function PATCH(
   } catch (err) {
     metric("finance.recurring.mutated", 1, { action: "update", outcome: "error" });
     const msg = err instanceof Error ? err.message : "No se pudo actualizar el compromiso.";
-    return NextResponse.json({ error: msg }, { status: msg.includes("No se encontró") ? 404 : 500 });
+    const status = msg.includes("No se encontró")
+      ? 404
+      : msg.includes("Ingresa el monto") || msg.includes("monto mayor a 0")
+        ? 400
+        : 500;
+    return NextResponse.json({ error: msg }, { status });
   } finally {
     metric(
       "finance.recurring.duration_ms",

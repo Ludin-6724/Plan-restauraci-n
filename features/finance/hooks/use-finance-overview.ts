@@ -10,6 +10,7 @@ import type {
   FinanceDebtStatus,
   FinanceInvestmentAssetType,
   FinanceOverviewPayload,
+  FinanceRecurringAmountMode,
   FinanceRecurringFrequency,
   FinanceRecurringKind,
   FinanceRecurringStatus,
@@ -277,8 +278,9 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   const createRecurring = useCallback(
     (payload: {
       kind: FinanceRecurringKind;
+      amount_mode?: FinanceRecurringAmountMode;
       name: string;
-      amount: number;
+      amount?: number | null;
       currency?: string;
       category_slug?: string | null;
       account_id?: string | null;
@@ -301,8 +303,10 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     (
       id: string,
       payload: Partial<{
+        kind: FinanceRecurringKind;
+        amount_mode: FinanceRecurringAmountMode;
         name: string;
-        amount: number;
+        amount: number | null;
         currency: string;
         category_slug: string;
         account_id: string | null;
@@ -324,15 +328,40 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   );
 
   const markRecurringPaid = useCallback(
-    (id: string, logTransaction = true) =>
-      mutate(`/api/finance/recurring/${id}`, {
+    (
+      id: string,
+      opts?:
+        | boolean
+        | {
+            paid_amount?: number;
+            from_account_id?: string | null;
+            skip_account_balance?: boolean;
+            currency?: string;
+            notes?: string;
+            log_transaction?: boolean;
+            tx_date?: string;
+          }
+    ) => {
+      const normalized =
+        typeof opts === "boolean" ? { log_transaction: opts } : (opts ?? {});
+      return mutate(`/api/finance/recurring/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
           action: "mark_paid",
-          log_transaction: logTransaction,
-          today,
+          log_transaction: normalized.log_transaction ?? true,
+          ...(normalized.paid_amount !== undefined ? { paid_amount: normalized.paid_amount } : {}),
+          ...(normalized.from_account_id !== undefined
+            ? { from_account_id: normalized.from_account_id }
+            : {}),
+          ...(normalized.skip_account_balance !== undefined
+            ? { skip_account_balance: normalized.skip_account_balance }
+            : {}),
+          ...(normalized.currency ? { currency: normalized.currency } : {}),
+          ...(normalized.notes ? { notes: normalized.notes } : {}),
+          today: normalized.tx_date ?? today,
         }),
-      }),
+      });
+    },
     [mutate, today]
   );
 

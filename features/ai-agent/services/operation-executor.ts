@@ -2106,17 +2106,22 @@ export async function executeBosqueOperation(params: {
           userId,
           recurringId: target.id,
           paidDateYmd: operation.date || catalogs.today,
+          paidAmount: d.amount ?? undefined,
+          accountId: mapped.resolvedFinanceAccount ? mapped.resolvedFinanceAccount.id : undefined,
+          skipAccountBalance: Boolean(d.skip_account_balance),
+          currency: d.currency ?? undefined,
+          notes: d.notes ?? undefined,
           logTransaction: true,
           source: "AGENT",
         });
         return {
           ok: true,
           receiptTitle: `Pago recurrente registrado · ${res.item.name}`,
-          receiptDetail: `${formatMoney(res.item.amount, res.item.currency)} · Próx. ${res.item.next_due_date}`,
+          receiptDetail: `${formatMoney(res.paidAmount, res.paidCurrency)} · Próx. ${res.item.next_due_date}`,
           detailLines: [
             res.item.total_installments
               ? `Cuota ${res.item.paid_installments}/${res.item.total_installments} completada.`
-              : `Próximo cobro movido al ${res.item.next_due_date}.`,
+              : `Próximo recordatorio movido al ${res.item.next_due_date}.`,
           ],
           undoTarget: {
             kind: "FINANCE_RECURRING_RESTORE",
@@ -2125,6 +2130,7 @@ export async function executeBosqueOperation(params: {
               next_due_date: res.previous.next_due_date,
               paid_installments: res.previous.paid_installments,
               last_paid_date: res.previous.last_paid_date,
+              last_paid_amount: res.previous.last_paid_amount,
               status: res.previous.status,
             },
             createdTxId: res.createdTx?.transaction.id ?? null,
@@ -2140,6 +2146,7 @@ export async function executeBosqueOperation(params: {
           sub === "PAUSE" ? "paused" : sub === "CANCEL" ? "cancelled" : undefined;
         const { item, previous } = await updateFinanceRecurringItem(userId, target.id, {
           ...(d.name ? { name: d.name } : {}),
+          ...(d.amount_mode ? { amount_mode: d.amount_mode } : {}),
           ...(d.amount ? { amount: d.amount } : {}),
           ...(d.currency ? { currency: d.currency } : {}),
           ...(d.frequency ? { frequency: d.frequency } : {}),
@@ -2148,22 +2155,30 @@ export async function executeBosqueOperation(params: {
           ...(mapped.resolvedFinanceAccount ? { account_id: mapped.resolvedFinanceAccount.id } : {}),
           ...(nextStatus ? { status: nextStatus } : {}),
         });
+        const amountDesc =
+          item.amount_mode === "variable"
+            ? item.amount
+              ? `Variable (~${formatMoney(item.amount, item.currency)})`
+              : "Variable (recordatorio)"
+            : formatMoney(item.amount ?? 0, item.currency);
         return {
           ok: true,
-          receiptTitle: `${sub === "PAUSE" ? "Suscripción pausada" : sub === "CANCEL" ? "Suscripción cancelada" : "Suscripción actualizada"} · ${item.name}`,
-          receiptDetail: `${formatMoney(item.amount, item.currency)} · ${item.status}`,
+          receiptTitle: `${sub === "PAUSE" ? "Recurrente pausado" : sub === "CANCEL" ? "Recurrente cancelado" : "Recurrente actualizado"} · ${item.name}`,
+          receiptDetail: `${amountDesc} · ${item.status}`,
           detailLines: [`Próximo vencimiento: ${item.next_due_date}`],
           undoTarget: {
             kind: "FINANCE_RECURRING_RESTORE",
             recurringId: item.id,
             previousPatch: {
               name: previous.name,
+              amount_mode: previous.amount_mode,
               amount: previous.amount,
               currency: previous.currency,
               frequency: previous.frequency,
               billing_day: previous.billing_day,
               next_due_date: previous.next_due_date,
               account_id: previous.account_id,
+              auto_log: previous.auto_log,
               status: previous.status,
             },
           },
@@ -2173,12 +2188,14 @@ export async function executeBosqueOperation(params: {
       }
 
       // CREATE
+      const amountMode = d.amount_mode === "variable" ? "variable" : "fixed";
       const created = await createFinanceRecurringItem(
         userId,
         {
           kind: d.kind ?? "subscription",
+          amount_mode: amountMode,
           name: d.name!,
-          amount: d.amount!,
+          amount: d.amount ?? null,
           currency: d.currency || baseCur,
           category_slug: d.category_slug ?? undefined,
           account_id: mapped.resolvedFinanceAccount?.id ?? null,
@@ -2187,18 +2204,27 @@ export async function executeBosqueOperation(params: {
           next_due_date: d.next_due_date ?? null,
           total_installments: d.total_installments ?? null,
           paid_installments: d.paid_installments ?? 0,
-          auto_log: Boolean(d.auto_log),
+          auto_log: amountMode === "variable" ? false : Boolean(d.auto_log),
           notes: d.notes ?? "",
         },
         catalogs.today
       );
 
+      const isVar = created.amount_mode === "variable";
+      const createdAmountLabel = isVar
+        ? created.amount
+          ? `Variable (est. ~${formatMoney(created.amount, created.currency)})`
+          : "Variable · Solo recordatorio"
+        : formatMoney(created.amount ?? 0, created.currency);
+
       return {
         ok: true,
-        receiptTitle: `Compromiso guardado · ${created.name}`,
-        receiptDetail: `${formatMoney(created.amount, created.currency)} · Próx. cobro ${created.next_due_date}`,
+        receiptTitle: `${isVar ? "Recordatorio recurrente guardado" : "Gasto recurrente guardado"} · ${created.name}`,
+        receiptDetail: `${createdAmountLabel} · Próx. ${created.next_due_date}`,
         detailLines: [
-          "Avisos automáticos activados 2 días antes y el día del cobro.",
+          isVar
+            ? "Te avisaremos 2 días antes y el día de pago para que ingreses el monto real del mes."
+            : "Avisos automáticos activados 2 días antes y el día del cobro.",
           ...(created.total_installments
             ? [`Plan de ${created.total_installments} cuotas (${created.paid_installments} pagadas).`]
             : []),

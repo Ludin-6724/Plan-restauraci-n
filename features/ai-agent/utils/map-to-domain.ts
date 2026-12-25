@@ -2505,6 +2505,7 @@ export function buildBosqueActionDraft(
       const fin = catalogs.finance;
       const baseCur = fin?.baseCurrency ?? "GTQ";
       const sub = d?.sub_action ?? "CREATE";
+      const accounts = fin?.accounts ?? [];
 
       if (sub !== "CREATE") {
         const match = resolveFinanceRecurringReference(
@@ -2516,51 +2517,146 @@ export function buildBosqueActionDraft(
           missingFields.add("recurring_ref");
           if (match.ambiguous.length > 0) {
             ambiguousCandidates = match.ambiguous.map((r) => r.name);
-            fallbackQuestion = `¿A cuál suscripción o cuota te refieres: ${ambiguousCandidates.join(", ")}?`;
+            fallbackQuestion = `¿A cuál gasto recurrente te refieres: ${ambiguousCandidates.join(", ")}?`;
           } else {
-            fallbackQuestion = "¿Qué suscripción o pago recurrente deseas gestionar?";
+            fallbackQuestion = "¿Qué gasto recurrente o suscripción deseas gestionar?";
           }
         }
         const subLabels = {
-          UPDATE: "Actualizar suscripción",
-          PAUSE: "Pausar suscripción",
-          CANCEL: "Cancelar suscripción",
-          MARK_PAID: "Marcar cobro pagado",
+          UPDATE: "Actualizar recurrente",
+          PAUSE: "Pausar recurrente",
+          CANCEL: "Cancelar recurrente",
+          MARK_PAID: "Registrar pago recurrente",
         } as const;
         badgeLabel = subLabels[sub];
+
+        if (sub === "MARK_PAID" && resolvedFinanceRecurring) {
+          const isVar = resolvedFinanceRecurring.amountMode === "variable";
+          const payCur = d?.currency || resolvedFinanceRecurring.currency || baseCur;
+          const explicitAmt = d?.amount && d.amount > 0 ? d.amount : null;
+          const effectivePayAmt =
+            explicitAmt ?? (!isVar && resolvedFinanceRecurring.amount ? resolvedFinanceRecurring.amount : null);
+
+          if (!effectivePayAmt) {
+            missingFields.add("amount");
+            fallbackQuestion = `¿Cuánto pagaste de ${resolvedFinanceRecurring.name} este mes?`;
+          }
+
+          const skipAcc = Boolean(d?.skip_account_balance);
+          if (d?.account_ref && !skipAcc) {
+            const accRes = resolveFinanceAccountReference(d.account_ref, accounts);
+            if (accRes.account) {
+              resolvedFinanceAccount = accRes.account;
+            } else {
+              missingFields.add("account_ref");
+              const chipOptions = [
+                ...accounts.slice(0, 5).map((a) => formatAccountDisplayName(a)),
+                NO_ACCOUNT_CHIP_LABEL,
+              ];
+              if (ambiguousCandidates.length === 0) {
+                ambiguousCandidates = chipOptions;
+              }
+              if (!fallbackQuestion) {
+                fallbackQuestion = `No encontré la cuenta «${d.account_ref}». ¿De qué cuenta pagaste ${resolvedFinanceRecurring.name}?`;
+              }
+            }
+          } else if (!skipAcc && !resolvedFinanceRecurring.accountId && accounts.length > 0) {
+            missingFields.add("account_ref");
+            if (ambiguousCandidates.length === 0) {
+              ambiguousCandidates = [
+                ...accounts.slice(0, 5).map((a) => formatAccountDisplayName(a)),
+                NO_ACCOUNT_CHIP_LABEL,
+              ];
+            }
+            if (!fallbackQuestion) {
+              fallbackQuestion = `¿De qué cuenta o tarjeta pagaste ${resolvedFinanceRecurring.name}?`;
+            }
+          }
+
+          title = `${resolvedFinanceRecurring.name}${effectivePayAmt ? ` · ${formatMoney(effectivePayAmt, payCur)}` : ""}`;
+          subtitle = isVar
+            ? `Gasto variable · Próx ${resolvedFinanceRecurring.nextDueDate}`
+            : `${formatMoney(resolvedFinanceRecurring.amount ?? 0, resolvedFinanceRecurring.currency)} · Próx ${resolvedFinanceRecurring.nextDueDate}`;
+          if (effectivePayAmt) {
+            detailRows.push({ label: "Monto pagado", value: formatMoney(effectivePayAmt, payCur) });
+          } else if (resolvedFinanceRecurring.lastPaidAmount) {
+            detailRows.push({
+              label: "Último pago",
+              value: formatMoney(resolvedFinanceRecurring.lastPaidAmount, resolvedFinanceRecurring.currency),
+            });
+          }
+          if (resolvedFinanceAccount) {
+            detailRows.push({
+              label: "Cuenta origen",
+              value: formatAccountDisplayName(resolvedFinanceAccount),
+            });
+          } else if (resolvedFinanceRecurring.accountLabel && !skipAcc) {
+            detailRows.push({
+              label: "Cuenta origen",
+              value: resolvedFinanceRecurring.accountLabel,
+            });
+          } else if (skipAcc) {
+            detailRows.push({ label: "Cuenta origen", value: "Sin afectar cuentas" });
+          }
+          break;
+        }
+
+        if (d?.account_ref) {
+          const accRes = resolveFinanceAccountReference(d.account_ref, accounts);
+          if (accRes.account) resolvedFinanceAccount = accRes.account;
+        }
         title = resolvedFinanceRecurring
           ? `${badgeLabel} · ${resolvedFinanceRecurring.name}`
           : badgeLabel;
         subtitle = resolvedFinanceRecurring
-          ? `${formatMoney(resolvedFinanceRecurring.amount, resolvedFinanceRecurring.currency)} · Próx ${resolvedFinanceRecurring.nextDueDate}`
-          : "Suscripciones y cuotas";
+          ? resolvedFinanceRecurring.amountMode === "variable"
+            ? `Variable · Próx ${resolvedFinanceRecurring.nextDueDate}`
+            : `${formatMoney(resolvedFinanceRecurring.amount ?? 0, resolvedFinanceRecurring.currency)} · Próx ${resolvedFinanceRecurring.nextDueDate}`
+          : "Gastos recurrentes";
         break;
       }
 
       const kind = d?.kind ?? "subscription";
+      const amountMode = d?.amount_mode === "variable" ? "variable" : "fixed";
+      const isVariable = amountMode === "variable";
       const cur = d?.currency || baseCur;
-      badgeLabel = FINANCE_RECURRING_KIND_LABELS[kind];
+      badgeLabel = isVariable
+        ? `${FINANCE_RECURRING_KIND_LABELS[kind]} · Variable`
+        : FINANCE_RECURRING_KIND_LABELS[kind];
       if (!d?.name?.trim()) {
         missingFields.add("name");
-        fallbackQuestion = fallbackQuestion || "¿Cuál es el nombre de la suscripción o servicio?";
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el nombre del gasto recurrente o servicio?";
       }
-      if (!d?.amount || d.amount <= 0) {
+      if (!isVariable && (!d?.amount || d.amount <= 0)) {
         missingFields.add("amount");
-        fallbackQuestion = fallbackQuestion || "¿Cuál es el monto de cada cobro?";
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el monto de cada cobro (o dime si es variable)?";
       }
       if (d?.account_ref) {
-        const accRes = resolveFinanceAccountReference(d.account_ref, fin?.accounts ?? []);
+        const accRes = resolveFinanceAccountReference(d.account_ref, accounts);
         if (accRes.account) resolvedFinanceAccount = accRes.account;
       }
 
-      title = d?.name ? `${d.name}${d.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}` : badgeLabel;
-      subtitle = `${FINANCE_RECURRING_FREQUENCY_LABELS[d?.frequency ?? "monthly"]}${d?.billing_day ? ` · Día ${d.billing_day}` : ""}`;
-      if (d?.amount) detailRows.push({ label: "Monto", value: formatMoney(d.amount, cur) });
+      title = d?.name
+        ? isVariable
+          ? `${d.name}${d.amount ? ` · ~${formatMoney(d.amount, cur)}` : " · Variable"}`
+          : `${d.name}${d.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}`
+        : badgeLabel;
+      subtitle = `${isVariable ? "Recordatorio variable · " : ""}${FINANCE_RECURRING_FREQUENCY_LABELS[d?.frequency ?? "monthly"]}${d?.billing_day ? ` · Día ${d.billing_day}` : ""}`;
+      if (isVariable) {
+        detailRows.push({
+          label: "Modalidad",
+          value: d?.amount
+            ? `Variable (est. ~${formatMoney(d.amount, cur)})`
+            : "Variable (solo recordatorio)",
+        });
+      } else if (d?.amount) {
+        detailRows.push({ label: "Monto fijo", value: formatMoney(d.amount, cur) });
+      }
       detailRows.push({
         label: "Frecuencia",
         value: FINANCE_RECURRING_FREQUENCY_LABELS[d?.frequency ?? "monthly"],
       });
-      if (d?.billing_day) detailRows.push({ label: "Día de cobro", value: `Día ${d.billing_day}` });
+      if (d?.billing_day) detailRows.push({ label: "Día de aviso", value: `Día ${d.billing_day}` });
       if (d?.total_installments) {
         detailRows.push({
           label: "Cuotas",

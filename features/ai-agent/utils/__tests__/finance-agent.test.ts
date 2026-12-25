@@ -360,11 +360,13 @@ describe("Colibrí personal finance integration", () => {
           sub_action: "CREATE",
           recurring_ref: null,
           kind: "subscription",
+          amount_mode: "fixed",
           name: "Vercel",
           amount: 30,
           currency: "USD",
           category_slug: null,
           account_ref: null,
+          skip_account_balance: false,
           frequency: "monthly",
           billing_day: null,
           next_due_date: null,
@@ -1223,5 +1225,176 @@ describe("Colibrí personal finance integration", () => {
     expect(depositDraft.isReadyToConfirm).toBe(true);
     expect(depositDraft.resolvedFinanceAccount?.name).toBe("Ahorros Banrural");
     expect(isAutoExecutableOperation(recoveredDeposit, depositDraft)).toBe(true);
+  });
+
+  it("supports fixed and variable recurring expenses (reminder-only creation + variable monthly MARK_PAID)", () => {
+    // 1) Scope detects household utility & recurring phrases
+    for (const phrase of [
+      "Registra un nuevo gasto recurrente de energía eléctrica variable el día 15",
+      "Agrega mi plan de teléfono celular cada 10",
+      "Registra alquiler de Q3500 el día 1",
+    ]) {
+      const scope = resolveContextScope({ message: phrase });
+      expect(scope.finance).toBe(true);
+    }
+
+    // 2) Variable recurring expense WITHOUT amount is READY immediately and disables auto_log
+    const variableCreate = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_RECURRING",
+        confidence: "HIGH",
+        human_summary: "Recordatorio mensual variable de energía eléctrica (día 15)",
+        date: "2026-12-25",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: null,
+        finance_recurring_data: {
+          sub_action: "CREATE",
+          recurring_ref: null,
+          kind: "subscription",
+          amount_mode: "variable",
+          name: "Energía eléctrica",
+          amount: null,
+          currency: "GTQ",
+          category_slug: null,
+          account_ref: null,
+          skip_account_balance: false,
+          frequency: "monthly",
+          billing_day: 15,
+          next_due_date: null,
+          total_installments: null,
+          paid_installments: null,
+          auto_log: true,
+          notes: null,
+        },
+        finance_investment_data: null,
+        finance_debt_data: null,
+      },
+      "2026-12-25",
+      { rawMessage: "Registra energía eléctrica como gasto recurrente variable el 15" }
+    );
+
+    expect(variableCreate.finance_recurring_data?.kind).toBe("bill");
+    expect(variableCreate.finance_recurring_data?.amount_mode).toBe("variable");
+    expect(variableCreate.finance_recurring_data?.auto_log).toBe(false);
+    expect(variableCreate.finance_recurring_data?.category_slug).toBe("vivienda");
+
+    const variableDraft = buildBosqueActionDraft(variableCreate, BASE_CATALOGS, "2026-12-25");
+    expect(variableDraft.isReadyToConfirm).toBe(true);
+    expect(variableDraft.missingFields).toEqual([]);
+    expect(isAutoExecutableOperation(variableCreate, variableDraft)).toBe(true);
+
+    // 3) Fixed recurring expense WITHOUT amount still requires amount
+    const fixedMissingAmount = normalizeBosqueOperation(
+      {
+        ...variableCreate,
+        human_summary: "Alquiler mensual",
+        finance_recurring_data: {
+          ...variableCreate.finance_recurring_data!,
+          amount_mode: "fixed",
+          name: "Alquiler",
+          amount: null,
+          billing_day: 1,
+        },
+      },
+      "2026-12-25"
+    );
+    const fixedDraft = buildBosqueActionDraft(fixedMissingAmount, BASE_CATALOGS, "2026-12-25");
+    expect(fixedDraft.isReadyToConfirm).toBe(false);
+    expect(fixedDraft.missingFields).toContain("amount");
+
+    // 4) MARK_PAID on a variable recurring item requires actual amount and account when unlinked
+    const catalogsWithVariableBill: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        recurring: [
+          {
+            id: "55555555-5555-4555-8555-555555555555",
+            kind: "bill",
+            amountMode: "variable",
+            name: "Energía eléctrica",
+            amount: null,
+            lastPaidAmount: 420,
+            currency: "GTQ",
+            frequency: "monthly",
+            nextDueDate: "2027-01-15",
+            daysUntilDue: 21,
+            status: "active",
+            accountId: null,
+            accountLabel: null,
+            totalInstallments: null,
+            paidInstallments: 1,
+          },
+        ],
+      },
+    };
+
+    const payWithoutAmount = normalizeBosqueOperation(
+      {
+        ...variableCreate,
+        human_summary: "Marcar pagada energía eléctrica",
+        finance_recurring_data: {
+          ...variableCreate.finance_recurring_data!,
+          sub_action: "MARK_PAID",
+          recurring_ref: "energía eléctrica",
+          amount: null,
+          account_ref: null,
+        },
+      },
+      "2026-12-25"
+    );
+    const missingPayDraft = buildBosqueActionDraft(
+      payWithoutAmount,
+      catalogsWithVariableBill,
+      "2026-12-25"
+    );
+    expect(missingPayDraft.isReadyToConfirm).toBe(false);
+    expect(missingPayDraft.missingFields).toContain("amount");
+    expect(missingPayDraft.missingFields).toContain("account_ref");
+
+    // 5) MARK_PAID with actual amount + account is READY and auto-executable
+    const payComplete = normalizeBosqueOperation(
+      {
+        ...payWithoutAmount,
+        human_summary: "Pago energía eléctrica Q485 desde Cuenta BI",
+        finance_recurring_data: {
+          ...payWithoutAmount.finance_recurring_data!,
+          amount: 485,
+          account_ref: "Cuenta BI",
+        },
+      },
+      "2026-12-25"
+    );
+    const readyPayDraft = buildBosqueActionDraft(
+      payComplete,
+      catalogsWithVariableBill,
+      "2026-12-25"
+    );
+    expect(readyPayDraft.isReadyToConfirm).toBe(true);
+    expect(readyPayDraft.resolvedFinanceRecurring?.id).toBe(
+      "55555555-5555-4555-8555-555555555555"
+    );
+    expect(readyPayDraft.resolvedFinanceAccount?.name).toBe("Cuenta BI");
+    expect(isAutoExecutableOperation(payComplete, readyPayDraft)).toBe(true);
   });
 });

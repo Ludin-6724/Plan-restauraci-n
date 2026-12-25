@@ -295,18 +295,23 @@ export function computeStewardshipSnapshot(
 
   // 3. Urgent recurring commitments (<= 14 days)
   for (const rec of activeRecurringOut.filter((r) => r.daysUntilDue <= 14)) {
+    const isVar = rec.isVariable || rec.amount_mode === "variable";
+    const missingVarEstimate = isVar && rec.amountInBase <= 0;
     priorityQueue.push({
       id: `rec:${rec.id}`,
       rank: rank++,
       bucket: "recurring_essential",
       targetKind: "recurring",
       targetId: rec.id,
-      label: `Compromiso fijo · ${rec.name}`,
+      label: isVar ? `Servicio variable · ${rec.name}` : `Compromiso fijo · ${rec.name}`,
       amountInBase: rec.amountInBase,
       dueDate: rec.next_due_date,
       daysUntil: rec.daysUntilDue,
-      reason:
-        rec.daysUntilDue <= 0
+      reason: missingVarEstimate
+        ? rec.daysUntilDue <= 0
+          ? "Vence hoy — gasto variable pendiente de confirmar cuánto salió este mes."
+          : `Vence en ${rec.daysUntilDue} días — recordatorio variable pendiente de monto.`
+        : rec.daysUntilDue <= 0
           ? "Vence hoy — verifica si es indispensable para producir ingresos o si conviene pausarla."
           : `Vence en ${rec.daysUntilDue} días — confirma si es esencial para generar ingresos.`,
     });
@@ -618,14 +623,18 @@ export function simulateIncomeAllocation(
   // 4. Urgent recurring commitments due within 14d (keep productive work tools alive)
   for (const rec of activeRecurring14d) {
     if (remaining <= 0) break;
+    if (rec.amountInBase <= 0) continue;
+    const isVar = rec.isVariable || rec.amount_mode === "variable";
     pushStep({
       id: `alloc:rec:${rec.id}`,
       bucket: "recurring_essential",
-      label: `Compromiso fijo · ${rec.name}`,
+      label: isVar ? `Servicio variable (est.) · ${rec.name}` : `Compromiso fijo · ${rec.name}`,
       targetKind: "recurring",
       targetId: rec.id,
       allocatedInBase: rec.amountInBase,
-      impactNote: `Cubre renovación del ${rec.next_due_date} (evalúa pausarla si no aporta ingresos).`,
+      impactNote: isVar
+        ? `Reserva estimada para el ${rec.next_due_date} (ajusta al monto real del recibo al pagar).`
+        : `Cubre renovación del ${rec.next_due_date} (evalúa pausarla si no aporta ingresos).`,
     });
   }
 

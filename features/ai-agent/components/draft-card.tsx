@@ -851,9 +851,15 @@ export function DraftCard({
                       finance_account_data: { ...op.finance_account_data, ...patchField },
                     });
                   } else if (op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) {
+                    const patchField =
+                      cand === NO_ACCOUNT_CHIP_LABEL
+                        ? { account_ref: null, skip_account_balance: true }
+                        : draft.missingFields.includes("account_ref")
+                          ? { account_ref: cand, skip_account_balance: false }
+                          : { recurring_ref: cand };
                     onPatchDraft({
                       ...op,
-                      finance_recurring_data: { ...op.finance_recurring_data, recurring_ref: cand },
+                      finance_recurring_data: { ...op.finance_recurring_data, ...patchField },
                     });
                   } else if (op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data) {
                     const patchField =
@@ -1923,79 +1929,157 @@ export function DraftCard({
           );
         })()}
 
-      {(op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-              Servicio / Cuota *
-            </span>
-            <input
-              type="text"
-              value={op.finance_recurring_data.name ?? ""}
-              onChange={(e) =>
-                onPatchDraft({
-                  ...op,
-                  finance_recurring_data: {
-                    ...op.finance_recurring_data!,
-                    name: e.target.value || null,
-                  },
-                })
-              }
-              placeholder="Ej. Netflix, Gimnasio"
-              className="input-field min-h-10 !py-2 text-xs"
-            />
-          </label>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                Monto ({op.finance_recurring_data.currency || "GTQ"}) *
-              </span>
-              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
-                {(["GTQ", "USD"] as const).map((cur) => {
-                  const active = (op.finance_recurring_data?.currency || "GTQ") === cur;
-                  return (
-                    <button
-                      key={cur}
-                      type="button"
-                      onClick={() =>
-                        onPatchDraft({
-                          ...op,
-                          finance_recurring_data: { ...op.finance_recurring_data!, currency: cur },
-                        })
-                      }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
-                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
-                      }`}
-                    >
-                      {cur === "GTQ" ? "Q" : "$"}
-                    </button>
-                  );
-                })}
+      {(op.operation_type === "FINANCE_RECURRING" && op.finance_recurring_data) && (() => {
+        const rec = op.finance_recurring_data!;
+        const isMarkPaid = rec.sub_action === "MARK_PAID";
+        const isVariable = rec.amount_mode === "variable";
+        return (
+          <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+            {!isMarkPaid && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Modalidad
+                </span>
+                <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                  {(
+                    [
+                      { id: "fixed", label: "Fijo" },
+                      { id: "variable", label: "Variable (recordatorio)" },
+                    ] as const
+                  ).map((mode) => {
+                    const active = (rec.amount_mode ?? "fixed") === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() =>
+                          onPatchDraft({
+                            ...op,
+                            finance_recurring_data: {
+                              ...rec,
+                              amount_mode: mode.id,
+                              auto_log: mode.id === "variable" ? false : rec.auto_log,
+                            },
+                          })
+                        }
+                        className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                          active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {!isMarkPaid && (
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                    Gasto / Servicio *
+                  </span>
+                  <input
+                    type="text"
+                    value={rec.name ?? ""}
+                    onChange={(e) =>
+                      onPatchDraft({
+                        ...op,
+                        finance_recurring_data: {
+                          ...rec,
+                          name: e.target.value || null,
+                        },
+                      })
+                    }
+                    placeholder="Ej. Alquiler, Energía eléctrica, Celular"
+                    className="input-field min-h-10 !py-2 text-xs"
+                  />
+                </label>
+              )}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                    {isMarkPaid
+                      ? `Monto pagado (${rec.currency || "GTQ"}) *`
+                      : isVariable
+                        ? `Estimado opcional (${rec.currency || "GTQ"})`
+                        : `Monto (${rec.currency || "GTQ"}) *`}
+                  </span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                    {(["GTQ", "USD"] as const).map((cur) => {
+                      const active = (rec.currency || "GTQ") === cur;
+                      return (
+                        <button
+                          key={cur}
+                          type="button"
+                          onClick={() =>
+                            onPatchDraft({
+                              ...op,
+                              finance_recurring_data: { ...rec, currency: cur },
+                            })
+                          }
+                          className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                            active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                          }`}
+                        >
+                          {cur === "GTQ" ? "Q" : "$"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={rec.amount ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      finance_recurring_data: {
+                        ...rec,
+                        amount: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                      },
+                    });
+                  }}
+                  placeholder={isVariable && !isMarkPaid ? "Vacío = solo recordatorio" : "Ej. 350.00"}
+                  className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                />
+              </div>
+              {!isMarkPaid && (
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    Día del mes (1–31)
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="31"
+                    value={rec.billing_day ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const parsed = raw ? Math.max(1, Math.min(31, Math.round(Number(raw)))) : null;
+                      onPatchDraft({
+                        ...op,
+                        finance_recurring_data: {
+                          ...rec,
+                          billing_day: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                        },
+                      });
+                    }}
+                    placeholder="Ej. 15"
+                    className="input-field min-h-10 !py-2 text-xs tabular-nums"
+                  />
+                </label>
+              )}
             </div>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              value={op.finance_recurring_data.amount ?? ""}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const parsed = raw ? Number(raw) : null;
-                onPatchDraft({
-                  ...op,
-                  finance_recurring_data: {
-                    ...op.finance_recurring_data!,
-                    amount: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                  },
-                });
-              }}
-              placeholder="Ej. 30.00"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
-            />
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data && (
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">

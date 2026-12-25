@@ -17,6 +17,7 @@ import {
   FINANCE_DEBT_SUB_ACTIONS,
   FINANCE_INVESTMENT_AGENT_ASSET_TYPES,
   FINANCE_INVESTMENT_SUB_ACTIONS,
+  FINANCE_RECURRING_AGENT_AMOUNT_MODES,
   FINANCE_RECURRING_AGENT_FREQS,
   FINANCE_RECURRING_AGENT_KINDS,
   FINANCE_RECURRING_SUB_ACTIONS,
@@ -167,9 +168,14 @@ const FINANCE_AGENT_RULES = `
 - "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
-- "FINANCE_RECURRING": Suscripciones de software/servicios (Vercel, Supabase, ChatGPT, Netflix), servicios fijos, cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
-  * sub_action="CREATE": kind="subscription"|"bill"|"installment"|"income", name, amount, currency, account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
-  * sub_action="UPDATE"|"PAUSE"|"CANCEL"|"MARK_PAID": recurring_ref.
+- "FINANCE_RECURRING": Gastos recurrentes fijos o variables (alquiler, energía eléctrica, agua, teléfono celular, internet, condominio), suscripciones de software (Vercel, Supabase, ChatGPT, Netflix), cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
+  * sub_action="CREATE": kind="bill" (alquiler, luz/energía eléctrica, agua, teléfono celular, internet, gas, mantenimiento), "subscription" (software/streaming), "installment" (cuotas/visacuotas) o "income".
+    - amount_mode="fixed" (monto igual cada ciclo, ej. alquiler Q3,500, plan celular Q250) vs amount_mode="variable" (monto cambia cada mes y funciona como casilla de recordatorio, ej. energía eléctrica, agua, consumo variable).
+    - En amount_mode="variable": deja amount=null si el usuario solo quiere recordatorio sin monto fijo (state="READY" igualmente), o coloca su estimado aproximado si dijo "más o menos Q400"; SIEMPRE auto_log=false.
+    - Si el usuario dicta varios gastos recurrentes juntos ("registra alquiler Q3,500 el 1, celular Q250 el 10 y energía eléctrica variable el 15"), emite UNA operación FINANCE_RECURRING por cada uno (hasta 5).
+    - Campos: name, amount_mode, amount, currency (default GTQ salvo servicios en USD), account_ref opcional, frequency (default "monthly"), billing_day (1..31), next_due_date, total_installments.
+  * sub_action="MARK_PAID": cuando diga que ya pagó un gasto recurrente existente de FINANCE_RECURRING ("ya pagué la energía eléctrica de este mes, fueron Q485 desde cuenta BI", "ya pagué el alquiler desde BI") -> recurring_ref (nombre o ID), amount (monto real pagado este mes — obligatorio si es variable o si cambió), currency opcional, account_ref (cuenta/tarjeta origen si la mencionó; null si no la indicó), skip_account_balance=true solo si pide no mover cuentas.
+  * sub_action="UPDATE"|"PAUSE"|"CANCEL": recurring_ref y campos a cambiar (también puede cambiar amount_mode entre fixed/variable).
 - "FINANCE_INVESTMENT": Portafolio de inversiones en finance_investment_data (moneda por defecto USD salvo que indique GTQ):
   * sub_action="CREATE": posición nueva ("metí 1,000 dólares en inversiones" -> si no existe ninguna en FINANCE_INVESTMENTS, name="Portafolio de Inversiones", asset_type="other", currency="USD", amount=1000). Deja account_ref=null si no mencionó cuenta bancaria origen.
   * sub_action="CONTRIBUTE"|"WITHDRAW": agregar capital o retirar dinero (investment_ref, amount, currency, account_ref).
@@ -586,16 +592,22 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
-      required: ["sub_action", "recurring_ref", "kind", "name", "amount", "currency"],
+      required: ["sub_action", "recurring_ref", "kind", "amount_mode", "name", "amount", "currency"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_RECURRING_SUB_ACTIONS] },
         recurring_ref: { type: Type.STRING, nullable: true },
         kind: { type: Type.STRING, enum: [...FINANCE_RECURRING_AGENT_KINDS], nullable: true },
+        amount_mode: {
+          type: Type.STRING,
+          enum: [...FINANCE_RECURRING_AGENT_AMOUNT_MODES],
+          nullable: true,
+        },
         name: { type: Type.STRING, nullable: true },
         amount: { type: Type.NUMBER, nullable: true },
         currency: { type: Type.STRING, nullable: true },
         category_slug: { type: Type.STRING, nullable: true },
         account_ref: { type: Type.STRING, nullable: true },
+        skip_account_balance: { type: Type.BOOLEAN, nullable: true },
         frequency: { type: Type.STRING, enum: [...FINANCE_RECURRING_AGENT_FREQS], nullable: true },
         billing_day: { type: Type.INTEGER, nullable: true },
         next_due_date: { type: Type.STRING, nullable: true },
@@ -1894,27 +1906,72 @@ export function normalizeBosqueOperation(
         base.finance_recurring_data = null;
         break;
       }
-      const kind = raw.kind ?? (raw.total_installments ? "installment" : "subscription");
+      const subAction = raw.sub_action ?? "CREATE";
+      const cleanName = raw.name?.trim().slice(0, 140) || null;
+      const normName = (cleanName ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const normRawMsg = (ctx?.rawMessage ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const looksLikeBill =
+        /\b(alquiler|renta|hipoteca|luz|eegsa|energia|electrica|electricidad|agua|gas|telefono|celular|internet|cable|condominio|mantenimiento|colegio|recibo)\b/.test(
+          normName
+        );
+      const kind =
+        raw.total_installments
+          ? "installment"
+          : raw.kind === "subscription" && looksLikeBill
+            ? "bill"
+            : raw.kind ?? (looksLikeBill ? "bill" : "subscription");
+      const cleanAmount =
+        raw.amount !== null &&
+        raw.amount !== undefined &&
+        Number.isFinite(raw.amount) &&
+        raw.amount > 0
+          ? Math.round(raw.amount * 100) / 100
+          : null;
+      const inferredVariableFromPrompt =
+        subAction === "CREATE" &&
+        raw.amount_mode === null &&
+        cleanAmount === null &&
+        /\b(variable|variables|recordatorio|cambia cada mes|varia|sin monto|dejar.*casilla)\b/.test(
+          normRawMsg
+        );
+      const amountMode =
+        raw.amount_mode === "variable" || inferredVariableFromPrompt
+          ? "variable"
+          : raw.amount_mode === "fixed"
+            ? "fixed"
+            : subAction === "CREATE"
+              ? "fixed"
+              : null;
       const billingDay =
         raw.billing_day !== null && raw.billing_day !== undefined && Number.isFinite(raw.billing_day)
           ? Math.max(1, Math.min(31, Math.round(raw.billing_day)))
           : null;
       base.finance_recurring_data = {
-        sub_action: raw.sub_action ?? "CREATE",
+        sub_action: subAction,
         recurring_ref: raw.recurring_ref?.trim() || null,
         kind,
-        name: raw.name?.trim().slice(0, 140) || null,
-        amount:
-          raw.amount !== null && raw.amount !== undefined && Number.isFinite(raw.amount) && raw.amount > 0
-            ? Math.round(raw.amount * 100) / 100
-            : null,
+        amount_mode: amountMode,
+        name: cleanName,
+        amount: cleanAmount,
         currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
         category_slug: inferFinanceCategorySlug(
-          raw.name ?? "",
+          cleanName ?? "",
           kind === "income" ? "income" : "expense",
-          raw.category_slug ?? (kind === "installment" ? "cuotas_deudas" : "suscripciones")
+          raw.category_slug ??
+            (kind === "installment"
+              ? "cuotas_deudas"
+              : kind === "bill"
+                ? "vivienda"
+                : "suscripciones")
         ),
         account_ref: raw.account_ref?.trim() || null,
+        skip_account_balance: Boolean(raw.skip_account_balance),
         frequency: raw.frequency ?? "monthly",
         billing_day: billingDay,
         next_due_date: sanitizeLocalDate(raw.next_due_date),
@@ -1927,7 +1984,11 @@ export function normalizeBosqueOperation(
             ? Math.round(raw.paid_installments)
             : null,
         auto_log:
-          raw.auto_log === null || raw.auto_log === undefined ? null : Boolean(raw.auto_log),
+          amountMode === "variable"
+            ? false
+            : raw.auto_log === null || raw.auto_log === undefined
+              ? null
+              : Boolean(raw.auto_log),
         notes: raw.notes?.trim().slice(0, 1000) || null,
       };
       break;

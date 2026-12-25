@@ -213,9 +213,21 @@ export const POST = handleSchedule(async (metadata) => {
     for (const r of recurringItems) {
       const uid = String(r.user_id);
       const list = recByUser.get(uid) ?? [];
+      const amountMode = r.amount_mode === "variable" ? "variable" : "fixed";
       list.push({
         ...r,
-        amount: Number(r.amount ?? 0),
+        amount_mode: amountMode,
+        amount:
+          r.amount !== null && r.amount !== undefined && Number(r.amount) > 0
+            ? Number(r.amount)
+            : null,
+        last_paid_amount:
+          r.last_paid_amount !== null &&
+          r.last_paid_amount !== undefined &&
+          Number(r.last_paid_amount) > 0
+            ? Number(r.last_paid_amount)
+            : null,
+        auto_log: amountMode === "variable" ? false : Boolean(r.auto_log),
         reminder_days_before: Array.isArray(r.reminder_days_before)
           ? r.reminder_days_before.map(Number)
           : [2, 0],
@@ -373,12 +385,20 @@ export const POST = handleSchedule(async (metadata) => {
         }
       }
 
-      // 2) Subscriptions, fixed bills, and installments
+      // 2) Subscriptions, fixed/variable bills, and installments
       for (const rec of recByUser.get(userId) ?? []) {
         const daysUntil = diffDaysYmd(clock.localDate, rec.next_due_date);
+        const isVariable = rec.amount_mode === "variable";
 
-        // Optional auto-log on due date
-        if (rec.auto_log && daysUntil <= 0 && rec.last_paid_date !== rec.next_due_date) {
+        // Optional auto-log on due date (STRICTLY disabled for variable bills)
+        if (
+          !isVariable &&
+          rec.auto_log &&
+          rec.amount !== null &&
+          rec.amount > 0 &&
+          daysUntil <= 0 &&
+          rec.last_paid_date !== rec.next_due_date
+        ) {
           try {
             await markRecurringItemPaid({
               userId,
@@ -395,18 +415,33 @@ export const POST = handleSchedule(async (metadata) => {
 
         if (rec.kind === "income") continue;
         if (rec.reminder_days_before.includes(daysUntil)) {
-          const title =
-            daysUntil === 0
+          const title = isVariable
+            ? daysUntil === 0
+              ? `🔔 Hoy toca pagar: ${rec.name}`
+              : daysUntil === 1
+                ? `🔔 Mañana vence: ${rec.name}`
+                : `🔔 En ${daysUntil} días vence: ${rec.name}`
+            : daysUntil === 0
               ? `🔁 Hoy se cobra: ${rec.name}`
               : daysUntil === 1
                 ? `🔁 Mañana se cobra: ${rec.name}`
                 : `🔁 En ${daysUntil} días: ${rec.name}`;
-          const body = `${formatMoney(rec.amount, rec.currency)} · Fecha ${rec.next_due_date}${
-            rec.total_installments
-              ? ` · Cuota ${rec.paid_installments + 1}/${rec.total_installments}`
-              : ""
-          }`;
-          const actionUrl = "/finanzas?tab=suscripciones";
+
+          const variableRef = rec.last_paid_amount
+            ? ` (último: ${formatMoney(rec.last_paid_amount, rec.currency)})`
+            : rec.amount
+              ? ` (est. ~${formatMoney(rec.amount, rec.currency)})`
+              : "";
+
+          const body = isVariable
+            ? `Gasto variable${variableRef} · Fecha ${rec.next_due_date} · Toca para registrar cuánto gastaste este mes.`
+            : `${formatMoney(rec.amount ?? 0, rec.currency)} · Fecha ${rec.next_due_date}${
+                rec.total_installments
+                  ? ` · Cuota ${rec.paid_installments + 1}/${rec.total_installments}`
+                  : ""
+              }`;
+
+          const actionUrl = `/finanzas?tab=suscripciones&payRecurring=${rec.id}`;
 
           const claimed = await claimFinanceReminderSlot({
             userId,
@@ -428,7 +463,7 @@ export const POST = handleSchedule(async (metadata) => {
                 url: actionUrl,
                 tag: `fin-rec-${rec.id}-${rec.next_due_date}-${daysUntil}`,
                 urgency: daysUntil === 0 ? "high" : "normal",
-                actionLabel: "Ver suscripciones",
+                actionLabel: isVariable ? "Registrar monto" : "Ver / Pagar",
               }).catch(() => undefined);
             }
             recurringAlertsSent += 1;

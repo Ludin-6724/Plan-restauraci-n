@@ -50,7 +50,7 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   MEMORY_SAVE: "Memoria",
   FINANCE_TX: "Movimiento",
   FINANCE_ACCOUNT: "Tarjeta / Cuenta",
-  FINANCE_RECURRING: "Suscripción / Cuota",
+  FINANCE_RECURRING: "Gasto recurrente",
   FINANCE_INVESTMENT: "Inversión",
   FINANCE_DEBT: "Deuda general",
 };
@@ -215,6 +215,10 @@ export const FINANCE_RECURRING_AGENT_KINDS = [
   "income",
 ] as const;
 export type FinanceRecurringAgentKind = (typeof FINANCE_RECURRING_AGENT_KINDS)[number];
+
+export const FINANCE_RECURRING_AGENT_AMOUNT_MODES = ["fixed", "variable"] as const;
+export type FinanceRecurringAgentAmountMode =
+  (typeof FINANCE_RECURRING_AGENT_AMOUNT_MODES)[number];
 
 export const FINANCE_RECURRING_AGENT_FREQS = [
   "weekly",
@@ -572,15 +576,32 @@ export const financeAccountDataSchema = z.object({
   notes: z.string().nullable().optional().default(null),
 });
 
+const coerceRecurringAmountMode = z.preprocess((v) => {
+  if (typeof v !== "string") return null;
+  const norm = v
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (!norm) return null;
+  if (norm === "variable" || norm.includes("variab") || norm.includes("recordator") || norm.includes("estimad")) {
+    return "variable";
+  }
+  if (norm === "fixed" || norm.includes("fij")) return "fixed";
+  return null;
+}, z.enum(FINANCE_RECURRING_AGENT_AMOUNT_MODES).nullable().optional().default(null));
+
 export const financeRecurringDataSchema = z.object({
   sub_action: z.enum(FINANCE_RECURRING_SUB_ACTIONS).optional().default("CREATE"),
   recurring_ref: z.string().nullable().optional().default(null),
   kind: z.enum(FINANCE_RECURRING_AGENT_KINDS).nullable().optional().default("subscription"),
+  amount_mode: coerceRecurringAmountMode,
   name: z.string().nullable().optional().default(null),
   amount: coerceNullablePositive,
   currency: z.string().nullable().optional().default(null),
   category_slug: z.string().nullable().optional().default(null),
   account_ref: z.string().nullable().optional().default(null),
+  skip_account_balance: z.boolean().nullable().optional().default(false),
   frequency: z.enum(FINANCE_RECURRING_AGENT_FREQS).nullable().optional().default("monthly"),
   billing_day: coerceNullableDayOfMonth,
   next_due_date: z.string().nullable().optional().default(null),
@@ -832,13 +853,16 @@ export interface HydratedFinanceAccountItem {
 export interface HydratedFinanceRecurringItem {
   id: string;
   kind: FinanceRecurringAgentKind;
+  amountMode?: FinanceRecurringAgentAmountMode;
   name: string;
-  amount: number;
+  amount: number | null;
+  lastPaidAmount?: number | null;
   currency: string;
   frequency: FinanceRecurringAgentFreq;
   nextDueDate: string;
   daysUntilDue: number;
   status: string;
+  accountId?: string | null;
   accountLabel: string | null;
   totalInstallments: number | null;
   paidInstallments: number;

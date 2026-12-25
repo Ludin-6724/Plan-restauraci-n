@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  FINANCE_RECURRING_AMOUNT_MODES,
   FINANCE_RECURRING_FREQUENCIES,
   FINANCE_RECURRING_KINDS,
 } from "@/features/finance/types";
@@ -11,23 +12,34 @@ import { createFinanceRecurringItem } from "@/features/finance/services/finance-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const createRecurringSchema = z.object({
-  kind: z.enum(FINANCE_RECURRING_KINDS).optional().default("subscription"),
-  name: z.string().trim().min(1).max(140),
-  amount: z.number().positive(),
-  currency: z.string().trim().min(1).max(8).optional(),
-  category_slug: z.string().trim().max(60).nullable().optional(),
-  account_id: z.string().uuid().nullable().optional(),
-  frequency: z.enum(FINANCE_RECURRING_FREQUENCIES).optional().default("monthly"),
-  billing_day: z.number().int().min(1).max(31).nullable().optional(),
-  next_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
-  auto_log: z.boolean().optional().default(false),
-  total_installments: z.number().int().min(1).max(360).nullable().optional(),
-  paid_installments: z.number().int().min(0).max(360).optional().default(0),
-  notes: z.string().max(1000).optional().default(""),
-  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-});
+const createRecurringSchema = z
+  .object({
+    kind: z.enum(FINANCE_RECURRING_KINDS).optional().default("subscription"),
+    name: z.string().trim().min(1).max(140),
+    amount_mode: z.enum(FINANCE_RECURRING_AMOUNT_MODES).optional().default("fixed"),
+    amount: z.number().positive().nullable().optional().default(null),
+    currency: z.string().trim().min(1).max(8).optional(),
+    category_slug: z.string().trim().max(60).nullable().optional(),
+    account_id: z.string().uuid().nullable().optional(),
+    frequency: z.enum(FINANCE_RECURRING_FREQUENCIES).optional().default("monthly"),
+    billing_day: z.number().int().min(1).max(31).nullable().optional(),
+    next_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
+    auto_log: z.boolean().optional().default(false),
+    total_installments: z.number().int().min(1).max(360).nullable().optional(),
+    paid_installments: z.number().int().min(0).max(360).optional().default(0),
+    notes: z.string().max(1000).optional().default(""),
+    today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.amount_mode === "fixed" && (data.amount === null || data.amount <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["amount"],
+        message: "Ingresa un monto mayor a 0 para un gasto recurrente fijo.",
+      });
+    }
+  });
 
 export async function POST(request: Request) {
   const startedAt = performance.now();

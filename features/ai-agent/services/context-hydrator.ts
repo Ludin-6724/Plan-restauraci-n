@@ -700,7 +700,14 @@ export async function hydrateAgentContext(params: {
         const inst = r.total_installments
           ? ` cuotas=${r.paid_installments}/${r.total_installments}`
           : "";
-        return `- [${r.id.slice(0, 8)}|${r.kind}|${r.status}] ${r.name}: ${formatMoney(r.amount, r.currency)}/${r.frequency} prox=${r.next_due_date}${r.accountLabel ? ` (${r.accountLabel})` : ""}${inst}`;
+        const amountLabel = r.isVariable
+          ? r.last_paid_amount
+            ? `variable (último ${formatMoney(r.last_paid_amount, r.currency)})`
+            : r.amount
+              ? `variable (est. ~${formatMoney(r.amount, r.currency)})`
+              : "variable (sin monto)"
+          : formatMoney(r.amount ?? 0, r.currency);
+        return `- [${r.id.slice(0, 8)}|${r.kind}|${r.amount_mode}|${r.status}] ${r.name}: ${amountLabel}/${r.frequency} prox=${r.next_due_date}${r.accountLabel ? ` (${r.accountLabel})` : ""}${inst}`;
       });
       summaryLines.push(`FINANCE_RECURRING:\n${recLines.join("\n")}`);
     }
@@ -781,13 +788,16 @@ export async function hydrateAgentContext(params: {
       recurring: financeOverview.recurring.map((r) => ({
         id: r.id,
         kind: r.kind,
+        amountMode: r.amount_mode,
         name: r.name,
         amount: r.amount,
+        lastPaidAmount: r.last_paid_amount,
         currency: r.currency,
         frequency: r.frequency,
         nextDueDate: r.next_due_date,
         daysUntilDue: r.daysUntilDue,
         status: r.status,
+        accountId: r.account_id,
         accountLabel: r.accountLabel,
         totalInstallments: r.total_installments,
         paidInstallments: r.paid_installments,

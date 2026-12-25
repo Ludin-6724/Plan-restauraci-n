@@ -13,6 +13,8 @@ import {
   FINANCE_DEBT_CATEGORIES,
   FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_INVESTMENT_ASSET_TYPES,
+  FINANCE_RECURRING_AMOUNT_MODE_LABELS,
+  FINANCE_RECURRING_AMOUNT_MODES,
   FINANCE_RECURRING_FREQUENCIES,
   FINANCE_RECURRING_FREQUENCY_LABELS,
   FINANCE_RECURRING_KIND_LABELS,
@@ -28,6 +30,7 @@ import {
   type FinanceInvestmentAssetType,
   type FinanceInvestmentWithMetrics,
   type FinancePreferences,
+  type FinanceRecurringAmountMode,
   type FinanceRecurringFrequency,
   type FinanceRecurringKind,
   type FinanceRecurringWithMetrics,
@@ -901,8 +904,9 @@ export function RecurringFormModal({
   onClose: () => void;
   onSubmit: (payload: {
     kind: FinanceRecurringKind;
+    amount_mode: FinanceRecurringAmountMode;
     name: string;
-    amount: number;
+    amount: number | null;
     currency: string;
     frequency: FinanceRecurringFrequency;
     billing_day: number | null;
@@ -914,9 +918,14 @@ export function RecurringFormModal({
     notes: string;
   }) => Promise<void>;
 }) {
-  const [kind, setKind] = useState<FinanceRecurringKind>(initial?.kind ?? "subscription");
+  const [kind, setKind] = useState<FinanceRecurringKind>(initial?.kind ?? "bill");
+  const [amountMode, setAmountMode] = useState<FinanceRecurringAmountMode>(
+    initial?.amount_mode ?? "fixed"
+  );
   const [name, setName] = useState(initial?.name ?? "");
-  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
+  const [amount, setAmount] = useState(
+    initial?.amount !== null && initial?.amount !== undefined ? String(initial.amount) : ""
+  );
   const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
   const [currencyTouched, setCurrencyTouched] = useState(Boolean(initial));
   const [frequency, setFrequency] = useState<FinanceRecurringFrequency>(
@@ -933,21 +942,35 @@ export function RecurringFormModal({
   const [paidInst, setPaidInst] = useState(
     initial ? String(initial.paid_installments) : "0"
   );
-  const [autoLog, setAutoLog] = useState(initial?.auto_log ?? false);
+  const [autoLog, setAutoLog] = useState(
+    initial?.amount_mode === "variable" ? false : (initial?.auto_log ?? false)
+  );
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
 
+  const isVariable = amountMode === "variable";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numAmt = Number(amount);
-    if (!name.trim() || !Number.isFinite(numAmt) || numAmt <= 0) {
-      setErr("Ingresa nombre y monto válido.");
+    if (!name.trim()) {
+      setErr("Ingresa el nombre del gasto o servicio.");
+      return;
+    }
+    const rawTrim = amount.trim();
+    const numAmt = rawTrim ? Number(rawTrim) : null;
+    if (!isVariable && (numAmt === null || !Number.isFinite(numAmt) || numAmt <= 0)) {
+      setErr("Ingresa un monto válido mayor a 0 o cambia a modo Variable.");
+      return;
+    }
+    if (isVariable && numAmt !== null && (!Number.isFinite(numAmt) || numAmt <= 0)) {
+      setErr("Si colocas un estimado, debe ser mayor a 0 (o déjalo vacío).");
       return;
     }
     setErr(null);
     try {
       await onSubmit({
         kind,
+        amount_mode: amountMode,
         name: name.trim(),
         amount: numAmt,
         currency,
@@ -957,7 +980,7 @@ export function RecurringFormModal({
         account_id: accountId || null,
         total_installments: totalInst ? Math.max(1, Number(totalInst)) : null,
         paid_installments: Math.max(0, Number(paidInst) || 0),
-        auto_log: autoLog,
+        auto_log: isVariable ? false : autoLog,
         notes: notes.trim(),
       });
       onClose();
@@ -968,11 +991,42 @@ export function RecurringFormModal({
 
   return (
     <ModalFrame
-      title={initial ? "Editar suscripción / cuota" : "Nueva suscripción o cuota"}
-      subtitle="Recibirás aviso 2 días antes y el día del cargo."
+      title={initial ? "Editar gasto recurrente" : "Nuevo gasto recurrente"}
+      subtitle="Recibirás aviso 2 días antes y el día del pago."
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <div className="space-y-1">
+          <span className="text-xs font-medium text-muted">Modalidad de monto</span>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
+            {FINANCE_RECURRING_AMOUNT_MODES.map((mode) => {
+              const active = amountMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setAmountMode(mode);
+                    if (mode === "variable") setAutoLog(false);
+                  }}
+                  className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-primary text-on-primary shadow-sm"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {FINANCE_RECURRING_AMOUNT_MODE_LABELS[mode]}
+                </button>
+              );
+            })}
+          </div>
+          {isVariable && (
+            <p className="text-[11px] text-subtle">
+              Ideal para energía eléctrica, agua o teléfono: funciona como casilla de recordatorio mensual y al pagar ingresas cuánto salió este mes.
+            </p>
+          )}
+        </div>
+
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">Tipo</span>
@@ -1016,7 +1070,7 @@ export function RecurringFormModal({
                 setCurrency("USD");
               }
             }}
-            placeholder="Ej. Vercel, Netflix, Internet, Visacuota laptop"
+            placeholder="Ej. Alquiler, Energía eléctrica, Celular, Vercel"
             className="input-field text-xs"
             required
           />
@@ -1024,7 +1078,9 @@ export function RecurringFormModal({
 
         <div className="space-y-2">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-muted">Monto *</span>
+            <span className="text-xs font-medium text-muted">
+              {isVariable ? "Estimado aproximado (opcional)" : "Monto *"}
+            </span>
             <input
               type="number"
               inputMode="decimal"
@@ -1032,8 +1088,9 @@ export function RecurringFormModal({
               min="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              placeholder={isVariable ? "Déjalo vacío para solo recordatorio" : "Ej. 3500.00"}
               className="input-field text-sm font-semibold tabular-nums"
-              required
+              required={!isVariable}
             />
           </label>
           <CurrencyToggle
@@ -1046,13 +1103,13 @@ export function RecurringFormModal({
             baseCurrency={baseCurrency}
             fxRates={fxRates}
             originalCurrency={initial?.currency ?? null}
-            onConvertAmount={initial ? (v) => setAmount(String(v)) : undefined}
+            onConvertAmount={initial && amount ? (v) => setAmount(String(v)) : undefined}
           />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Día de cobro (1-31)</span>
+            <span className="text-xs font-medium text-muted">Día de cobro / aviso (1-31)</span>
             <input
               type="number"
               inputMode="numeric"
@@ -1082,7 +1139,7 @@ export function RecurringFormModal({
             onChange={(e) => setAccountId(e.target.value)}
             className="input-field text-xs"
           >
-            <option value="">Sin asignar</option>
+            <option value="">Sin asignar (elegir al pagar)</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {formatAccountDisplayName(a)} ({a.currency})
@@ -1119,15 +1176,17 @@ export function RecurringFormModal({
           </div>
         )}
 
-        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
-          <input
-            type="checkbox"
-            checked={autoLog}
-            onChange={(e) => setAutoLog(e.target.checked)}
-            className="rounded border-line"
-          />
-          <span>Registrar el movimiento automáticamente el día de cobro</span>
-        </label>
+        {!isVariable && (
+          <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoLog}
+              onChange={(e) => setAutoLog(e.target.checked)}
+              className="rounded border-line"
+            />
+            <span>Registrar el movimiento automáticamente el día de cobro</span>
+          </label>
+        )}
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted">Notas</span>
@@ -1147,6 +1206,194 @@ export function RecurringFormModal({
           </button>
           <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
             {saving ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function RecurringPaymentModal({
+  item,
+  accounts,
+  baseCurrency,
+  fxRates = { USD: 7.75 },
+  today,
+  saving,
+  onClose,
+  onSubmit,
+}: {
+  item: FinanceRecurringWithMetrics;
+  accounts: FinanceAccountWithCycle[];
+  baseCurrency: string;
+  fxRates?: Record<string, number>;
+  today: string;
+  saving: boolean;
+  onClose: () => void;
+  onSubmit: (payload: {
+    paid_amount: number;
+    currency: string;
+    from_account_id: string | null;
+    skip_account_balance: boolean;
+    log_transaction: boolean;
+    tx_date: string;
+    notes: string;
+  }) => Promise<void>;
+}) {
+  const isVariable = item.isVariable || item.amount_mode === "variable";
+  const [paidAmount, setPaidAmount] = useState(
+    !isVariable && item.amount !== null ? String(item.amount) : ""
+  );
+  const [currency, setCurrency] = useState(item.currency);
+  const [accountId, setAccountId] = useState(item.account_id ?? "");
+  const [txDate, setTxDate] = useState(today);
+  const [logTransaction, setLogTransaction] = useState(true);
+  const [notes, setNotes] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numAmt = Number(paidAmount);
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
+      setErr("Ingresa el monto real pagado este mes (mayor a 0).");
+      return;
+    }
+    setErr(null);
+    try {
+      await onSubmit({
+        paid_amount: numAmt,
+        currency,
+        from_account_id: accountId || null,
+        skip_account_balance: !accountId,
+        log_transaction: logTransaction,
+        tx_date: txDate || today,
+        notes: notes.trim(),
+      });
+      onClose();
+    } catch (submitErr) {
+      setErr(submitErr instanceof Error ? submitErr.message : "No se pudo registrar el pago.");
+    }
+  };
+
+  return (
+    <ModalFrame
+      title={`Registrar pago · ${item.name}`}
+      subtitle={
+        isVariable
+          ? `Gasto variable · Vence ${item.next_due_date}. Ingresa cuánto se gastó este mes.`
+          : `Gasto fijo · Vence ${item.next_due_date}. Confirma o ajusta el monto de este mes.`
+      }
+      onClose={onClose}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        {isVariable && (item.last_paid_amount || item.amount) && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-soft/70 p-2.5 text-[11px] text-muted">
+            <span className="font-medium text-ink">Referencia rápida:</span>
+            {item.last_paid_amount && (
+              <button
+                type="button"
+                onClick={() => setPaidAmount(String(item.last_paid_amount))}
+                className="rounded-lg border border-primary/40 bg-primary/12 px-2 py-0.5 font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              >
+                Último pago: {formatMoney(item.last_paid_amount, item.currency)}
+              </button>
+            )}
+            {item.amount && item.amount !== item.last_paid_amount && (
+              <button
+                type="button"
+                onClick={() => setPaidAmount(String(item.amount))}
+                className="rounded-lg border border-line bg-surface-raised px-2 py-0.5 font-semibold text-ink hover:border-primary/50 transition cursor-pointer"
+              >
+                Estimado: ~{formatMoney(item.amount, item.currency)}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted">
+              Monto pagado este mes ({currency}) *
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              autoFocus
+              value={paidAmount}
+              onChange={(e) => setPaidAmount(e.target.value)}
+              placeholder="Ej. 485.00"
+              className="input-field text-base font-bold tabular-nums"
+              required
+            />
+          </label>
+          <CurrencyToggle
+            value={currency}
+            onChange={setCurrency}
+            amount={Number(paidAmount) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={item.currency}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Cuenta / Tarjeta de pago</span>
+            <select
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="input-field text-xs"
+            >
+              <option value="">Sin afectar saldo de cuenta</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {formatAccountDisplayName(a)} ({a.currency})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-muted">Fecha de pago</span>
+            <input
+              type="date"
+              value={txDate}
+              onChange={(e) => setTxDate(e.target.value)}
+              className="input-field text-xs font-mono"
+            />
+          </label>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+          <input
+            type="checkbox"
+            checked={logTransaction}
+            onChange={(e) => setLogTransaction(e.target.checked)}
+            className="rounded border-line"
+          />
+          <span>Registrar el movimiento en el historial de gastos</span>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">Nota opcional</span>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Ej. Recibo EEGSA diciembre"
+            className="input-field text-xs"
+          />
+        </label>
+
+        {err && <p className="text-xs text-danger-text">{err}</p>}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-line">
+          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+            Cancelar
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+            {saving ? "Registrando…" : "Confirmar pago"}
           </button>
         </div>
       </form>

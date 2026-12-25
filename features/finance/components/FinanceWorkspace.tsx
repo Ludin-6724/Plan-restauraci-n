@@ -68,6 +68,7 @@ import {
   FinancePrefsModal,
   InvestmentFormModal,
   RecurringFormModal,
+  RecurringPaymentModal,
   TransactionFormModal,
 } from "./FinanceModals";
 import { StatementScannerModal } from "./StatementScannerModal";
@@ -88,16 +89,16 @@ const TABS: Array<{ id: FinanceTab; label: string }> = [
   { id: "movimientos", label: "Movimientos" },
   { id: "tarjetas", label: "Capital y tarjetas" },
   { id: "deudas", label: "Deudas generales" },
-  { id: "suscripciones", label: "Suscripciones y cuotas" },
+  { id: "suscripciones", label: "Gastos recurrentes" },
   { id: "inversiones", label: "Inversiones" },
 ];
 
 const COLIBRI_VOICE_EXAMPLES = [
   "«Mi capital actual es Q15,000 en mi cuenta BI»",
+  "«Registra energía eléctrica como gasto recurrente variable el día 15»",
+  "«Ya pagué Q485 de energía eléctrica desde mi cuenta BI»",
   "«Le debo Q2,500 a Carlos, se lo pago el 15 de enero»",
-  "«Le aboné Q500 a Carlos desde mi cuenta BI»",
   "«Gasté Q85 en almuerzo con la 4532»",
-  "«Tengo deuda de Q4,200 en Visa BAC terminación 4532, corta el 15 y paga el 5»",
   "«Me entraron Q3,500 por un trabajo de desarrollo»",
 ];
 
@@ -277,6 +278,9 @@ export function FinanceWorkspace() {
     open: boolean;
     editing: FinanceRecurringWithMetrics | null;
   }>({ open: false, editing: null });
+  const [recurringPaymentModal, setRecurringPaymentModal] =
+    useState<FinanceRecurringWithMetrics | null>(null);
+  const [dismissedPayRecurringParam, setDismissedPayRecurringParam] = useState<string | null>(null);
   const [investmentModal, setInvestmentModal] = useState<{
     open: boolean;
     editing: FinanceInvestmentWithMetrics | null;
@@ -397,6 +401,16 @@ export function FinanceWorkspace() {
     setTab("tarjetas");
     setScannerModal({ open: true, targetAccount: matchedCard });
   }, [scanCardParam, accounts, loading]);
+
+  // Derive modal open state when arriving from a push reminder link (?payRecurring=<id>)
+  const payRecurringParam = searchParams.get("payRecurring");
+  const activeRecurringPaymentModal = useMemo(() => {
+    if (recurringPaymentModal) return recurringPaymentModal;
+    if (!payRecurringParam || dismissedPayRecurringParam === payRecurringParam || !overview) {
+      return null;
+    }
+    return overview.recurring.find((r) => r.id === payRecurringParam) ?? null;
+  }, [recurringPaymentModal, payRecurringParam, dismissedPayRecurringParam, overview]);
 
   const liquidAccounts = useMemo(
     () =>
@@ -870,9 +884,17 @@ export function FinanceWorkspace() {
                     </div>
                     <div className="text-right shrink-0 space-y-1.5">
                       <div className="tabular-nums">
-                        <p className="text-xs font-bold text-ink">
-                          {formatMoney(ob.amount, ob.currency)}
-                        </p>
+                        {ob.kind === "recurring_due" && ob.isVariable ? (
+                          <p className="text-xs font-bold text-ink">
+                            {ob.amount > 0
+                              ? `~${formatMoney(ob.amount, ob.currency)}`
+                              : "Variable"}
+                          </p>
+                        ) : (
+                          <p className="text-xs font-bold text-ink">
+                            {formatMoney(ob.amount, ob.currency)}
+                          </p>
+                        )}
                         {ob.secondaryAmount &&
                         ob.secondaryAmount > 0 &&
                         ob.secondaryCurrency ? (
@@ -914,8 +936,15 @@ export function FinanceWorkspace() {
                                   showToast(`Pago registrado para ${ob.title}.`);
                                 }
                               } else if (ob.kind === "recurring_due") {
-                                await markRecurringPaid(ob.targetId, true);
-                                showToast(`Cobro registrado para ${ob.title}.`);
+                                const foundRec = (overview?.recurring ?? []).find(
+                                  (r) => r.id === ob.targetId
+                                );
+                                if (foundRec) {
+                                  setRecurringPaymentModal(foundRec);
+                                } else {
+                                  await markRecurringPaid(ob.targetId, true);
+                                  showToast(`Cobro registrado para ${ob.title}.`);
+                                }
                               } else if (ob.kind === "debt_due") {
                                 const foundDebt = debts.find((d) => d.id === ob.targetId);
                                 if (foundDebt) {
@@ -926,7 +955,11 @@ export function FinanceWorkspace() {
                             className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                           >
                             <Check size={11} />
-                            {ob.kind === "debt_due" ? "Abonar" : "Pagar"}
+                            {ob.kind === "debt_due"
+                              ? "Abonar"
+                              : ob.kind === "recurring_due" && ob.isVariable
+                                ? "Registrar monto"
+                                : "Pagar"}
                           </button>
                         )}
                       </div>
@@ -2594,13 +2627,30 @@ export function FinanceWorkspace() {
         <GlassCard className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-ink">Suscripciones, fijos y cuotas</h3>
+              <h3 className="text-sm font-semibold text-ink">
+                Gastos recurrentes (fijos, variables y cuotas)
+              </h3>
               <p className="text-xs text-subtle">
-                Compromiso mensual normalizado:{" "}
+                Fijos:{" "}
                 <strong className="text-ink tabular-nums">
-                  {summary ? fmtDisplay(summary.monthlyRecurringExpensesInBase) : "—"}
+                  {summary
+                    ? fmtDisplay(
+                        summary.monthlyFixedRecurringInBase ??
+                          summary.monthlyRecurringExpensesInBase
+                      )
+                    : "—"}
                 </strong>
                 /mes
+                {summary && (summary.monthlyVariableEstimateInBase ?? 0) > 0 && (
+                  <>
+                    {" "}
+                    · Variables est.:{" "}
+                    <strong className="text-ink tabular-nums">
+                      ~{fmtDisplay(summary.monthlyVariableEstimateInBase ?? 0)}
+                    </strong>
+                    /mes
+                  </>
+                )}
               </p>
             </div>
             <button
@@ -2609,22 +2659,23 @@ export function FinanceWorkspace() {
               className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
             >
               <Plus size={14} />
-              Nueva suscripción / cuota
+              Nuevo gasto recurrente
             </button>
           </div>
 
           {(overview?.recurring ?? []).length === 0 ? (
             <div className="py-8 text-center space-y-2">
               <Repeat size={24} className="mx-auto text-subtle" />
-              <p className="text-sm font-medium text-ink">Sin compromisos recurrentes</p>
+              <p className="text-sm font-medium text-ink">Sin gastos recurrentes</p>
               <p className="text-xs text-subtle">
-                Di a Colibrí: «Agrega suscripción de Netflix de $12 el día 18 en la 4532».
+                Di a Colibrí: «Registra alquiler Q3,500 fijo el día 1 y energía eléctrica variable el 15».
               </p>
             </div>
           ) : (
             <div className="divide-y divide-line">
               {overview!.recurring.map((rec) => {
                 const paused = rec.status === "paused";
+                const isVar = rec.isVariable || rec.amount_mode === "variable";
                 return (
                   <div
                     key={rec.id}
@@ -2639,6 +2690,15 @@ export function FinanceWorkspace() {
                           {FINANCE_RECURRING_KIND_LABELS[rec.kind]} ·{" "}
                           {FINANCE_RECURRING_FREQUENCY_LABELS[rec.frequency]}
                         </span>
+                        {isVar ? (
+                          <span className="rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
+                            Variable · Recordatorio
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary-bright">
+                            Fijo
+                          </span>
+                        )}
                         {paused && (
                           <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
                             Pausada
@@ -2646,13 +2706,17 @@ export function FinanceWorkspace() {
                         )}
                       </div>
                       <p className="text-[11px] text-subtle">
-                        Próx. cobro: <strong className="text-ink">{rec.next_due_date}</strong> (
+                        {isVar ? "Próx. aviso:" : "Próx. cobro:"}{" "}
+                        <strong className="text-ink">{rec.next_due_date}</strong> (
                         {rec.daysUntilDue <= 0
                           ? "hoy"
                           : `en ${rec.daysUntilDue}d`}
                         ){rec.accountLabel ? ` · ${rec.accountLabel}` : ""}
                         {rec.total_installments
                           ? ` · Cuota ${rec.paid_installments}/${rec.total_installments}`
+                          : ""}
+                        {isVar && rec.last_paid_date && rec.last_paid_amount
+                          ? ` · Último: ${formatMoney(rec.last_paid_amount, rec.currency)} (${rec.last_paid_date})`
                           : ""}
                       </p>
                     </div>
@@ -2667,7 +2731,7 @@ export function FinanceWorkspace() {
                           const nextCur = nextQuickCurrency(prevCur);
                           await updateRecurring(rec.id, { currency: nextCur });
                           showToast(
-                            `${rec.name} cambiado a ${nextCur} (${formatMoney(rec.amount, nextCur)}).`,
+                            `${rec.name} cambiado a ${nextCur}${rec.effectiveAmount > 0 ? ` (${formatMoney(rec.effectiveAmount, nextCur)})` : ""}.`,
                             async () => {
                               await updateRecurring(rec.id, { currency: prevCur });
                             }
@@ -2678,16 +2742,36 @@ export function FinanceWorkspace() {
                         {rec.currency}
                       </button>
                       <div className="text-right tabular-nums">
-                        <p className="font-bold text-ink">
-                          {formatMoney(rec.amount, rec.currency)}
-                        </p>
-                        {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
-                          <p className="text-[10px] text-subtle">
-                            ≈{" "}
-                            {rec.frequency !== "monthly"
-                              ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
-                              : fmtEquivalentInDisplay(rec.amount, rec.currency)}
-                          </p>
+                        {isVar ? (
+                          rec.effectiveAmount > 0 ? (
+                            <>
+                              <p className="font-bold text-ink">
+                                ~{formatMoney(rec.effectiveAmount, rec.currency)}
+                              </p>
+                              <p className="text-[10px] text-subtle">
+                                {rec.amount ? "Estimado" : "Último pago"}
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-semibold text-muted">Variable</p>
+                              <p className="text-[10px] text-subtle">Ingresar al pagar</p>
+                            </>
+                          )
+                        ) : (
+                          <>
+                            <p className="font-bold text-ink">
+                              {formatMoney(rec.amount ?? 0, rec.currency)}
+                            </p>
+                            {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
+                              <p className="text-[10px] text-subtle">
+                                ≈{" "}
+                                {rec.frequency !== "monthly"
+                                  ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
+                                  : fmtEquivalentInDisplay(rec.amount ?? 0, rec.currency)}
+                              </p>
+                            )}
+                          </>
                         )}
                       </div>
 
@@ -2695,14 +2779,11 @@ export function FinanceWorkspace() {
                         <button
                           type="button"
                           disabled={saving}
-                          onClick={async () => {
-                            await markRecurringPaid(rec.id, true);
-                            showToast(`Cobro registrado para ${rec.name}.`);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                          onClick={() => setRecurringPaymentModal(rec)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                         >
                           <Check size={12} />
-                          Pagar
+                          {isVar ? "Registrar monto" : "Pagar"}
                         </button>
                       )}
 
@@ -3325,6 +3406,8 @@ export function FinanceWorkspace() {
           onSubmit={async (payload) => {
             if (recurringModal.editing) {
               await updateRecurring(recurringModal.editing.id, {
+                kind: payload.kind,
+                amount_mode: payload.amount_mode,
                 name: payload.name,
                 amount: payload.amount,
                 currency: payload.currency,
@@ -3337,11 +3420,36 @@ export function FinanceWorkspace() {
                 auto_log: payload.auto_log,
                 notes: payload.notes,
               });
-              showToast("Compromiso actualizado.");
+              showToast("Gasto recurrente actualizado.");
             } else {
               await createRecurring(payload);
-              showToast("Compromiso guardado con recordatorios automáticos.");
+              showToast(
+                payload.amount_mode === "variable"
+                  ? "Recordatorio recurrente guardado."
+                  : "Gasto recurrente guardado con avisos automáticos."
+              );
             }
+          }}
+        />
+      )}
+
+      {activeRecurringPaymentModal && (
+        <RecurringPaymentModal
+          item={activeRecurringPaymentModal}
+          accounts={accounts}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
+          today={today}
+          saving={saving}
+          onClose={() => {
+            setRecurringPaymentModal(null);
+            if (payRecurringParam) setDismissedPayRecurringParam(payRecurringParam);
+          }}
+          onSubmit={async (payload) => {
+            await markRecurringPaid(activeRecurringPaymentModal.id, payload);
+            showToast(
+              `Pago registrado: ${activeRecurringPaymentModal.name} (${formatMoney(payload.paid_amount, payload.currency)}).`
+            );
           }}
         />
       )}

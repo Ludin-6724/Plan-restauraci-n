@@ -76,9 +76,17 @@ export type FinanceRecurringKind = (typeof FINANCE_RECURRING_KINDS)[number];
 
 export const FINANCE_RECURRING_KIND_LABELS: Record<FinanceRecurringKind, string> = {
   subscription: "Suscripción",
-  bill: "Servicio fijo",
+  bill: "Servicio / Recibo",
   installment: "Cuota / Visacuota",
   income: "Ingreso recurrente",
+};
+
+export const FINANCE_RECURRING_AMOUNT_MODES = ["fixed", "variable"] as const;
+export type FinanceRecurringAmountMode = (typeof FINANCE_RECURRING_AMOUNT_MODES)[number];
+
+export const FINANCE_RECURRING_AMOUNT_MODE_LABELS: Record<FinanceRecurringAmountMode, string> = {
+  fixed: "Fijo",
+  variable: "Variable (recordatorio)",
 };
 
 export const FINANCE_RECURRING_FREQUENCIES = [
@@ -237,13 +245,19 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
       "luz",
       "eegsa",
       "energia",
+      "electrica",
+      "electricidad",
       "agua",
       "gas",
       "internet",
+      "cable",
+      "telefono",
+      "celular",
       "tigo",
       "claro",
       "condominio",
       "mantenimiento",
+      "recibo",
     ],
   },
   {
@@ -606,7 +620,9 @@ export interface FinanceRecurringItem {
   account_id: string | null;
   kind: FinanceRecurringKind;
   name: string;
-  amount: number;
+  amount: number | null;
+  amount_mode: FinanceRecurringAmountMode;
+  last_paid_amount: number | null;
   currency: string;
   category_slug: string;
   frequency: FinanceRecurringFrequency;
@@ -624,6 +640,9 @@ export interface FinanceRecurringItem {
 }
 
 export interface FinanceRecurringWithMetrics extends FinanceRecurringItem {
+  isVariable: boolean;
+  effectiveAmount: number;
+  isEstimated: boolean;
   daysUntilDue: number;
   monthlyNormalizedInBase: number;
   amountInBase: number;
@@ -706,6 +725,9 @@ export interface FinanceUpcomingObligation {
   secondaryMinimumAmount?: number | null;
   isMinimumPaid?: boolean;
   needsFreshCapture?: boolean;
+  isVariable?: boolean;
+  amountMode?: FinanceRecurringAmountMode;
+  lastPaidAmount?: number | null;
   urgency: "due_today" | "urgent_48h" | "upcoming_5d" | "safe";
   isPaid: boolean;
   targetId: string;
@@ -911,6 +933,8 @@ export interface FinanceOverviewPayload {
     totalInvestmentsCostInBase: number;
     totalInvestmentsReturnInBase: number;
     monthlyRecurringExpensesInBase: number;
+    monthlyFixedRecurringInBase?: number;
+    monthlyVariableEstimateInBase?: number;
     monthlyRecurringIncomeInBase: number;
     upcomingUnpaid30dInBase: number;
     projectedFreeLiquidityInBase: number;

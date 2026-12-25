@@ -22,6 +22,7 @@ import {
   type FinanceInvestmentWithMetrics,
   type FinanceOverviewPayload,
   type FinancePreferences,
+  type FinanceRecurringAmountMode,
   type FinanceRecurringFrequency,
   type FinanceRecurringItem,
   type FinanceRecurringKind,
@@ -187,20 +188,26 @@ function mapInvestment(row: Record<string, unknown>): FinanceInvestment {
 }
 
 function mapRecurring(row: Record<string, unknown>): FinanceRecurringItem {
+  const amountMode: FinanceRecurringAmountMode =
+    row.amount_mode === "variable" ? "variable" : "fixed";
+  const parsedAmount = nullableNum(row.amount);
+  const parsedLastPaid = nullableNum(row.last_paid_amount);
   return {
     id: String(row.id),
     user_id: String(row.user_id),
     account_id: row.account_id ? String(row.account_id) : null,
     kind: (row.kind as FinanceRecurringKind) ?? "subscription",
     name: String(row.name),
-    amount: round2(num(row.amount)),
+    amount: parsedAmount !== null ? round2(parsedAmount) : null,
+    amount_mode: amountMode,
+    last_paid_amount: parsedLastPaid !== null ? round2(parsedLastPaid) : null,
     currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
     category_slug: String(row.category_slug ?? "suscripciones"),
     frequency: (row.frequency as FinanceRecurringFrequency) ?? "monthly",
     billing_day: nullableNum(row.billing_day),
     next_due_date: String(row.next_due_date),
     reminder_days_before: numArray(row.reminder_days_before, [2, 0]),
-    auto_log: Boolean(row.auto_log),
+    auto_log: amountMode === "variable" ? false : Boolean(row.auto_log),
     total_installments: nullableNum(row.total_installments),
     paid_installments: Math.max(0, Math.round(num(row.paid_installments))),
     last_paid_date: row.last_paid_date ? String(row.last_paid_date) : null,
@@ -1499,7 +1506,8 @@ export async function deleteFinanceTransaction(
 export interface CreateFinanceRecurringInput {
   kind: FinanceRecurringKind;
   name: string;
-  amount: number;
+  amount?: number | null;
+  amount_mode?: FinanceRecurringAmountMode;
   currency?: string;
   category_slug?: string | null;
   account_id?: string | null;
@@ -1511,6 +1519,16 @@ export interface CreateFinanceRecurringInput {
   total_installments?: number | null;
   paid_installments?: number;
   notes?: string;
+}
+
+function formatRecurringCalendarTitle(item: FinanceRecurringItem): string {
+  if (item.amount_mode === "variable") {
+    const ref = item.amount ?? item.last_paid_amount;
+    return ref !== null && ref > 0
+      ? `🔔 ${item.name} (est. ~${formatMoney(ref, item.currency)})`
+      : `🔔 ${item.name} (Monto variable)`;
+  }
+  return `🔁 ${item.name} (${formatMoney(item.amount ?? 0, item.currency)})`;
 }
 
 export async function getFinanceRecurringById(
@@ -1537,6 +1555,20 @@ export async function createFinanceRecurringItem(
   const today = todayYmd ?? new Date().toISOString().slice(0, 10);
   const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
   const frequency = input.frequency ?? "monthly";
+  const amountMode: FinanceRecurringAmountMode =
+    input.amount_mode === "variable" ? "variable" : "fixed";
+  const cleanAmount =
+    input.amount !== undefined &&
+    input.amount !== null &&
+    Number.isFinite(input.amount) &&
+    input.amount > 0
+      ? round2(input.amount)
+      : null;
+
+  if (amountMode === "fixed" && cleanAmount === null) {
+    throw new Error("Ingresa un monto mayor a 0 para un gasto recurrente fijo.");
+  }
+
   const billingDay =
     input.billing_day ??
     (input.next_due_date ? Number(input.next_due_date.slice(8, 10)) : Number(today.slice(8, 10)));
@@ -1568,7 +1600,8 @@ export async function createFinanceRecurringItem(
       account_id: input.account_id ?? null,
       kind: input.kind,
       name: input.name.trim().slice(0, 140),
-      amount: round2(input.amount),
+      amount: cleanAmount,
+      amount_mode: amountMode,
       currency,
       category_slug: categorySlug,
       frequency,
@@ -1578,7 +1611,7 @@ export async function createFinanceRecurringItem(
         input.reminder_days_before && input.reminder_days_before.length > 0
           ? input.reminder_days_before
           : prefs.default_sub_reminder_days,
-      auto_log: Boolean(input.auto_log),
+      auto_log: amountMode === "variable" ? false : Boolean(input.auto_log),
       total_installments: input.total_installments ?? null,
       paid_installments: Math.max(0, Math.round(input.paid_installments ?? 0)),
       notes: (input.notes ?? "").trim().slice(0, 1000),
@@ -1596,9 +1629,12 @@ export async function createFinanceRecurringItem(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:rec:${created.id}`,
-      title: `🔁 ${created.name} (${formatMoney(created.amount, created.currency)})`,
+      title: formatRecurringCalendarTitle(created),
       dueDateYmd: created.next_due_date,
-      notes: `Compromiso recurrente (${created.frequency})`,
+      notes:
+        created.amount_mode === "variable"
+          ? `Gasto recurrente variable (${created.frequency}) · Ingresa el monto real al pagar`
+          : `Compromiso recurrente (${created.frequency})`,
       status: "CONFIRMED",
     });
   }
@@ -1612,6 +1648,7 @@ export async function updateFinanceRecurringItem(
   patch: Partial<CreateFinanceRecurringInput> & {
     status?: FinanceRecurringStatus;
     last_paid_date?: string | null;
+    last_paid_amount?: number | null;
   }
 ): Promise<{ item: FinanceRecurringItem; previous: FinanceRecurringItem }> {
   const previous = await getFinanceRecurringById(userId, recurringId);
@@ -1619,11 +1656,40 @@ export async function updateFinanceRecurringItem(
     throw new Error("No se encontró la suscripción o compromiso seleccionado.");
   }
 
+  const nextMode: FinanceRecurringAmountMode =
+    patch.amount_mode ?? previous.amount_mode;
+  const nextAmount =
+    patch.amount !== undefined
+      ? patch.amount !== null && Number.isFinite(patch.amount) && patch.amount > 0
+        ? round2(patch.amount)
+        : null
+      : previous.amount;
+
+  if (nextMode === "fixed" && nextAmount === null) {
+    throw new Error("Un gasto recurrente fijo requiere un monto mayor a 0.");
+  }
+
+  const nextAutoLog =
+    nextMode === "variable"
+      ? false
+      : patch.auto_log !== undefined
+        ? patch.auto_log
+        : previous.auto_log;
+
   const admin = createAdminClient();
   const updatePayload: Record<string, unknown> = {
     ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
     ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 140) } : {}),
-    ...(patch.amount !== undefined ? { amount: round2(patch.amount) } : {}),
+    ...(patch.amount !== undefined ? { amount: nextAmount } : {}),
+    ...(patch.amount_mode !== undefined ? { amount_mode: nextMode } : {}),
+    ...(patch.last_paid_amount !== undefined
+      ? {
+          last_paid_amount:
+            patch.last_paid_amount !== null && patch.last_paid_amount > 0
+              ? round2(patch.last_paid_amount)
+              : null,
+        }
+      : {}),
     ...(patch.currency !== undefined
       ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
       : {}),
@@ -1635,7 +1701,9 @@ export async function updateFinanceRecurringItem(
     ...(patch.reminder_days_before !== undefined
       ? { reminder_days_before: patch.reminder_days_before }
       : {}),
-    ...(patch.auto_log !== undefined ? { auto_log: patch.auto_log } : {}),
+    ...(patch.auto_log !== undefined || nextMode === "variable"
+      ? { auto_log: nextAutoLog }
+      : {}),
     ...(patch.total_installments !== undefined
       ? { total_installments: patch.total_installments }
       : {}),
@@ -1665,9 +1733,12 @@ export async function updateFinanceRecurringItem(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:rec:${item.id}`,
-      title: `🔁 ${item.name} (${formatMoney(item.amount, item.currency)})`,
+      title: formatRecurringCalendarTitle(item),
       dueDateYmd: item.next_due_date,
-      notes: `Compromiso recurrente (${item.frequency})`,
+      notes:
+        item.amount_mode === "variable"
+          ? `Gasto recurrente variable (${item.frequency}) · Ingresa el monto real al pagar`
+          : `Compromiso recurrente (${item.frequency})`,
       status:
         item.status === "cancelled"
           ? "CANCELLED"
@@ -1684,17 +1755,52 @@ export async function markRecurringItemPaid(params: {
   userId: string;
   recurringId: string;
   paidDateYmd: string;
+  paidAmount?: number | null;
+  accountId?: string | null;
+  skipAccountBalance?: boolean;
+  currency?: string | null;
+  notes?: string | null;
   logTransaction?: boolean;
   source?: FinanceTxSource;
 }): Promise<{
   item: FinanceRecurringItem;
   previous: FinanceRecurringItem;
   createdTx: CreateTransactionMutationResult | null;
+  paidAmount: number;
+  paidCurrency: string;
 }> {
   const existing = await getFinanceRecurringById(params.userId, params.recurringId);
   if (!existing) {
     throw new Error("No se encontró el compromiso recurrente.");
   }
+
+  const explicitAmount =
+    params.paidAmount !== undefined &&
+    params.paidAmount !== null &&
+    Number.isFinite(params.paidAmount) &&
+    params.paidAmount > 0
+      ? round2(params.paidAmount)
+      : null;
+
+  const resolvedAmount =
+    explicitAmount ??
+    (existing.amount_mode === "fixed" && existing.amount !== null && existing.amount > 0
+      ? existing.amount
+      : null);
+
+  if (resolvedAmount === null) {
+    throw new Error("Ingresa el monto pagado este mes para este gasto variable.");
+  }
+
+  const resolvedCurrency = params.currency
+    ? normalizeCurrencyCode(params.currency, existing.currency)
+    : existing.currency;
+
+  const resolvedAccountId = params.skipAccountBalance
+    ? null
+    : params.accountId !== undefined
+      ? params.accountId
+      : existing.account_id;
 
   const nextPaidCount = existing.paid_installments + 1;
   const reachedTotal =
@@ -1714,30 +1820,42 @@ export async function markRecurringItemPaid(params: {
       next_due_date: nextDueDate,
       paid_installments: nextPaidCount,
       last_paid_date: params.paidDateYmd,
+      last_paid_amount: resolvedAmount,
       status: reachedTotal ? "completed" : existing.status,
     }
   );
 
   let createdTx: CreateTransactionMutationResult | null = null;
   if (params.logTransaction !== false) {
+    const customNote = (params.notes ?? "").trim();
+    const baseDesc =
+      existing.total_installments !== null
+        ? `Cuota ${nextPaidCount}/${existing.total_installments} · ${existing.name}`
+        : existing.amount_mode === "variable"
+          ? `Gasto recurrente variable · ${existing.name}`
+          : `Cargo recurrente · ${existing.name}`;
+
     createdTx = await createFinanceTransaction(params.userId, {
       tx_type: existing.kind === "income" ? "income" : "expense",
-      amount: existing.amount,
-      currency: existing.currency,
+      amount: resolvedAmount,
+      currency: resolvedCurrency,
       tx_date: params.paidDateYmd,
-      account_id: existing.account_id,
+      account_id: resolvedAccountId,
       recurring_item_id: existing.id,
       category_slug: existing.category_slug,
       merchant: existing.name,
-      description:
-        existing.total_installments !== null
-          ? `Cuota ${nextPaidCount}/${existing.total_installments} · ${existing.name}`
-          : `Cargo recurrente · ${existing.name}`,
+      description: customNote ? `${baseDesc} (${customNote})` : baseDesc,
       source: params.source ?? "RECURRING",
     });
   }
 
-  return { item, previous, createdTx };
+  return {
+    item,
+    previous,
+    createdTx,
+    paidAmount: resolvedAmount,
+    paidCurrency: resolvedCurrency,
+  };
 }
 
 export async function deleteFinanceRecurringItem(
@@ -2509,17 +2627,27 @@ export async function getFinanceOverview(params: {
 
   const recurring: FinanceRecurringWithMetrics[] = rawRecurring.map((rec) => {
     const acc = rec.account_id ? accountById.get(rec.account_id) : null;
-    const amountInBase = convertToBaseCurrency(
-      rec.amount,
-      rec.currency,
-      prefs.base_currency,
-      prefs.fx_rates
-    ).amountInBase;
+    const isVariable = rec.amount_mode === "variable";
+    const effectiveAmount = rec.amount ?? rec.last_paid_amount ?? 0;
+    const isEstimated = isVariable && effectiveAmount > 0;
+    const amountInBase =
+      effectiveAmount > 0
+        ? convertToBaseCurrency(
+            effectiveAmount,
+            rec.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          ).amountInBase
+        : 0;
     return {
       ...rec,
+      isVariable,
+      effectiveAmount,
+      isEstimated,
       daysUntilDue: diffDaysYmd(today, rec.next_due_date),
       amountInBase,
-      monthlyNormalizedInBase: normalizeMonthlyAmount(amountInBase, rec.frequency),
+      monthlyNormalizedInBase:
+        amountInBase > 0 ? normalizeMonthlyAmount(amountInBase, rec.frequency) : 0,
       accountLabel: acc ? formatAccountDisplayName(acc) : null,
     };
   });
@@ -2809,10 +2937,18 @@ export async function getFinanceOverview(params: {
   const totalInvestmentsReturnInBase = round2(
     investments.reduce((sum, i) => sum + i.totalReturnInBase, 0)
   );
-  const monthlyRecurringExpensesInBase = round2(
+  const monthlyFixedRecurringInBase = round2(
     recurring
-      .filter((r) => r.status === "active" && r.kind !== "income")
+      .filter((r) => r.status === "active" && r.kind !== "income" && !r.isVariable)
       .reduce((sum, r) => sum + r.monthlyNormalizedInBase, 0)
+  );
+  const monthlyVariableEstimateInBase = round2(
+    recurring
+      .filter((r) => r.status === "active" && r.kind !== "income" && r.isVariable)
+      .reduce((sum, r) => sum + r.monthlyNormalizedInBase, 0)
+  );
+  const monthlyRecurringExpensesInBase = round2(
+    monthlyFixedRecurringInBase + monthlyVariableEstimateInBase
   );
   const monthlyRecurringIncomeInBase = round2(
     recurring
@@ -2898,16 +3034,30 @@ export async function getFinanceOverview(params: {
             : rec.daysUntilDue <= 5
               ? "upcoming_5d"
               : "safe";
+      const variableHint = rec.isVariable
+        ? rec.last_paid_amount
+          ? `Variable · Últ. ${formatMoney(rec.last_paid_amount, rec.currency)}`
+          : rec.amount
+            ? `Variable · Est. ~${formatMoney(rec.amount, rec.currency)}`
+            : "Variable · Pendiente de monto"
+        : null;
       upcomingObligations.push({
         id: `rec-due:${rec.id}`,
         kind: "recurring_due",
         title: rec.name,
-        subtitle: rec.accountLabel ? `Cargo en ${rec.accountLabel}` : "Compromiso recurrente",
+        subtitle: variableHint
+          ? `${variableHint}${rec.accountLabel ? ` · ${rec.accountLabel}` : ""}`
+          : rec.accountLabel
+            ? `Cargo en ${rec.accountLabel}`
+            : "Compromiso recurrente",
         dueDate: rec.next_due_date,
         daysUntil: rec.daysUntilDue,
-        amount: rec.amount,
+        amount: rec.effectiveAmount,
         currency: rec.currency,
         amountInBase: rec.amountInBase,
+        isVariable: rec.isVariable,
+        amountMode: rec.amount_mode,
+        lastPaidAmount: rec.last_paid_amount,
         urgency,
         isPaid: false,
         targetId: rec.id,
@@ -3003,6 +3153,8 @@ export async function getFinanceOverview(params: {
       totalInvestmentsCostInBase,
       totalInvestmentsReturnInBase,
       monthlyRecurringExpensesInBase,
+      monthlyFixedRecurringInBase,
+      monthlyVariableEstimateInBase,
       monthlyRecurringIncomeInBase,
       upcomingUnpaid30dInBase,
       projectedFreeLiquidityInBase,

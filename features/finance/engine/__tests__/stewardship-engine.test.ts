@@ -333,4 +333,59 @@ describe("stewardship-engine", () => {
     );
     expect(comfortable.verdict).toBe("APROBADO_CON_CAUTELA");
   });
+
+  it("handles unestimated variable recurring reminders safely without NaN or zero-amount allocation steps", () => {
+    const base = makeBaseOverview();
+    const overviewWithVariableBill = makeBaseOverview({
+      recurring: [
+        {
+          id: "rec-var-1",
+          user_id: "user-1",
+          account_id: null,
+          kind: "bill",
+          name: "Energía eléctrica",
+          amount: null,
+          amount_mode: "variable",
+          last_paid_amount: null,
+          currency: "GTQ",
+          category_slug: "vivienda",
+          frequency: "monthly",
+          billing_day: 15,
+          next_due_date: "2026-12-28",
+          reminder_days_before: [2, 0],
+          auto_log: false,
+          total_installments: null,
+          paid_installments: 0,
+          last_paid_date: null,
+          notes: "",
+          status: "active",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+          isVariable: true,
+          effectiveAmount: 0,
+          isEstimated: false,
+          daysUntilDue: 4,
+          monthlyNormalizedInBase: 0,
+          amountInBase: 0,
+          accountLabel: null,
+        },
+      ],
+      summary: {
+        ...base.summary,
+        liquidAssetsInBase: 3000,
+      },
+    });
+
+    const snap = computeStewardshipSnapshot(overviewWithVariableBill);
+    expect(Number.isFinite(snap.obligations14dInBase)).toBe(true);
+    const varPriority = snap.priorityQueue.find((p) => p.targetId === "rec-var-1");
+    expect(varPriority?.label).toContain("Servicio variable");
+    expect(varPriority?.reason).toContain("pendiente de monto");
+
+    const alloc = simulateIncomeAllocation(overviewWithVariableBill, 2000, {
+      isNewIncome: true,
+    });
+    expect(alloc.steps.some((s) => s.targetId === "rec-var-1")).toBe(false);
+    expect(alloc.totalAllocatedInBase).toBe(2000);
+  });
 });
