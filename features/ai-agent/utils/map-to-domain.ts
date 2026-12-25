@@ -7,6 +7,7 @@ import type {
   HydratedFinanceAccountItem,
   HydratedFinanceDebtItem,
   HydratedFinanceInvestmentItem,
+  HydratedFinanceReceivableItem,
   HydratedFinanceRecentTxItem,
   HydratedFinanceRecurringItem,
   HydratedPartnerItem,
@@ -49,6 +50,7 @@ export interface MappedBosqueDraft {
   resolvedFinanceRecurring?: HydratedFinanceRecurringItem | null;
   resolvedFinanceInvestment?: HydratedFinanceInvestmentItem | null;
   resolvedFinanceDebt?: HydratedFinanceDebtItem | null;
+  resolvedFinanceReceivable?: HydratedFinanceReceivableItem | null;
   resolvedFinanceTx?: HydratedFinanceRecentTxItem | null;
   ambiguousCandidates: string[];
   detailRows: Array<{ label: string; value: string }>;
@@ -605,6 +607,49 @@ export function resolveFinanceDebtReference(
   return { debt: null, ambiguous: pool.slice(0, 6) };
 }
 
+export function resolveFinanceReceivableReference(
+  rawRef: string | null | undefined,
+  receivables: HydratedFinanceReceivableItem[]
+): {
+  receivable: HydratedFinanceReceivableItem | null;
+  ambiguous: HydratedFinanceReceivableItem[];
+} {
+  const activePool = receivables.filter(
+    (r) => r.status === "pending" || r.status === "partial"
+  );
+  const pool = activePool.length > 0 ? activePool : receivables;
+  if (pool.length === 0) return { receivable: null, ambiguous: [] };
+
+  const ref = (rawRef ?? "").trim();
+  if (!ref) {
+    return pool.length === 1
+      ? { receivable: pool[0]!, ambiguous: [] }
+      : { receivable: null, ambiguous: pool.slice(0, 6) };
+  }
+
+  const refLower = ref.toLowerCase();
+  const byId = pool.find(
+    (r) => r.id.toLowerCase() === refLower || r.id.toLowerCase().startsWith(refLower)
+  );
+  if (byId) return { receivable: byId, ambiguous: [] };
+
+  const normRef = normalizeVoiceText(ref);
+  const exact = pool.filter(
+    (r) =>
+      normalizeVoiceText(r.clientName) === normRef ||
+      normalizeVoiceText(r.projectTitle) === normRef
+  );
+  if (exact.length === 1) return { receivable: exact[0]!, ambiguous: [] };
+
+  const partial = pool.filter((r) => {
+    const hay = normalizeVoiceText(`${r.clientName} ${r.projectTitle}`);
+    return hay.includes(normRef) || normRef.includes(normalizeVoiceText(r.clientName));
+  });
+  if (partial.length === 1) return { receivable: partial[0]!, ambiguous: [] };
+  if (partial.length > 1) return { receivable: null, ambiguous: partial.slice(0, 6) };
+  return { receivable: null, ambiguous: pool.slice(0, 6) };
+}
+
 /**
  * Pure deterministic domain mapper (100% unit-testable without network/DB).
  * Resolves natural-language references against real hydrated IDs, flags missing fields
@@ -632,6 +677,7 @@ export function buildBosqueActionDraft(
   let resolvedFinanceRecurring: HydratedFinanceRecurringItem | null = null;
   let resolvedFinanceInvestment: HydratedFinanceInvestmentItem | null = null;
   let resolvedFinanceDebt: HydratedFinanceDebtItem | null = null;
+  let resolvedFinanceReceivable: HydratedFinanceReceivableItem | null = null;
   let resolvedFinanceTx: HydratedFinanceRecentTxItem | null = null;
   let ambiguousCandidates: string[] = [];
   let title = op.human_summary;
@@ -3041,6 +3087,131 @@ export function buildBosqueActionDraft(
       if (d?.due_date) detailRows.push({ label: "Fecha límite", value: d.due_date });
       break;
     }
+
+    case "FINANCE_RECEIVABLE": {
+      manualHref = "/finanzas?tab=deudas&subtab=cobrar";
+      const d = op.finance_receivable_data;
+      const fin = catalogs.finance;
+      const accounts = fin?.accounts ?? [];
+      const receivables = fin?.receivables ?? [];
+      const baseCur = fin?.baseCurrency ?? "GTQ";
+      const sub = d?.sub_action ?? "CREATE";
+
+      if (sub !== "CREATE") {
+        const match = resolveFinanceReceivableReference(
+          d?.receivable_ref || d?.client_name || d?.project_title,
+          receivables
+        );
+        resolvedFinanceReceivable = match.receivable;
+        if (!resolvedFinanceReceivable) {
+          missingFields.add("receivable_ref");
+          if (match.ambiguous.length > 0) {
+            ambiguousCandidates = match.ambiguous.map(
+              (item) =>
+                `${item.clientName} (${formatMoney(item.remainingAmount, item.currency)})`
+            );
+            fallbackQuestion = `¿A cuál cobro te refieres: ${ambiguousCandidates.join(", ")}?`;
+          } else {
+            fallbackQuestion = "¿De qué cliente o proyecto es este cobro?";
+          }
+        }
+
+        if (sub === "COLLECT") {
+          const liquidPool = accounts.filter((a) => isLiquidAccountType(a.accountType));
+          const skipToAcc = Boolean(
+            d?.to_account_ref &&
+              normalizeVoiceText(d.to_account_ref) ===
+                normalizeVoiceText(NO_ACCOUNT_CHIP_LABEL)
+          );
+          if (d?.to_account_ref && !skipToAcc) {
+            const accRes = resolveFinanceAccountReference(d.to_account_ref, accounts, {
+              strictLiquid: true,
+            });
+            if (accRes.account) {
+              resolvedFinanceAccount = accRes.account;
+            } else if (accRes.ambiguous.length > 1) {
+              missingFields.add("to_account_ref");
+              ambiguousCandidates = accRes.ambiguous.map((a) =>
+                formatAccountDisplayName(a)
+              );
+              fallbackQuestion = `¿A cuál cuenta entró el pago: ${ambiguousCandidates.join(", ")}?`;
+            } else {
+              missingFields.add("to_account_ref");
+              warnings.push(
+                `La cuenta "${d.to_account_ref}" no existe en tus cuentas registradas.`
+              );
+              ambiguousCandidates = [
+                ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+                NO_ACCOUNT_CHIP_LABEL,
+              ];
+              fallbackQuestion = `No encontré la cuenta "${d.to_account_ref}". ¿En cuál cuenta entró el cobro?`;
+            }
+          } else if (!skipToAcc) {
+            missingFields.add("to_account_ref");
+            ambiguousCandidates = [
+              ...liquidPool.slice(0, 4).map((a) => formatAccountDisplayName(a)),
+              NO_ACCOUNT_CHIP_LABEL,
+            ];
+            fallbackQuestion =
+              fallbackQuestion || "¿En qué cuenta recibiste este cobro?";
+          }
+        }
+
+        const subLabels = {
+          COLLECT: "Registrar cobro",
+          UPDATE: "Actualizar por cobrar",
+          DELETE: "Eliminar por cobrar",
+        } as const;
+        badgeLabel = subLabels[sub];
+        const cur = d?.currency || resolvedFinanceReceivable?.currency || baseCur;
+        title = resolvedFinanceReceivable
+          ? `${badgeLabel} · ${resolvedFinanceReceivable.clientName}`
+          : badgeLabel;
+        subtitle = resolvedFinanceReceivable
+          ? `${resolvedFinanceReceivable.projectTitle} · Pendiente ${formatMoney(resolvedFinanceReceivable.remainingAmount, resolvedFinanceReceivable.currency)}`
+          : "Cuentas por cobrar";
+        const effectiveAmt =
+          d?.amount && d.amount > 0
+            ? d.amount
+            : resolvedFinanceReceivable?.remainingAmount ?? null;
+        if (effectiveAmt && effectiveAmt > 0) {
+          detailRows.push({
+            label: sub === "COLLECT" ? "Monto recibido" : "Monto",
+            value: formatMoney(effectiveAmt, cur),
+          });
+        }
+        if (resolvedFinanceAccount) {
+          detailRows.push({
+            label: "Cuenta destino",
+            value: formatAccountDisplayName(resolvedFinanceAccount),
+          });
+        }
+        break;
+      }
+
+      // CREATE receivable
+      const cur = d?.currency || baseCur;
+      badgeLabel = "Nueva cuenta por cobrar";
+      if (!d?.client_name?.trim()) {
+        missingFields.add("client_name");
+        fallbackQuestion = fallbackQuestion || "¿Qué cliente o persona te debe este monto?";
+      }
+      if (!d?.amount || d.amount <= 0) {
+        missingFields.add("amount");
+        fallbackQuestion = fallbackQuestion || "¿Cuál es el monto por cobrar?";
+      }
+      title = d?.client_name
+        ? `${d.client_name}${d.amount ? ` · ${formatMoney(d.amount, cur)}` : ""}`
+        : badgeLabel;
+      subtitle = d?.project_title?.trim() || "Proyecto / cobro pendiente";
+      if (d?.amount) {
+        detailRows.push({ label: "Por cobrar", value: formatMoney(d.amount, cur) });
+      }
+      if (d?.expected_date) {
+        detailRows.push({ label: "Fecha esperada", value: d.expected_date });
+      }
+      break;
+    }
   }
 
   const missingList = [...missingFields];
@@ -3067,6 +3238,7 @@ export function buildBosqueActionDraft(
     resolvedFinanceRecurring,
     resolvedFinanceInvestment,
     resolvedFinanceDebt,
+    resolvedFinanceReceivable,
     resolvedFinanceTx,
     ambiguousCandidates,
     detailRows,
@@ -3149,6 +3321,11 @@ export function isAutoExecutableOperation(
   if (op.operation_type === "FINANCE_DEBT") {
     const sub = op.finance_debt_data?.sub_action ?? "CREATE";
     return sub === "CREATE" || sub === "PAY" || sub === "UPDATE" || sub === "MARK_PAID";
+  }
+
+  if (op.operation_type === "FINANCE_RECEIVABLE") {
+    const sub = op.finance_receivable_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "COLLECT" || sub === "UPDATE";
   }
 
   return false;

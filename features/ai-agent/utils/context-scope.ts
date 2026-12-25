@@ -49,14 +49,20 @@ const SPEND_RE =
 const OPTIONS_TRADING_SPECIFIC_RE =
   /\b(ticket|tickets|trade|trades|trading|opcion|opciones|ibkr|tws|call|calls|put|puts|strike|invalidation|invalidacion|dte|prima|pnl|breakeven|theta|delta|gamma|subyacente)\b/;
 
+const CALENDAR_EXPLICIT_RE =
+  /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamadas|(?:una|mi|la|tengo|agendar|programar|hacer)\s+llamada|llamada\s+(?:con|telef|a\s+las|de\s+trabajo)|meet|zoom|teams|posponer|pospon|reprogramar|reprograma|horario|horarios|libre|disponible|ocupado|doctor|dentista|medico|cumpleanos|vuelo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame)\b/;
+
+const ACTIVITY_EXPLICIT_RE =
+  /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|programar|programacion|sesion|sesiones|meta semanal|entregable|minutos|hora|horas)\b/;
+
 const FINANCE_NON_TRADING_RE =
-  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|gastar|pague|pagar|pago|pagos|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
+  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|gastar|pague|pagar|pago|pagos|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|cobrar|cobrando|por cobrar|cuentas por cobrar|me debe|me deben|anticipo|abonaron|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
 
 const FINANCE_SPECIFIC_RE =
-  /\b(finanza|finanzas|gastar|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
+  /\b(finanza|finanzas|gastar|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|cobrar|cobrando|por cobrar|cuentas por cobrar|me debe|me deben|anticipo|abonaron|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
 
 const FINANCE_RE =
-  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|gastar|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
+  /\b(finanza|finanzas|gaste|gasto|gastos|gastado|gastar|pague|pagar|pago|pagos|compre|compra|compras|ingreso|ingresos|ingrese|entro|entraron|egreso|egresos|salio|cobre|cobro|cobrar|cobrando|por cobrar|cuentas por cobrar|me debe|me deben|anticipo|abonaron|sueldo|salario|quincena|honorarios|tarjeta|tarjetas|terminacion|visa|mastercard|amex|credito|debito|corte|fecha de corte|fecha de pago|vencimiento|deuda|deudas|debo|le debo|abono|abone|abonar|liquide|liquidar|capital|liquidez|saldo|limite|efectivo|billetera|bolsillo|banco|cuenta|cuentas|apertura|aperturar|abrir cuenta|monetaria|cheques|ahorro|ahorros|ahorrar|deposito|depositaron|retiro|retire|retirar|descuenta|descuentalo|descontar|transferencia|transferi|arqueo|cuadrar|cuadre|descuadre|sobrante|faltante|suscripcion|suscripciones|mensualidad|recurrente|recurrentes|servicio|servicios|fijo|fijos|variable|variables|netflix|spotify|youtube|icloud|chatgpt|openai|claude|cursor|vercel|supabase|github|hosting|dominio|gimnasio|gym|alquiler|renta|internet|cable|telefono|celular|luz|energia|electrica|electricidad|agua|condominio|mantenimiento|comida|almuerzo|cena|desayuno|cafe|super|supermercado|gasolina|uber|farmacia|diezmo|ofrenda|cuota|cuotas|visacuota|visacuotas|prestamo|prestado|me presto|inversion|inversiones|inverti|invertir|meti|meter|portafolio|dividendo|dividendos|ganancia|ganancias|rendimiento|rendimientos|perdida|perdidas|perdi|genero|generaron|produjo|vendio|maquina|maquinaria|equipo|negocio|utilidad|utilidades|insumo|insumos|repuesto|repuestos|patrimonio|presupuesto|quetzal|quetzales|dolar|dolares|gtq|usd|bac|banrural|promerica|gyt|bi|recibo|factura|repartir|reparto|emergencia|mayordomia|dinero|sobregiro|minimo|contado)\b/;
 
 const OVERVIEW_RE =
   /\b(como voy|resumen|resumeme|que tengo|que me falta|que falta|todo|estado general|pendientes|hoy|esta semana|arranque|brief|cierre)\b/;
@@ -93,6 +99,7 @@ function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentConte
     case "FINANCE_RECURRING":
     case "FINANCE_INVESTMENT":
     case "FINANCE_DEBT":
+    case "FINANCE_RECEIVABLE":
       return { finance: true };
   }
 }
@@ -123,13 +130,21 @@ export function resolveContextScope(input: {
   };
 
   let hasFinanceDraft = false;
+  let hasCalendarDraft = false;
+  let hasActivityDraft = false;
   for (const opType of input.draftQueueTypes ?? []) {
     const patch = scopeFromOperationType(opType);
     if (patch.trading) scope.trading = true;
     if (patch.routines) scope.routines = true;
-    if (patch.activity) scope.activity = true;
+    if (patch.activity) {
+      scope.activity = true;
+      hasActivityDraft = true;
+    }
     if (patch.reflection) scope.reflection = true;
-    if (patch.calendar) scope.calendar = true;
+    if (patch.calendar) {
+      scope.calendar = true;
+      hasCalendarDraft = true;
+    }
     if (patch.palabra) scope.palabra = true;
     if (patch.partner) scope.partner = true;
     if (patch.settings) scope.settings = true;
@@ -166,6 +181,22 @@ export function resolveContextScope(input: {
     !FINANCE_NON_TRADING_RE.test(combined)
   ) {
     scope.finance = false;
+  }
+  if (
+    scope.finance &&
+    scope.calendar &&
+    !hasCalendarDraft &&
+    !CALENDAR_EXPLICIT_RE.test(combined)
+  ) {
+    scope.calendar = false;
+  }
+  if (
+    scope.finance &&
+    scope.activity &&
+    !hasActivityDraft &&
+    !ACTIVITY_EXPLICIT_RE.test(combined)
+  ) {
+    scope.activity = false;
   }
 
   // Universal multimodal capture: when an image is shared without explicit domain keywords,

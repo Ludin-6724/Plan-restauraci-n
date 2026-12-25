@@ -17,6 +17,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Bell,
+  Briefcase,
   CalendarClock,
   Camera,
   Check,
@@ -60,6 +61,7 @@ import {
   type FinanceAccountWithCycle,
   type FinanceDebtWithMetrics,
   type FinanceInvestmentWithMetrics,
+  type FinanceReceivableWithMetrics,
   type FinanceRecurringWithMetrics,
   type FinanceTransaction,
   type FinanceTxType,
@@ -79,6 +81,7 @@ import {
   MonthlyCashflowChart,
   WealthAndCoverageCard,
 } from "./FinanceCharts";
+import { ReceivablesSection } from "./ReceivablesSection";
 
 const TransactionFormModal = dynamic(
   () => import("./FinanceModals").then((m) => m.TransactionFormModal),
@@ -122,6 +125,14 @@ const StatementScannerModal = dynamic(
 );
 const IncomeAutopilotModal = dynamic(
   () => import("./IncomeAutopilotModal").then((m) => m.IncomeAutopilotModal),
+  { ssr: false }
+);
+const ReceivableFormModal = dynamic(
+  () => import("./ReceivableModals").then((m) => m.ReceivableFormModal),
+  { ssr: false }
+);
+const ReceivableCollectionModal = dynamic(
+  () => import("./ReceivableModals").then((m) => m.ReceivableCollectionModal),
   { ssr: false }
 );
 const StewardshipPanel = dynamic(
@@ -322,6 +333,9 @@ export function FinanceWorkspace() {
           : "resumen";
 
   const [tab, setTab] = useState<FinanceTab>(mappedInitialTab);
+  const [deudasSubtab, setDeudasSubtab] = useState<"deudas" | "cobrar">(
+    searchParams.get("subtab") === "cobrar" ? "cobrar" : "deudas"
+  );
   const [month, setMonth] = useState<string>(today.slice(0, 7));
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [showVoiceExamples, setShowVoiceExamples] = useState<boolean | null>(null);
@@ -380,6 +394,12 @@ export function FinanceWorkspace() {
     debt: FinanceDebtWithMetrics;
     prefillFull?: boolean;
   } | null>(null);
+  const [receivableModal, setReceivableModal] = useState<{
+    open: boolean;
+    editing: FinanceReceivableWithMetrics | null;
+  }>({ open: false, editing: null });
+  const [receivableCollectModal, setReceivableCollectModal] =
+    useState<FinanceReceivableWithMetrics | null>(null);
   const [recurringModal, setRecurringModal] = useState<{
     open: boolean;
     editing: FinanceRecurringWithMetrics | null;
@@ -471,6 +491,10 @@ export function FinanceWorkspace() {
     updateDebt,
     recordDebtPayment,
     deleteDebt,
+    createReceivable,
+    updateReceivable,
+    collectReceivable,
+    deleteReceivable,
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,
@@ -507,6 +531,12 @@ export function FinanceWorkspace() {
     );
   const accounts = useMemo(() => overview?.accounts ?? [], [overview]);
   const debts = useMemo(() => overview?.debts ?? [], [overview]);
+  const receivables = useMemo(() => overview?.receivables ?? [], [overview]);
+  const activeReceivablesCount = useMemo(
+    () =>
+      receivables.filter((r) => r.status === "pending" || r.status === "partial").length,
+    [receivables]
+  );
   const accountMap = useMemo(
     () => new Map(accounts.map((a) => [a.id, a])),
     [accounts]
@@ -839,6 +869,16 @@ export function FinanceWorkspace() {
                     onClick: () => setDebtModal({ open: true, editing: null }),
                   },
                   {
+                    label: "Cuenta por cobrar",
+                    hint: "Proyecto, cliente o anticipo",
+                    icon: Briefcase,
+                    onClick: () => {
+                      selectTab("deudas");
+                      setDeudasSubtab("cobrar");
+                      setReceivableModal({ open: true, editing: null });
+                    },
+                  },
+                  {
                     label: "Gasto recurrente",
                     hint: "Fijo, variable o suscripción",
                     icon: Repeat,
@@ -963,6 +1003,19 @@ export function FinanceWorkspace() {
                       ? "Toca aquí para registrar tu efectivo o cuenta bancaria"
                       : `${liquidAccounts.length} ${liquidAccounts.length === 1 ? "cuenta líquida" : "cuentas líquidas"} disponibles`}
                   </p>
+                  {summary && (summary.totalReceivablesInBase ?? 0) > 0 && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectTab("deudas");
+                        setDeudasSubtab("cobrar");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-success-line/60 bg-success-soft/50 px-2 py-0.5 text-[10px] font-semibold text-success tabular-nums hover:border-success cursor-pointer"
+                    >
+                      <Briefcase size={10} aria-hidden="true" />
+                      Por cobrar: {fmtDisplay(summary.totalReceivablesInBase ?? 0, { compact: true })} ({activeReceivablesCount})
+                    </span>
+                  )}
                 </>
               )}
             </GlassCard>
@@ -2480,9 +2533,56 @@ export function FinanceWorkspace() {
         </div>
       )}
 
-      {/* TAB 4: DEUDAS GENERALES */}
+      {/* TAB 4: DEUDAS GENERALES & POR COBRAR */}
       {tab === "deudas" && (
         <div className="space-y-4">
+          {/* Segmented Sub-switch: Mis deudas vs. Por cobrar */}
+          <div className="inline-flex rounded-xl border border-line bg-surface-soft p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setDeudasSubtab("deudas")}
+              aria-pressed={deudasSubtab === "deudas"}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                deudasSubtab === "deudas"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              Mis deudas ({activeDebts.length + legacyLoanAccounts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeudasSubtab("cobrar")}
+              aria-pressed={deudasSubtab === "cobrar"}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                deudasSubtab === "cobrar"
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              Por cobrar ({activeReceivablesCount})
+            </button>
+          </div>
+
+          {deudasSubtab === "cobrar" ? (
+            <ReceivablesSection
+              receivables={receivables}
+              totalReceivablesInBase={summary?.totalReceivablesInBase ?? 0}
+              receivables30dInBase={summary?.receivables30dInBase ?? 0}
+              displayCur={displayCur}
+              saving={saving}
+              fmtDisplay={fmtDisplay}
+              fmtEquivalentInDisplay={fmtEquivalentInDisplay}
+              onNew={() => setReceivableModal({ open: true, editing: null })}
+              onEdit={(item) => setReceivableModal({ open: true, editing: item })}
+              onCollect={(item) => setReceivableCollectModal(item)}
+              onDelete={async (item) => {
+                await deleteReceivable(item.id);
+                showToast(`Cuenta por cobrar de ${item.client_name} eliminada.`);
+              }}
+            />
+          ) : (
+            <>
           {/* Consolidated Total Debt & Native Currency Breakdown */}
           {summary && summary.totalDebtInBase > 0 && (
             <GlassCard className="border-warning-line/60 space-y-3">
@@ -2874,6 +2974,8 @@ export function FinanceWorkspace() {
                 ))}
               </div>
             </GlassCard>
+          )}
+            </>
           )}
         </div>
       )}
@@ -3936,6 +4038,57 @@ export function FinanceWorkspace() {
           onSubmit={async (payload) => {
             await updatePreferences(payload);
             showToast("Preferencias financieras guardadas.");
+          }}
+        />
+      )}
+
+      {receivableModal.open && (
+        <ReceivableFormModal
+          initial={receivableModal.editing}
+          baseCurrency={baseCur}
+          saving={saving}
+          onClose={() => setReceivableModal({ open: false, editing: null })}
+          onSubmit={async (payload) => {
+            if (receivableModal.editing) {
+              await updateReceivable(receivableModal.editing.id, payload);
+              showToast(`Cuenta por cobrar de ${payload.client_name} actualizada.`);
+            } else {
+              await createReceivable(payload);
+              showToast(`Cuenta por cobrar de ${payload.client_name} guardada.`);
+            }
+          }}
+        />
+      )}
+
+      {receivableCollectModal && (
+        <ReceivableCollectionModal
+          receivable={receivableCollectModal}
+          accounts={accounts}
+          baseCurrency={baseCur}
+          fxRates={fxRates}
+          saving={saving}
+          onClose={() => setReceivableCollectModal(null)}
+          onSubmit={async (payload) => {
+            const target = receivableCollectModal;
+            const res = await collectReceivable(target.id, payload);
+            const amountInBase =
+              res?.transaction?.amount_in_base ??
+              convertToBaseCurrency(
+                payload.collected_amount,
+                payload.currency,
+                baseCur,
+                fxRates
+              ).amountInBase;
+            showToast(
+              `Cobro de ${formatMoney(payload.collected_amount, payload.currency)} registrado (${target.client_name}).`
+            );
+            if (amountInBase >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE) {
+              setAutopilotPrompt({
+                amountInBase,
+                sourceAccountId: payload.to_account_id,
+                label: `Cobro ${target.client_name}`,
+              });
+            }
           }}
         />
       )}

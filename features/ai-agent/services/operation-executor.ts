@@ -33,11 +33,13 @@ import {
   createFinanceAccount,
   createFinanceDebt,
   createFinanceInvestment,
+  createFinanceReceivable,
   createFinanceRecurringItem,
   createFinanceTransaction,
   deleteFinanceAccount,
   deleteFinanceDebt,
   deleteFinanceInvestment,
+  deleteFinanceReceivable,
   deleteFinanceRecurringItem,
   deleteFinanceTransaction,
   getFinanceAccountById,
@@ -47,9 +49,11 @@ import {
   reconcileFinanceAccountBalance,
   recordCreditCardCyclePayment,
   recordFinanceDebtPayment,
+  recordFinanceReceivableCollection,
   updateFinanceAccount,
   updateFinanceDebt,
   updateFinanceInvestment,
+  updateFinanceReceivable,
   updateFinanceRecurringItem,
   updateFinanceTransaction,
 } from "@/features/finance/services/finance-repository";
@@ -2631,6 +2635,175 @@ export async function executeBosqueOperation(params: {
         domainHref: "/finanzas?tab=deudas",
       };
     }
+
+    case "FINANCE_RECEIVABLE": {
+      const d = operation.finance_receivable_data!;
+      const sub = d.sub_action ?? "CREATE";
+      const baseCur = catalogs.finance?.baseCurrency ?? "GTQ";
+
+      if (sub === "DELETE") {
+        const target = mapped.resolvedFinanceReceivable!;
+        const deleted = await deleteFinanceReceivable(userId, target.id);
+        return {
+          ok: true,
+          receiptTitle: `Por cobrar eliminada · ${target.clientName}`,
+          receiptDetail: `${target.projectTitle} (${formatMoney(target.remainingAmount, target.currency)})`,
+          detailLines: ["Registro eliminado de Cuentas por cobrar."],
+          undoTarget: {
+            kind: "FINANCE_RECEIVABLE_RESTORE",
+            receivableId: target.id,
+            previousPatch: {
+              client_name: deleted.client_name,
+              project_title: deleted.project_title,
+              category: deleted.category,
+              currency: deleted.currency,
+              original_amount: deleted.original_amount,
+              received_amount: deleted.received_amount,
+              remaining_amount: deleted.remaining_amount,
+              expected_date: deleted.expected_date,
+              status: deleted.status,
+              notes: deleted.notes,
+              collected_at: deleted.collected_at,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+        };
+      }
+
+      if (sub === "COLLECT") {
+        const target = mapped.resolvedFinanceReceivable!;
+        const res = await recordFinanceReceivableCollection(userId, target.id, {
+          amount: d.amount && d.amount > 0 ? d.amount : undefined,
+          currency: d.currency || target.currency,
+          tx_date: operation.date || catalogs.today,
+          to_account_id: mapped.resolvedFinanceAccount?.id ?? null,
+          notes: d.notes ?? undefined,
+          source: "AGENT",
+        });
+
+        const detailLines: string[] = [
+          res.receivable.status === "collected"
+            ? "¡Cobro liquidado al 100%!"
+            : `Saldo restante por cobrar: ${formatMoney(res.receivable.remaining_amount, res.receivable.currency)}`,
+        ];
+        if (mapped.resolvedFinanceAccount) {
+          const updatedAcc = await getFinanceAccountById(
+            userId,
+            mapped.resolvedFinanceAccount.id
+          );
+          if (updatedAcc) {
+            detailLines.push(
+              `${formatAccountDisplayName(updatedAcc)}: saldo ${formatMoney(updatedAcc.current_balance, updatedAcc.currency)}`
+            );
+          }
+        }
+
+        const autopilotPrompt =
+          res.transaction.amount_in_base >= INCOME_AUTOPILOT_MIN_THRESHOLD_BASE
+            ? {
+                amountInBase: res.transaction.amount_in_base,
+                accountId: mapped.resolvedFinanceAccount?.id ?? null,
+                label: `Cobro ${res.receivable.client_name}`,
+              }
+            : undefined;
+
+        return {
+          ok: true,
+          receiptTitle:
+            res.receivable.status === "collected"
+              ? `Cobro completado · ${res.receivable.client_name}`
+              : `Abono cobrado · ${res.receivable.client_name}`,
+          receiptDetail: `${formatMoney(res.transaction.amount, res.transaction.currency)} · ${res.receivable.project_title}`,
+          detailLines,
+          undoTarget: {
+            kind: "FINANCE_RECEIVABLE_RESTORE",
+            receivableId: res.receivable.id,
+            previousPatch: {
+              received_amount: res.previous.received_amount,
+              remaining_amount: res.previous.remaining_amount,
+              status: res.previous.status,
+              collected_at: res.previous.collected_at,
+            },
+            createdTxId: res.transaction.id,
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+          ...(autopilotPrompt ? { autopilotPrompt } : {}),
+        };
+      }
+
+      if (sub === "UPDATE") {
+        const target = mapped.resolvedFinanceReceivable!;
+        const { receivable, previous } = await updateFinanceReceivable(userId, target.id, {
+          ...(d.client_name ? { client_name: d.client_name } : {}),
+          ...(d.project_title ? { project_title: d.project_title } : {}),
+          ...(d.currency ? { currency: d.currency } : {}),
+          ...(d.amount !== null && d.amount !== undefined
+            ? { remaining_amount: d.amount }
+            : {}),
+          ...(d.expected_date ? { expected_date: d.expected_date } : {}),
+          ...(d.notes ? { notes: d.notes } : {}),
+        });
+
+        return {
+          ok: true,
+          receiptTitle: `Por cobrar actualizada · ${receivable.client_name}`,
+          receiptDetail: `Pendiente: ${formatMoney(receivable.remaining_amount, receivable.currency)}`,
+          detailLines: [
+            ...(receivable.expected_date
+              ? [`Fecha esperada: ${receivable.expected_date}`]
+              : []),
+          ],
+          undoTarget: {
+            kind: "FINANCE_RECEIVABLE_RESTORE",
+            receivableId: receivable.id,
+            previousPatch: {
+              client_name: previous.client_name,
+              project_title: previous.project_title,
+              category: previous.category,
+              currency: previous.currency,
+              original_amount: previous.original_amount,
+              received_amount: previous.received_amount,
+              remaining_amount: previous.remaining_amount,
+              expected_date: previous.expected_date,
+              status: previous.status,
+              notes: previous.notes,
+              collected_at: previous.collected_at,
+            },
+          },
+          domainRefresh: "finance",
+          domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+        };
+      }
+
+      // CREATE receivable
+      const created = await createFinanceReceivable(userId, {
+        client_name: d.client_name!.trim(),
+        project_title: d.project_title ?? `Cobro ${d.client_name!.trim()}`,
+        currency: d.currency || baseCur,
+        original_amount: d.amount!,
+        expected_date: d.expected_date ?? null,
+        notes: d.notes ?? "",
+      });
+
+      return {
+        ok: true,
+        receiptTitle: `Por cobrar registrada · ${created.client_name}`,
+        receiptDetail: `${formatMoney(created.remaining_amount, created.currency)} · ${created.project_title}`,
+        detailLines: [
+          ...(created.expected_date
+            ? [`Fecha esperada: ${created.expected_date} (avisos automáticos 2d antes, ese día y +3d si se atrasa).`]
+            : ["Cuando te paguen, dime «" + created.client_name + " ya me pagó a ...» para sumarlo a tu cuenta y abrir tu plan de reparto."]),
+        ],
+        undoTarget: {
+          kind: "FINANCE_RECEIVABLE_CREATED",
+          receivableId: created.id,
+        },
+        domainRefresh: "finance",
+        domainHref: "/finanzas?tab=deudas&subtab=cobrar",
+      };
+    }
   }
 }
 
@@ -3078,6 +3251,39 @@ export async function undoBosqueOperation(params: {
         } else {
           await admin.from("finance_debts").insert({
             id: undoTarget.debtId,
+            user_id: userId,
+            ...undoTarget.previousPatch,
+          });
+        }
+      }
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_RECEIVABLE_CREATED": {
+      await deleteFinanceReceivable(userId, undoTarget.receivableId);
+      return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "FINANCE_RECEIVABLE_RESTORE": {
+      if (undoTarget.createdTxId) {
+        await deleteFinanceTransaction(userId, undoTarget.createdTxId);
+      }
+      if (Object.keys(undoTarget.previousPatch).length > 0) {
+        const { data: existingRec } = await admin
+          .from("finance_receivables")
+          .select("id")
+          .eq("id", undoTarget.receivableId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (existingRec) {
+          await admin
+            .from("finance_receivables")
+            .update(undoTarget.previousPatch)
+            .eq("id", undoTarget.receivableId)
+            .eq("user_id", userId);
+        } else {
+          await admin.from("finance_receivables").insert({
+            id: undoTarget.receivableId,
             user_id: userId,
             ...undoTarget.previousPatch,
           });

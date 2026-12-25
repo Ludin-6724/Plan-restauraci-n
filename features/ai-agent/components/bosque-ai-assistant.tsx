@@ -263,6 +263,15 @@ function applyLocalPatchToOperation(
         },
       };
     }
+    if (op.operation_type === "FINANCE_RECEIVABLE" && op.finance_receivable_data) {
+      return {
+        ...op,
+        finance_receivable_data: {
+          ...op.finance_receivable_data,
+          amount: patch.financeAmount,
+        },
+      };
+    }
   }
   return op;
 }

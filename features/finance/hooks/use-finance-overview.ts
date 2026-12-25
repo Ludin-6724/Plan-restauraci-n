@@ -12,10 +12,13 @@ import type {
   FinanceDebtStatus,
   FinanceInvestmentAssetType,
   FinanceOverviewPayload,
+  FinanceReceivableCategory,
+  FinanceReceivableStatus,
   FinanceRecurringAmountMode,
   FinanceRecurringFrequency,
   FinanceRecurringKind,
   FinanceRecurringStatus,
+  FinanceTransaction,
   FinanceTxType,
   StewardshipSnapshot,
 } from "../types";
@@ -656,6 +659,81 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate]
   );
 
+  const createReceivable = useCallback(
+    (payload: {
+      client_name: string;
+      project_title?: string;
+      category?: FinanceReceivableCategory;
+      currency?: string;
+      original_amount: number;
+      received_amount?: number;
+      expected_date?: string | null;
+      reminder_days_before?: number[];
+      notes?: string;
+    }) =>
+      mutate("/api/finance/receivables", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const updateReceivable = useCallback(
+    (
+      id: string,
+      payload: Partial<{
+        client_name: string;
+        project_title: string;
+        category: FinanceReceivableCategory;
+        currency: string;
+        original_amount: number;
+        received_amount: number;
+        remaining_amount: number;
+        expected_date: string | null;
+        status: FinanceReceivableStatus;
+        notes: string;
+      }>
+    ) =>
+      mutate(`/api/finance/receivables/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "update", ...payload }),
+      }),
+    [mutate]
+  );
+
+  const collectReceivable = useCallback(
+    (
+      id: string,
+      opts?: {
+        collected_amount?: number;
+        currency?: string;
+        to_account_id?: string | null;
+        tx_date?: string;
+        notes?: string;
+      }
+    ) =>
+      mutate(`/api/finance/receivables/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "collect",
+          collected_amount: opts?.collected_amount,
+          ...(opts?.currency ? { currency: opts.currency } : {}),
+          to_account_id: opts?.to_account_id ?? null,
+          tx_date: opts?.tx_date ?? today,
+          notes: opts?.notes,
+          today,
+        }),
+      }) as Promise<{
+        transaction?: FinanceTransaction;
+      }>,
+    [mutate, today]
+  );
+
+  const deleteReceivable = useCallback(
+    (id: string) => mutate(`/api/finance/receivables/${id}`, { method: "DELETE" }),
+    [mutate]
+  );
+
   const updatePreferences = useCallback(
     (payload: Record<string, unknown>) =>
       mutate("/api/finance/preferences", {
@@ -780,6 +858,10 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     updateDebt,
     recordDebtPayment,
     deleteDebt,
+    createReceivable,
+    updateReceivable,
+    collectReceivable,
+    deleteReceivable,
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,

@@ -18,6 +18,10 @@ import {
   type FinanceDebtCategory,
   type FinanceDebtStatus,
   type FinanceDebtWithMetrics,
+  type FinanceReceivable,
+  type FinanceReceivableCategory,
+  type FinanceReceivableStatus,
+  type FinanceReceivableWithMetrics,
   type FinanceInvestment,
   type FinanceInvestmentAssetType,
   type FinanceInvestmentWithMetrics,
@@ -252,6 +256,27 @@ function mapDebt(row: Record<string, unknown>): FinanceDebt {
   };
 }
 
+function mapReceivable(row: Record<string, unknown>): FinanceReceivable {
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    client_name: String(row.client_name ?? ""),
+    project_title: String(row.project_title ?? ""),
+    category: (row.category as FinanceReceivableCategory) ?? "project",
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    original_amount: round2(num(row.original_amount)),
+    received_amount: round2(Math.max(0, num(row.received_amount))),
+    remaining_amount: round2(Math.max(0, num(row.remaining_amount))),
+    expected_date: row.expected_date ? String(row.expected_date) : null,
+    status: (row.status as FinanceReceivableStatus) ?? "pending",
+    reminder_days_before: numArray(row.reminder_days_before, [2, 0]),
+    notes: String(row.notes ?? ""),
+    collected_at: row.collected_at ? String(row.collected_at) : null,
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
 function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
   return {
     id: String(row.id),
@@ -269,6 +294,7 @@ function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
     investment_id: row.investment_id ? String(row.investment_id) : null,
     recurring_item_id: row.recurring_item_id ? String(row.recurring_item_id) : null,
     debt_id: row.debt_id ? String(row.debt_id) : null,
+    receivable_id: row.receivable_id ? String(row.receivable_id) : null,
     category_slug: String(row.category_slug ?? "otros_gastos"),
     merchant: String(row.merchant ?? ""),
     description: String(row.description ?? ""),
@@ -847,6 +873,7 @@ export interface CreateFinanceTransactionInput {
   investment_id?: string | null;
   recurring_item_id?: string | null;
   debt_id?: string | null;
+  receivable_id?: string | null;
   category_slug?: string | null;
   merchant?: string;
   description?: string;
@@ -1074,6 +1101,55 @@ async function applyTransactionEffects(params: {
         if (acc) {
           const isLiability = acc.account_type === "credit_card" || acc.account_type === "loan";
           await adjustAccount(tx.account_id, isLiability ? -tx.amount : tx.amount);
+        }
+      }
+      if (tx.receivable_id) {
+        const rec = await getFinanceReceivableById(userId, tx.receivable_id);
+        if (rec) {
+          const delta = convertBetweenCurrencies(
+            tx.amount,
+            tx.currency,
+            rec.currency,
+            prefs.base_currency,
+            prefs.fx_rates
+          );
+          const nextReceived = round2(Math.max(0, rec.received_amount + delta * direction));
+          const nextRemaining = round2(Math.max(0, rec.original_amount - nextReceived));
+          const nextStatus: FinanceReceivableStatus =
+            nextRemaining <= 0.01
+              ? "collected"
+              : nextReceived > 0.01
+                ? "partial"
+                : "pending";
+          const nextCollectedAt =
+            nextStatus === "collected"
+              ? rec.collected_at ?? new Date().toISOString()
+              : null;
+
+          await admin
+            .from("finance_receivables")
+            .update({
+              received_amount: nextReceived,
+              remaining_amount: nextRemaining <= 0.01 ? 0 : nextRemaining,
+              status: nextStatus,
+              collected_at: nextCollectedAt,
+            })
+            .eq("id", rec.id)
+            .eq("user_id", userId);
+
+          if (prefs.sync_due_dates_to_calendar && rec.expected_date) {
+            await syncFinancialDueDateToCalendar({
+              userId,
+              sourceRef: `fin:receivable:${rec.id}:${rec.expected_date}`,
+              title: `💼 Cobro: ${rec.client_name}`,
+              dueDateYmd: rec.expected_date,
+              notes:
+                nextStatus === "collected"
+                  ? `Cobrado completo (${rec.project_title})`
+                  : `${rec.project_title} · Pendiente: ${formatMoney(nextRemaining, rec.currency)}`,
+              status: nextStatus === "collected" ? "COMPLETED" : "CONFIRMED",
+            });
+          }
         }
       }
       break;
@@ -1501,6 +1577,7 @@ export async function createFinanceTransaction(
       investment_id: input.investment_id ?? null,
       recurring_item_id: input.recurring_item_id ?? null,
       debt_id: input.debt_id ?? null,
+      receivable_id: input.receivable_id ?? null,
       category_slug: categorySlug,
       merchant: (input.merchant ?? "").trim().slice(0, 140),
       description: (input.description ?? "").trim().slice(0, 500),
@@ -1598,6 +1675,8 @@ export async function updateFinanceTransaction(
       investment_id:
         patch.investment_id !== undefined ? patch.investment_id : previous.investment_id,
       debt_id: patch.debt_id !== undefined ? patch.debt_id : previous.debt_id,
+      receivable_id:
+        patch.receivable_id !== undefined ? patch.receivable_id : previous.receivable_id,
       category_slug: nextCategory,
       merchant: nextMerchant,
       description: nextDescription,
@@ -2462,6 +2541,347 @@ export async function recordFinanceDebtPayment(
   return { debt: refreshed, previous, transaction: txRes.transaction };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Accounts Receivable (Cuentas por cobrar / proyectos pendientes de pago)    */
+/* -------------------------------------------------------------------------- */
+
+function receivableIncomeCategorySlug(category: FinanceReceivableCategory): string {
+  switch (category) {
+    case "project":
+    case "retainer":
+      return "trabajo_proyecto";
+    case "sale":
+      return "negocio_ventas";
+    case "reimbursement":
+      return "reembolso";
+    default:
+      return "otros_ingresos";
+  }
+}
+
+export async function listFinanceReceivables(
+  userId: string,
+  includeClosed = true
+): Promise<FinanceReceivable[]> {
+  const admin = createAdminClient();
+  let q = admin
+    .from("finance_receivables")
+    .select("*")
+    .eq("user_id", userId)
+    .order("expected_date", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false });
+  if (!includeClosed) {
+    q = q.in("status", ["pending", "partial"]);
+  }
+  const { data, error } = await q;
+  if (error) {
+    throw new Error(`No se pudieron cargar las cuentas por cobrar: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapReceivable);
+}
+
+export async function getFinanceReceivableById(
+  userId: string,
+  receivableId: string
+): Promise<FinanceReceivable | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_receivables")
+    .select("*")
+    .eq("id", receivableId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`No se pudo consultar la cuenta por cobrar: ${error.message}`);
+  }
+  return data ? mapReceivable(data as Record<string, unknown>) : null;
+}
+
+export async function findFinanceReceivableByRef(
+  userId: string,
+  ref?: string | null
+): Promise<FinanceReceivable | null> {
+  const clean = (ref ?? "").trim().toLowerCase();
+  if (!clean) return null;
+  const items = await listFinanceReceivables(userId, true);
+  const byId = items.find((r) => r.id.toLowerCase() === clean || r.id.toLowerCase().startsWith(clean));
+  if (byId) return byId;
+  const activeFirst = [
+    ...items.filter((r) => r.status === "pending" || r.status === "partial"),
+    ...items.filter((r) => r.status !== "pending" && r.status !== "partial"),
+  ];
+  const exact = activeFirst.find(
+    (r) =>
+      r.client_name.toLowerCase() === clean ||
+      r.project_title.toLowerCase() === clean
+  );
+  if (exact) return exact;
+  return (
+    activeFirst.find(
+      (r) =>
+        r.client_name.toLowerCase().includes(clean) ||
+        r.project_title.toLowerCase().includes(clean) ||
+        clean.includes(r.client_name.toLowerCase())
+    ) ?? null
+  );
+}
+
+export async function createFinanceReceivable(
+  userId: string,
+  input: {
+    client_name: string;
+    project_title?: string;
+    category?: FinanceReceivableCategory;
+    currency?: string;
+    original_amount: number;
+    received_amount?: number;
+    expected_date?: string | null;
+    reminder_days_before?: number[];
+    notes?: string;
+  }
+): Promise<FinanceReceivable> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  const clientName = input.client_name.trim().slice(0, 120);
+  if (!clientName) {
+    throw new Error("Indica el nombre del cliente o persona que te debe.");
+  }
+  const originalAmount = round2(input.original_amount);
+  if (!Number.isFinite(originalAmount) || originalAmount <= 0) {
+    throw new Error("El monto por cobrar debe ser mayor a cero.");
+  }
+  const receivedAmount = round2(
+    Math.min(originalAmount, Math.max(0, input.received_amount ?? 0))
+  );
+  const remainingAmount = round2(Math.max(0, originalAmount - receivedAmount));
+  const status: FinanceReceivableStatus =
+    remainingAmount <= 0.01
+      ? "collected"
+      : receivedAmount > 0.01
+        ? "partial"
+        : "pending";
+  const expectedDate =
+    input.expected_date && /^\d{4}-\d{2}-\d{2}$/.test(input.expected_date.trim())
+      ? input.expected_date.trim()
+      : null;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_receivables")
+    .insert({
+      user_id: userId,
+      client_name: clientName,
+      project_title: (input.project_title?.trim() || `Cobro ${clientName}`).slice(0, 160),
+      category: input.category ?? "project",
+      currency: normalizeCurrencyCode(input.currency, prefs.base_currency),
+      original_amount: originalAmount,
+      received_amount: receivedAmount,
+      remaining_amount: remainingAmount <= 0.01 ? 0 : remainingAmount,
+      expected_date: expectedDate,
+      status,
+      reminder_days_before: numArray(input.reminder_days_before, [2, 0]),
+      notes: (input.notes ?? "").trim().slice(0, 1000),
+      collected_at: status === "collected" ? new Date().toISOString() : null,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo guardar la cuenta por cobrar: ${error?.message ?? "error"}`);
+  }
+
+  const created = mapReceivable(data as Record<string, unknown>);
+  if (prefs.sync_due_dates_to_calendar && created.expected_date && created.status !== "collected") {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:receivable:${created.id}:${created.expected_date}`,
+      title: `💼 Cobro: ${created.client_name}`,
+      dueDateYmd: created.expected_date,
+      notes: `${created.project_title} · Pendiente: ${formatMoney(created.remaining_amount, created.currency)}`,
+      status: "CONFIRMED",
+    });
+  }
+  return created;
+}
+
+export async function updateFinanceReceivable(
+  userId: string,
+  receivableId: string,
+  patch: Partial<{
+    client_name: string;
+    project_title: string;
+    category: FinanceReceivableCategory;
+    currency: string;
+    original_amount: number;
+    received_amount: number;
+    remaining_amount: number;
+    expected_date: string | null;
+    reminder_days_before: number[];
+    status: FinanceReceivableStatus;
+    notes: string;
+  }>
+): Promise<{ receivable: FinanceReceivable; previous: FinanceReceivable }> {
+  const previous = await getFinanceReceivableById(userId, receivableId);
+  if (!previous) {
+    throw new Error("No se encontró la cuenta por cobrar seleccionada.");
+  }
+
+  const prefs = await getOrInitFinancePreferences(userId);
+  const nextOriginal =
+    patch.original_amount !== undefined && patch.original_amount > 0
+      ? round2(patch.original_amount)
+      : previous.original_amount;
+  const nextReceived =
+    patch.received_amount !== undefined && Number.isFinite(patch.received_amount)
+      ? round2(Math.max(0, patch.received_amount))
+      : patch.remaining_amount !== undefined && Number.isFinite(patch.remaining_amount)
+        ? round2(Math.max(0, nextOriginal - Math.max(0, patch.remaining_amount)))
+        : previous.received_amount;
+  const computedRemaining = round2(Math.max(0, nextOriginal - nextReceived));
+
+  let nextStatus: FinanceReceivableStatus = patch.status ?? previous.status;
+  if (patch.status === undefined && (patch.received_amount !== undefined || patch.remaining_amount !== undefined || patch.original_amount !== undefined)) {
+    nextStatus =
+      computedRemaining <= 0.01
+        ? "collected"
+        : nextReceived > 0.01
+          ? "partial"
+          : "pending";
+  }
+  const finalRemaining = nextStatus === "collected" ? 0 : computedRemaining;
+  const finalReceived =
+    nextStatus === "collected" ? Math.max(nextReceived, nextOriginal) : nextReceived;
+  const nextCollectedAt =
+    nextStatus === "collected" ? previous.collected_at ?? new Date().toISOString() : null;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_receivables")
+    .update({
+      ...(patch.client_name !== undefined
+        ? { client_name: patch.client_name.trim().slice(0, 120) }
+        : {}),
+      ...(patch.project_title !== undefined
+        ? { project_title: patch.project_title.trim().slice(0, 160) }
+        : {}),
+      ...(patch.category !== undefined ? { category: patch.category } : {}),
+      ...(patch.currency !== undefined
+        ? { currency: normalizeCurrencyCode(patch.currency, previous.currency) }
+        : {}),
+      original_amount: nextOriginal,
+      received_amount: finalReceived,
+      remaining_amount: finalRemaining,
+      ...(patch.expected_date !== undefined
+        ? {
+            expected_date:
+              patch.expected_date && /^\d{4}-\d{2}-\d{2}$/.test(patch.expected_date.trim())
+                ? patch.expected_date.trim()
+                : null,
+          }
+        : {}),
+      ...(patch.reminder_days_before !== undefined
+        ? { reminder_days_before: numArray(patch.reminder_days_before, [2, 0]) }
+        : {}),
+      status: nextStatus,
+      collected_at: nextCollectedAt,
+      ...(patch.notes !== undefined
+        ? { notes: patch.notes.trim().slice(0, 1000) }
+        : {}),
+    })
+    .eq("id", receivableId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo actualizar la cuenta por cobrar: ${error?.message ?? "error"}`);
+  }
+
+  const receivable = mapReceivable(data as Record<string, unknown>);
+  if (prefs.sync_due_dates_to_calendar && receivable.expected_date) {
+    await syncFinancialDueDateToCalendar({
+      userId,
+      sourceRef: `fin:receivable:${receivable.id}:${receivable.expected_date}`,
+      title: `💼 Cobro: ${receivable.client_name}`,
+      dueDateYmd: receivable.expected_date,
+      notes:
+        receivable.status === "collected"
+          ? `Cobro liquidado (${receivable.project_title})`
+          : `${receivable.project_title} · Pendiente: ${formatMoney(receivable.remaining_amount, receivable.currency)}`,
+      status:
+        receivable.status === "collected" || receivable.status === "cancelled"
+          ? "COMPLETED"
+          : "CONFIRMED",
+    });
+  }
+  return { receivable, previous };
+}
+
+export async function deleteFinanceReceivable(
+  userId: string,
+  receivableId: string
+): Promise<FinanceReceivable> {
+  const existing = await getFinanceReceivableById(userId, receivableId);
+  if (!existing) {
+    throw new Error("No se encontró la cuenta por cobrar seleccionada.");
+  }
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_receivables")
+    .delete()
+    .eq("id", receivableId)
+    .eq("user_id", userId);
+  if (error) {
+    throw new Error(`No se pudo eliminar la cuenta por cobrar: ${error.message}`);
+  }
+  return existing;
+}
+
+export async function recordFinanceReceivableCollection(
+  userId: string,
+  receivableId: string,
+  input: {
+    amount?: number;
+    currency?: string;
+    tx_date: string;
+    to_account_id?: string | null;
+    notes?: string;
+    source?: FinanceTxSource;
+  }
+): Promise<{
+  receivable: FinanceReceivable;
+  previous: FinanceReceivable;
+  transaction: FinanceTransaction;
+}> {
+  const previous = await getFinanceReceivableById(userId, receivableId);
+  if (!previous) {
+    throw new Error("No se encontró la cuenta por cobrar seleccionada.");
+  }
+  const amount = round2(
+    input.amount !== undefined && input.amount > 0
+      ? input.amount
+      : previous.remaining_amount
+  );
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("Esta cuenta por cobrar ya fue cobrada por completo.");
+  }
+
+  const txRes = await createFinanceTransaction(userId, {
+    tx_type: "income",
+    amount,
+    currency: input.currency || previous.currency,
+    tx_date: input.tx_date,
+    account_id: input.to_account_id ?? null,
+    receivable_id: previous.id,
+    category_slug: receivableIncomeCategorySlug(previous.category),
+    merchant: previous.client_name,
+    description: input.notes?.trim() || `Cobro: ${previous.project_title}`,
+    source: input.source ?? "MANUAL",
+  });
+
+  const refreshed = (await getFinanceReceivableById(userId, receivableId)) ?? previous;
+  return { receivable: refreshed, previous, transaction: txRes.transaction };
+}
+
 export async function recordCreditCardCyclePayment(
   userId: string,
   accountId: string,
@@ -2699,6 +3119,7 @@ export async function getFinanceOverview(params: {
     recurringRes,
     investmentsRes,
     debtsRes,
+    receivablesRes,
     optionsTradesRes,
   ] = await Promise.all([
     getOrInitFinancePreferences(userId),
@@ -2748,6 +3169,12 @@ export async function getFinanceOverview(params: {
       .select("*")
       .eq("user_id", userId)
       .order("due_date", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    admin
+      .from("finance_receivables")
+      .select("*")
+      .eq("user_id", userId)
+      .order("expected_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
     admin
       .from("options_trades")
@@ -3057,6 +3484,59 @@ export async function getFinanceOverview(params: {
       .filter((d) => d.status === "active")
       .reduce((sum, d) => sum + Math.max(0, d.remainingInBase), 0)
   );
+  const rawReceivables = (
+    (receivablesRes.data ?? []) as Array<Record<string, unknown>>
+  ).map(mapReceivable);
+  const receivables: FinanceReceivableWithMetrics[] = rawReceivables.map((rec) => {
+    const remainingInBase = convertToBaseCurrency(
+      rec.remaining_amount,
+      rec.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    const originalInBase = convertToBaseCurrency(
+      rec.original_amount,
+      rec.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    const receivedInBase = convertToBaseCurrency(
+      rec.received_amount,
+      rec.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    const progressPct =
+      rec.original_amount > 0
+        ? Math.min(100, Math.round((rec.received_amount / rec.original_amount) * 1000) / 10)
+        : 0;
+    const daysUntilExpected = rec.expected_date
+      ? diffDaysYmd(today, rec.expected_date)
+      : null;
+    return {
+      ...rec,
+      remainingInBase,
+      originalInBase,
+      receivedInBase,
+      progressPct,
+      daysUntilExpected,
+    };
+  });
+  const totalReceivablesInBase = round2(
+    receivables
+      .filter((r) => r.status === "pending" || r.status === "partial")
+      .reduce((sum, r) => sum + Math.max(0, r.remainingInBase), 0)
+  );
+  const receivables30dInBase = round2(
+    receivables
+      .filter(
+        (r) =>
+          (r.status === "pending" || r.status === "partial") &&
+          r.daysUntilExpected !== null &&
+          r.daysUntilExpected <= 30
+      )
+      .reduce((sum, r) => sum + Math.max(0, r.remainingInBase), 0)
+  );
   const totalGeneralDebtInBase = round2(activeGeneralDebtsInBase + totalLoanDebtInBase);
   const totalDebtInBase = round2(totalCardDebtInBase + totalGeneralDebtInBase);
   const debtByCurrency = computeDebtCurrencyBreakdown(
@@ -3329,6 +3809,7 @@ export async function getFinanceOverview(params: {
     recurring,
     investments,
     debts,
+    receivables,
     tradingBridge,
     upcomingObligations,
     monthlyTrend,
@@ -3347,6 +3828,8 @@ export async function getFinanceOverview(params: {
       totalLoanDebtInBase,
       totalGeneralDebtInBase,
       totalDebtInBase,
+      totalReceivablesInBase,
+      receivables30dInBase,
       totalCardContadoInBase,
       totalCardMinimumInBase,
       debtByCurrency,

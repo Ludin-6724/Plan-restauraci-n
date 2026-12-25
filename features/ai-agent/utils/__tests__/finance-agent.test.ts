@@ -158,6 +158,7 @@ describe("Colibrí personal finance integration", () => {
       finance_recurring_data: null,
       finance_investment_data: null,
       finance_debt_data: null,
+      finance_receivable_data: null,
     };
 
     const normalized = normalizeBosqueOperation(rawOp, "2026-12-22", {
@@ -240,6 +241,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-22"
     );
@@ -294,6 +296,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-22"
     );
@@ -381,6 +384,7 @@ describe("Colibrí personal finance integration", () => {
         },
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -445,6 +449,7 @@ describe("Colibrí personal finance integration", () => {
           from_account_ref: null,
           notes: null,
         },
+        finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -496,6 +501,7 @@ describe("Colibrí personal finance integration", () => {
           from_account_ref: "BI",
           notes: null,
         },
+        finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -554,6 +560,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -715,6 +722,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -808,6 +816,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -911,6 +920,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -987,6 +997,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24",
       { rawMessage: "apertura una cuenta llamada ahorros del banrural" }
@@ -1051,6 +1062,7 @@ describe("Colibrí personal finance integration", () => {
           notes: null,
         },
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -1176,6 +1188,7 @@ describe("Colibrí personal finance integration", () => {
         finance_recurring_data: null,
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-24"
     );
@@ -1292,6 +1305,7 @@ describe("Colibrí personal finance integration", () => {
         },
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-25",
       { rawMessage: "Registra energía eléctrica como gasto recurrente variable el 15" }
@@ -1456,6 +1470,7 @@ describe("Colibrí personal finance integration", () => {
         },
         finance_investment_data: null,
         finance_debt_data: null,
+      finance_receivable_data: null,
       },
       "2026-12-25",
       { rawMessage: userPrompt }
@@ -1646,6 +1661,7 @@ describe("Colibrí personal finance integration", () => {
       finance_recurring_data: null,
       finance_investment_data: null,
       finance_debt_data: null,
+      finance_receivable_data: null,
     };
 
     // 2) Creating a machine defaults to asset_type='equipment' and currency='GTQ'

@@ -271,4 +271,14 @@ export type ReceiptUndoTarget =
       debtId: string;
       previousPatch: Record<string, unknown>;
       createdTxId?: string | null;
+    }
+  | {
+      kind: "FINANCE_RECEIVABLE_CREATED";
+      receivableId: string;
+    }
+  | {
+      kind: "FINANCE_RECEIVABLE_RESTORE";
+      receivableId: string;
+      previousPatch: Record<string, unknown>;
+      createdTxId?: string | null;
     };

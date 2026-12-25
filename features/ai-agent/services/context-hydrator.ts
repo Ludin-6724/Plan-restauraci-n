@@ -614,8 +614,13 @@ export async function hydrateAgentContext(params: {
         ? ` | cards_contado=${formatMoney(s.totalCardContadoInBase, baseCur)} | cards_min=${formatMoney(s.totalCardMinimumInBase, baseCur)}`
         : "";
 
+    const receivableSummaryPart =
+      (s.totalReceivablesInBase ?? 0) > 0
+        ? ` | receivables_pending=${formatMoney(s.totalReceivablesInBase ?? 0, baseCur)} (30d=${formatMoney(s.receivables30dInBase ?? 0, baseCur)})`
+        : "";
+
     const summaryLines: string[] = [
-      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)}${debtByCurLine}${cardDueSummary} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
+      `FINANCE_SUMMARY (${financeOverview.month}, base=${baseCur}, fx: ${fxLine || "1:1"}): capital_actual=${formatMoney(s.liquidAssetsInBase, baseCur)} (libre_30d=${formatMoney(s.projectedFreeLiquidityInBase, baseCur)}) | month_income=${formatMoney(s.monthIncomeInBase, baseCur)} (inv_yield=${formatMoney(s.monthInvestmentYieldInBase, baseCur)}) | month_expense=${formatMoney(s.monthExpenseInBase, baseCur)} | net_cashflow=${formatMoney(s.monthNetCashflowInBase, baseCur, { signed: true })} | month_debt_payments=${formatMoney(s.monthDebtPaymentsInBase, baseCur)} | card_debt=${formatMoney(s.totalCardDebtInBase, baseCur)} | general_debt=${formatMoney(s.totalGeneralDebtInBase, baseCur)} | total_debt=${formatMoney(s.totalDebtInBase, baseCur)}${debtByCurLine}${cardDueSummary}${receivableSummaryPart} | investments=${formatMoney(s.totalInvestmentsValueInBase, baseCur)} (return=${formatMoney(s.totalInvestmentsReturnInBase, baseCur, { signed: true })}) | monthly_recurring=${formatMoney(s.monthlyRecurringExpensesInBase, baseCur)} | net_worth=${formatMoney(s.netWorthInBase, baseCur)}`,
     ];
 
     const stewardship = computeStewardshipSnapshot(financeOverview);
@@ -747,6 +752,22 @@ export async function hydrateAgentContext(params: {
       }
     }
 
+    if (financeOverview.receivables && financeOverview.receivables.length > 0) {
+      const receivableLines = financeOverview.receivables
+        .filter((r) => r.status === "pending" || r.status === "partial")
+        .slice(0, scope.compactOverview ? 6 : 15)
+        .map((r) => {
+          const baseEquiv =
+            r.currency !== baseCur && r.remainingInBase > 0
+              ? ` (≈ ${formatMoney(r.remainingInBase, baseCur)})`
+              : "";
+          return `- [${r.id.slice(0, 8)}|${r.category}] ${r.client_name} (${r.project_title}): por_cobrar=${formatMoney(r.remaining_amount, r.currency)}${baseEquiv} de ${formatMoney(r.original_amount, r.currency)}${r.expected_date ? ` esperado=${r.expected_date}` : ""}`;
+        });
+      if (receivableLines.length > 0) {
+        summaryLines.push(`FINANCE_RECEIVABLES:\n${receivableLines.join("\n")}`);
+      }
+    }
+
     if (financeOverview.investments.length > 0) {
       const invLines = financeOverview.investments
         .slice(0, scope.compactOverview ? 5 : 15)
@@ -853,6 +874,18 @@ export async function hydrateAgentContext(params: {
         remainingBalance: d.remaining_balance,
         dueDate: d.due_date,
         status: d.status,
+      })),
+      receivables: (financeOverview.receivables ?? []).map((r) => ({
+        id: r.id,
+        clientName: r.client_name,
+        projectTitle: r.project_title,
+        category: r.category,
+        currency: r.currency,
+        originalAmount: r.original_amount,
+        receivedAmount: r.received_amount,
+        remainingAmount: r.remaining_amount,
+        expectedDate: r.expected_date,
+        status: r.status,
       })),
       recentTransactions: financeOverview.transactions.slice(0, 15).map((tx) => ({
         id: tx.id,

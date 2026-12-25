@@ -68,6 +68,36 @@ export const FINANCE_DEBT_CATEGORY_LABELS: Record<FinanceDebtCategory, string> =
 export const FINANCE_DEBT_STATUSES = ["active", "paid", "forgiven"] as const;
 export type FinanceDebtStatus = (typeof FINANCE_DEBT_STATUSES)[number];
 
+export const FINANCE_RECEIVABLE_CATEGORIES = [
+  "project",
+  "retainer",
+  "sale",
+  "personal_loan",
+  "reimbursement",
+  "other",
+] as const;
+export type FinanceReceivableCategory = (typeof FINANCE_RECEIVABLE_CATEGORIES)[number];
+
+export const FINANCE_RECEIVABLE_CATEGORY_LABELS: Record<
+  FinanceReceivableCategory,
+  string
+> = {
+  project: "Proyecto / desarrollo",
+  retainer: "Mensualidad / soporte",
+  sale: "Venta / producto",
+  personal_loan: "Préstamo a persona",
+  reimbursement: "Reembolso",
+  other: "Otro cobro",
+};
+
+export const FINANCE_RECEIVABLE_STATUSES = [
+  "pending",
+  "partial",
+  "collected",
+  "cancelled",
+] as const;
+export type FinanceReceivableStatus = (typeof FINANCE_RECEIVABLE_STATUSES)[number];
+
 export const FINANCE_RECURRING_KINDS = [
   "subscription",
   "bill",
@@ -699,6 +729,33 @@ export interface FinanceDebtWithMetrics extends FinanceDebt {
   daysUntilDue: number | null;
 }
 
+export interface FinanceReceivable {
+  id: string;
+  user_id: string;
+  client_name: string;
+  project_title: string;
+  category: FinanceReceivableCategory;
+  currency: string;
+  original_amount: number;
+  received_amount: number;
+  remaining_amount: number;
+  expected_date: string | null;
+  status: FinanceReceivableStatus;
+  reminder_days_before: number[];
+  notes: string;
+  collected_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceReceivableWithMetrics extends FinanceReceivable {
+  remainingInBase: number;
+  originalInBase: number;
+  receivedInBase: number;
+  progressPct: number;
+  daysUntilExpected: number | null;
+}
+
 export interface FinanceTransaction {
   id: string;
   user_id: string;
@@ -713,6 +770,7 @@ export interface FinanceTransaction {
   investment_id: string | null;
   recurring_item_id: string | null;
   debt_id: string | null;
+  receivable_id?: string | null;
   category_slug: string;
   merchant: string;
   description: string;
@@ -938,6 +996,7 @@ export interface FinanceOverviewPayload {
   recurring: FinanceRecurringWithMetrics[];
   investments: FinanceInvestmentWithMetrics[];
   debts: FinanceDebtWithMetrics[];
+  receivables?: FinanceReceivableWithMetrics[];
   tradingBridge: TradingBridgeSummary;
   upcomingObligations: FinanceUpcomingObligation[];
   monthlyTrend?: FinanceMonthlyCashflowPoint[];
@@ -960,6 +1019,8 @@ export interface FinanceOverviewPayload {
     totalLoanDebtInBase: number;
     totalGeneralDebtInBase: number;
     totalDebtInBase: number;
+    totalReceivablesInBase?: number;
+    receivables30dInBase?: number;
     totalCardContadoInBase: number;
     totalCardMinimumInBase: number;
     debtByCurrency: FinanceCurrencyDebtBreakdown[];

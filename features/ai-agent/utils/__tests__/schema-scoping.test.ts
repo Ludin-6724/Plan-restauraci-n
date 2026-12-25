@@ -388,4 +388,40 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     });
     expect(expenseNormalized.finance_tx_data?.account_ref).toBeNull();
   });
+
+  it("includes lean FINANCE_RECEIVABLE inside the 120-property FSM budget and normalizes CREATE/COLLECT", () => {
+    const scope = resolveContextScope({
+      message: "Registra que me deben Q3,500 por cobrar de un trabajo",
+    });
+    expect(scope.finance).toBe(true);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.schema).toBeDefined();
+    expect(built.activeOperations).toContain("FINANCE_RECEIVABLE");
+    expect(built.activeOperations.length).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_OPS
+    );
+    expect(built.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+
+    const parsed = bosqueOperationSchema.parse({
+      operation_type: "FINANCE_RECEIVABLE",
+      human_summary: "Cuenta por cobrar Juan Q3,500",
+      finance_receivable_data: {
+        sub_action: "CREATE",
+        client_name: "Juan",
+        project_title: "App web",
+        amount: 3500,
+        currency: "GTQ",
+        expected_date: "2027-01-15",
+      },
+    });
+    const normalized = normalizeBosqueOperation(parsed, "2026-12-25");
+    expect(normalized.operation_type).toBe("FINANCE_RECEIVABLE");
+    expect(normalized.finance_receivable_data?.client_name).toBe("Juan");
+    expect(normalized.finance_receivable_data?.amount).toBe(3500);
+    expect(normalized.finance_receivable_data?.expected_date).toBe("2027-01-15");
+  });
 });

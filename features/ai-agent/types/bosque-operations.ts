@@ -28,6 +28,7 @@ export const BOSQUE_OPERATION_TYPES = [
   "FINANCE_RECURRING",
   "FINANCE_INVESTMENT",
   "FINANCE_DEBT",
+  "FINANCE_RECEIVABLE",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
 
@@ -53,6 +54,7 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   FINANCE_RECURRING: "Gasto recurrente",
   FINANCE_INVESTMENT: "Inversión",
   FINANCE_DEBT: "Deuda general",
+  FINANCE_RECEIVABLE: "Por cobrar",
 };
 
 export const TRADE_REMINDER_SUB_ACTIONS = [
@@ -274,6 +276,15 @@ export const FINANCE_DEBT_AGENT_CATEGORIES = [
 ] as const;
 export type FinanceDebtAgentCategory =
   (typeof FINANCE_DEBT_AGENT_CATEGORIES)[number];
+
+export const FINANCE_RECEIVABLE_SUB_ACTIONS = [
+  "CREATE",
+  "COLLECT",
+  "UPDATE",
+  "DELETE",
+] as const;
+export type FinanceReceivableSubAction =
+  (typeof FINANCE_RECEIVABLE_SUB_ACTIONS)[number];
 
 export const tradeCreateDataSchema = z.object({
   symbol: z.string().nullable().optional().default(null),
@@ -644,6 +655,18 @@ export const financeDebtDataSchema = z.object({
   notes: z.string().nullable().optional().default(null),
 });
 
+export const financeReceivableDataSchema = z.object({
+  sub_action: z.enum(FINANCE_RECEIVABLE_SUB_ACTIONS).optional().default("CREATE"),
+  receivable_ref: z.string().nullable().optional().default(null),
+  client_name: z.string().nullable().optional().default(null),
+  project_title: z.string().nullable().optional().default(null),
+  amount: coerceNullableNonNegative,
+  currency: z.string().nullable().optional().default(null),
+  expected_date: z.string().nullable().optional().default(null),
+  to_account_ref: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+});
+
 export const bosqueOperationSchema = z
   .object({
     state: z.enum(AGENT_DRAFT_STATES).optional().default("READY"),
@@ -685,6 +708,7 @@ export const bosqueOperationSchema = z
     finance_recurring_data: financeRecurringDataSchema.nullable().optional().default(null),
     finance_investment_data: financeInvestmentDataSchema.nullable().optional().default(null),
     finance_debt_data: financeDebtDataSchema.nullable().optional().default(null),
+    finance_receivable_data: financeReceivableDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -709,6 +733,7 @@ export const bosqueOperationSchema = z
       FINANCE_RECURRING: "finance_recurring_data",
       FINANCE_INVESTMENT: "finance_investment_data",
       FINANCE_DEBT: "finance_debt_data",
+      FINANCE_RECEIVABLE: "finance_receivable_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -915,6 +940,19 @@ export interface HydratedFinanceDebtItem {
   status: string;
 }
 
+export interface HydratedFinanceReceivableItem {
+  id: string;
+  clientName: string;
+  projectTitle: string;
+  category: string;
+  currency: string;
+  originalAmount: number;
+  receivedAmount: number;
+  remainingAmount: number;
+  expectedDate: string | null;
+  status: string;
+}
+
 export interface HydratedFinanceCatalog {
   baseCurrency: string;
   fxRates: Record<string, number>;
@@ -922,6 +960,7 @@ export interface HydratedFinanceCatalog {
   recurring: HydratedFinanceRecurringItem[];
   investments: HydratedFinanceInvestmentItem[];
   debts?: HydratedFinanceDebtItem[];
+  receivables?: HydratedFinanceReceivableItem[];
   recentTransactions: HydratedFinanceRecentTxItem[];
   summaryLines: string[];
 }

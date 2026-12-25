@@ -15,6 +15,7 @@ import {
   FINANCE_CARD_PAYMENT_TIERS,
   FINANCE_DEBT_AGENT_CATEGORIES,
   FINANCE_DEBT_SUB_ACTIONS,
+  FINANCE_RECEIVABLE_SUB_ACTIONS,
   FINANCE_INVESTMENT_AGENT_ASSET_TYPES,
   FINANCE_INVESTMENT_SUB_ACTIONS,
   FINANCE_RECURRING_AGENT_AMOUNT_MODES,
@@ -172,6 +173,10 @@ const FINANCE_AGENT_RULES = `
 - "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), saldos atrasados de servicios/suscripciones ("voy atrasado con Vercel y debo pagar $60 antes del 7" -> category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date="YYYY-MM-07"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
+- "FINANCE_RECEIVABLE": Dinero que clientes o personas TE DEBEN a ti (proyectos de software, anticipos pendientes, ventas por cobrar, préstamos hechos a terceros) en finance_receivable_data:
+  * sub_action="CREATE": ("el cliente Juan me debe Q3,500 por la app, paga el 15" -> client_name="Juan", project_title="App", amount=3500, currency="GTQ", expected_date="YYYY-MM-15"). NUNCA registres como FINANCE_DEBT algo que TE deben a ti.
+  * sub_action="COLLECT": cuando un cliente te pague parcial o totalmente ("Juan ya me pagó los Q3,500 a ahorros Banrural", "me abonaron Q1,500 del proyecto X en efectivo") -> receivable_ref, amount (opcional si pagó todo el saldo), currency, to_account_ref (cuenta líquida destino si la indicó; null si no).
+  * sub_action="UPDATE"|"DELETE": ajustar fecha estimada, monto o eliminar una cuenta por cobrar existente en FINANCE_RECEIVABLES.
 - "FINANCE_RECURRING": Gastos recurrentes fijos o variables (alquiler, energía eléctrica, agua, teléfono celular, internet, condominio), suscripciones de software (Vercel, Supabase, ChatGPT, Netflix), cuotas/visacuotas o ingresos recurrentes en finance_recurring_data:
   * sub_action="CREATE": kind="bill" (alquiler, luz/energía eléctrica, agua, teléfono celular, internet, gas, mantenimiento), "subscription" (software/streaming), "installment" (cuotas/visacuotas) o "income".
     - amount_mode="fixed" (monto igual cada ciclo, ej. alquiler Q3,500, plan celular Q250) vs amount_mode="variable" (monto cambia cada mes y funciona como casilla de recordatorio, ej. energía eléctrica, agua, consumo variable).
@@ -688,6 +693,25 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
       },
     },
   },
+  FINANCE_RECEIVABLE: {
+    field: "finance_receivable_data",
+    schema: {
+      type: Type.OBJECT,
+      nullable: true,
+      required: ["sub_action", "receivable_ref", "client_name", "amount", "currency"],
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...FINANCE_RECEIVABLE_SUB_ACTIONS] },
+        receivable_ref: { type: Type.STRING, nullable: true },
+        client_name: { type: Type.STRING, nullable: true },
+        project_title: { type: Type.STRING, nullable: true },
+        amount: { type: Type.NUMBER, nullable: true },
+        currency: { type: Type.STRING, nullable: true },
+        expected_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD" },
+        to_account_ref: { type: Type.STRING, nullable: true },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
+  },
 };
 
 /**
@@ -746,7 +770,8 @@ export function resolveActiveOperationTypes(
       "FINANCE_ACCOUNT",
       "FINANCE_RECURRING",
       "FINANCE_INVESTMENT",
-      "FINANCE_DEBT"
+      "FINANCE_DEBT",
+      "FINANCE_RECEIVABLE"
     );
   }
   // Always keep lightweight MEMORY_SAVE (4 fields) available across targeted turns
@@ -1073,6 +1098,7 @@ export function normalizeBosqueOperation(
     finance_recurring_data: null,
     finance_investment_data: null,
     finance_debt_data: null,
+    finance_receivable_data: null,
   };
 
   switch (op.operation_type) {
@@ -2188,6 +2214,31 @@ export function normalizeBosqueOperation(
         currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
         due_date: sanitizeLocalDate(raw.due_date),
         from_account_ref: raw.from_account_ref?.trim() || null,
+        notes: raw.notes?.trim().slice(0, 1000) || null,
+      };
+      break;
+    }
+    case "FINANCE_RECEIVABLE": {
+      const raw = op.finance_receivable_data;
+      if (!raw) {
+        base.finance_receivable_data = null;
+        break;
+      }
+      base.finance_receivable_data = {
+        sub_action: raw.sub_action ?? "CREATE",
+        receivable_ref: raw.receivable_ref?.trim() || null,
+        client_name: raw.client_name?.trim().slice(0, 120) || null,
+        project_title: raw.project_title?.trim().slice(0, 160) || null,
+        amount:
+          raw.amount !== null &&
+          raw.amount !== undefined &&
+          Number.isFinite(raw.amount) &&
+          raw.amount >= 0
+            ? Math.round(raw.amount * 100) / 100
+            : null,
+        currency: raw.currency ? normalizeCurrencyCode(raw.currency, "GTQ") : null,
+        expected_date: sanitizeLocalDate(raw.expected_date),
+        to_account_ref: raw.to_account_ref?.trim() || null,
         notes: raw.notes?.trim().slice(0, 1000) || null,
       };
       break;

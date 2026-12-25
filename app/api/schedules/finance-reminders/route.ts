@@ -7,6 +7,7 @@ import {
   formatMoney,
   type FinanceAccount,
   type FinanceDebt,
+  type FinanceReceivable,
   type FinanceRecurringItem,
 } from "@/features/finance/types";
 import {
@@ -76,6 +77,7 @@ async function claimFinanceReminderSlot(params: {
     | "card_overlimit_pre_cutoff"
     | "recurring_due"
     | "debt_due"
+    | "receivable_due"
     | "weekly_recurring_digest";
   targetId: string;
   cycleKey: string;
@@ -128,11 +130,12 @@ export const POST = handleSchedule(async (metadata) => {
   let recurringAlertsSent = 0;
   let weeklyDigestsSent = 0;
   let debtAlertsSent = 0;
+  let receivableAlertsSent = 0;
   let autoLoggedCount = 0;
 
   try {
     const admin = createAdminClient();
-    const [cardsRes, recurringRes, debtsRes] = await Promise.all([
+    const [cardsRes, recurringRes, debtsRes, receivablesRes] = await Promise.all([
       admin
         .from("finance_accounts")
         .select("*")
@@ -147,17 +150,24 @@ export const POST = handleSchedule(async (metadata) => {
         .select("*")
         .eq("status", "active")
         .not("due_date", "is", null),
+      admin
+        .from("finance_receivables")
+        .select("*")
+        .in("status", ["pending", "partial"])
+        .not("expected_date", "is", null),
     ]);
 
     const cards = (cardsRes.data ?? []) as unknown as FinanceAccount[];
     const recurringItems = (recurringRes.data ?? []) as unknown as FinanceRecurringItem[];
     const debts = (debtsRes.data ?? []) as unknown as FinanceDebt[];
+    const receivables = (receivablesRes.data ?? []) as unknown as FinanceReceivable[];
 
     const userIds = [
       ...new Set([
         ...cards.map((c) => String(c.user_id)),
         ...recurringItems.map((r) => String(r.user_id)),
         ...debts.map((d) => String(d.user_id)),
+        ...receivables.map((r) => String(r.user_id)),
       ]),
     ];
 
@@ -298,6 +308,22 @@ export const POST = handleSchedule(async (metadata) => {
           : [3, 0],
       });
       debtsByUser.set(uid, list);
+    }
+
+    const receivablesByUser = new Map<string, FinanceReceivable[]>();
+    for (const r of receivables) {
+      const uid = String(r.user_id);
+      const list = receivablesByUser.get(uid) ?? [];
+      list.push({
+        ...r,
+        original_amount: Number(r.original_amount ?? 0),
+        received_amount: Number(r.received_amount ?? 0),
+        remaining_amount: Number(r.remaining_amount ?? 0),
+        reminder_days_before: Array.isArray(r.reminder_days_before)
+          ? r.reminder_days_before.map(Number)
+          : [2, 0],
+      });
+      receivablesByUser.set(uid, list);
     }
 
     for (const userId of userIds) {
@@ -674,6 +700,52 @@ export const POST = handleSchedule(async (metadata) => {
           }
         }
       }
+
+      // 4) Accounts receivable follow-up reminders (2d before, due day, and +3d overdue)
+      for (const rec of receivablesByUser.get(userId) ?? []) {
+        if (!rec.expected_date || rec.remaining_amount <= 0) continue;
+        const daysUntil = diffDaysYmd(clock.localDate, rec.expected_date);
+        const shouldRemind =
+          rec.reminder_days_before.includes(daysUntil) || daysUntil === -3;
+        if (!shouldRemind) continue;
+
+        const title =
+          daysUntil < 0
+            ? `💼 Seguimiento de cobro atrasado: ${rec.client_name}`
+            : daysUntil === 0
+              ? `💼 Hoy esperas cobro: ${rec.client_name}`
+              : daysUntil === 1
+                ? `💼 Mañana esperas cobro: ${rec.client_name}`
+                : `💼 En ${daysUntil} días cobro: ${rec.client_name}`;
+        const body = `${rec.project_title} · Pendiente ${formatMoney(rec.remaining_amount, rec.currency)} (esperado ${rec.expected_date}).`;
+        const actionUrl = "/finanzas?tab=deudas&subtab=cobrar";
+
+        const claimed = await claimFinanceReminderSlot({
+          userId,
+          targetKind: "receivable_due",
+          targetId: rec.id,
+          cycleKey: rec.expected_date,
+          daysBefore: daysUntil,
+          title,
+          body,
+          actionUrl,
+          executionId: metadata.executionId,
+        });
+
+        if (claimed) {
+          if (pushConfigured) {
+            await sendPushToUser(userId, {
+              title,
+              body,
+              url: actionUrl,
+              tag: `fin-recbl-${rec.id}-${rec.expected_date}-${daysUntil}`,
+              urgency: daysUntil <= 0 ? "high" : "normal",
+              actionLabel: "Registrar cobro",
+            }).catch(() => undefined);
+          }
+          receivableAlertsSent += 1;
+        }
+      }
     }
 
     metric("finance.reminders.swept", userIds.length, { outcome: "success" });
@@ -696,6 +768,11 @@ export const POST = handleSchedule(async (metadata) => {
     }
     if (debtAlertsSent > 0) {
       metric("finance.reminders.sent", debtAlertsSent, { kind: "debt_due" });
+    }
+    if (receivableAlertsSent > 0) {
+      metric("finance.reminders.sent", receivableAlertsSent, {
+        kind: "receivable_due",
+      });
     }
     if (autoLoggedCount > 0) {
       metric("finance.reminders.auto_logged", autoLoggedCount);
