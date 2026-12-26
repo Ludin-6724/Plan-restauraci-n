@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import type { BibleVerse, BibleVersion } from "@/lib/seeds/bible-chapters";
 import { BIBLE_VERSION_LABELS } from "@/lib/seeds/bible-chapters";
 import { getNTBook, NT_BOOKS } from "@/lib/seeds/nt-books";
 import { todayISO } from "@/lib/plan-calendar";
-import { GlassCard, SecondaryButton } from "@/components/ui/Glass";
+import { SecondaryButton } from "@/components/ui/Glass";
 import { useUndoToast } from "@/components/ui/UndoToast";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useReaderStorage } from "../hooks/use-reader-storage";
 import { useStudyNoteAutosave } from "../hooks/use-study-note-autosave";
 import { chapterStatusMap } from "../utils/notes-index";
@@ -21,10 +20,19 @@ import { BookChapterPicker } from "./BookChapterPicker";
 import { BookIntroCard } from "./BookIntroCard";
 import { ReaderPrefsPanel } from "./ReaderPrefsPanel";
 import { ReaderToolbar, type NavTarget } from "./ReaderToolbar";
-import { StudyNotesPanel } from "./StudyNotesPanel";
+import { StudyNotesDesktopCard, StudyNotesSheet } from "./StudyNotesPanel";
+import { StudySplitPane } from "./StudySplitPane";
 import { VerseActionPanel } from "./VerseActionPanel";
 import type { SermonIdeaDraft } from "./SermonIdeaSheet";
 import { DailyReadingCard } from "./DailyReadingCard";
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return Boolean(target.closest("[contenteditable='true']"));
+}
 
 type BookTexts = Record<BibleVersion, Record<string, BibleVerse[]>>;
 
@@ -46,6 +54,7 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [introOpen, setIntroOpen] = useState(false);
   const [notesSheetOpen, setNotesSheetOpen] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [rangeEnd, setRangeEnd] = useState<number | null>(null);
@@ -53,6 +62,8 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
   const [commentDraft, setCommentDraft] = useState("");
   const [commentSavedFor, setCommentSavedFor] = useState<string | null>(null);
   const readerTopRef = useRef<HTMLDivElement | null>(null);
+  const readerSurfaceRef = useRef<HTMLElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   /* Static Bible JSON cache */
   const [loadedBooks, setLoadedBooks] = useState<Record<string, BookTexts>>({});
@@ -83,18 +94,73 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
     };
   }, [book.key, loadRetry, loadedBooks]);
 
-  /* Close inline overlays on Escape */
+  /* Keyboard shortcuts for flow state (Escape, F for focus mode, N for notes panel) */
   useEffect(() => {
-    if (!pickerOpen && !prefsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setPickerOpen(false);
-        setPrefsOpen(false);
+        if (pickerOpen || prefsOpen || introOpen) {
+          setPickerOpen(false);
+          setPrefsOpen(false);
+          setIntroOpen(false);
+          return;
+        }
+        if (isEditableTarget(e.target)) {
+          (e.target as HTMLElement).blur();
+          return;
+        }
+        if (focusMode) {
+          onToggleFocus();
+        }
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (key === "f") {
+        e.preventDefault();
+        onToggleFocus();
+      } else if (key === "n") {
+        e.preventDefault();
+        if (window.matchMedia("(min-width: 1024px)").matches) {
+          reader.setNotesOpen(!reader.notesOpen);
+        } else {
+          setNotesSheetOpen((o) => !o);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pickerOpen, prefsOpen]);
+  }, [pickerOpen, prefsOpen, introOpen, focusMode, onToggleFocus, reader]);
+
+  /* Passive chapter reading progress bar (direct DOM transform, zero React re-renders) */
+  useEffect(() => {
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const el = readerSurfaceRef.current;
+      const bar = progressBarRef.current;
+      if (!el || !bar) return;
+      const rect = el.getBoundingClientRect();
+      const scrollable = el.offsetHeight - window.innerHeight * 0.65;
+      if (scrollable <= 40) {
+        bar.style.transform = "scaleX(0)";
+        return;
+      }
+      const progressed = Math.min(1, Math.max(0, (80 - rect.top) / scrollable));
+      bar.style.transform = `scaleX(${progressed.toFixed(4)})`;
+    };
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [book.key, chapter, view, reader.notesOpen, focusMode]);
 
   const chapterVerses = bookTexts
     ? { rvr1960: bookTexts.rvr1960[String(chapter)] ?? [], ntv: bookTexts.ntv[String(chapter)] ?? [] }
@@ -258,7 +324,11 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
   const insertInNotes = () => {
     if (!selectedText) return;
     notes.onChange(appendQuote(notes.text, `${selectionRef} (${versionLabel})`, selectedText));
-    if (window.matchMedia("(max-width: 1023px)").matches || focusMode) setNotesSheetOpen(true);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      setNotesSheetOpen(true);
+    } else if (!reader.notesOpen) {
+      reader.setNotesOpen(true);
+    }
     showToast({ message: `${selectionRef} citado en tus notas`, durationMs: 3000 });
   };
 
@@ -284,34 +354,47 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
   const chapterTitle = `Mis notas · ${book.name} ${chapter}`;
 
   return (
-    <div className="space-y-5">
+    <div className={focusMode ? "space-y-4" : "space-y-5"}>
       <div ref={readerTopRef} className="scroll-mt-4" />
       <div className="sticky top-2 z-30 space-y-2">
         <ReaderToolbar
           title={`${book.name} · Cap. ${chapter}`}
           pickerOpen={pickerOpen}
           prefsOpen={prefsOpen}
+          introOpen={introOpen}
           focusMode={focusMode}
+          notesOpen={reader.notesOpen}
           hasNotes={Boolean(notes.text.trim())}
           prevTarget={prevTarget}
           nextTarget={nextTarget}
+          progressBarRef={progressBarRef}
           onTogglePicker={() => {
             setPickerOpen((o) => !o);
             setPrefsOpen(false);
+            setIntroOpen(false);
           }}
           onTogglePrefs={() => {
             setPrefsOpen((o) => !o);
             setPickerOpen(false);
+            setIntroOpen(false);
           }}
-          onToggleFocus={onToggleFocus}
-          onNavigate={(t) => navigateTo(t.bookKey, t.chapter, true)}
-          onOpenNotes={() => {
+          onToggleIntro={() => {
+            setIntroOpen((o) => !o);
             setPickerOpen(false);
             setPrefsOpen(false);
+          }}
+          onToggleFocus={onToggleFocus}
+          onToggleNotesPane={() => reader.setNotesOpen(!reader.notesOpen)}
+          onNavigate={(t) => navigateTo(t.bookKey, t.chapter, true)}
+          onOpenNotesSheet={() => {
+            setPickerOpen(false);
+            setPrefsOpen(false);
+            setIntroOpen(false);
             setNotesSheetOpen(true);
           }}
           onNewIdea={() => openIdea(false)}
         />
+        {introOpen && <BookIntroCard book={book} onClose={() => setIntroOpen(false)} />}
         {prefsOpen && <ReaderPrefsPanel prefs={prefs} onChange={reader.updatePrefs} />}
         {pickerOpen && (
           <BookChapterPicker
@@ -331,130 +414,146 @@ export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
         )}
       </div>
 
-      {!focusMode && <BookIntroCard book={book} />}
-
-      <div
-        className={
-          focusMode ? "max-w-3xl mx-auto" : "grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start"
-        }
-      >
-        <GlassCard className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-              {book.name} {chapter}
-              {studiedToday && <span className="tag tag--ok">Palabra ✓ hoy</span>}
-            </h3>
-            <div className="inline-flex rounded-xl border border-line bg-surface-soft p-0.5 gap-0.5">
-              {(["rvr1960", "ntv", "paralela"] as const).map((v) => {
-                const active = view === v;
-                return (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => reader.setView(v)}
-                    className={`seg-btn min-h-11 px-3 text-xs sm:text-sm rounded-[10px] transition-colors ${
-                      active
-                        ? "border border-primary bg-primary text-on-primary font-semibold shadow-sm"
-                        : "border border-transparent text-ink hover:bg-hover"
-                    }`}
-                    aria-pressed={active}
-                  >
-                    {v === "paralela" ? "Paralela" : BIBLE_VERSION_LABELS[v]}
-                  </button>
-                );
-              })}
+      <StudySplitPane
+        ratio={reader.splitRatio}
+        onRatioChange={reader.setSplitRatio}
+        showRight={reader.notesOpen}
+        left={
+          <section
+            ref={readerSurfaceRef}
+            aria-label={`${book.name} ${chapter}`}
+            className="rounded-2xl border border-reader-line bg-reader text-reader-ink px-4 py-4 sm:px-7 sm:py-6 shadow-sm space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-reader-line/70">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-base sm:text-lg font-semibold tracking-tight text-reader-ink truncate">
+                  {book.name} {chapter}
+                </h3>
+                {studiedToday && <span className="tag tag--ok">Palabra ✓ hoy</span>}
+              </div>
+              <div className="inline-flex rounded-xl border border-reader-line bg-surface-soft/75 p-0.5 gap-0.5">
+                {(["rvr1960", "ntv", "paralela"] as const).map((v) => {
+                  const active = view === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => reader.setView(v)}
+                      className={`seg-btn min-h-9 px-2.5 sm:px-3 text-xs rounded-[10px] transition-colors ${
+                        active
+                          ? "border border-primary bg-primary text-on-primary font-semibold"
+                          : "border border-transparent text-reader-muted hover:bg-hover hover:text-reader-ink"
+                      }`}
+                      aria-pressed={active}
+                    >
+                      {v === "paralela" ? "Paralela" : BIBLE_VERSION_LABELS[v]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {!reader.hintDismissed && (
-            <div className="flex items-start justify-between gap-2 rounded-xl border border-line bg-surface-soft px-3 py-2">
-              <p className="text-xs text-muted">
-                Toca un versículo para subrayarlo, comentarlo, citarlo en tus notas o crear una idea de prédica.
-                Usa “Seleccionar varios” (o Shift + clic) para un rango. Desliza para cambiar de capítulo.
-              </p>
-              <button
-                type="button"
-                onClick={reader.dismissHint}
-                aria-label="Ocultar ayuda"
-                className="inline-flex items-center justify-center min-h-11 min-w-11 -my-2 -mr-2 rounded-lg text-muted hover:bg-hover hover:text-ink transition shrink-0"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
+            {!reader.hintDismissed && (
+              <div className="flex items-start justify-between gap-2 rounded-xl border border-reader-line bg-surface-soft/60 px-3 py-2">
+                <p className="text-xs text-reader-muted">
+                  Toca un versículo para subrayarlo, comentarlo, citarlo en tus notas o crear una idea de prédica.
+                  Usa “Seleccionar varios” (o Shift + clic) para un rango. Desliza para cambiar de capítulo.
+                </p>
+                <button
+                  type="button"
+                  onClick={reader.dismissHint}
+                  aria-label="Ocultar ayuda"
+                  className="inline-flex items-center justify-center min-h-11 min-w-11 -my-2 -mr-2 rounded-lg text-reader-muted hover:bg-hover hover:text-reader-ink transition shrink-0"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
-          <BibleReader
-            bookName={book.name}
-            chapter={chapter}
-            view={view}
-            prefs={prefs}
-            verses={chapterVerses}
-            loadError={loadError}
-            onRetry={() => {
-              setFailedBook(null);
-              setLoadRetry((n) => n + 1);
-            }}
-            marks={marksForChapter}
-            ideaVerses={ideaVerses}
-            selection={selection}
-            onVerseTap={onVerseTap}
-            onSwipePrev={prevTarget ? () => navigateTo(prevTarget.bookKey, prevTarget.chapter, true) : undefined}
-            onSwipeNext={nextTarget ? () => navigateTo(nextTarget.bookKey, nextTarget.chapter, true) : undefined}
-          />
-
-          {selection && (
-            <VerseActionPanel
-              refLabel={selectionRef}
-              isRange={isRange}
-              activeColor={activeColor}
-              anyHighlighted={anyHighlighted}
-              multiSelect={multiSelect}
-              commentDraft={commentDraft}
-              commentSaved={commentSavedFor === `${book.key}:${chapter}:${anchor}`}
-              onToggleMultiSelect={() => setMultiSelect((m) => !m)}
-              onHighlight={applyHighlight}
-              onCommentChange={(v) => {
-                setCommentDraft(v);
-                setCommentSavedFor(null);
+            <BibleReader
+              bookName={book.name}
+              chapter={chapter}
+              view={view}
+              prefs={prefs}
+              verses={chapterVerses}
+              loadError={loadError}
+              onRetry={() => {
+                setFailedBook(null);
+                setLoadRetry((n) => n + 1);
               }}
-              onSaveComment={saveComment}
-              onInsertInNotes={insertInNotes}
-              onNewIdea={() => openIdea(true)}
-              onClose={clearSelection}
+              marks={marksForChapter}
+              ideaVerses={ideaVerses}
+              selection={selection}
+              onVerseTap={onVerseTap}
+              onSwipePrev={prevTarget ? () => navigateTo(prevTarget.bookKey, prevTarget.chapter, true) : undefined}
+              onSwipeNext={nextTarget ? () => navigateTo(nextTarget.bookKey, nextTarget.chapter, true) : undefined}
+              frameless
             />
-          )}
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
-            <SecondaryButton
-              disabled={!prevTarget}
-              onClick={() => prevTarget && navigateTo(prevTarget.bookKey, prevTarget.chapter, true)}
-              className="min-h-11 inline-flex items-center gap-1.5 text-xs sm:text-sm"
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-              <span>{prevTarget ? prevTarget.label : "Inicio"}</span>
-            </SecondaryButton>
-            <SecondaryButton
-              disabled={!nextTarget}
-              onClick={() => nextTarget && navigateTo(nextTarget.bookKey, nextTarget.chapter, true)}
-              className="min-h-11 inline-flex items-center gap-1.5 text-xs sm:text-sm"
-            >
-              <span>{nextTarget ? nextTarget.label : "Final"}</span>
-              <ChevronRight size={16} aria-hidden="true" />
-            </SecondaryButton>
-          </div>
-        </GlassCard>
+            {selection && (
+              <VerseActionPanel
+                refLabel={selectionRef}
+                isRange={isRange}
+                activeColor={activeColor}
+                anyHighlighted={anyHighlighted}
+                multiSelect={multiSelect}
+                commentDraft={commentDraft}
+                commentSaved={commentSavedFor === `${book.key}:${chapter}:${anchor}`}
+                onToggleMultiSelect={() => setMultiSelect((m) => !m)}
+                onHighlight={applyHighlight}
+                onCommentChange={(v) => {
+                  setCommentDraft(v);
+                  setCommentSavedFor(null);
+                }}
+                onSaveComment={saveComment}
+                onInsertInNotes={insertInNotes}
+                onNewIdea={() => openIdea(true)}
+                onClose={clearSelection}
+              />
+            )}
 
-        <StudyNotesPanel
-          title={chapterTitle}
-          status={noteStatus}
-          value={notes.text}
-          docKey={notes.docKey}
-          onChange={notes.onChange}
-          sheetOpen={notesSheetOpen}
-          onCloseSheet={() => setNotesSheetOpen(false)}
-          focusMode={focusMode}
-        />
-      </div>
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-reader-line/70">
+              <SecondaryButton
+                disabled={!prevTarget}
+                onClick={() => prevTarget && navigateTo(prevTarget.bookKey, prevTarget.chapter, true)}
+                className="min-h-11 inline-flex items-center gap-1.5 text-xs sm:text-sm"
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+                <span>{prevTarget ? prevTarget.label : "Inicio"}</span>
+              </SecondaryButton>
+              <SecondaryButton
+                disabled={!nextTarget}
+                onClick={() => nextTarget && navigateTo(nextTarget.bookKey, nextTarget.chapter, true)}
+                className="min-h-11 inline-flex items-center gap-1.5 text-xs sm:text-sm"
+              >
+                <span>{nextTarget ? nextTarget.label : "Final"}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </SecondaryButton>
+            </div>
+          </section>
+        }
+        right={
+          <StudyNotesDesktopCard
+            title={chapterTitle}
+            status={noteStatus}
+            value={notes.text}
+            docKey={notes.docKey}
+            onChange={notes.onChange}
+            focusMode={focusMode}
+            onCollapse={() => reader.setNotesOpen(false)}
+          />
+        }
+      />
+
+      <StudyNotesSheet
+        title={chapterTitle}
+        status={noteStatus}
+        value={notes.text}
+        docKey={notes.docKey}
+        onChange={notes.onChange}
+        sheetOpen={notesSheetOpen}
+        onCloseSheet={() => setNotesSheetOpen(false)}
+      />
 
       {!focusMode && <DailyReadingCard view={view} prefs={prefs} />}
     </div>

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Placeholder } from "@tiptap/extensions";
 import {
   Bold,
+  ChevronDown,
+  ChevronUp,
   Heading2,
   Heading3,
   Italic,
@@ -13,6 +15,7 @@ import {
   Minus,
   Quote,
   Redo2,
+  Type,
   Undo2,
 } from "lucide-react";
 import { notesMarkdownExtensions } from "./notes-extensions";
@@ -33,17 +36,20 @@ export type LiveNotesEditorProps = {
   shortcutHint?: ReactNode;
   /** Focus the editor at the end on mount / docKey change when true. */
   autoFocus?: boolean;
+  /** Distraction-free chrome: borderless writing surface and collapsible compact formatting bar. */
+  quietChrome?: boolean;
 };
 
 type ToolButtonProps = {
   label: string;
   active?: boolean;
   disabled?: boolean;
+  compact?: boolean;
   onClick: () => void;
   children: ReactNode;
 };
 
-function ToolButton({ label, active, disabled, onClick, children }: ToolButtonProps) {
+function ToolButton({ label, active, disabled, compact = false, onClick, children }: ToolButtonProps) {
   return (
     <button
       type="button"
@@ -54,10 +60,16 @@ function ToolButton({ label, active, disabled, onClick, children }: ToolButtonPr
       // Keep the editor selection while clicking toolbar buttons
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border transition-colors disabled:opacity-40 ${
-        active
-          ? "border-primary bg-primary/20 text-primary-bright"
-          : "border-line bg-surface-soft text-ink hover:bg-hover"
+      className={`inline-flex items-center justify-center rounded-lg transition-colors disabled:opacity-35 ${
+        compact
+          ? active
+            ? "h-8 w-8 border border-primary/50 bg-primary/15 text-primary-bright"
+            : "h-8 w-8 border border-transparent text-muted hover:bg-hover hover:text-ink"
+          : `min-h-11 min-w-11 border ${
+              active
+                ? "border-primary bg-primary/20 text-primary-bright"
+                : "border-line bg-surface-soft text-ink hover:bg-hover"
+            }`
       }`}
     >
       {children}
@@ -77,7 +89,9 @@ export function LiveNotesEditor({
   onSubmitShortcut,
   shortcutHint,
   autoFocus = false,
+  quietChrome = false,
 }: LiveNotesEditorProps) {
+  const [toolsOpen, setToolsOpen] = useState(false);
   const lastMarkdownRef = useRef(value);
   const onChangeRef = useRef(onChange);
   const onSubmitRef = useRef(onSubmitShortcut);
@@ -90,6 +104,10 @@ export function LiveNotesEditor({
     onSubmitRef.current = onSubmitShortcut;
   }, [onSubmitShortcut]);
 
+  const editorSurfaceClass = quietChrome
+    ? `notes-prose notes-prose--quiet ${minHeightClass} focus:outline-none`
+    : `notes-prose input-field ${minHeightClass} focus:outline-none`;
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [...notesMarkdownExtensions(), Placeholder.configure({ placeholder })],
@@ -97,7 +115,7 @@ export function LiveNotesEditor({
     contentType: "markdown",
     editorProps: {
       attributes: {
-        class: `notes-prose input-field ${minHeightClass} focus:outline-none`,
+        class: editorSurfaceClass,
         "aria-label": ariaLabel,
         role: "textbox",
         "aria-multiline": "true",
@@ -160,54 +178,178 @@ export function LiveNotesEditor({
     fn(editor.commands);
   };
 
-  return (
-    <div className="space-y-2">
-      <div
-        role="toolbar"
-        aria-label="Formato de notas"
-        className="flex flex-wrap items-center gap-1.5"
+  const iconSize = quietChrome ? 14 : 16;
+
+  const toolbarButtons = (
+    <>
+      <ToolButton
+        label="Subtítulo"
+        compact={quietChrome}
+        active={state?.h2}
+        onClick={() => run((c) => c.toggleHeading({ level: 2 }))}
       >
-        <ToolButton label="Subtítulo" active={state?.h2} onClick={() => run((c) => c.toggleHeading({ level: 2 }))}>
-          <Heading2 size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Encabezado menor" active={state?.h3} onClick={() => run((c) => c.toggleHeading({ level: 3 }))}>
-          <Heading3 size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Negrita" active={state?.bold} onClick={() => run((c) => c.toggleBold())}>
-          <Bold size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Cursiva" active={state?.italic} onClick={() => run((c) => c.toggleItalic())}>
-          <Italic size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Viñetas" active={state?.bullet} onClick={() => run((c) => c.toggleBulletList())}>
-          <List size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Lista numerada" active={state?.ordered} onClick={() => run((c) => c.toggleOrderedList())}>
-          <ListOrdered size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Cita" active={state?.quote} onClick={() => run((c) => c.toggleBlockquote())}>
-          <Quote size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Separador" onClick={() => run((c) => c.setHorizontalRule())}>
-          <Minus size={16} aria-hidden="true" />
-        </ToolButton>
-        <span className="mx-0.5 h-6 w-px bg-line" aria-hidden="true" />
-        <ToolButton label="Deshacer" disabled={!state?.canUndo} onClick={() => run((c) => c.undo())}>
-          <Undo2 size={16} aria-hidden="true" />
-        </ToolButton>
-        <ToolButton label="Rehacer" disabled={!state?.canRedo} onClick={() => run((c) => c.redo())}>
-          <Redo2 size={16} aria-hidden="true" />
-        </ToolButton>
-        {toolbarExtra}
-      </div>
+        <Heading2 size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Encabezado menor"
+        compact={quietChrome}
+        active={state?.h3}
+        onClick={() => run((c) => c.toggleHeading({ level: 3 }))}
+      >
+        <Heading3 size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Negrita"
+        compact={quietChrome}
+        active={state?.bold}
+        onClick={() => run((c) => c.toggleBold())}
+      >
+        <Bold size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Cursiva"
+        compact={quietChrome}
+        active={state?.italic}
+        onClick={() => run((c) => c.toggleItalic())}
+      >
+        <Italic size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Viñetas"
+        compact={quietChrome}
+        active={state?.bullet}
+        onClick={() => run((c) => c.toggleBulletList())}
+      >
+        <List size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Lista numerada"
+        compact={quietChrome}
+        active={state?.ordered}
+        onClick={() => run((c) => c.toggleOrderedList())}
+      >
+        <ListOrdered size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Cita"
+        compact={quietChrome}
+        active={state?.quote}
+        onClick={() => run((c) => c.toggleBlockquote())}
+      >
+        <Quote size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Separador"
+        compact={quietChrome}
+        onClick={() => run((c) => c.setHorizontalRule())}
+      >
+        <Minus size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
+      <ToolButton
+        label="Deshacer"
+        compact={quietChrome}
+        disabled={!state?.canUndo}
+        onClick={() => run((c) => c.undo())}
+      >
+        <Undo2 size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Rehacer"
+        compact={quietChrome}
+        disabled={!state?.canRedo}
+        onClick={() => run((c) => c.redo())}
+      >
+        <Redo2 size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      {toolbarExtra}
+    </>
+  );
+
+  const showHint = shortcutHint !== null && (!quietChrome || toolsOpen);
+
+  return (
+    <div className={quietChrome ? "space-y-1.5" : "space-y-2"}>
+      {quietChrome ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setToolsOpen((v) => !v)}
+              aria-expanded={toolsOpen}
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                toolsOpen
+                  ? "bg-surface-soft text-ink"
+                  : "text-subtle hover:bg-hover hover:text-muted"
+              }`}
+            >
+              <Type size={13} aria-hidden="true" />
+              <span>Formato</span>
+              {toolsOpen ? (
+                <ChevronUp size={13} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={13} aria-hidden="true" />
+              )}
+            </button>
+
+            {!toolsOpen && (state?.canUndo || state?.canRedo) && (
+              <div className="inline-flex items-center gap-0.5">
+                <ToolButton
+                  label="Deshacer"
+                  compact
+                  disabled={!state?.canUndo}
+                  onClick={() => run((c) => c.undo())}
+                >
+                  <Undo2 size={14} aria-hidden="true" />
+                </ToolButton>
+                <ToolButton
+                  label="Rehacer"
+                  compact
+                  disabled={!state?.canRedo}
+                  onClick={() => run((c) => c.redo())}
+                >
+                  <Redo2 size={14} aria-hidden="true" />
+                </ToolButton>
+              </div>
+            )}
+          </div>
+
+          {toolsOpen && (
+            <div
+              role="toolbar"
+              aria-label="Formato de notas"
+              className="flex flex-wrap items-center gap-1 rounded-xl border border-line/70 bg-surface-soft/50 px-1.5 py-1"
+            >
+              {toolbarButtons}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div
+          role="toolbar"
+          aria-label="Formato de notas"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {toolbarButtons}
+        </div>
+      )}
+
       {editor ? (
         <EditorContent editor={editor} />
       ) : (
-        <div className={`input-field ${minHeightClass} text-sm text-subtle`} aria-hidden="true">
+        <div
+          className={
+            quietChrome
+              ? `notes-prose notes-prose--quiet ${minHeightClass} text-sm text-subtle`
+              : `input-field ${minHeightClass} text-sm text-subtle`
+          }
+          aria-hidden="true"
+        >
           Cargando editor…
         </div>
       )}
-      {shortcutHint !== null && (
+      {showHint && (
         <p className="text-[11px] text-subtle">
           {shortcutHint ?? (
             <>

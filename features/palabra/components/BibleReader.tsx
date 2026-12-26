@@ -24,6 +24,8 @@ type Props = {
   onVerseTap: (verse: number, extend: boolean) => void;
   onSwipePrev?: () => void;
   onSwipeNext?: () => void;
+  /** Render directly inside an outer reader card without nested borders or redundant eyebrow. */
+  frameless?: boolean;
 };
 
 const SWIPE_MIN_X = 70;
@@ -50,6 +52,7 @@ export function BibleReader({
   onVerseTap,
   onSwipePrev,
   onSwipeNext,
+  frameless = false,
 }: Props) {
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const textClass = readerTextClass(prefs);
@@ -148,9 +151,11 @@ export function BibleReader({
     const list = verses[view];
     body = (
       <div className="max-w-[65ch] mx-auto">
-        <p className="text-[11px] font-sans uppercase tracking-wider font-medium mb-4 text-reader-muted">
-          {bookName} {chapter} · {BIBLE_VERSION_LABELS[view]}
-        </p>
+        {!frameless && (
+          <p className="text-[11px] font-sans uppercase tracking-wider font-medium mb-4 text-reader-muted">
+            {bookName} {chapter} · {BIBLE_VERSION_LABELS[view]}
+          </p>
+        )}
         {prefs.layout === "paragraph" ? (
           <p className={`${textClass} text-reader-ink`}>
             {list.map((v) => (
@@ -178,7 +183,11 @@ export function BibleReader({
 
   return (
     <div
-      className="bible-reader rounded-xl border border-reader-line bg-reader text-reader-ink px-4 py-5 sm:px-6 sm:py-6"
+      className={
+        frameless
+          ? "bible-reader text-reader-ink py-2 sm:px-2 sm:py-3"
+          : "bible-reader rounded-xl border border-reader-line bg-reader text-reader-ink px-4 py-5 sm:px-6 sm:py-6"
+      }
       onTouchStart={(e) => {
         const t = e.touches[0];
         touchRef.current = { x: t.clientX, y: t.clientY };

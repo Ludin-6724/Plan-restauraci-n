@@ -188,6 +188,10 @@
 }
 /* @generated theme-tokens:end */
 
+@theme inline {
+  --font-serif: var(--font-newsreader), Georgia, Cambria, "Times New Roman", serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -1831,4 +1835,80 @@ html[data-theme-style="flat"] .btn-secondary:hover {
 }
 .minimal-slider:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   PALABRA: Resizable Split Workspace & Sanctuary Focus Mode
+   ═══════════════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  .study-split-grid {
+    display: grid;
+    grid-template-columns: minmax(0, calc((100% - 24px) * var(--study-split, 0.56))) 24px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .study-split-grid[data-resetting="true"] {
+    transition: grid-template-columns 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+html.study-resizing,
+html.study-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.notes-prose--quiet {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.125rem 1.5rem;
+  outline: none;
+}
+
+.notes-prose--quiet.ProseMirror:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.study-toolbar[data-quiet="true"] {
+  opacity: 0.58;
+}
+
+.study-toolbar[data-quiet="true"]:hover,
+.study-toolbar[data-quiet="true"]:focus-within {
+  opacity: 1;
+}
+
+html[data-study-focus="true"] .desktop-sidebar,
+html[data-study-focus="true"] .sidebar-toggle,
+html[data-study-focus="true"] .app-topbar,
+html[data-study-focus="true"] .hummingbird-mascot-dock,
+html[data-study-focus="true"] .mobile-bottom-nav {
+  display: none !important;
+}
+
+html[data-study-focus="true"] .main-pad {
+  margin-left: 0 !important;
+  padding-top: 0.75rem;
+  padding-bottom: 2.5rem;
+}
+
+@media (min-width: 1024px) {
+  html[data-study-focus="true"] .main-pad {
+    padding: 1rem 2rem 2.5rem;
+  }
+
+  html[data-study-focus="true"] .content-center--wide {
+    max-width: min(94rem, 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-split-grid[data-resetting="true"],
+  .study-toolbar {
+    transition: none !important;
+  }
 }

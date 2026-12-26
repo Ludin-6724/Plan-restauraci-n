@@ -3,14 +3,17 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { BibleVersion } from "@/lib/seeds/bible-chapters";
 import { NT_BOOKS } from "@/lib/seeds/nt-books";
+import { DEFAULT_SPLIT_RATIO, clampSplitRatio, parseSplitRatio } from "../utils/split-layout";
 
-/** Persisted reader state (version, book, chapter per book, typography) via localStorage. */
+/** Persisted reader state (version, book, chapter per book, typography, split layout) via localStorage. */
 
 const VERSION_KEY = "bosque.bibleVersion";
 const BOOK_KEY = "bosque.bibleBook";
 const CHAPTERS_KEY = "bosque.bibleChapters";
 const PREFS_KEY = "bosque-reader-prefs";
 const HINT_KEY = "bosque.palabraHintDismissed";
+const SPLIT_RATIO_KEY = "bosque.studySplitRatio";
+const NOTES_OPEN_KEY = "bosque.studyNotesOpen";
 const SYNC_EVENT = "bosque-palabra-storage-sync";
 
 export type ReaderView = BibleVersion | "paralela";
@@ -124,6 +127,16 @@ export function useReaderStorage() {
     () => read(HINT_KEY) === "1",
     () => true
   );
+  const splitRatio = useSyncExternalStore<number>(
+    subscribe,
+    () => parseSplitRatio(read(SPLIT_RATIO_KEY)),
+    () => DEFAULT_SPLIT_RATIO
+  );
+  const notesOpen = useSyncExternalStore<boolean>(
+    subscribe,
+    () => read(NOTES_OPEN_KEY) !== "0",
+    () => true
+  );
 
   const chapterByBook = useMemo(() => parseChapters(rawChapters), [rawChapters]);
   const prefs = useMemo(() => parseReaderPrefs(rawPrefs || null), [rawPrefs]);
@@ -134,6 +147,8 @@ export function useReaderStorage() {
     chapterByBook,
     prefs,
     hintDismissed,
+    splitRatio,
+    notesOpen,
     setView: (v: ReaderView) => write(VERSION_KEY, v),
     setPosition: (book: string, chapter: number) => {
       write(CHAPTERS_KEY, JSON.stringify({ ...chapterByBook, [book]: chapter }));
@@ -142,5 +157,7 @@ export function useReaderStorage() {
     updatePrefs: (patch: Partial<ReaderPrefs>) =>
       write(PREFS_KEY, JSON.stringify({ ...prefs, ...patch })),
     dismissHint: () => write(HINT_KEY, "1"),
+    setSplitRatio: (ratio: number) => write(SPLIT_RATIO_KEY, String(clampSplitRatio(ratio))),
+    setNotesOpen: (open: boolean) => write(NOTES_OPEN_KEY, open ? "1" : "0"),
   };
 }

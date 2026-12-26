@@ -37,6 +37,19 @@ export function PalabraScreen({
   const [ideaSession, setIdeaSession] = useState<IdeaSession | null>(null);
   const openedInitialIdeaRef = useRef(false);
 
+  /* Sync sanctuary focus mode to <html> so global app chrome hides cleanly without unmounting AppShell. */
+  useEffect(() => {
+    const active = focusMode && tab === "estudiar";
+    if (active) {
+      document.documentElement.dataset.studyFocus = "true";
+    } else {
+      delete document.documentElement.dataset.studyFocus;
+    }
+    return () => {
+      delete document.documentElement.dataset.studyFocus;
+    };
+  }, [focusMode, tab]);
+
   const setTab = useCallback((next: PalabraTab) => {
     setTabState(next);
     const url = new URL(window.location.href);
