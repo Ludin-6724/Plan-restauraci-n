@@ -1431,6 +1431,21 @@ export function buildBosqueActionDraft(
             .join(" · "),
         });
       }
+      if (d?.avg_hr_bpm || d?.avg_speed_kmh || d?.calories) {
+        detailRows.push({
+          label: "Telemetría",
+          value: [
+            d.avg_hr_bpm ? `${d.avg_hr_bpm} ppm` : null,
+            d.avg_speed_kmh ? `${d.avg_speed_kmh} km/h` : null,
+            d.calories ? `${d.calories} kcal` : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
+      if (d?.mtb_location) {
+        detailRows.push({ label: "Lugar", value: d.mtb_location });
+      }
       detailRows.push({ label: "Esfuerzo (RPE)", value: `${d?.rpe ?? 6}/10` });
       if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
       title = d?.minutes ? `${discText} · ${d.minutes} min` : "Registrar ejercicio";

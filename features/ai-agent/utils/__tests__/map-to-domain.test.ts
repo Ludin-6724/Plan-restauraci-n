@@ -788,5 +788,33 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(raceDraft.isReadyToConfirm).toBe(true);
     expect(raceDraft.title).toContain("Maratón MTB 50K");
     expect(raceDraft.detailRows.some((r) => r.value.includes("50 km"))).toBe(true);
+
+    const stravaOp = bosqueOperationSchema.parse({
+      operation_type: "EXERCISE_LOG",
+      confidence: "HIGH",
+      human_summary: "Vuelta ciclista por la tarde desde Strava",
+      date: "2026-12-22",
+      exercise_data: {
+        sub_action: "LOG_SESSION",
+        discipline: "mtb",
+        session_title: "Vuelta ciclista por la tarde",
+        minutes: 35,
+        distance_km: 7.63,
+        elevation_m: 138,
+        avg_hr_bpm: 150,
+        avg_speed_kmh: 12.9,
+        calories: 468,
+        mtb_location: "San José la Arada, Chiquimula",
+        rpe: 7,
+      },
+    });
+    const stravaDraft = buildBosqueActionDraft(stravaOp, CATALOGS, "2026-12-25");
+    expect(stravaDraft.isReadyToConfirm).toBe(true);
+    expect(stravaDraft.subtitle).toBe("2026-12-22");
+    expect(stravaDraft.detailRows.some((r) => r.value.includes("7.63 km"))).toBe(true);
+    expect(stravaDraft.detailRows.some((r) => r.value.includes("150 ppm"))).toBe(true);
+    expect(stravaDraft.detailRows.some((r) => r.value.includes("12.9 km/h"))).toBe(true);
+    expect(stravaDraft.detailRows.some((r) => r.value.includes("468 kcal"))).toBe(true);
+    expect(stravaDraft.detailRows.some((r) => r.value.includes("San José la Arada"))).toBe(true);
   });
 });

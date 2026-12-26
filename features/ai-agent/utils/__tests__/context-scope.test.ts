@@ -62,11 +62,19 @@ describe("resolveContextScope", () => {
       hasImage: true,
     });
     expect(scope.trading).toBe(true);
+    expect(scope.activity).toBe(true);
     expect(scope.calendar).toBe(true);
     expect(scope.reflection).toBe(true);
     expect(scope.palabra).toBe(true);
     expect(scope.compactOverview).toBe(true);
     expect(scope.routines).toBe(false);
+
+    const stravaScope = resolveContextScope({
+      message: "Registra esta captura de Strava",
+      hasImage: true,
+    });
+    expect(stravaScope.activity).toBe(true);
+    expect(stravaScope.trading).toBe(false);
   });
 
   it("hydrates focused slices for palabra, partner, settings, and progress intents", () => {

@@ -244,6 +244,11 @@ export interface ExerciseSessionDetails {
     elevation_m: number;
     ride_type: MtbRideType;
     terrain: MtbTerrain;
+    avg_hr_bpm?: number | null;
+    avg_speed_kmh?: number | null;
+    calories?: number | null;
+    location?: string | null;
+    source_app?: string | null;
   };
   readiness?: {
     sleep: number;

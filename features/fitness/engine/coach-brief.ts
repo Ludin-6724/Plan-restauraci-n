@@ -125,7 +125,7 @@ export function formatExerciseContextLine(e: ExerciseLog): string {
   const disc = inferDiscipline(e);
   const label = e.session_title || (disc === "mtb" ? "MTB" : disc === "calisthenics" ? "Calistenia" : disc);
   const mtbExtra = e.details?.mtb
-    ? `, ${e.details.mtb.distance_km}km, +${e.details.mtb.elevation_m}m`
+    ? `, ${e.details.mtb.distance_km}km, +${e.details.mtb.elevation_m}m${e.details.mtb.avg_hr_bpm ? `, ${e.details.mtb.avg_hr_bpm}ppm` : ""}${e.details.mtb.avg_speed_kmh ? `, ${e.details.mtb.avg_speed_kmh}km/h` : ""}`
     : "";
   const calExtra =
     e.details?.calisthenics && e.details.calisthenics.total_sets > 0

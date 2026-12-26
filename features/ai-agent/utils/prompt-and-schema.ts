@@ -104,8 +104,14 @@ const ROUTINES_AGENT_RULES = `
 `.trim();
 
 const ACTIVITY_AGENT_RULES = `
-- "EXERCISE_LOG": Coach Físico híbrido (Calistenia + MTB + Peso + Competencias) en exercise_data:
-  * sub_action="LOG_SESSION" (por defecto): registrar sesión de ejercicio. Campos: minutes, discipline ("calisthenics"|"mtb"|"mobility"|"walk"|"other"), session_title, distance_km (MTB), elevation_m (desnivel +m MTB), circuit_done, walk_only, rpe 1..10, notes.
+- "EXERCISE_LOG": Coach Físico híbrido (Calistenia + MTB + Peso + Competencias + Capturas Strava/Garmin) en exercise_data:
+  * sub_action="LOG_SESSION" (por defecto): registrar sesión de ejercicio. Campos: minutes, discipline ("calisthenics"|"mtb"|"mobility"|"walk"|"other"), session_title, distance_km (MTB), elevation_m (desnivel +m MTB), avg_hr_bpm (frecuencia cardiaca media en ppm/bpm), avg_speed_kmh (velocidad media km/h), calories (kcal), mtb_location (lugar/ruta), circuit_done, walk_only, rpe 1..10, notes.
+  * CAPTURAS DE STRAVA / GARMIN / WAHOO / APPLE FITNESS: si la imagen muestra una actividad deportiva (ej. "Vuelta ciclística", "Vuelta ciclista por la tarde", ícono de bicicleta, Distancia, Desnivel positivo, Tiempo en movimiento, Velocidad media, Calorías, Frec. cardiaca media), emite SIEMPRE EXERCISE_LOG (sub_action="LOG_SESSION", state="READY"):
+    - Extrae la FECHA EXACTA visible en la captura (ej. "22 de diciembre de 2026" -> date="2026-12-22", NUNCA uses hoy si la captura muestra otra fecha).
+    - Ciclismo / Vuelta ciclista / MTB -> discipline="mtb"; caminata/senderismo -> discipline="walk"; entrenamiento fuerza/calistenia -> discipline="calisthenics".
+    - Convierte "Tiempo en movimiento" (mm:ss o hh:mm:ss) a minutos enteros redondeados (ej. "35:27" -> minutes=35, "1:18:40" -> minutes=79).
+    - Extrae distance_km exacto (ej. "7.63 km" -> 7.63), elevation_m ("138 m" -> 138), avg_speed_kmh ("12.9 km/h" -> 12.9), avg_hr_bpm ("150 ppm" -> 150), calories ("468 kcal" -> 468), session_title (ej. "Vuelta ciclista por la tarde") y mtb_location (ej. "San José la Arada, Chiquimula").
+    - Si el usuario no indicó RPE, estímalo con base en avg_hr_bpm (≥165->8, 145..164->7, 130..144->6, <130->5) y menciónalo brevemente.
   * sub_action="LOG_BODY_METRIC": registrar peso actual ("peso 164 libras", "hoy pesé 74.5 kg"). Campos: weight_value (número positivo), weight_unit ("lb"|"kg", infiere "lb" si dice libras/lb o "kg" si dice kilos/kg), notes opcional.
   * sub_action="SET_RACE_GOAL": registrar o agendar una competencia/reto MTB ("tengo carrera MTB de 50 km y 1400m el 20 de junio en Tecpán"). Campos: race_title, race_date ("YYYY-MM-DD" usando LOCAL_CALENDAR_REF), distance_km (km objetivo), elevation_m (desnivel +m objetivo), race_location opcional, notes opcional. Esto también la agenda en Calendario automáticamente.
   * MODO COACH ("¿cómo voy físicamente?", "¿qué entreno hoy?", "¿qué me falta hacer?", "¿llego bien a mi competencia?"): responde SIEMPRE con conversation_action="CONVERSATION" usando exclusivamente los datos reales de FITNESS_COACH_SNAPSHOT y RECENT_EXERCISE_30D (qué hizo, qué descuidó, fatiga MTB, peso, brechas de km/desnivel y fase de carrera). Nunca inventes métricas.
@@ -396,6 +402,10 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         session_title: { type: Type.STRING, nullable: true },
         distance_km: { type: Type.NUMBER, nullable: true },
         elevation_m: { type: Type.NUMBER, nullable: true },
+        avg_hr_bpm: { type: Type.INTEGER, nullable: true },
+        avg_speed_kmh: { type: Type.NUMBER, nullable: true },
+        calories: { type: Type.INTEGER, nullable: true },
+        mtb_location: { type: Type.STRING, nullable: true },
         circuit_done: { type: Type.BOOLEAN, nullable: true },
         walk_only: { type: Type.BOOLEAN, nullable: true },
         rpe: { type: Type.INTEGER, nullable: true },
@@ -1362,6 +1372,26 @@ export function normalizeBosqueOperation(
               Number.isFinite(op.exercise_data.elevation_m)
                 ? op.exercise_data.elevation_m
                 : null,
+            avg_hr_bpm:
+              typeof op.exercise_data.avg_hr_bpm === "number" &&
+              Number.isFinite(op.exercise_data.avg_hr_bpm) &&
+              op.exercise_data.avg_hr_bpm >= 30 &&
+              op.exercise_data.avg_hr_bpm <= 240
+                ? Math.round(op.exercise_data.avg_hr_bpm)
+                : null,
+            avg_speed_kmh:
+              typeof op.exercise_data.avg_speed_kmh === "number" &&
+              Number.isFinite(op.exercise_data.avg_speed_kmh) &&
+              op.exercise_data.avg_speed_kmh >= 0
+                ? Math.round(op.exercise_data.avg_speed_kmh * 10) / 10
+                : null,
+            calories:
+              typeof op.exercise_data.calories === "number" &&
+              Number.isFinite(op.exercise_data.calories) &&
+              op.exercise_data.calories >= 0
+                ? Math.round(op.exercise_data.calories)
+                : null,
+            mtb_location: op.exercise_data.mtb_location?.trim().slice(0, 180) || null,
             circuit_done: Boolean(op.exercise_data.circuit_done),
             walk_only: Boolean(op.exercise_data.walk_only),
             rpe:

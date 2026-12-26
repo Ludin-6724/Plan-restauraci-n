@@ -777,14 +777,31 @@ export async function executeBosqueOperation(params: {
 
       const resolvedDiscipline =
         d.discipline || (d.walk_only ? "walk" : d.circuit_done ? "calisthenics" : "other");
+      const inferredMtbRideType =
+        (d.distance_km ?? 0) >= 35
+          ? "long_ride"
+          : d.avg_hr_bpm && d.avg_hr_bpm >= 162
+            ? "intervals"
+            : d.avg_hr_bpm && d.avg_hr_bpm <= 138
+              ? "zone2"
+              : (d.rpe ?? 6) >= 7
+                ? "trail"
+                : "zone2";
+
       const detailsPayload =
-        resolvedDiscipline === "mtb" && (d.distance_km || d.elevation_m)
+        resolvedDiscipline === "mtb" &&
+        (d.distance_km || d.elevation_m || d.avg_hr_bpm || d.avg_speed_kmh || d.calories || d.mtb_location)
           ? {
               mtb: {
                 distance_km: d.distance_km ?? 0,
-                elevation_m: d.elevation_m ?? 0,
-                ride_type: (d.rpe ?? 6) >= 7 ? "trail" : "zone2",
+                elevation_m: Math.round(d.elevation_m ?? 0),
+                ride_type: inferredMtbRideType,
                 terrain: "sendero",
+                ...(d.avg_hr_bpm ? { avg_hr_bpm: d.avg_hr_bpm } : {}),
+                ...(d.avg_speed_kmh ? { avg_speed_kmh: d.avg_speed_kmh } : {}),
+                ...(d.calories ? { calories: d.calories } : {}),
+                ...(d.mtb_location ? { location: d.mtb_location } : {}),
+                source_app: "strava_ocr",
               },
             }
           : null;
@@ -847,10 +864,12 @@ export async function executeBosqueOperation(params: {
 
       return {
         ok: true,
-        receiptTitle: `Ejercicio registrado · ${d.minutes} min`,
+        receiptTitle: d.session_title
+          ? `${d.session_title} · ${d.minutes} min`
+          : `Ejercicio registrado · ${d.minutes} min`,
         receiptDetail: `${operation.date} · RPE ${d.rpe ?? 6}/10`,
         detailLines: [
-          `${d.minutes} minutos (${discLabel}${d.distance_km ? ` · ${d.distance_km} km` : ""}${d.elevation_m ? ` · +${d.elevation_m} m` : ""}).`,
+          `${d.minutes} minutos (${discLabel}${d.distance_km ? ` · ${d.distance_km} km` : ""}${d.elevation_m ? ` · +${d.elevation_m} m` : ""}${d.avg_hr_bpm ? ` · ${d.avg_hr_bpm} ppm` : ""}${d.avg_speed_kmh ? ` · ${d.avg_speed_kmh} km/h` : ""}${d.calories ? ` · ${d.calories} kcal` : ""}).`,
         ],
         undoTarget: {
           kind: "EXERCISE_LOG",

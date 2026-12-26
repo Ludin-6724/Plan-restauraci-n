@@ -1484,6 +1484,69 @@ export function DraftCard({
             </button>
           </div>
 
+          {op.exercise_data.discipline === "mtb" && (
+            <div className="grid grid-cols-3 gap-1.5">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                aria-label="Distancia km"
+                value={op.exercise_data.distance_km ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  onPatchDraft({
+                    ...op,
+                    exercise_data: {
+                      ...op.exercise_data!,
+                      distance_km: raw ? Number(raw) : null,
+                    },
+                  });
+                }}
+                placeholder="km"
+                className="input-field min-h-9 !py-1 !px-2 text-xs font-mono tabular-nums"
+              />
+              <input
+                type="number"
+                step="1"
+                min="0"
+                aria-label="Desnivel positivo m"
+                value={op.exercise_data.elevation_m ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  onPatchDraft({
+                    ...op,
+                    exercise_data: {
+                      ...op.exercise_data!,
+                      elevation_m: raw ? Math.round(Number(raw)) : null,
+                    },
+                  });
+                }}
+                placeholder="+m"
+                className="input-field min-h-9 !py-1 !px-2 text-xs font-mono tabular-nums"
+              />
+              <input
+                type="number"
+                step="1"
+                min="30"
+                max="240"
+                aria-label="FC media ppm"
+                value={op.exercise_data.avg_hr_bpm ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  onPatchDraft({
+                    ...op,
+                    exercise_data: {
+                      ...op.exercise_data!,
+                      avg_hr_bpm: raw ? Math.round(Number(raw)) : null,
+                    },
+                  });
+                }}
+                placeholder="ppm"
+                className="input-field min-h-9 !py-1 !px-2 text-xs font-mono tabular-nums"
+              />
+            </div>
+          )}
+
           <div className="space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-subtle block">
               Esfuerzo (RPE 1–10)

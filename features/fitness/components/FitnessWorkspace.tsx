@@ -2014,9 +2014,30 @@ export function FitnessWorkspace() {
                                 <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5 text-info">
                                   +{mtb.elevation_m} m
                                 </span>
-                                <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5 capitalize">
-                                  {mtb.terrain}
-                                </span>
+                                {mtb.avg_hr_bpm ? (
+                                  <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5 text-danger-text">
+                                    {mtb.avg_hr_bpm} ppm
+                                  </span>
+                                ) : null}
+                                {mtb.avg_speed_kmh ? (
+                                  <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5">
+                                    {mtb.avg_speed_kmh} km/h
+                                  </span>
+                                ) : null}
+                                {mtb.calories ? (
+                                  <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5">
+                                    {mtb.calories} kcal
+                                  </span>
+                                ) : null}
+                                {mtb.location ? (
+                                  <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5 font-sans">
+                                    {mtb.location}
+                                  </span>
+                                ) : (
+                                  <span className="rounded-md border border-line bg-surface-raised px-2 py-0.5 capitalize">
+                                    {mtb.terrain}
+                                  </span>
+                                )}
                               </>
                             )}
                             {cal && cal.total_sets > 0 && (
