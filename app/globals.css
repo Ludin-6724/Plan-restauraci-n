@@ -1676,6 +1676,13 @@ a {
 .notes-prose > * + * {
   margin-top: 0.45rem;
 }
+.notes-prose h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin-top: 1.15rem;
+  line-height: 1.28;
+}
 .notes-prose h2 {
   font-size: 1.125rem;
   font-weight: 700;
@@ -1688,6 +1695,7 @@ a {
   margin-top: 0.8rem;
   line-height: 1.4;
 }
+.notes-prose h1:first-child,
 .notes-prose h2:first-child,
 .notes-prose h3:first-child {
   margin-top: 0;

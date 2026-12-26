@@ -4,15 +4,19 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Placeholder } from "@tiptap/extensions";
 import {
+  AlignCenter,
+  AlignLeft,
   Bold,
   ChevronDown,
   ChevronUp,
+  Heading1,
   Heading2,
   Heading3,
   Italic,
   List,
   ListOrdered,
   Minus,
+  Pilcrow,
   Quote,
   Redo2,
   Type,
@@ -160,8 +164,11 @@ export function LiveNotesEditor({
     selector: ({ editor: ed }) =>
       ed
         ? {
+            paragraph: ed.isActive("paragraph"),
+            h1: ed.isActive("heading", { level: 1 }),
             h2: ed.isActive("heading", { level: 2 }),
             h3: ed.isActive("heading", { level: 3 }),
+            centered: ed.isActive({ textAlign: "center" }),
             bold: ed.isActive("bold"),
             italic: ed.isActive("italic"),
             bullet: ed.isActive("bulletList"),
@@ -178,26 +185,72 @@ export function LiveNotesEditor({
     fn(editor.commands);
   };
 
+  const setParagraphKeepAlign = () => {
+    if (!editor) return;
+    const align = editor.isActive({ textAlign: "center" }) ? "center" : "left";
+    editor.chain().setParagraph().setTextAlign(align).run();
+  };
+
+  const toggleHeadingKeepAlign = (level: 1 | 2 | 3) => {
+    if (!editor) return;
+    const align = editor.isActive({ textAlign: "center" }) ? "center" : "left";
+    editor.chain().toggleHeading({ level }).setTextAlign(align).run();
+  };
+
   const iconSize = quietChrome ? 14 : 16;
 
   const toolbarButtons = (
     <>
       <ToolButton
-        label="Subtítulo"
+        label="Párrafo"
+        compact={quietChrome}
+        active={state?.paragraph}
+        onClick={setParagraphKeepAlign}
+      >
+        <Pilcrow size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Título 1"
+        compact={quietChrome}
+        active={state?.h1}
+        onClick={() => toggleHeadingKeepAlign(1)}
+      >
+        <Heading1 size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Subtítulo (Título 2)"
         compact={quietChrome}
         active={state?.h2}
-        onClick={() => run((c) => c.toggleHeading({ level: 2 }))}
+        onClick={() => toggleHeadingKeepAlign(2)}
       >
         <Heading2 size={iconSize} aria-hidden="true" />
       </ToolButton>
       <ToolButton
-        label="Encabezado menor"
+        label="Encabezado menor (Título 3)"
         compact={quietChrome}
         active={state?.h3}
-        onClick={() => run((c) => c.toggleHeading({ level: 3 }))}
+        onClick={() => toggleHeadingKeepAlign(3)}
       >
         <Heading3 size={iconSize} aria-hidden="true" />
       </ToolButton>
+      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
+      <ToolButton
+        label="Alinear a la izquierda"
+        compact={quietChrome}
+        active={state ? !state.centered : false}
+        onClick={() => run((c) => c.setTextAlign("left"))}
+      >
+        <AlignLeft size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <ToolButton
+        label="Centrar texto"
+        compact={quietChrome}
+        active={state?.centered}
+        onClick={() => run((c) => c.toggleCenterAlign())}
+      >
+        <AlignCenter size={iconSize} aria-hidden="true" />
+      </ToolButton>
+      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
       <ToolButton
         label="Negrita"
         compact={quietChrome}
@@ -353,8 +406,8 @@ export function LiveNotesEditor({
         <p className="text-[11px] text-subtle">
           {shortcutHint ?? (
             <>
-              Atajos: <kbd>##</kbd> subtítulo · <kbd>-</kbd> viñeta · <kbd>&gt;</kbd> cita ·{" "}
-              <kbd>**texto**</kbd> negrita
+              Atajos: <kbd>#</kbd> título · <kbd>##</kbd> subtítulo · <kbd>-</kbd> viñeta ·{" "}
+              <kbd>&gt;</kbd> cita · <kbd>**texto**</kbd> negrita
               {onSubmitShortcut ? (
                 <>
                   {" "}

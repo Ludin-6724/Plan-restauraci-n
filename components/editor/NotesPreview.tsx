@@ -44,6 +44,7 @@ export function NotesPreview({
   const lines = text.split("\n");
   const blocks: ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  let centeredParagraphLines: string[] | null = null;
 
   const flushList = (key: string) => {
     if (!list) return;
@@ -52,9 +53,63 @@ export function NotesPreview({
     list = null;
   };
 
+  const flushCenteredParagraph = (key: string) => {
+    if (!centeredParagraphLines) return;
+    const content = centeredParagraphLines.join("\n").trim();
+    if (content) {
+      blocks.push(
+        <p key={key} className="text-center whitespace-pre-line">
+          {renderInline(content, key)}
+        </p>
+      );
+    }
+    centeredParagraphLines = null;
+  };
+
   lines.forEach((raw, idx) => {
     const line = raw.trimEnd().replace(/\\$/, "");
     const key = `l${idx}`;
+
+    if (centeredParagraphLines) {
+      const closeIdx = line.indexOf("</p>");
+      if (closeIdx !== -1) {
+        centeredParagraphLines.push(line.slice(0, closeIdx));
+        flushCenteredParagraph(key);
+      } else {
+        centeredParagraphLines.push(line);
+      }
+      return;
+    }
+
+    const centeredHeading = /^<h([1-3])\s+align="center">(.*)<\/h\1>$/.exec(line.trim());
+    if (centeredHeading) {
+      flushList(`list${idx}`);
+      const level = Number(centeredHeading[1]);
+      const inner = renderInline(centeredHeading[2], key);
+      if (level === 1) blocks.push(<h1 key={key} className="text-center">{inner}</h1>);
+      else if (level === 2) blocks.push(<h2 key={key} className="text-center">{inner}</h2>);
+      else blocks.push(<h3 key={key} className="text-center">{inner}</h3>);
+      return;
+    }
+
+    const centeredSingleP = /^<p\s+align="center">(.*)<\/p>$/.exec(line.trim());
+    if (centeredSingleP) {
+      flushList(`list${idx}`);
+      blocks.push(
+        <p key={key} className="text-center">
+          {renderInline(centeredSingleP[1], key)}
+        </p>
+      );
+      return;
+    }
+
+    const centeredStartP = /^<p\s+align="center">(.*)$/.exec(line.trim());
+    if (centeredStartP) {
+      flushList(`list${idx}`);
+      centeredParagraphLines = [centeredStartP[1]];
+      return;
+    }
+
     const bullet = /^[-•*] (.*)$/.exec(line);
     const ordered = /^\d+\. (.*)$/.exec(line);
     if (bullet || ordered) {
@@ -68,8 +123,10 @@ export function NotesPreview({
     if (!line.trim()) return;
     if (line.startsWith("### ")) {
       blocks.push(<h3 key={key}>{renderInline(line.slice(4), key)}</h3>);
-    } else if (line.startsWith("## ") || line.startsWith("# ")) {
-      blocks.push(<h2 key={key}>{renderInline(line.replace(/^#+ /, ""), key)}</h2>);
+    } else if (line.startsWith("## ")) {
+      blocks.push(<h2 key={key}>{renderInline(line.slice(3), key)}</h2>);
+    } else if (line.startsWith("# ")) {
+      blocks.push(<h1 key={key}>{renderInline(line.slice(2), key)}</h1>);
     } else if (line === "---" || line === "***") {
       blocks.push(<hr key={key} />);
     } else if (line.startsWith(">")) {
@@ -78,6 +135,7 @@ export function NotesPreview({
       blocks.push(<p key={key}>{renderInline(line, key)}</p>);
     }
   });
+  flushCenteredParagraph("center-end");
   flushList("list-end");
 
   const visible = maxBlocks ? blocks.slice(0, maxBlocks) : blocks;
