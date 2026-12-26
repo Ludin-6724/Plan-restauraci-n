@@ -205,6 +205,79 @@ export interface HolinessLog {
   note: string;
 }
 
+export type ExerciseDiscipline = "calisthenics" | "mtb" | "mobility" | "walk" | "other";
+
+export type MovementChainId =
+  | "push"
+  | "dip_vertical"
+  | "pull"
+  | "legs"
+  | "core"
+  | "mobility";
+
+export type CalisthenicsFocus = "push" | "pull" | "legs_core" | "full_body" | "mobility";
+
+export type MtbRideType = "zone2" | "trail" | "intervals" | "long_ride" | "tech";
+
+export type MtbTerrain = "pista" | "sendero" | "tecnico" | "mixto";
+
+export interface ExerciseSetLog {
+  exercise_id: string;
+  chain_id: MovementChainId;
+  level: number;
+  sets_done: number;
+  reps_per_set?: number;
+  hold_seconds?: number;
+  rpe?: number;
+}
+
+export interface ExerciseSessionDetails {
+  calisthenics?: {
+    focus: CalisthenicsFocus;
+    sets: ExerciseSetLog[];
+    total_sets: number;
+    total_reps: number;
+    total_hold_seconds: number;
+  };
+  mtb?: {
+    distance_km: number;
+    elevation_m: number;
+    ride_type: MtbRideType;
+    terrain: MtbTerrain;
+  };
+  readiness?: {
+    sleep: number;
+    legs: number;
+    joints_grip: number;
+  };
+}
+
+export type FitnessSplitMode = "hybrid_ppl" | "hybrid_ul" | "full_body";
+
+export interface FitnessEquipment {
+  pullup_bar: boolean;
+  dip_bars: boolean;
+  rings: boolean;
+  bands: boolean;
+}
+
+export interface ChainProgressionState {
+  level: number;
+  best_reps?: number;
+  best_hold_sec?: number;
+  updated_at: string;
+}
+
+export interface FitnessProfile {
+  weekly_goal_sessions: number;
+  calisthenics_target: number;
+  mtb_target: number;
+  split_mode: FitnessSplitMode;
+  equipment: FitnessEquipment;
+  progressions: Record<MovementChainId, ChainProgressionState>;
+  rotation_offset: number;
+}
+
 export interface ExerciseLog {
   id: string;
   date: string;
@@ -213,6 +286,10 @@ export interface ExerciseLog {
   walk_only: boolean;
   rpe: number;
   notes: string;
+  discipline?: ExerciseDiscipline;
+  session_title?: string;
+  routine_id?: string | null;
+  details?: ExerciseSessionDetails | null;
 }
 
 export interface SoftwareSession {
@@ -398,4 +475,5 @@ export interface AppData {
   morning_rituals?: MorningRitualEntry[];
   morning_ritual_config?: MorningRitualConfig;
   custom_routine_items?: CustomRoutineItem[];
+  fitness_profile?: FitnessProfile;
 }

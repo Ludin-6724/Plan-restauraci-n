@@ -1356,13 +1356,33 @@ export function buildBosqueActionDraft(
       } else {
         detailRows.push({ label: "Duración", value: `${d.minutes} min` });
       }
-      detailRows.push({
-        label: "Tipo",
-        value: d?.walk_only ? "Caminata" : d?.circuit_done ? "Circuito completo" : "Sesión general",
-      });
+      const discText =
+        d?.discipline === "mtb"
+          ? "Ciclismo MTB"
+          : d?.discipline === "calisthenics"
+            ? "Calistenia"
+            : d?.discipline === "mobility"
+              ? "Movilidad"
+              : d?.discipline === "walk" || d?.walk_only
+                ? "Caminata"
+                : d?.circuit_done
+                  ? "Circuito completo"
+                  : "Sesión general";
+      detailRows.push({ label: "Tipo", value: d?.session_title || discText });
+      if (d?.distance_km || d?.elevation_m) {
+        detailRows.push({
+          label: "MTB",
+          value: [
+            d.distance_km ? `${d.distance_km} km` : null,
+            d.elevation_m ? `+${d.elevation_m} m` : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
       detailRows.push({ label: "Esfuerzo (RPE)", value: `${d?.rpe ?? 6}/10` });
       if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
-      title = d?.minutes ? `Ejercicio · ${d.minutes} min` : "Registrar ejercicio";
+      title = d?.minutes ? `${discText} · ${d.minutes} min` : "Registrar ejercicio";
       subtitle = op.date;
       break;
     }

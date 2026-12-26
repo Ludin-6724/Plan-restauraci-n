@@ -3,11 +3,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   createInitialData,
+  defaultFitnessProfile,
   exportDataJson,
   freshUserData,
   importDataJson,
   loadData,
   migrateData,
+  normalizeFitnessProfile,
   resetAllData,
   saveData,
   uid,
@@ -18,13 +20,16 @@ import type {
   BookNote,
   BookNoteKind,
   BookStatus,
+  ChainProgressionState,
   CustomRoutineItem,
   ExerciseLog,
+  FitnessProfile,
   HolinessLog,
   ItemStatus,
   JournalEntry,
   MorningRitualConfig,
   MorningRitualEntry,
+  MovementChainId,
   PanicEpisode,
   Profile,
   ReadingLog,
@@ -99,6 +104,11 @@ interface DataContextValue {
   addHolinessLog: (log: Omit<HolinessLog, "id">) => void;
   addExercise: (log: Omit<ExerciseLog, "id">) => void;
   deleteExercise: (id: string) => void;
+  updateFitnessProfile: (patch: Partial<FitnessProfile>) => void;
+  updateExerciseProgression: (
+    chainId: MovementChainId,
+    patch: Partial<Omit<ChainProgressionState, "updated_at">>
+  ) => void;
   addSoftwareSession: (s: Omit<SoftwareSession, "id">) => void;
   saveSoftwareWeekly: (w: Omit<SoftwareWeekly, "id"> & { id?: string }) => void;
   updateTradingRules: (rules: TradingRules) => void;
@@ -1081,6 +1091,60 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           exercise_logs: [{ id: uid(), ...log }, ...prev.exercise_logs],
         }));
+      },
+
+      updateFitnessProfile: (patch) => {
+        commit((prev) => {
+          const current = normalizeFitnessProfile(prev.fitness_profile ?? defaultFitnessProfile());
+          const next: FitnessProfile = {
+            ...current,
+            ...patch,
+            equipment: patch.equipment
+              ? { ...current.equipment, ...patch.equipment }
+              : current.equipment,
+            progressions: patch.progressions
+              ? { ...current.progressions, ...patch.progressions }
+              : current.progressions,
+          };
+          return {
+            ...prev,
+            fitness_profile: normalizeFitnessProfile(next),
+          };
+        });
+      },
+
+      updateExerciseProgression: (chainId, patch) => {
+        commit((prev) => {
+          const current = normalizeFitnessProfile(prev.fitness_profile ?? defaultFitnessProfile());
+          const existing = current.progressions[chainId];
+          const nextLevel =
+            typeof patch.level === "number"
+              ? Math.max(1, Math.min(5, patch.level))
+              : existing.level;
+          const nextBestReps =
+            typeof patch.best_reps === "number"
+              ? Math.max(existing.best_reps ?? 0, patch.best_reps)
+              : existing.best_reps;
+          const nextBestHold =
+            typeof patch.best_hold_sec === "number"
+              ? Math.max(existing.best_hold_sec ?? 0, patch.best_hold_sec)
+              : existing.best_hold_sec;
+          return {
+            ...prev,
+            fitness_profile: {
+              ...current,
+              progressions: {
+                ...current.progressions,
+                [chainId]: {
+                  level: nextLevel,
+                  best_reps: nextBestReps,
+                  best_hold_sec: nextBestHold,
+                  updated_at: new Date().toISOString(),
+                },
+              },
+            },
+          };
+        });
       },
 
       addSoftwareSession: (s) => {

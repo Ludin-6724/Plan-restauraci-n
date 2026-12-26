@@ -249,15 +249,39 @@ export async function pullCloudData(): Promise<AppData | null> {
     }
 
     if (exRes.data?.length) {
-      const exercise_logs: ExerciseLog[] = exRes.data.map((e) => ({
-        id: e.id,
-        date: e.date,
-        minutes: e.minutes ?? 0,
-        circuit_done: !!e.circuit_done,
-        walk_only: !!e.walk_only,
-        rpe: e.rpe ?? 0,
-        notes: e.notes ?? "",
-      }));
+      const existingById = new Map((app.exercise_logs || []).map((e) => [e.id, e]));
+      const exercise_logs: ExerciseLog[] = exRes.data.map((e) => {
+        const prev = existingById.get(String(e.id));
+        return {
+          id: String(e.id),
+          date: String(e.date),
+          minutes: Number(e.minutes ?? 0),
+          circuit_done: !!e.circuit_done,
+          walk_only: !!e.walk_only,
+          rpe: Number(e.rpe ?? 0),
+          notes: String(e.notes ?? ""),
+          discipline:
+            e.discipline === "calisthenics" ||
+            e.discipline === "mtb" ||
+            e.discipline === "mobility" ||
+            e.discipline === "walk" ||
+            e.discipline === "other"
+              ? e.discipline
+              : prev?.discipline,
+          session_title:
+            e.session_title !== undefined
+              ? String(e.session_title ?? "")
+              : (prev?.session_title ?? ""),
+          routine_id:
+            e.routine_id !== undefined
+              ? (e.routine_id ? String(e.routine_id) : null)
+              : (prev?.routine_id ?? null),
+          details:
+            e.details !== undefined
+              ? (e.details ?? null)
+              : (prev?.details ?? null),
+        };
+      });
       app = {
         ...app,
         exercise_logs: mergeById(app.exercise_logs || [], exercise_logs),
@@ -522,17 +546,41 @@ export async function pullAuthoritativeActivities(
   }
 
   if (exRes.data) {
+    const prevById = new Map((next.exercise_logs ?? []).map((e) => [e.id, e]));
     next = {
       ...next,
-      exercise_logs: exRes.data.map((e) => ({
-        id: String(e.id),
-        date: String(e.date),
-        minutes: Number(e.minutes ?? 0),
-        circuit_done: Boolean(e.circuit_done),
-        walk_only: Boolean(e.walk_only),
-        rpe: Number(e.rpe ?? 0),
-        notes: String(e.notes ?? ""),
-      })),
+      exercise_logs: exRes.data.map((e) => {
+        const prev = prevById.get(String(e.id));
+        return {
+          id: String(e.id),
+          date: String(e.date),
+          minutes: Number(e.minutes ?? 0),
+          circuit_done: Boolean(e.circuit_done),
+          walk_only: Boolean(e.walk_only),
+          rpe: Number(e.rpe ?? 0),
+          notes: String(e.notes ?? ""),
+          discipline:
+            e.discipline === "calisthenics" ||
+            e.discipline === "mtb" ||
+            e.discipline === "mobility" ||
+            e.discipline === "walk" ||
+            e.discipline === "other"
+              ? e.discipline
+              : prev?.discipline,
+          session_title:
+            e.session_title !== undefined
+              ? String(e.session_title ?? "")
+              : (prev?.session_title ?? ""),
+          routine_id:
+            e.routine_id !== undefined
+              ? (e.routine_id ? String(e.routine_id) : null)
+              : (prev?.routine_id ?? null),
+          details:
+            e.details !== undefined
+              ? (e.details ?? null)
+              : (prev?.details ?? null),
+        };
+      }),
     };
   }
 
@@ -949,6 +997,20 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     walk_only: !!e.walk_only,
     rpe: e.rpe || 0,
     notes: e.notes || "",
+    discipline: e.discipline || (e.walk_only ? "walk" : e.circuit_done ? "calisthenics" : "other"),
+    session_title: e.session_title || "",
+    routine_id: e.routine_id ?? null,
+    details: e.details ?? null,
+  }));
+  const exerciseLegacy = (app.exercise_logs ?? []).map((e) => ({
+    id: e.id,
+    user_id: userId,
+    date: e.date,
+    minutes: e.minutes || 0,
+    circuit_done: !!e.circuit_done,
+    walk_only: !!e.walk_only,
+    rpe: e.rpe || 0,
+    notes: e.notes || "",
   }));
 
   const journalByDate = new Map<string, JournalEntry>();
@@ -1067,7 +1129,7 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     upsertRows("software_sessions", softSess),
     upsertRows("software_weekly", softWeek),
     upsertRows("trading_entries", trading),
-    upsertRows("exercise_logs", exercise),
+    upsertRows("exercise_logs", exercise, "id", exerciseLegacy),
     upsertRows("journal_entries", journal, "user_id,date", journalLegacy),
     upsertRows("panic_episodes", panicEpisodes),
     upsertRows("sermon_ideas", sermonIdeas, "id", sermonIdeasLegacy),

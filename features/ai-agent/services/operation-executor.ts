@@ -649,19 +649,47 @@ export async function executeBosqueOperation(params: {
 
     case "EXERCISE_LOG": {
       const d = operation.exercise_data!;
-      const { data: inserted, error } = await admin
+      const resolvedDiscipline =
+        d.discipline || (d.walk_only ? "walk" : d.circuit_done ? "calisthenics" : "other");
+      const detailsPayload =
+        resolvedDiscipline === "mtb" && (d.distance_km || d.elevation_m)
+          ? {
+              mtb: {
+                distance_km: d.distance_km ?? 0,
+                elevation_m: d.elevation_m ?? 0,
+                ride_type: (d.rpe ?? 6) >= 7 ? "trail" : "zone2",
+                terrain: "sendero",
+              },
+            }
+          : null;
+
+      const baseRow = {
+        user_id: userId,
+        date: operation.date || catalogs.today,
+        minutes: d.minutes!,
+        circuit_done: resolvedDiscipline === "calisthenics" || Boolean(d.circuit_done),
+        walk_only: resolvedDiscipline === "walk" || Boolean(d.walk_only),
+        rpe: d.rpe ?? 6,
+        notes: d.notes ?? "",
+      };
+
+      let { data: inserted, error } = await admin
         .from("exercise_logs")
         .insert({
-          user_id: userId,
-          date: operation.date || catalogs.today,
-          minutes: d.minutes!,
-          circuit_done: Boolean(d.circuit_done),
-          walk_only: Boolean(d.walk_only),
-          rpe: d.rpe ?? 6,
-          notes: d.notes ?? "",
+          ...baseRow,
+          discipline: resolvedDiscipline,
+          session_title: d.session_title ?? "",
+          details: detailsPayload,
         })
         .select("id")
         .single();
+
+      // Graceful fallback if migration 036 has not been applied on the remote DB yet
+      if (error && /column .* does not exist/i.test(error.message)) {
+        const retry = await admin.from("exercise_logs").insert(baseRow).select("id").single();
+        inserted = retry.data;
+        error = retry.error;
+      }
 
       if (error || !inserted) {
         throw new Error(`No se pudo registrar el ejercicio: ${error?.message ?? "error"}`);
@@ -680,12 +708,23 @@ export async function executeBosqueOperation(params: {
         { onConflict: "user_id,date,item_key" }
       );
 
+      const discLabel =
+        resolvedDiscipline === "mtb"
+          ? "MTB"
+          : resolvedDiscipline === "calisthenics"
+            ? "calistenia"
+            : resolvedDiscipline === "mobility"
+              ? "movilidad"
+              : resolvedDiscipline === "walk"
+                ? "caminata"
+                : "sesión general";
+
       return {
         ok: true,
         receiptTitle: `Ejercicio registrado · ${d.minutes} min`,
         receiptDetail: `${operation.date} · RPE ${d.rpe ?? 6}/10`,
         detailLines: [
-          `${d.minutes} minutos (${d.walk_only ? "caminata" : d.circuit_done ? "circuito" : "sesión general"}).`,
+          `${d.minutes} minutos (${discLabel}${d.distance_km ? ` · ${d.distance_km} km` : ""}${d.elevation_m ? ` · +${d.elevation_m} m` : ""}).`,
         ],
         undoTarget: {
           kind: "EXERCISE_LOG",

@@ -65,7 +65,7 @@ const NAV_BY_HREF: Record<string, NavItem> = {
   "/diario": { href: "/diario", label: "Diario", icon: NotebookPen, hint: "3 líneas", spiritual: true },
   "/verdades": { href: "/verdades", label: "Verdades", icon: Sparkles, hint: "Repetir y archivar", spiritual: true },
   "/palabra": { href: "/palabra", label: "Palabra", icon: BookOpen, hint: "Lectura bíblica", spiritual: true },
-  "/ejercicio": { href: "/ejercicio", label: "Cuerpo", icon: Dumbbell, hint: "Ejercicio / caminata" },
+  "/ejercicio": { href: "/ejercicio", label: "Cuerpo", icon: Dumbbell, hint: "Calistenia, MTB y cuerpo" },
   "/panico": { href: "/panico", label: "Pánico", icon: HeartPulse, hint: "Protocolo y registro" },
   "/software": { href: "/software", label: "Software", icon: Code2, hint: "Sesión y meta semanal" },
   "/finanzas": { href: "/finanzas", label: "Finanzas", icon: Wallet, hint: "Tarjetas, gastos e inversiones" },
@@ -158,7 +158,7 @@ function buildFlatRegisterTasks(tradingEnabled: boolean, purposeLabel: string): 
       href: "/ejercicio",
       label: "Registrar ejercicio",
       icon: Dumbbell,
-      hint: "Circuito o caminata",
+      hint: "Calistenia, MTB o movilidad",
     },
     {
       href: "/verdades",

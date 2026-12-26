@@ -354,12 +354,24 @@ export const routineDataSchema = z.object({
   new_habit_description: z.string().nullable().optional().default(null),
 });
 
+export const EXERCISE_DISCIPLINES = [
+  "calisthenics",
+  "mtb",
+  "mobility",
+  "walk",
+  "other",
+] as const;
+
 export const exerciseDataSchema = z.object({
   minutes: z.number().int().positive().max(600).nullable().optional().default(null),
   circuit_done: z.boolean().nullable().optional().default(false),
   walk_only: z.boolean().nullable().optional().default(false),
   rpe: z.number().int().min(1).max(10).nullable().optional().default(6),
   notes: z.string().nullable().optional().default(null),
+  discipline: z.enum(EXERCISE_DISCIPLINES).nullable().optional().default(null),
+  session_title: z.string().nullable().optional().default(null),
+  distance_km: z.number().nonnegative().max(500).nullable().optional().default(null),
+  elevation_m: z.number().nonnegative().max(20000).nullable().optional().default(null),
 });
 
 export const workSessionDataSchema = z.object({

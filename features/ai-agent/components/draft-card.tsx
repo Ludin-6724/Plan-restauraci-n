@@ -1318,18 +1318,20 @@ export function DraftCard({
                   ...op,
                   exercise_data: {
                     ...op.exercise_data!,
-                    circuit_done: !op.exercise_data!.circuit_done,
+                    discipline: "calisthenics",
+                    circuit_done: true,
                     walk_only: false,
                   },
                 })
               }
               className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                op.exercise_data.circuit_done
+                op.exercise_data.discipline === "calisthenics" ||
+                (!op.exercise_data.discipline && op.exercise_data.circuit_done)
                   ? "border-primary bg-primary text-on-primary"
                   : "border-line bg-surface-soft text-muted hover:text-ink"
               }`}
             >
-              Circuito
+              Calistenia
             </button>
             <button
               type="button"
@@ -1338,18 +1340,40 @@ export function DraftCard({
                   ...op,
                   exercise_data: {
                     ...op.exercise_data!,
-                    walk_only: !op.exercise_data!.walk_only,
+                    discipline: "mtb",
+                    circuit_done: false,
+                    walk_only: false,
+                  },
+                })
+              }
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                op.exercise_data.discipline === "mtb"
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              MTB
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onPatchDraft({
+                  ...op,
+                  exercise_data: {
+                    ...op.exercise_data!,
+                    discipline: "walk",
+                    walk_only: true,
                     circuit_done: false,
                   },
                 })
               }
               className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                op.exercise_data.walk_only
+                op.exercise_data.discipline === "walk" || op.exercise_data.walk_only
                   ? "border-primary bg-primary text-on-primary"
                   : "border-line bg-surface-soft text-muted hover:text-ink"
               }`}
             >
-              Solo caminata
+              Caminata
             </button>
           </div>
 

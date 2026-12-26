@@ -3,9 +3,11 @@
 import { todayISO } from "./plan-calendar";
 import type {
   AppData,
+  FitnessProfile,
   MorningRitualConfig,
   MorningRitualEntry,
   MorningRitualMode,
+  MovementChainId,
   Profile,
 } from "./types";
 import {
@@ -58,6 +60,77 @@ export function defaultProfile(): Profile {
       purpose_label: "",
       trading_enabled: true,
     },
+  };
+}
+
+export function defaultFitnessProfile(): FitnessProfile {
+  const now = new Date().toISOString();
+  const baseChain = () => ({ level: 1, updated_at: now });
+  return {
+    weekly_goal_sessions: 5,
+    calisthenics_target: 3,
+    mtb_target: 2,
+    split_mode: "hybrid_ppl",
+    equipment: {
+      pullup_bar: false,
+      dip_bars: false,
+      rings: false,
+      bands: false,
+    },
+    progressions: {
+      push: { level: 2, updated_at: now },
+      dip_vertical: baseChain(),
+      pull: baseChain(),
+      legs: baseChain(),
+      core: baseChain(),
+      mobility: baseChain(),
+    },
+    rotation_offset: 0,
+  };
+}
+
+export function normalizeFitnessProfile(raw?: Partial<FitnessProfile> | null): FitnessProfile {
+  const base = defaultFitnessProfile();
+  if (!raw || typeof raw !== "object") return base;
+  const chains: MovementChainId[] = ["push", "dip_vertical", "pull", "legs", "core", "mobility"];
+  const progressions = { ...base.progressions };
+  for (const chain of chains) {
+    const incoming = raw.progressions?.[chain];
+    if (incoming && typeof incoming === "object") {
+      progressions[chain] = {
+        level: Math.max(1, Math.min(5, Number(incoming.level) || base.progressions[chain].level)),
+        best_reps:
+          typeof incoming.best_reps === "number" && Number.isFinite(incoming.best_reps)
+            ? incoming.best_reps
+            : undefined,
+        best_hold_sec:
+          typeof incoming.best_hold_sec === "number" && Number.isFinite(incoming.best_hold_sec)
+            ? incoming.best_hold_sec
+            : undefined,
+        updated_at: typeof incoming.updated_at === "string" ? incoming.updated_at : base.progressions[chain].updated_at,
+      };
+    }
+  }
+  const splitMode =
+    raw.split_mode === "hybrid_ppl" || raw.split_mode === "hybrid_ul" || raw.split_mode === "full_body"
+      ? raw.split_mode
+      : base.split_mode;
+  return {
+    weekly_goal_sessions: Math.max(1, Math.min(7, Number(raw.weekly_goal_sessions) || base.weekly_goal_sessions)),
+    calisthenics_target: Math.max(0, Math.min(7, Number(raw.calisthenics_target ?? base.calisthenics_target))),
+    mtb_target: Math.max(0, Math.min(7, Number(raw.mtb_target ?? base.mtb_target))),
+    split_mode: splitMode,
+    equipment: {
+      pullup_bar: Boolean(raw.equipment?.pullup_bar),
+      dip_bars: Boolean(raw.equipment?.dip_bars),
+      rings: Boolean(raw.equipment?.rings),
+      bands: Boolean(raw.equipment?.bands),
+    },
+    progressions,
+    rotation_offset:
+      typeof raw.rotation_offset === "number" && Number.isFinite(raw.rotation_offset)
+        ? Math.max(0, Math.floor(raw.rotation_offset))
+        : 0,
   };
 }
 
@@ -143,6 +216,7 @@ export function createInitialData(packId: ContentPackId = DEFAULT_PACK_ID): AppD
     morning_rituals: [],
     morning_ritual_config: defaultMorningRitualConfig(),
     custom_routine_items: [],
+    fitness_profile: defaultFitnessProfile(),
   };
   return applyPackToData(empty, packId);
 }
@@ -249,6 +323,7 @@ export function migrateData(raw: AppData): AppData {
   if (!Array.isArray(data.software_sessions)) data.software_sessions = [];
   if (!Array.isArray(data.software_weekly)) data.software_weekly = [];
   if (!Array.isArray(data.exercise_logs)) data.exercise_logs = [];
+  data.fitness_profile = normalizeFitnessProfile(data.fitness_profile);
   if (!Array.isArray(data.trading_entries)) data.trading_entries = [];
   return data;
 }

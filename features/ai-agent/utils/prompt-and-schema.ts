@@ -104,7 +104,7 @@ const ROUTINES_AGENT_RULES = `
 `.trim();
 
 const ACTIVITY_AGENT_RULES = `
-- "EXERCISE_LOG": Ejercicio/caminata (minutes, circuit_done, walk_only, rpe 1..10, notes).
+- "EXERCISE_LOG": Ejercicio (calistenia, MTB/ciclismo de montaña, movilidad o caminata). Campos: minutes, discipline ("calisthenics"|"mtb"|"mobility"|"walk"|"other"), session_title, distance_km (para MTB), elevation_m (desnivel +m para MTB), circuit_done, walk_only, rpe 1..10, notes.
 - "WORK_SESSION": LOG_SESSION (minutes, deliverable, notes) o SET_WEEKLY_GOAL (deliverable, weekly_done).
 `.trim();
 
@@ -379,6 +379,14 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
       nullable: true,
       properties: {
         minutes: { type: Type.INTEGER, nullable: true },
+        discipline: {
+          type: Type.STRING,
+          enum: ["calisthenics", "mtb", "mobility", "walk", "other"],
+          nullable: true,
+        },
+        session_title: { type: Type.STRING, nullable: true },
+        distance_km: { type: Type.NUMBER, nullable: true },
+        elevation_m: { type: Type.NUMBER, nullable: true },
         circuit_done: { type: Type.BOOLEAN, nullable: true },
         walk_only: { type: Type.BOOLEAN, nullable: true },
         rpe: { type: Type.INTEGER, nullable: true },
@@ -1327,6 +1335,18 @@ export function normalizeBosqueOperation(
       base.exercise_data = op.exercise_data
         ? {
             minutes: op.exercise_data.minutes ?? null,
+            discipline: op.exercise_data.discipline ?? null,
+            session_title: op.exercise_data.session_title?.trim() || null,
+            distance_km:
+              typeof op.exercise_data.distance_km === "number" &&
+              Number.isFinite(op.exercise_data.distance_km)
+                ? op.exercise_data.distance_km
+                : null,
+            elevation_m:
+              typeof op.exercise_data.elevation_m === "number" &&
+              Number.isFinite(op.exercise_data.elevation_m)
+                ? op.exercise_data.elevation_m
+                : null,
             circuit_done: Boolean(op.exercise_data.circuit_done),
             walk_only: Boolean(op.exercise_data.walk_only),
             rpe:

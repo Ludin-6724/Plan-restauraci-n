@@ -324,16 +324,35 @@ export default function ArchivoPage() {
           <ArchiveSection title="Ejercicio" count={counts.ejercicio}>
             {[...(data.exercise_logs ?? [])]
               .sort((a, b) => b.date.localeCompare(a.date))
-              .map((e) => (
-                <ArchiveItem
-                  key={e.id}
-                  date={e.date}
-                  title={`${e.minutes} min · RPE ${e.rpe}`}
-                  body={[e.circuit_done && "Circuito", e.walk_only && "Caminata", e.notes]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-              ))}
+              .map((e) => {
+                const discLabel =
+                  e.discipline === "mtb"
+                    ? "MTB"
+                    : e.discipline === "calisthenics"
+                      ? "Calistenia"
+                      : e.discipline === "mobility"
+                        ? "Movilidad"
+                        : e.discipline === "walk" || e.walk_only
+                          ? "Caminata"
+                          : e.circuit_done
+                            ? "Circuito"
+                            : "Sesión";
+                const mtbMeta = e.details?.mtb
+                  ? `${e.details.mtb.distance_km} km · +${e.details.mtb.elevation_m} m`
+                  : null;
+                const calMeta =
+                  e.details?.calisthenics && e.details.calisthenics.total_sets > 0
+                    ? `${e.details.calisthenics.total_sets} series`
+                    : null;
+                return (
+                  <ArchiveItem
+                    key={e.id}
+                    date={e.date}
+                    title={`${e.session_title || discLabel} · ${e.minutes} min · RPE ${e.rpe}`}
+                    body={[discLabel, mtbMeta, calMeta, e.notes].filter(Boolean).join(" · ")}
+                  />
+                );
+              })}
           </ArchiveSection>
           <ArchiveSection title="Rutina (días)" count={counts.rutinaDias}>
             {[...new Set(data.routines?.map((r) => r.date) ?? [])]
