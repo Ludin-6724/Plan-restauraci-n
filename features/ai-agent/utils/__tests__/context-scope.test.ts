@@ -104,6 +104,25 @@ describe("resolveContextScope", () => {
     expect(scope.trading).toBe(false);
   });
 
+  it("hydrates activity (and calendar for races) on calisthenics, MTB, body weight, and race questions", () => {
+    const mtbScope = resolveContextScope({
+      message: "¿Cómo voy físicamente en calistenia y MTB este mes?",
+    });
+    expect(mtbScope.activity).toBe(true);
+
+    const weightScope = resolveContextScope({
+      message: "Registra mi peso actual: 164 libras",
+    });
+    expect(weightScope.activity).toBe(true);
+    expect(weightScope.trading).toBe(false);
+
+    const raceScope = resolveContextScope({
+      message: "Tengo una competencia MTB de 50 km y 1400m el próximo mes, ¿llego bien?",
+    });
+    expect(raceScope.activity).toBe(true);
+    expect(raceScope.calendar).toBe(true);
+  });
+
   it("scopes single-operation execution hydration minimally", () => {
     const tradingScope = scopeForSingleOperation("TRADE_CREATE");
     expect(tradingScope.trading).toBe(true);

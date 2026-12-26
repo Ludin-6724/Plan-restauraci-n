@@ -2,6 +2,7 @@ import type {
   ExerciseDiscipline,
   ExerciseLog,
   FitnessProfile,
+  FitnessRaceGoal,
   MovementChainId,
 } from "@/lib/types";
 import {
@@ -18,6 +19,7 @@ import type {
   ProgressionReadySignal,
   RoutineTemplate,
 } from "../types";
+import { daysUntilIso } from "./race-readiness";
 
 export function inferDiscipline(log: ExerciseLog): ExerciseDiscipline {
   if (log.discipline && log.discipline !== "other") return log.discipline;
@@ -169,12 +171,14 @@ export function detectProgressionReadiness(
 
 /**
  * Computes today's recommended calisthenics/mobility session using the user's split,
- * most recent completed calisthenics routines, manual rotation offset, and MTB fatigue guard.
+ * most recent completed calisthenics routines, manual rotation offset, MTB fatigue guard,
+ * and active competition tapering protection.
  */
 export function recommendTodaySession(
   logs: ExerciseLog[],
   profile: FitnessProfile,
-  todayIso: string
+  todayIso: string,
+  activeRaceGoal?: FitnessRaceGoal | null
 ): DailyRecommendation {
   const sorted = [...logs].sort((a, b) => b.date.localeCompare(a.date));
   const mtbFatigue = detectMtbFatigue(sorted, todayIso);
@@ -191,9 +195,17 @@ export function recommendTodaySession(
 
   let reason = `Siguiente bloque en tu rotación (${template.shortLabel}).`;
 
-  // Anti-interference guard: if MTB fatigue is active and the cycle lands on a leg-heavy day
-  // (only auto-adjust when user hasn't explicitly cycled manually onto legs today or find next non-leg)
-  if (mtbFatigue.active && template.isLegHeavy) {
+  const daysToRace =
+    activeRaceGoal && activeRaceGoal.status === "active"
+      ? daysUntilIso(todayIso, activeRaceGoal.race_date)
+      : null;
+  const inRaceTaper = daysToRace !== null && daysToRace >= 0 && daysToRace <= 10;
+
+  if (inRaceTaper && template.isLegHeavy) {
+    const taperTemplate = ROUTINE_BY_ID["cal-post-mtb"] ?? ROUTINE_TEMPLATES[0];
+    template = taperTemplate;
+    reason = `Modo Tapering (${daysToRace === 0 ? "hoy es la competencia" : `faltan ${daysToRace} días para «${activeRaceGoal!.title}»`}): evitamos pierna pesada y priorizamos «${taperTemplate.shortLabel}» para llegar fresco.`;
+  } else if (mtbFatigue.active && template.isLegHeavy) {
     const safeId =
       cycleIds.find((id, i) => i !== targetIdx && !ROUTINE_BY_ID[id]?.isLegHeavy) ??
       "cal-push-core";

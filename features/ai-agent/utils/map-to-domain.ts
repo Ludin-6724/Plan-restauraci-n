@@ -1348,8 +1348,59 @@ export function buildBosqueActionDraft(
 
     case "EXERCISE_LOG": {
       manualHref = "/ejercicio";
-      badgeLabel = "Ejercicio";
       const d = op.exercise_data;
+      const sub = d?.sub_action ?? "LOG_SESSION";
+
+      if (sub === "LOG_BODY_METRIC") {
+        badgeLabel = "Peso corporal";
+        const unit = d?.weight_unit ?? "lb";
+        if (!d?.weight_value || d.weight_value <= 0) {
+          missingFields.add("weight_value");
+          fallbackQuestion = fallbackQuestion || "¿Cuál es tu peso actual (en lb o kg)?";
+        } else {
+          detailRows.push({ label: "Peso", value: `${d.weight_value} ${unit}` });
+        }
+        if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
+        title = d?.weight_value
+          ? `Peso · ${d.weight_value} ${unit}`
+          : "Registrar peso corporal";
+        subtitle = op.date;
+        break;
+      }
+
+      if (sub === "SET_RACE_GOAL") {
+        badgeLabel = "Competencia MTB";
+        const targetDate = d?.race_date || op.date;
+        if (!d?.race_title) {
+          missingFields.add("race_title");
+          fallbackQuestion = fallbackQuestion || "¿Cómo se llama la competencia o reto MTB?";
+        } else {
+          detailRows.push({ label: "Evento", value: d.race_title });
+        }
+        if (!targetDate) {
+          missingFields.add("race_date");
+          fallbackQuestion = fallbackQuestion || "¿En qué fecha es la competencia?";
+        } else {
+          detailRows.push({ label: "Fecha", value: targetDate });
+        }
+        if (d?.distance_km || d?.elevation_m) {
+          detailRows.push({
+            label: "Exigencia",
+            value: [
+              d.distance_km ? `${d.distance_km} km` : null,
+              d.elevation_m ? `+${d.elevation_m} m` : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          });
+        }
+        if (d?.race_location) detailRows.push({ label: "Lugar", value: d.race_location });
+        title = d?.race_title ? `Competencia · ${d.race_title}` : "Agendar competencia MTB";
+        subtitle = `${targetDate} · Se sincroniza con Calendario`;
+        break;
+      }
+
+      badgeLabel = "Ejercicio";
       if (!d?.minutes || d.minutes <= 0) {
         missingFields.add("minutes");
         fallbackQuestion = fallbackQuestion || "¿Cuántos minutos entrenaste o caminaste?";

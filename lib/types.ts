@@ -254,6 +254,8 @@ export interface ExerciseSessionDetails {
 
 export type FitnessSplitMode = "hybrid_ppl" | "hybrid_ul" | "full_body";
 
+export type WeightUnit = "kg" | "lb";
+
 export interface FitnessEquipment {
   pullup_bar: boolean;
   dip_bars: boolean;
@@ -273,9 +275,35 @@ export interface FitnessProfile {
   calisthenics_target: number;
   mtb_target: number;
   split_mode: FitnessSplitMode;
+  weight_unit?: WeightUnit;
   equipment: FitnessEquipment;
   progressions: Record<MovementChainId, ChainProgressionState>;
   rotation_offset: number;
+}
+
+export interface BodyMetricEntry {
+  id: string;
+  date: string;
+  weight_kg: number;
+  body_fat_pct?: number | null;
+  waist_cm?: number | null;
+  notes?: string;
+}
+
+export type RaceGoalStatus = "active" | "completed" | "cancelled";
+
+export interface FitnessRaceGoal {
+  id: string;
+  title: string;
+  race_date: string;
+  target_distance_km: number;
+  target_elevation_m: number;
+  location?: string;
+  notes?: string;
+  calendar_event_id?: string | null;
+  status: RaceGoalStatus;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ExerciseLog {
@@ -476,4 +504,6 @@ export interface AppData {
   morning_ritual_config?: MorningRitualConfig;
   custom_routine_items?: CustomRoutineItem[];
   fitness_profile?: FitnessProfile;
+  body_metrics?: BodyMetricEntry[];
+  fitness_race_goals?: FitnessRaceGoal[];
 }

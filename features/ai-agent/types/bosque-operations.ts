@@ -354,6 +354,13 @@ export const routineDataSchema = z.object({
   new_habit_description: z.string().nullable().optional().default(null),
 });
 
+export const EXERCISE_SUB_ACTIONS = [
+  "LOG_SESSION",
+  "LOG_BODY_METRIC",
+  "SET_RACE_GOAL",
+] as const;
+export type ExerciseSubAction = (typeof EXERCISE_SUB_ACTIONS)[number];
+
 export const EXERCISE_DISCIPLINES = [
   "calisthenics",
   "mtb",
@@ -362,7 +369,10 @@ export const EXERCISE_DISCIPLINES = [
   "other",
 ] as const;
 
+export const EXERCISE_WEIGHT_UNITS = ["kg", "lb"] as const;
+
 export const exerciseDataSchema = z.object({
+  sub_action: z.enum(EXERCISE_SUB_ACTIONS).optional().default("LOG_SESSION"),
   minutes: z.number().int().positive().max(600).nullable().optional().default(null),
   circuit_done: z.boolean().nullable().optional().default(false),
   walk_only: z.boolean().nullable().optional().default(false),
@@ -372,6 +382,11 @@ export const exerciseDataSchema = z.object({
   session_title: z.string().nullable().optional().default(null),
   distance_km: z.number().nonnegative().max(500).nullable().optional().default(null),
   elevation_m: z.number().nonnegative().max(20000).nullable().optional().default(null),
+  weight_value: z.number().positive().max(660).nullable().optional().default(null),
+  weight_unit: z.enum(EXERCISE_WEIGHT_UNITS).nullable().optional().default(null),
+  race_title: z.string().nullable().optional().default(null),
+  race_date: z.string().nullable().optional().default(null),
+  race_location: z.string().nullable().optional().default(null),
 });
 
 export const workSessionDataSchema = z.object({

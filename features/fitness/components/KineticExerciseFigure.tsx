@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Pause, Play } from "lucide-react";
+import { Columns2, Pause, Play } from "lucide-react";
 import type { ExerciseFigureKey } from "../types";
 
 type Pt = [number, number];
@@ -31,13 +31,33 @@ type ApparatusKind =
   | "elevated_box"
   | "low_bar";
 
+type FocusZone = "upper_push" | "upper_pull" | "legs" | "core" | "mobility";
+
+type BiomechGuide =
+  | {
+      kind: "angle";
+      joint: "elbow" | "knee" | "hip" | "shoulder";
+      label: string;
+    }
+  | {
+      kind: "alignment";
+      label: string;
+    }
+  | {
+      kind: "vertical";
+      anchor: "shoulder" | "knee" | "hip";
+      label: string;
+    };
+
 interface FigureAnimationDef {
   apparatus: ApparatusKind;
+  focusZone: FocusZone;
   phases: [SkeletonPose, SkeletonPose, SkeletonPose];
   /** Duration of a full 0 -> 1 -> 2 -> 0 cycle in ms */
   cycleMs: number;
-  /** Direction arrow shown on phase 1 (effort phase) */
+  /** Direction vector shown on peak effort phase */
   arrow?: [number, number, number, number];
+  guide?: BiomechGuide;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -64,168 +84,267 @@ function lerpPose(a: SkeletonPose, b: SkeletonPose, t: number): SkeletonPose {
   };
 }
 
-// Smooth ease in-out cosine
 function smoothstep(t: number): number {
   return 0.5 - 0.5 * Math.cos(Math.PI * t);
+}
+
+/**
+ * Generates an organic tapered capsule SVG path connecting point `a` (radius `r1`)
+ * to point `b` (radius `r2`) so limbs & torso show anatomical volume instead of flat sticks.
+ */
+function taperedCapsulePath(a: Pt, b: Pt, r1: number, r2: number): string {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) {
+    const r = Math.max(r1, r2);
+    return `M ${(a[0] - r).toFixed(1)} ${a[1].toFixed(1)} A ${r} ${r} 0 1 0 ${(a[0] + r).toFixed(1)} ${a[1].toFixed(1)} A ${r} ${r} 0 1 0 ${(a[0] - r).toFixed(1)} ${a[1].toFixed(1)} Z`;
+  }
+  const ux = dx / dist;
+  const uy = dy / dist;
+  // Perpendicular unit vector
+  const px = -uy;
+  const py = ux;
+
+  const p1x = a[0] + px * r1;
+  const p1y = a[1] + py * r1;
+  const p2x = b[0] + px * r2;
+  const p2y = b[1] + py * r2;
+  const p3x = b[0] - px * r2;
+  const p3y = b[1] - py * r2;
+  const p4x = a[0] - px * r1;
+  const p4y = a[1] - py * r1;
+
+  return [
+    `M ${p1x.toFixed(1)} ${p1y.toFixed(1)}`,
+    `L ${p2x.toFixed(1)} ${p2y.toFixed(1)}`,
+    `A ${r2.toFixed(1)} ${r2.toFixed(1)} 0 0 1 ${p3x.toFixed(1)} ${p3y.toFixed(1)}`,
+    `L ${p4x.toFixed(1)} ${p4y.toFixed(1)}`,
+    `A ${r1.toFixed(1)} ${r1.toFixed(1)} 0 0 1 ${p1x.toFixed(1)} ${p1y.toFixed(1)}`,
+    "Z",
+  ].join(" ");
+}
+
+/** Computes a subtle foot toe segment oriented slightly forward from the ankle. */
+function footTipFor(knee: Pt, foot: Pt, apparatus: ApparatusKind): Pt {
+  if (apparatus === "pullup_bar" || apparatus === "parallel_bars") {
+    return [foot[0] + 4.5, foot[1] + 2];
+  }
+  const dir = foot[0] >= knee[0] - 2 ? 1 : -1;
+  return [foot[0] + dir * 7.5, Math.min(121, foot[1] + 0.5)];
+}
+
+/** Computes a clean SVG arc at `vertex` between rays toward `p1` and `p2`. */
+function jointAngleArcPath(vertex: Pt, p1: Pt, p2: Pt, radius = 13): { d: string; labelPt: Pt } | null {
+  const a1 = Math.atan2(p1[1] - vertex[1], p1[0] - vertex[0]);
+  const a2 = Math.atan2(p2[1] - vertex[1], p2[0] - vertex[0]);
+  let diff = a2 - a1;
+  while (diff > Math.PI) diff -= 2 * Math.PI;
+  while (diff < -Math.PI) diff += 2 * Math.PI;
+  if (Math.abs(diff) < 0.15) return null;
+
+  const sweep = diff > 0 ? 1 : 0;
+  const sx = vertex[0] + Math.cos(a1) * radius;
+  const sy = vertex[1] + Math.sin(a1) * radius;
+  const ex = vertex[0] + Math.cos(a2) * radius;
+  const ey = vertex[1] + Math.sin(a2) * radius;
+  const mid = a1 + diff / 2;
+  const lx = vertex[0] + Math.cos(mid) * (radius + 11);
+  const ly = vertex[1] + Math.sin(mid) * (radius + 11);
+
+  return {
+    d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${radius} ${radius} 0 0 ${sweep} ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+    labelPt: [lx, ly],
+  };
 }
 
 const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
   incline_pushup: {
     apparatus: "incline_box",
+    focusZone: "upper_push",
     cycleMs: 3800,
-    arrow: [152, 46, 152, 68],
+    arrow: [152, 42, 152, 66],
+    guide: { kind: "alignment", label: "Línea recta" },
     phases: [
-      { head: [152, 48], shoulder: [140, 58], elbow: [145, 74], hand: [150, 88], hip: [96, 86], knee: [66, 104], foot: [42, 120] },
-      { head: [164, 62], shoulder: [150, 74], elbow: [130, 82], hand: [150, 88], hip: [104, 96], knee: [70, 110], foot: [42, 120] },
-      { head: [152, 46], shoulder: [140, 56], elbow: [145, 73], hand: [150, 88], hip: [96, 84], knee: [66, 103], foot: [42, 120] },
+      { head: [152, 47], shoulder: [139, 57], elbow: [145, 73], hand: [150, 88], hip: [96, 85], knee: [66, 103], foot: [42, 120] },
+      { head: [164, 62], shoulder: [150, 74], elbow: [129, 82], hand: [150, 88], hip: [104, 96], knee: [70, 109], foot: [42, 120] },
+      { head: [151, 45], shoulder: [138, 55], elbow: [144, 72], hand: [150, 88], hip: [95, 83], knee: [66, 102], foot: [42, 120] },
     ],
   },
   pushup: {
     apparatus: "ground",
+    focusZone: "upper_push",
     cycleMs: 3800,
-    arrow: [148, 66, 148, 96],
+    arrow: [148, 62, 148, 94],
+    guide: { kind: "alignment", label: "Columna neutra" },
     phases: [
-      { head: [164, 72], shoulder: [148, 78], elbow: [148, 98], hand: [148, 120], hip: [98, 94], knee: [66, 106], foot: [36, 120] },
-      { head: [170, 96], shoulder: [152, 104], elbow: [132, 102], hand: [148, 120], hip: [100, 108], knee: [68, 114], foot: [36, 120] },
-      { head: [164, 70], shoulder: [148, 76], elbow: [148, 97], hand: [148, 120], hip: [98, 92], knee: [66, 105], foot: [36, 120] },
+      { head: [165, 70], shoulder: [148, 77], elbow: [148, 98], hand: [148, 120], hip: [98, 93], knee: [66, 106], foot: [36, 120] },
+      { head: [171, 95], shoulder: [152, 104], elbow: [130, 101], hand: [148, 120], hip: [100, 108], knee: [68, 114], foot: [36, 120] },
+      { head: [165, 68], shoulder: [148, 75], elbow: [148, 97], hand: [148, 120], hip: [98, 91], knee: [66, 105], foot: [36, 120] },
     ],
   },
   diamond_pushup: {
     apparatus: "ground",
+    focusZone: "upper_push",
     cycleMs: 3800,
-    arrow: [144, 66, 144, 96],
+    arrow: [144, 62, 144, 94],
+    guide: { kind: "angle", joint: "elbow", label: "Codos 45°" },
     phases: [
-      { head: [166, 72], shoulder: [150, 78], elbow: [144, 99], hand: [142, 120], hip: [100, 94], knee: [68, 106], foot: [38, 120] },
-      { head: [170, 96], shoulder: [152, 104], elbow: [126, 98], hand: [142, 120], hip: [100, 108], knee: [68, 114], foot: [38, 120] },
-      { head: [166, 70], shoulder: [150, 76], elbow: [144, 98], hand: [142, 120], hip: [100, 92], knee: [68, 105], foot: [38, 120] },
+      { head: [166, 70], shoulder: [150, 77], elbow: [144, 99], hand: [142, 120], hip: [100, 93], knee: [68, 106], foot: [38, 120] },
+      { head: [171, 95], shoulder: [152, 104], elbow: [125, 97], hand: [142, 120], hip: [100, 108], knee: [68, 114], foot: [38, 120] },
+      { head: [166, 68], shoulder: [150, 75], elbow: [144, 98], hand: [142, 120], hip: [100, 91], knee: [68, 105], foot: [38, 120] },
     ],
   },
   archer_pushup: {
     apparatus: "ground",
+    focusZone: "upper_push",
     cycleMs: 4200,
-    arrow: [156, 74, 134, 96],
+    arrow: [156, 70, 134, 94],
+    guide: { kind: "angle", joint: "elbow", label: "Carga lateral" },
     phases: [
       {
-        head: [156, 72], shoulder: [142, 78], elbow: [146, 98], hand: [154, 120],
-        elbow2: [124, 98], hand2: [110, 120],
-        hip: [94, 94], knee: [64, 107], foot: [36, 120],
+        head: [156, 70], shoulder: [142, 77], elbow: [147, 98], hand: [156, 120],
+        elbow2: [124, 98], hand2: [108, 120],
+        hip: [94, 93], knee: [64, 106], foot: [36, 120],
       },
       {
-        head: [164, 96], shoulder: [150, 102], elbow: [164, 100], hand: [154, 120],
-        elbow2: [126, 110], hand2: [102, 120],
+        head: [166, 95], shoulder: [151, 102], elbow: [166, 98], hand: [156, 120],
+        elbow2: [124, 111], hand2: [98, 120],
         hip: [98, 106], knee: [66, 113], foot: [36, 120],
       },
       {
-        head: [156, 72], shoulder: [142, 78], elbow: [146, 98], hand: [154, 120],
-        elbow2: [124, 98], hand2: [110, 120],
-        hip: [94, 94], knee: [64, 107], foot: [36, 120],
+        head: [156, 70], shoulder: [142, 77], elbow: [147, 98], hand: [156, 120],
+        elbow2: [124, 98], hand2: [108, 120],
+        hip: [94, 93], knee: [64, 106], foot: [36, 120],
       },
     ],
   },
   pseudo_planche: {
     apparatus: "ground",
+    focusZone: "upper_push",
     cycleMs: 4000,
-    arrow: [154, 68, 170, 94],
+    arrow: [154, 66, 172, 92],
+    guide: { kind: "vertical", anchor: "shoulder", label: "Lean" },
     phases: [
-      { head: [176, 72], shoulder: [162, 78], elbow: [146, 98], hand: [134, 120], hip: [108, 92], knee: [74, 105], foot: [42, 120] },
-      { head: [184, 96], shoulder: [168, 102], elbow: [134, 104], hand: [134, 120], hip: [110, 108], knee: [76, 114], foot: [42, 120] },
-      { head: [176, 70], shoulder: [162, 76], elbow: [146, 98], hand: [134, 120], hip: [108, 90], knee: [74, 104], foot: [42, 120] },
+      { head: [177, 70], shoulder: [162, 77], elbow: [146, 98], hand: [134, 120], hip: [108, 91], knee: [74, 104], foot: [42, 120] },
+      { head: [186, 95], shoulder: [169, 102], elbow: [134, 104], hand: [134, 120], hip: [110, 108], knee: [76, 114], foot: [42, 120] },
+      { head: [177, 68], shoulder: [162, 75], elbow: [146, 97], hand: [134, 120], hip: [108, 89], knee: [74, 103], foot: [42, 120] },
     ],
   },
   bench_dip: {
     apparatus: "bench",
+    focusZone: "upper_push",
     cycleMs: 3600,
-    arrow: [108, 60, 108, 86],
+    arrow: [108, 56, 108, 84],
+    guide: { kind: "angle", joint: "elbow", label: "90°" },
     phases: [
-      { head: [100, 46], shoulder: [94, 60], elbow: [84, 74], hand: [74, 88], hip: [104, 92], knee: [140, 104], foot: [174, 120] },
-      { head: [100, 68], shoulder: [96, 82], elbow: [72, 78], hand: [74, 88], hip: [104, 110], knee: [140, 112], foot: [174, 120] },
-      { head: [100, 44], shoulder: [94, 58], elbow: [84, 73], hand: [74, 88], hip: [104, 90], knee: [140, 104], foot: [174, 120] },
+      { head: [101, 44], shoulder: [94, 58], elbow: [84, 73], hand: [74, 88], hip: [104, 91], knee: [140, 104], foot: [174, 120] },
+      { head: [101, 68], shoulder: [96, 82], elbow: [71, 77], hand: [74, 88], hip: [104, 110], knee: [140, 112], foot: [174, 120] },
+      { head: [101, 42], shoulder: [94, 56], elbow: [84, 72], hand: [74, 88], hip: [104, 89], knee: [140, 103], foot: [174, 120] },
     ],
   },
   pike_pushup: {
     apparatus: "ground",
+    focusZone: "upper_push",
     cycleMs: 3800,
-    arrow: [144, 62, 162, 92],
+    arrow: [144, 58, 164, 92],
+    guide: { kind: "angle", joint: "hip", label: "V invertida" },
     phases: [
-      { head: [140, 74], shoulder: [132, 64], elbow: [140, 90], hand: [146, 120], hip: [102, 42], knee: [76, 82], foot: [54, 120] },
-      { head: [162, 106], shoulder: [142, 92], elbow: [128, 104], hand: [146, 120], hip: [106, 56], knee: [80, 88], foot: [54, 120] },
-      { head: [140, 72], shoulder: [132, 62], elbow: [140, 90], hand: [146, 120], hip: [102, 40], knee: [76, 82], foot: [54, 120] },
+      { head: [140, 74], shoulder: [132, 64], elbow: [140, 90], hand: [146, 120], hip: [102, 40], knee: [76, 80], foot: [54, 120] },
+      { head: [164, 106], shoulder: [142, 92], elbow: [128, 104], hand: [146, 120], hip: [106, 56], knee: [80, 88], foot: [54, 120] },
+      { head: [140, 72], shoulder: [132, 62], elbow: [140, 90], hand: [146, 120], hip: [102, 38], knee: [76, 80], foot: [54, 120] },
     ],
   },
   parallel_dip: {
     apparatus: "parallel_bars",
+    focusZone: "upper_push",
     cycleMs: 3800,
-    arrow: [110, 42, 110, 68],
+    arrow: [110, 40, 110, 68],
+    guide: { kind: "angle", joint: "elbow", label: "90°+" },
     phases: [
-      { head: [116, 26], shoulder: [112, 40], elbow: [110, 58], hand: [110, 76], hip: [108, 76], knee: [106, 102], foot: [98, 122] },
-      { head: [126, 48], shoulder: [120, 62], elbow: [94, 60], hand: [110, 76], hip: [108, 94], knee: [106, 114], foot: [96, 126] },
-      { head: [116, 24], shoulder: [112, 38], elbow: [110, 57], hand: [110, 76], hip: [108, 74], knee: [106, 100], foot: [98, 122] },
+      { head: [116, 24], shoulder: [112, 38], elbow: [110, 57], hand: [110, 76], hip: [108, 75], knee: [106, 102], foot: [98, 122] },
+      { head: [127, 48], shoulder: [120, 62], elbow: [93, 59], hand: [110, 76], hip: [108, 94], knee: [106, 114], foot: [96, 126] },
+      { head: [116, 22], shoulder: [112, 36], elbow: [110, 56], hand: [110, 76], hip: [108, 73], knee: [106, 100], foot: [98, 122] },
     ],
   },
   elevated_pike: {
     apparatus: "elevated_box",
+    focusZone: "upper_push",
     cycleMs: 4000,
-    arrow: [142, 60, 152, 92],
+    arrow: [142, 58, 152, 92],
+    guide: { kind: "vertical", anchor: "hip", label: "Cadera alta" },
     phases: [
       { head: [144, 72], shoulder: [138, 60], elbow: [142, 88], hand: [146, 120], hip: [122, 30], knee: [84, 56], foot: [58, 86] },
-      { head: [154, 108], shoulder: [142, 92], elbow: [124, 102], hand: [146, 120], hip: [124, 48], knee: [86, 66], foot: [58, 86] },
+      { head: [155, 108], shoulder: [142, 92], elbow: [124, 102], hand: [146, 120], hip: [124, 48], knee: [86, 66], foot: [58, 86] },
       { head: [144, 70], shoulder: [138, 58], elbow: [142, 88], hand: [146, 120], hip: [122, 28], knee: [84, 55], foot: [58, 86] },
     ],
   },
   wall_hspu: {
     apparatus: "wall",
+    focusZone: "upper_push",
     cycleMs: 4200,
-    arrow: [136, 70, 136, 98],
+    arrow: [134, 68, 134, 98],
+    guide: { kind: "vertical", anchor: "shoulder", label: "Vertical" },
     phases: [
       { head: [146, 82], shoulder: [150, 76], elbow: [148, 98], hand: [146, 120], hip: [156, 48], knee: [164, 28], foot: [170, 14] },
-      { head: [148, 108], shoulder: [152, 98], elbow: [130, 104], hand: [146, 120], hip: [158, 68], knee: [164, 46], foot: [170, 26] },
+      { head: [148, 108], shoulder: [152, 98], elbow: [129, 104], hand: [146, 120], hip: [158, 68], knee: [164, 46], foot: [170, 26] },
       { head: [146, 80], shoulder: [150, 74], elbow: [148, 97], hand: [146, 120], hip: [156, 46], knee: [164, 26], foot: [170, 12] },
     ],
   },
   dead_hang: {
     apparatus: "pullup_bar",
+    focusZone: "upper_pull",
     cycleMs: 4200,
-    arrow: [110, 56, 110, 42],
+    arrow: [132, 60, 132, 42],
+    guide: { kind: "vertical", anchor: "shoulder", label: "Escápulas" },
     phases: [
-      { head: [110, 54], shoulder: [110, 62], elbow: [110, 40], hand: [110, 18], hip: [110, 92], knee: [110, 112], foot: [110, 130] },
-      { head: [110, 46], shoulder: [110, 56], elbow: [110, 38], hand: [110, 18], hip: [110, 86], knee: [110, 108], foot: [110, 126] },
-      { head: [110, 46], shoulder: [110, 56], elbow: [110, 38], hand: [110, 18], hip: [110, 86], knee: [110, 108], foot: [110, 126] },
+      { head: [110, 56], shoulder: [110, 64], elbow: [110, 41], hand: [110, 18], hip: [110, 94], knee: [110, 113], foot: [110, 131] },
+      { head: [110, 45], shoulder: [110, 55], elbow: [110, 37], hand: [110, 18], hip: [110, 85], knee: [112, 107], foot: [114, 125] },
+      { head: [110, 41], shoulder: [110, 52], elbow: [110, 35], hand: [110, 18], hip: [112, 83], knee: [116, 105], foot: [120, 123] },
     ],
   },
   floor_pull: {
     apparatus: "ground",
+    focusZone: "upper_pull",
     cycleMs: 3800,
-    arrow: [150, 108, 126, 98],
+    arrow: [152, 106, 124, 96],
+    guide: { kind: "angle", joint: "elbow", label: "Retracción" },
     phases: [
       { head: [158, 112], shoulder: [144, 116], elbow: [168, 116], hand: [188, 116], hip: [96, 116], knee: [66, 116], foot: [36, 118] },
-      { head: [156, 96], shoulder: [142, 102], elbow: [120, 100], hand: [130, 110], hip: [96, 115], knee: [66, 114], foot: [36, 112] },
-      { head: [158, 110], shoulder: [144, 114], elbow: [166, 115], hand: [186, 116], hip: [96, 116], knee: [66, 116], foot: [36, 118] },
+      { head: [157, 94], shoulder: [142, 101], elbow: [119, 98], hand: [128, 109], hip: [96, 115], knee: [66, 114], foot: [36, 112] },
+      { head: [158, 104], shoulder: [144, 108], elbow: [126, 104], hand: [138, 112], hip: [96, 116], knee: [66, 116], foot: [36, 117] },
     ],
   },
   inverted_row: {
     apparatus: "low_bar",
+    focusZone: "upper_pull",
     cycleMs: 3800,
-    arrow: [92, 92, 92, 66],
+    arrow: [92, 92, 92, 64],
+    guide: { kind: "alignment", label: "Plancha invertida" },
     phases: [
       { head: [70, 96], shoulder: [84, 98], elbow: [86, 78], hand: [88, 56], hip: [126, 108], knee: [154, 114], foot: [182, 120] },
-      { head: [72, 66], shoulder: [86, 68], elbow: [74, 82], hand: [88, 56], hip: [128, 92], knee: [156, 106], foot: [182, 120] },
-      { head: [70, 96], shoulder: [84, 98], elbow: [86, 78], hand: [88, 56], hip: [126, 108], knee: [154, 114], foot: [182, 120] },
+      { head: [72, 64], shoulder: [86, 66], elbow: [72, 82], hand: [88, 56], hip: [128, 91], knee: [156, 106], foot: [182, 120] },
+      { head: [70, 94], shoulder: [84, 96], elbow: [86, 77], hand: [88, 56], hip: [126, 107], knee: [154, 114], foot: [182, 120] },
     ],
   },
   pullup: {
     apparatus: "pullup_bar",
+    focusZone: "upper_pull",
     cycleMs: 4000,
-    arrow: [132, 68, 132, 34],
+    arrow: [134, 68, 134, 32],
+    guide: { kind: "angle", joint: "elbow", label: "Pecho alto" },
     phases: [
       { head: [110, 50], shoulder: [110, 60], elbow: [110, 40], hand: [110, 18], hip: [110, 92], knee: [110, 112], foot: [110, 130] },
-      { head: [110, 14], shoulder: [110, 28], elbow: [92, 44], hand: [110, 18], hip: [110, 64], knee: [110, 88], foot: [110, 110] },
+      { head: [110, 13], shoulder: [110, 27], elbow: [90, 44], hand: [110, 18], hip: [110, 62], knee: [110, 86], foot: [110, 108] },
       { head: [110, 48], shoulder: [110, 58], elbow: [110, 38], hand: [110, 18], hip: [110, 90], knee: [110, 112], foot: [110, 130] },
     ],
   },
   archer_pullup: {
     apparatus: "pullup_bar",
+    focusZone: "upper_pull",
     cycleMs: 4200,
-    arrow: [114, 52, 138, 28],
+    arrow: [114, 52, 140, 26],
+    guide: { kind: "angle", joint: "elbow", label: "Unilateral" },
     phases: [
       {
         head: [110, 50], shoulder: [110, 60], elbow: [132, 40], hand: [146, 18],
@@ -233,9 +352,9 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
         hip: [110, 92], knee: [110, 112], foot: [110, 130],
       },
       {
-        head: [136, 16], shoulder: [132, 30], elbow: [148, 42], hand: [146, 18],
+        head: [138, 15], shoulder: [134, 29], elbow: [150, 42], hand: [146, 18],
         elbow2: [104, 24], hand2: [74, 18],
-        hip: [128, 64], knee: [126, 88], foot: [122, 110],
+        hip: [129, 64], knee: [126, 88], foot: [122, 110],
       },
       {
         head: [110, 50], shoulder: [110, 60], elbow: [132, 40], hand: [146, 18],
@@ -246,22 +365,26 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
   },
   squat: {
     apparatus: "ground",
+    focusZone: "legs",
     cycleMs: 3800,
-    arrow: [88, 52, 88, 86],
+    arrow: [84, 52, 84, 88],
+    guide: { kind: "angle", joint: "knee", label: "Profunda" },
     phases: [
-      { head: [110, 26], shoulder: [108, 40], elbow: [118, 56], hand: [128, 66], hip: [106, 72], knee: [108, 96], foot: [108, 120] },
-      { head: [118, 56], shoulder: [112, 68], elbow: [136, 70], hand: [158, 68], hip: [86, 98], knee: [124, 94], foot: [108, 120] },
+      { head: [110, 25], shoulder: [108, 39], elbow: [118, 55], hand: [128, 65], hip: [106, 71], knee: [108, 96], foot: [108, 120] },
+      { head: [119, 56], shoulder: [112, 68], elbow: [136, 70], hand: [158, 68], hip: [85, 99], knee: [125, 94], foot: [108, 120] },
       { head: [110, 24], shoulder: [108, 38], elbow: [118, 54], hand: [128, 64], hip: [106, 70], knee: [108, 96], foot: [108, 120] },
     ],
   },
   split_squat: {
     apparatus: "bench",
+    focusZone: "legs",
     cycleMs: 3800,
-    arrow: [126, 46, 126, 80],
+    arrow: [126, 44, 126, 80],
+    guide: { kind: "angle", joint: "knee", label: "90°" },
     phases: [
       {
-        head: [122, 26], shoulder: [120, 40], elbow: [126, 56], hand: [122, 70],
-        hip: [114, 72], knee: [132, 96], foot: [134, 120],
+        head: [122, 25], shoulder: [120, 39], elbow: [126, 55], hand: [122, 69],
+        hip: [114, 71], knee: [132, 95], foot: [134, 120],
         knee2: [94, 92], foot2: [72, 88],
       },
       {
@@ -270,20 +393,22 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
         knee2: [96, 116], foot2: [72, 88],
       },
       {
-        head: [122, 26], shoulder: [120, 40], elbow: [126, 56], hand: [122, 70],
-        hip: [114, 72], knee: [132, 96], foot: [134, 120],
+        head: [122, 25], shoulder: [120, 39], elbow: [126, 55], hand: [122, 69],
+        hip: [114, 71], knee: [132, 95], foot: [134, 120],
         knee2: [94, 92], foot2: [72, 88],
       },
     ],
   },
   cossack_squat: {
     apparatus: "ground",
+    focusZone: "legs",
     cycleMs: 4200,
     arrow: [110, 62, 146, 88],
+    guide: { kind: "angle", joint: "knee", label: "Talón fijo" },
     phases: [
       {
-        head: [110, 28], shoulder: [110, 42], elbow: [116, 56], hand: [126, 62],
-        hip: [110, 74], knee: [134, 96], foot: [152, 120],
+        head: [110, 27], shoulder: [110, 41], elbow: [116, 55], hand: [126, 61],
+        hip: [110, 73], knee: [134, 96], foot: [152, 120],
         knee2: [86, 96], foot2: [68, 120],
       },
       {
@@ -292,20 +417,22 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
         knee2: [102, 110], foot2: [68, 118],
       },
       {
-        head: [110, 28], shoulder: [110, 42], elbow: [116, 56], hand: [126, 62],
-        hip: [110, 74], knee: [134, 96], foot: [152, 120],
+        head: [110, 27], shoulder: [110, 41], elbow: [116, 55], hand: [126, 61],
+        hip: [110, 73], knee: [134, 96], foot: [152, 120],
         knee2: [86, 96], foot2: [68, 120],
       },
     ],
   },
   pistol_assisted: {
     apparatus: "ground",
+    focusZone: "legs",
     cycleMs: 4000,
-    arrow: [94, 48, 94, 84],
+    arrow: [90, 48, 90, 86],
+    guide: { kind: "vertical", anchor: "knee", label: "Control 1 pie" },
     phases: [
       {
-        head: [106, 26], shoulder: [106, 40], elbow: [128, 46], hand: [150, 46],
-        hip: [104, 72], knee: [106, 96], foot: [106, 120],
+        head: [106, 25], shoulder: [106, 39], elbow: [128, 45], hand: [150, 45],
+        hip: [104, 71], knee: [106, 96], foot: [106, 120],
         knee2: [124, 88], foot2: [144, 100],
       },
       {
@@ -314,16 +441,18 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
         knee2: [126, 104], foot2: [156, 104],
       },
       {
-        head: [106, 26], shoulder: [106, 40], elbow: [128, 46], hand: [150, 46],
-        hip: [104, 72], knee: [106, 96], foot: [106, 120],
+        head: [106, 25], shoulder: [106, 39], elbow: [128, 45], hand: [150, 45],
+        hip: [104, 71], knee: [106, 96], foot: [106, 120],
         knee2: [124, 88], foot2: [144, 100],
       },
     ],
   },
   pistol_squat: {
     apparatus: "ground",
+    focusZone: "legs",
     cycleMs: 4200,
-    arrow: [92, 48, 92, 86],
+    arrow: [88, 48, 88, 88],
+    guide: { kind: "angle", joint: "knee", label: "Completa" },
     phases: [
       {
         head: [104, 24], shoulder: [104, 38], elbow: [130, 42], hand: [156, 42],
@@ -344,18 +473,22 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
   },
   plank: {
     apparatus: "ground",
+    focusZone: "core",
     cycleMs: 4000,
-    arrow: [102, 80, 102, 92],
+    arrow: [104, 76, 104, 88],
+    guide: { kind: "alignment", label: "Retroversión" },
     phases: [
-      { head: [166, 92], shoulder: [150, 96], elbow: [150, 118], hand: [168, 118], hip: [104, 96], knee: [68, 106], foot: [36, 118] },
-      { head: [166, 90], shoulder: [150, 92], elbow: [150, 118], hand: [168, 118], hip: [104, 90], knee: [68, 104], foot: [36, 118] },
-      { head: [166, 90], shoulder: [150, 92], elbow: [150, 118], hand: [168, 118], hip: [104, 90], knee: [68, 104], foot: [36, 118] },
+      { head: [166, 94], shoulder: [150, 98], elbow: [150, 118], hand: [168, 118], hip: [104, 100], knee: [68, 108], foot: [36, 118] },
+      { head: [166, 89], shoulder: [150, 91], elbow: [150, 118], hand: [168, 118], hip: [104, 89], knee: [68, 103], foot: [36, 118] },
+      { head: [166, 91], shoulder: [150, 93], elbow: [150, 118], hand: [168, 118], hip: [104, 92], knee: [68, 105], foot: [36, 118] },
     ],
   },
   dead_bug: {
     apparatus: "ground",
+    focusZone: "core",
     cycleMs: 4000,
-    arrow: [148, 86, 174, 102],
+    arrow: [148, 86, 176, 102],
+    guide: { kind: "angle", joint: "hip", label: "Lumbar fija" },
     phases: [
       {
         head: [66, 112], shoulder: [82, 114], elbow: [84, 92], hand: [86, 72],
@@ -376,84 +509,98 @@ const FIGURE_DEFS: Record<ExerciseFigureKey, FigureAnimationDef> = {
   },
   hollow_hold: {
     apparatus: "ground",
+    focusZone: "core",
     cycleMs: 4200,
-    arrow: [110, 96, 110, 112],
+    arrow: [110, 94, 110, 112],
+    guide: { kind: "angle", joint: "hip", label: "Hollow" },
     phases: [
-      { head: [76, 102], shoulder: [88, 110], elbow: [66, 102], hand: [44, 94], hip: [124, 116], knee: [152, 106], foot: [182, 94] },
-      { head: [74, 98], shoulder: [88, 108], elbow: [64, 96], hand: [42, 86], hip: [124, 116], knee: [154, 102], foot: [184, 88] },
-      { head: [74, 98], shoulder: [88, 108], elbow: [64, 96], hand: [42, 86], hip: [124, 116], knee: [154, 102], foot: [184, 88] },
+      { head: [76, 106], shoulder: [88, 113], elbow: [74, 104], hand: [60, 94], hip: [124, 116], knee: [146, 100], foot: [170, 86] },
+      { head: [72, 98], shoulder: [88, 108], elbow: [62, 95], hand: [40, 85], hip: [124, 116], knee: [154, 104], foot: [186, 92] },
+      { head: [74, 101], shoulder: [88, 109], elbow: [64, 98], hand: [44, 90], hip: [124, 116], knee: [152, 101], foot: [182, 88] },
     ],
   },
   knee_raise: {
     apparatus: "pullup_bar",
+    focusZone: "core",
     cycleMs: 3800,
-    arrow: [130, 108, 136, 74],
+    arrow: [132, 108, 138, 72],
+    guide: { kind: "angle", joint: "hip", label: "Pelvis arriba" },
     phases: [
       { head: [104, 48], shoulder: [104, 58], elbow: [104, 38], hand: [104, 18], hip: [104, 90], knee: [106, 112], foot: [106, 130] },
-      { head: [102, 48], shoulder: [102, 58], elbow: [104, 38], hand: [104, 18], hip: [110, 86], knee: [136, 74], foot: [132, 98] },
+      { head: [102, 48], shoulder: [102, 58], elbow: [104, 38], hand: [104, 18], hip: [110, 86], knee: [137, 72], foot: [132, 98] },
       { head: [104, 48], shoulder: [104, 58], elbow: [104, 38], hand: [104, 18], hip: [104, 90], knee: [106, 112], foot: [106, 130] },
     ],
   },
   l_sit: {
     apparatus: "ground",
+    focusZone: "core",
     cycleMs: 4200,
-    arrow: [102, 82, 102, 98],
+    arrow: [102, 78, 102, 96],
+    guide: { kind: "angle", joint: "hip", label: "90°" },
     phases: [
-      { head: [98, 54], shoulder: [98, 68], elbow: [102, 94], hand: [104, 120], hip: [102, 102], knee: [136, 102], foot: [168, 102] },
-      { head: [98, 50], shoulder: [98, 64], elbow: [102, 92], hand: [104, 120], hip: [102, 96], knee: [136, 96], foot: [168, 94] },
-      { head: [98, 50], shoulder: [98, 64], elbow: [102, 92], hand: [104, 120], hip: [102, 96], knee: [136, 96], foot: [168, 94] },
+      { head: [98, 56], shoulder: [98, 70], elbow: [102, 95], hand: [104, 120], hip: [102, 114], knee: [136, 115], foot: [168, 116] },
+      { head: [98, 49], shoulder: [98, 63], elbow: [102, 91], hand: [104, 120], hip: [102, 96], knee: [136, 96], foot: [170, 94] },
+      { head: [98, 51], shoulder: [98, 65], elbow: [102, 92], hand: [104, 120], hip: [102, 99], knee: [136, 98], foot: [169, 96] },
     ],
   },
   cat_cow: {
     apparatus: "ground",
+    focusZone: "mobility",
     cycleMs: 4400,
-    arrow: [110, 62, 110, 84],
+    arrow: [112, 60, 112, 86],
+    guide: { kind: "angle", joint: "shoulder", label: "Torácica" },
     phases: [
-      { head: [152, 84], shoulder: [136, 70], elbow: [138, 96], hand: [140, 120], hip: [86, 72], knee: [84, 118], foot: [54, 120] },
+      { head: [152, 86], shoulder: [136, 68], elbow: [138, 95], hand: [140, 120], hip: [86, 72], knee: [84, 118], foot: [54, 120] },
       { head: [158, 72], shoulder: [138, 82], elbow: [139, 100], hand: [140, 120], hip: [86, 82], knee: [84, 118], foot: [54, 120] },
-      { head: [162, 62], shoulder: [138, 86], elbow: [139, 102], hand: [140, 120], hip: [84, 78], knee: [84, 118], foot: [54, 120] },
+      { head: [163, 60], shoulder: [138, 86], elbow: [139, 102], hand: [140, 120], hip: [84, 76], knee: [84, 118], foot: [54, 120] },
     ],
   },
   cobra: {
     apparatus: "ground",
+    focusZone: "mobility",
     cycleMs: 4400,
-    arrow: [150, 82, 150, 58],
+    arrow: [154, 84, 154, 54],
+    guide: { kind: "angle", joint: "hip", label: "Extensión" },
     phases: [
       { head: [162, 102], shoulder: [148, 108], elbow: [148, 118], hand: [164, 118], hip: [102, 116], knee: [70, 118], foot: [38, 120] },
-      { head: [156, 62], shoulder: [144, 76], elbow: [144, 98], hand: [146, 120], hip: [102, 116], knee: [70, 118], foot: [38, 120] },
-      { head: [156, 62], shoulder: [144, 76], elbow: [144, 98], hand: [146, 120], hip: [102, 116], knee: [70, 118], foot: [38, 120] },
+      { head: [156, 60], shoulder: [144, 74], elbow: [144, 97], hand: [146, 120], hip: [102, 116], knee: [70, 118], foot: [38, 120] },
+      { head: [158, 70], shoulder: [145, 82], elbow: [145, 101], hand: [148, 120], hip: [102, 116], knee: [70, 118], foot: [38, 120] },
     ],
   },
   hip_flexor: {
     apparatus: "ground",
+    focusZone: "mobility",
     cycleMs: 4400,
-    arrow: [112, 74, 134, 74],
+    arrow: [110, 74, 134, 74],
+    guide: { kind: "angle", joint: "hip", label: "Psoas" },
     phases: [
       {
-        head: [106, 36], shoulder: [106, 50], elbow: [108, 66], hand: [112, 78],
+        head: [104, 36], shoulder: [104, 50], elbow: [108, 66], hand: [112, 78],
         hip: [104, 82], knee: [136, 86], foot: [138, 120],
         knee2: [94, 118], foot2: [64, 120],
       },
       {
-        head: [120, 36], shoulder: [118, 50], elbow: [118, 30], hand: [120, 12],
-        hip: [118, 86], knee: [148, 88], foot: [138, 120],
+        head: [121, 35], shoulder: [119, 49], elbow: [119, 29], hand: [121, 11],
+        hip: [119, 86], knee: [148, 88], foot: [138, 120],
         knee2: [94, 118], foot2: [64, 120],
       },
       {
-        head: [120, 36], shoulder: [118, 50], elbow: [118, 30], hand: [120, 12],
-        hip: [118, 86], knee: [148, 88], foot: [138, 120],
+        head: [115, 36], shoulder: [114, 50], elbow: [116, 36], hand: [120, 20],
+        hip: [114, 85], knee: [144, 87], foot: [138, 120],
         knee2: [94, 118], foot2: [64, 120],
       },
     ],
   },
   wrist_mobility: {
     apparatus: "ground",
+    focusZone: "mobility",
     cycleMs: 4000,
-    arrow: [130, 76, 154, 76],
+    arrow: [128, 74, 158, 74],
+    guide: { kind: "angle", joint: "elbow", label: "Balanceo" },
     phases: [
       { head: [144, 68], shoulder: [132, 78], elbow: [134, 98], hand: [136, 120], hip: [84, 80], knee: [84, 118], foot: [54, 120] },
-      { head: [164, 68], shoulder: [152, 78], elbow: [144, 98], hand: [136, 120], hip: [102, 82], knee: [84, 118], foot: [54, 120] },
-      { head: [134, 70], shoulder: [122, 80], elbow: [128, 98], hand: [136, 120], hip: [76, 82], knee: [84, 118], foot: [54, 120] },
+      { head: [165, 68], shoulder: [153, 78], elbow: [144, 98], hand: [136, 120], hip: [102, 82], knee: [84, 118], foot: [54, 120] },
+      { head: [133, 70], shoulder: [121, 80], elbow: [128, 98], hand: [136, 120], hip: [76, 82], knee: [84, 118], foot: [54, 120] },
     ],
   },
 };
@@ -513,9 +660,9 @@ function renderApparatus(kind: ApparatusKind) {
     case "pullup_bar":
       return (
         <>
-          <line x1="48" y1="16" x2="172" y2="16" stroke="var(--line-strong)" strokeWidth="4" strokeLinecap="round" />
-          <line x1="56" y1="16" x2="56" y2="132" stroke="var(--line)" strokeWidth="1.5" strokeDasharray="3 4" />
-          <line x1="164" y1="16" x2="164" y2="132" stroke="var(--line)" strokeWidth="1.5" strokeDasharray="3 4" />
+          <line x1="48" y1="16" x2="172" y2="16" stroke="var(--line-strong)" strokeWidth="4.2" strokeLinecap="round" />
+          <line x1="56" y1="16" x2="56" y2="132" stroke="var(--line)" strokeWidth="1.4" strokeDasharray="3 4" />
+          <line x1="164" y1="16" x2="164" y2="132" stroke="var(--line)" strokeWidth="1.4" strokeDasharray="3 4" />
         </>
       );
     case "low_bar":
@@ -548,6 +695,258 @@ function renderApparatus(kind: ApparatusKind) {
         <line x1="16" y1="122" x2="204" y2="122" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
       );
   }
+}
+
+function AnatomicalFigureLayer({
+  pose,
+  def,
+  highlightGuide,
+}: {
+  pose: SkeletonPose;
+  def: FigureAnimationDef;
+  highlightGuide: boolean;
+}) {
+  const focus = def.focusZone;
+  const accentColor = focus === "mobility" ? "var(--spiritual)" : "var(--primary-bright)";
+  const armFill =
+    focus === "upper_push" || focus === "upper_pull" ? accentColor : "var(--text)";
+  const legFill = focus === "legs" ? accentColor : "var(--text)";
+  const torsoFill =
+    focus === "core" || focus === "mobility" || focus === "upper_pull"
+      ? accentColor
+      : "var(--primary)";
+
+  // Dynamic ground contact shadow scaled by vertical height of hips/torso
+  const centerX = (pose.shoulder[0] + pose.hip[0] + pose.foot[0]) / 3;
+  const avgHeightAboveFloor = Math.max(4, 122 - Math.min(pose.hip[1], pose.shoulder[1]));
+  const shadowRx = Math.max(14, Math.min(46, 52 - avgHeightAboveFloor * 0.35));
+  const shadowOpacity = def.apparatus === "pullup_bar" ? 0.14 : Math.max(0.14, 0.38 - avgHeightAboveFloor * 0.0025);
+
+  const footTip = footTipFor(pose.knee, pose.foot, def.apparatus);
+  const foot2Tip = pose.knee2 && pose.foot2 ? footTipFor(pose.knee2, pose.foot2, def.apparatus) : null;
+
+  // Head look direction dot (slight forward offset along shoulder -> head vector)
+  const hdx = pose.head[0] - pose.shoulder[0];
+  const hdy = pose.head[1] - pose.shoulder[1];
+  const hLen = Math.max(1, Math.hypot(hdx, hdy));
+  const visorX = pose.head[0] + (hdx / hLen) * 3.8;
+  const visorY = pose.head[1] + (hdy / hLen) * 3.8;
+
+  // Biomechanical guide geometry
+  let guideEl: React.ReactNode = null;
+  if (def.guide && highlightGuide) {
+    if (def.guide.kind === "alignment") {
+      const mx = (pose.shoulder[0] + pose.foot[0]) / 2;
+      const my = (pose.shoulder[1] + pose.foot[1]) / 2 - 12;
+      guideEl = (
+        <g opacity="0.88">
+          <line
+            x1={pose.shoulder[0]}
+            y1={pose.shoulder[1]}
+            x2={pose.foot[0]}
+            y2={pose.foot[1]}
+            stroke="var(--info)"
+            strokeWidth="1.4"
+            strokeDasharray="3 3"
+          />
+          <text x={mx} y={Math.max(14, my)} textAnchor="middle" fontSize="7.5" fill="var(--info)" fontWeight="600">
+            {def.guide.label}
+          </text>
+        </g>
+      );
+    } else if (def.guide.kind === "vertical") {
+      const anchor = pose[def.guide.anchor];
+      guideEl = (
+        <g opacity="0.85">
+          <line
+            x1={anchor[0]}
+            y1={Math.max(10, anchor[1] - 22)}
+            x2={anchor[0]}
+            y2={Math.min(122, anchor[1] + 28)}
+            stroke="var(--info)"
+            strokeWidth="1.2"
+            strokeDasharray="2 3"
+          />
+          <text
+            x={Math.min(192, anchor[0] + 6)}
+            y={Math.max(18, anchor[1] - 12)}
+            fontSize="7.5"
+            fill="var(--info)"
+            fontWeight="600"
+          >
+            {def.guide.label}
+          </text>
+        </g>
+      );
+    } else if (def.guide.kind === "angle") {
+      const jointPts: Record<"elbow" | "knee" | "hip" | "shoulder", [Pt, Pt, Pt]> = {
+        elbow: [pose.elbow, pose.shoulder, pose.hand],
+        knee: [pose.knee, pose.hip, pose.foot],
+        hip: [pose.hip, pose.shoulder, pose.knee],
+        shoulder: [pose.shoulder, pose.hip, pose.elbow],
+      };
+      const [v, p1, p2] = jointPts[def.guide.joint];
+      const arc = jointAngleArcPath(v, p1, p2, 13);
+      if (arc) {
+        guideEl = (
+          <g opacity="0.9">
+            <path d={arc.d} fill="none" stroke="var(--info)" strokeWidth="1.6" strokeLinecap="round" />
+            <text
+              x={Math.max(20, Math.min(198, arc.labelPt[0]))}
+              y={Math.max(14, Math.min(118, arc.labelPt[1]))}
+              textAnchor="middle"
+              fontSize="7.5"
+              fill="var(--info)"
+              fontWeight="600"
+            >
+              {def.guide.label}
+            </text>
+          </g>
+        );
+      }
+    }
+  }
+
+  return (
+    <g>
+      {/* Dynamic ground shadow */}
+      <ellipse
+        cx={centerX}
+        cy="122"
+        rx={shadowRx}
+        ry="3.4"
+        fill="var(--text)"
+        opacity={shadowOpacity}
+      />
+
+      {/* Direction arrow */}
+      {def.arrow && (
+        <g opacity={highlightGuide ? 0.92 : 0.35}>
+          <line
+            x1={def.arrow[0]}
+            y1={def.arrow[1]}
+            x2={def.arrow[2]}
+            y2={def.arrow[3]}
+            stroke="var(--info)"
+            strokeWidth="1.6"
+            strokeDasharray="3 2"
+            strokeLinecap="round"
+          />
+          <circle cx={def.arrow[2]} cy={def.arrow[3]} r="2.6" fill="var(--info)" />
+        </g>
+      )}
+
+      {/* ─── FAR / BACKGROUND LIMBS (clear depth separation) ─── */}
+      {pose.elbow2 && pose.hand2 && (
+        <g opacity="0.72">
+          <path
+            d={taperedCapsulePath(pose.shoulder, pose.elbow2, 3.6, 2.8)}
+            fill="var(--surface-soft-solid)"
+            stroke="var(--text-subtle)"
+            strokeWidth="1.1"
+          />
+          <path
+            d={taperedCapsulePath(pose.elbow2, pose.hand2, 2.7, 2.0)}
+            fill="var(--surface-soft-solid)"
+            stroke="var(--text-subtle)"
+            strokeWidth="1.1"
+          />
+          <circle cx={pose.hand2[0]} cy={pose.hand2[1]} r="2.3" fill="var(--text-subtle)" />
+        </g>
+      )}
+      {pose.knee2 && pose.foot2 && (
+        <g opacity="0.72">
+          <path
+            d={taperedCapsulePath(pose.hip, pose.knee2, 4.6, 3.3)}
+            fill="var(--surface-soft-solid)"
+            stroke="var(--text-subtle)"
+            strokeWidth="1.1"
+          />
+          <path
+            d={taperedCapsulePath(pose.knee2, pose.foot2, 3.2, 2.2)}
+            fill="var(--surface-soft-solid)"
+            stroke="var(--text-subtle)"
+            strokeWidth="1.1"
+          />
+          {foot2Tip && (
+            <path
+              d={taperedCapsulePath(pose.foot2, foot2Tip, 2.2, 1.5)}
+              fill="var(--surface-soft-solid)"
+              stroke="var(--text-subtle)"
+              strokeWidth="1"
+            />
+          )}
+        </g>
+      )}
+
+      {/* ─── PRIMARY LEG (thigh taper + calf taper + foot) ─── */}
+      <path
+        d={taperedCapsulePath(pose.hip, pose.knee, 5.2, 3.7)}
+        fill={legFill}
+        stroke="var(--surface-1)"
+        strokeWidth="0.9"
+      />
+      <path
+        d={taperedCapsulePath(pose.knee, pose.foot, 3.6, 2.3)}
+        fill={legFill}
+        stroke="var(--surface-1)"
+        strokeWidth="0.9"
+      />
+      <path
+        d={taperedCapsulePath(pose.foot, footTip, 2.4, 1.6)}
+        fill={legFill}
+      />
+
+      {/* ─── ANATOMICAL TORSO (wider shoulders tapered to hips) ─── */}
+      <path
+        d={taperedCapsulePath(pose.shoulder, pose.hip, 6.8, 5.2)}
+        fill={torsoFill}
+        stroke="var(--surface-1)"
+        strokeWidth="1.1"
+      />
+
+      {/* Neck bridge */}
+      <path
+        d={taperedCapsulePath(pose.shoulder, pose.head, 2.8, 2.4)}
+        fill="var(--text-muted)"
+      />
+
+      {/* ─── PRIMARY ARM (upper arm + forearm + grip/hand) ─── */}
+      <path
+        d={taperedCapsulePath(pose.shoulder, pose.elbow, 4.0, 3.1)}
+        fill={armFill}
+        stroke="var(--surface-1)"
+        strokeWidth="0.9"
+      />
+      <path
+        d={taperedCapsulePath(pose.elbow, pose.hand, 3.0, 2.2)}
+        fill={armFill}
+        stroke="var(--surface-1)"
+        strokeWidth="0.9"
+      />
+      <circle cx={pose.hand[0]} cy={pose.hand[1]} r="2.7" fill={armFill} />
+
+      {/* ─── ARTICULATION MARKERS (clean subtle biomechanical dots) ─── */}
+      <circle cx={pose.shoulder[0]} cy={pose.shoulder[1]} r="3.4" fill="var(--surface-raised-solid)" stroke={accentColor} strokeWidth="1.6" />
+      <circle cx={pose.elbow[0]} cy={pose.elbow[1]} r="2.4" fill="var(--surface-raised-solid)" stroke={armFill} strokeWidth="1.3" />
+      <circle cx={pose.hip[0]} cy={pose.hip[1]} r="3.4" fill="var(--surface-raised-solid)" stroke={accentColor} strokeWidth="1.6" />
+      <circle cx={pose.knee[0]} cy={pose.knee[1]} r="2.5" fill="var(--surface-raised-solid)" stroke={legFill} strokeWidth="1.3" />
+
+      {/* ─── HEAD WITH GAZE INDICATOR ─── */}
+      <circle
+        cx={pose.head[0]}
+        cy={pose.head[1]}
+        r="7.8"
+        fill="var(--surface-soft-solid)"
+        stroke={accentColor}
+        strokeWidth="2.1"
+      />
+      <circle cx={visorX} cy={visorY} r="1.5" fill={accentColor} />
+
+      {/* Biomechanical angle / alignment guide */}
+      {guideEl}
+    </g>
+  );
 }
 
 function subscribeReducedMotion(callback: () => void) {
@@ -588,12 +987,14 @@ export function KineticExerciseFigure({
     getReducedMotionServerSnapshot
   );
   const [userPlaying, setUserPlaying] = useState<boolean | null>(null);
+  const [userCompareMode, setUserCompareMode] = useState<boolean | null>(null);
   const [manualPhase, setManualPhase] = useState<0 | 1 | 2 | null>(null);
-  const [progress, setProgress] = useState(0); // 0..1 across 3 phases
+  const [progress, setProgress] = useState(0);
 
-  const playing = userPlaying ?? (autoPlay && !prefersReducedMotion);
+  const compareMode = userCompareMode ?? prefersReducedMotion;
+  const playing = !compareMode && (userPlaying ?? (autoPlay && !prefersReducedMotion));
   const effectiveManualPhase =
-    manualPhase !== null ? manualPhase : !playing && prefersReducedMotion ? 1 : null;
+    manualPhase !== null ? manualPhase : !playing ? 1 : null;
 
   useEffect(() => {
     if (!playing || effectiveManualPhase !== null) return;
@@ -615,7 +1016,6 @@ export function KineticExerciseFigure({
     pose = def.phases[effectiveManualPhase];
     activePhaseIdx = effectiveManualPhase;
   } else {
-    // Map 0..1 -> 0->1 (0..0.42), pause at 1 (0.42..0.58), 1->2 (0.58..0.85), 2->0 (0.85..1)
     if (progress < 0.42) {
       const t = smoothstep(progress / 0.42);
       pose = lerpPose(def.phases[0], def.phases[1], t);
@@ -635,6 +1035,7 @@ export function KineticExerciseFigure({
   }
 
   const togglePlay = () => {
+    setUserCompareMode(false);
     if (effectiveManualPhase !== null) {
       setManualPhase(null);
       setUserPlaying(true);
@@ -646,180 +1047,104 @@ export function KineticExerciseFigure({
   return (
     <div className="rounded-xl border border-line bg-sunken overflow-hidden">
       <div className="relative">
-        <svg
-          viewBox="0 0 220 138"
-          role="img"
-          aria-label={`Demostración visual de ${title}: ${phaseLabels[activePhaseIdx]}`}
-          className={`w-full select-none ${compact ? "h-32" : "h-40 sm:h-44"}`}
-        >
-          {/* Subtle technical alignment grid */}
-          <line x1="16" y1="40" x2="204" y2="40" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
-          <line x1="16" y1="80" x2="204" y2="80" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
+        {compareMode ? (
+          /* Dual Side-by-Side Comparison View (Inicio vs Punto Clave) */
+          <div className="grid grid-cols-2 divide-x divide-line pt-7 pb-1">
+            {([0, 1] as const).map((idx) => (
+              <div key={idx} className="px-1">
+                <svg
+                  viewBox="0 0 220 138"
+                  role="img"
+                  aria-label={`${title} — ${idx === 0 ? "Inicio" : "Punto clave"}: ${phaseLabels[idx]}`}
+                  className={`w-full select-none ${compact ? "h-24" : "h-32 sm:h-36"}`}
+                >
+                  {renderApparatus(def.apparatus)}
+                  <AnatomicalFigureLayer
+                    pose={def.phases[idx]}
+                    def={def}
+                    highlightGuide={idx === 1}
+                  />
+                </svg>
+                <p className="text-[10px] text-center text-muted truncate px-1 pb-1">
+                  {idx === 0 ? "1. Inicio" : "2. Tensión"}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <svg
+            viewBox="0 0 220 138"
+            role="img"
+            aria-label={`Demostración visual de ${title}: ${phaseLabels[activePhaseIdx]}`}
+            className={`w-full select-none ${compact ? "h-32" : "h-40 sm:h-44"}`}
+          >
+            {/* Technical reference grid */}
+            <line x1="16" y1="40" x2="204" y2="40" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
+            <line x1="16" y1="80" x2="204" y2="80" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
 
-          {renderApparatus(def.apparatus)}
-
-          {/* Subtle force/direction arrow */}
-          {def.arrow && (
-            <g opacity={activePhaseIdx === 1 ? 0.9 : 0.35}>
-              <line
-                x1={def.arrow[0]}
-                y1={def.arrow[1]}
-                x2={def.arrow[2]}
-                y2={def.arrow[3]}
-                stroke="var(--info)"
-                strokeWidth="1.6"
-                strokeDasharray="3 2"
-                strokeLinecap="round"
-              />
-              <circle cx={def.arrow[2]} cy={def.arrow[3]} r="2.6" fill="var(--info)" />
-            </g>
-          )}
-
-          {/* Secondary / far limbs (slightly softer opacity for depth) */}
-          {pose.elbow2 && pose.hand2 && (
-            <g opacity="0.55" strokeLinecap="round" strokeLinejoin="round">
-              <line
-                x1={pose.shoulder[0]}
-                y1={pose.shoulder[1]}
-                x2={pose.elbow2[0]}
-                y2={pose.elbow2[1]}
-                stroke="var(--text-muted)"
-                strokeWidth="4.5"
-              />
-              <line
-                x1={pose.elbow2[0]}
-                y1={pose.elbow2[1]}
-                x2={pose.hand2[0]}
-                y2={pose.hand2[1]}
-                stroke="var(--text-muted)"
-                strokeWidth="4"
-              />
-            </g>
-          )}
-          {pose.knee2 && pose.foot2 && (
-            <g opacity="0.55" strokeLinecap="round" strokeLinejoin="round">
-              <line
-                x1={pose.hip[0]}
-                y1={pose.hip[1]}
-                x2={pose.knee2[0]}
-                y2={pose.knee2[1]}
-                stroke="var(--text-muted)"
-                strokeWidth="5"
-              />
-              <line
-                x1={pose.knee2[0]}
-                y1={pose.knee2[1]}
-                x2={pose.foot2[0]}
-                y2={pose.foot2[1]}
-                stroke="var(--text-muted)"
-                strokeWidth="4.5"
-              />
-            </g>
-          )}
-
-          {/* Primary legs */}
-          <g strokeLinecap="round" strokeLinejoin="round">
-            <line
-              x1={pose.hip[0]}
-              y1={pose.hip[1]}
-              x2={pose.knee[0]}
-              y2={pose.knee[1]}
-              stroke="var(--text)"
-              strokeWidth="6"
+            {renderApparatus(def.apparatus)}
+            <AnatomicalFigureLayer
+              pose={pose}
+              def={def}
+              highlightGuide={activePhaseIdx === 1}
             />
-            <line
-              x1={pose.knee[0]}
-              y1={pose.knee[1]}
-              x2={pose.foot[0]}
-              y2={pose.foot[1]}
-              stroke="var(--text)"
-              strokeWidth="5.2"
-            />
-          </g>
-
-          {/* Torso / spine highlighted in primary accent */}
-          <line
-            x1={pose.shoulder[0]}
-            y1={pose.shoulder[1]}
-            x2={pose.hip[0]}
-            y2={pose.hip[1]}
-            stroke="var(--primary-bright)"
-            strokeWidth="7.5"
-            strokeLinecap="round"
-          />
-
-          {/* Primary arm */}
-          <g strokeLinecap="round" strokeLinejoin="round">
-            <line
-              x1={pose.shoulder[0]}
-              y1={pose.shoulder[1]}
-              x2={pose.elbow[0]}
-              y2={pose.elbow[1]}
-              stroke="var(--text)"
-              strokeWidth="5.2"
-            />
-            <line
-              x1={pose.elbow[0]}
-              y1={pose.elbow[1]}
-              x2={pose.hand[0]}
-              y2={pose.hand[1]}
-              stroke="var(--text)"
-              strokeWidth="4.6"
-            />
-          </g>
-
-          {/* Key biomechanical joints */}
-          <circle cx={pose.shoulder[0]} cy={pose.shoulder[1]} r="4" fill="var(--primary)" stroke="var(--text)" strokeWidth="1.2" />
-          <circle cx={pose.elbow[0]} cy={pose.elbow[1]} r="3" fill="var(--surface-raised-solid)" stroke="var(--primary-bright)" strokeWidth="1.4" />
-          <circle cx={pose.hip[0]} cy={pose.hip[1]} r="4" fill="var(--primary)" stroke="var(--text)" strokeWidth="1.2" />
-          <circle cx={pose.knee[0]} cy={pose.knee[1]} r="3" fill="var(--surface-raised-solid)" stroke="var(--primary-bright)" strokeWidth="1.4" />
-
-          {/* Head */}
-          <circle
-            cx={pose.head[0]}
-            cy={pose.head[1]}
-            r="8.5"
-            fill="var(--surface-soft-solid)"
-            stroke="var(--primary-bright)"
-            strokeWidth="2.2"
-          />
-        </svg>
+          </svg>
+        )}
 
         {/* Top-left Tempo badge */}
         <span className="absolute top-2 left-2 rounded-full border border-line bg-surface-raised/90 px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
           Tempo {tempo}
         </span>
 
-        {/* Top-right Play/Pause control */}
-        <button
-          type="button"
-          onClick={togglePlay}
-          aria-label={playing && effectiveManualPhase === null ? "Pausar demostración" : "Reproducir demostración"}
-          className="absolute top-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-raised/90 text-ink hover:border-primary-bright transition"
-        >
-          {playing && effectiveManualPhase === null ? <Pause size={13} /> : <Play size={13} />}
-        </button>
+        {/* Top-right Compare + Play/Pause controls */}
+        <div className="absolute top-2 right-2 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setUserCompareMode(!compareMode)}
+            title={compareMode ? "Volver a animación" : "Comparar Inicio vs Tensión"}
+            aria-label={compareMode ? "Volver a vista animada" : "Comparar fases lado a lado"}
+            aria-pressed={compareMode}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+              compareMode
+                ? "border-primary bg-primary text-on-primary"
+                : "border-line bg-surface-raised/90 text-muted hover:text-ink hover:border-primary-bright"
+            }`}
+          >
+            <Columns2 size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={playing && effectiveManualPhase === null ? "Pausar demostración" : "Reproducir demostración"}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-raised/90 text-ink hover:border-primary-bright transition"
+          >
+            {playing && effectiveManualPhase === null ? <Pause size={13} /> : <Play size={13} />}
+          </button>
+        </div>
       </div>
 
       {/* Interactive 3-phase biomechanical scrubber */}
       <div className="border-t border-line bg-surface-soft/35 px-2.5 py-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-medium text-ink truncate">
-            Fase {activePhaseIdx + 1}: {phaseLabels[activePhaseIdx]}
+            {compareMode
+              ? `Comparativa: ${phaseLabels[0]} → ${phaseLabels[1]}`
+              : `Fase ${activePhaseIdx + 1}: ${phaseLabels[activePhaseIdx]}`}
           </p>
           <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Fases del movimiento">
             {([0, 1, 2] as const).map((idx) => {
-              const active = activePhaseIdx === idx;
+              const active = !compareMode && activePhaseIdx === idx;
               return (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => {
+                    setUserCompareMode(false);
                     setUserPlaying(false);
                     setManualPhase(idx);
                   }}
                   aria-label={`Ver fase ${idx + 1}: ${phaseLabels[idx]}`}
-                  aria-pressed={manualPhase === idx}
+                  aria-pressed={!compareMode && manualPhase === idx}
                   className={`h-6 min-w-6 rounded-md px-1.5 text-[10px] font-semibold transition ${
                     active
                       ? "bg-primary text-on-primary"

@@ -4,7 +4,11 @@ import { getCircuitBreakerStatus } from "@/features/options-trading/services/cir
 import { getOrInitRiskConfig } from "@/features/options-trading/services/trading-repository";
 import { computeDailyScore, findPreviousDayScore } from "@/lib/scoring";
 import { phaseForDay, phaseLabel, planDayNumber } from "@/lib/plan-calendar";
-import type { AppData } from "@/lib/types";
+import type { AppData, BodyMetricEntry, ExerciseLog, FitnessRaceGoal } from "@/lib/types";
+import {
+  buildFitnessCoachSnapshot,
+  formatExerciseContextLine,
+} from "@/features/fitness/engine/coach-brief";
 import type {
   AgentContextCatalogs,
   AgentRoutineBlock,
@@ -97,13 +101,16 @@ export async function hydrateAgentContext(params: {
   const admin = createAdminClient();
   const yesterday = subtractDaysIso(today, 1);
   const sevenDaysAgo = subtractDaysIso(today, 7);
+  const thirtyDaysAgo = subtractDaysIso(today, 30);
   const weekStart = weekStartForIso(today);
   const nowMs = Date.parse(params.nowIso) || Date.now();
   const recentAnalysisCutoffIso = new Date(nowMs - 72 * 60 * 60_000).toISOString();
   const calendarFromIso = new Date(nowMs - 36 * 60 * 60_000).toISOString();
-  const calendarToIso = new Date(nowMs + 35 * 86_400_000).toISOString();
+  const calendarToIso = new Date(
+    nowMs + (scope.activity ? 120 : 35) * 86_400_000
+  ).toISOString();
   const needsSnapshot =
-    scope.progress || scope.routines || scope.palabra || scope.reflection;
+    scope.progress || scope.routines || scope.palabra || scope.reflection || scope.activity;
 
   const [
     tradesRes,
@@ -115,6 +122,8 @@ export async function hydrateAgentContext(params: {
     routinesRes,
     customItemsRes,
     exerciseRes,
+    bodyMetricsRes,
+    raceGoalsRes,
     workSessRes,
     workWeeklyRes,
     journalRes,
@@ -203,11 +212,28 @@ export async function hydrateAgentContext(params: {
     scope.activity
       ? admin
           .from("exercise_logs")
-          .select("date, minutes, circuit_done, walk_only, rpe, notes")
+          .select("id, date, minutes, circuit_done, walk_only, rpe, notes, discipline, session_title, routine_id, details")
           .eq("user_id", userId)
-          .gte("date", sevenDaysAgo)
+          .gte("date", thirtyDaysAgo)
           .order("date", { ascending: false })
-          .limit(8)
+          .limit(25)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.activity
+      ? admin
+          .from("body_metrics")
+          .select("id, date, weight_kg, body_fat_pct, waist_cm, notes")
+          .eq("user_id", userId)
+          .order("date", { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.activity
+      ? admin
+          .from("fitness_race_goals")
+          .select("id, title, race_date, target_distance_km, target_elevation_m, location, notes, calendar_event_id, status, created_at, updated_at")
+          .eq("user_id", userId)
+          .eq("status", "active")
+          .order("race_date", { ascending: true })
+          .limit(5)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     scope.activity
       ? admin
@@ -972,10 +998,65 @@ export async function hydrateAgentContext(params: {
     return `- ${label} @$${Number(c.current_option_price).toFixed(2)} (${Number(c.unrealized_pnl_pct) >= 0 ? "+" : ""}${Number(c.unrealized_pnl_pct).toFixed(1)}%) -> ${c.deterministic_action} (${String(c.created_at).slice(0, 16)})`;
   });
 
-  const recentExerciseLines = (exerciseRes.data ?? []).map(
-    (e) =>
-      `- ${e.date}: ${e.minutes}m (${e.walk_only ? "caminata" : e.circuit_done ? "circuito" : "sesión"}, RPE ${e.rpe})${e.notes ? ` · ${e.notes}` : ""}`
-  );
+  const hydratedExerciseLogs: ExerciseLog[] = (exerciseRes.data ?? []).map((e, i) => ({
+    id: String(e.id ?? `ex-${i}`),
+    date: String(e.date),
+    minutes: Number(e.minutes ?? 0),
+    circuit_done: Boolean(e.circuit_done),
+    walk_only: Boolean(e.walk_only),
+    rpe: Number(e.rpe ?? 0),
+    notes: String(e.notes ?? ""),
+    discipline:
+      e.discipline === "calisthenics" ||
+      e.discipline === "mtb" ||
+      e.discipline === "mobility" ||
+      e.discipline === "walk" ||
+      e.discipline === "other"
+        ? e.discipline
+        : undefined,
+    session_title: e.session_title ? String(e.session_title) : "",
+    routine_id: e.routine_id ? String(e.routine_id) : null,
+    details: (e.details as ExerciseLog["details"]) ?? null,
+  }));
+
+  const hydratedBodyMetrics: BodyMetricEntry[] = bodyMetricsRes.data?.length
+    ? bodyMetricsRes.data.map((m, i) => ({
+        id: String(m.id ?? `bm-${i}`),
+        date: String(m.date),
+        weight_kg: Number(m.weight_kg),
+        body_fat_pct: m.body_fat_pct != null ? Number(m.body_fat_pct) : null,
+        waist_cm: m.waist_cm != null ? Number(m.waist_cm) : null,
+        notes: String(m.notes ?? ""),
+      }))
+    : (snapshotData?.body_metrics ?? []);
+
+  const hydratedRaceGoals: FitnessRaceGoal[] = raceGoalsRes.data?.length
+    ? raceGoalsRes.data.map((g, i) => ({
+        id: String(g.id ?? `rg-${i}`),
+        title: String(g.title),
+        race_date: String(g.race_date),
+        target_distance_km: Number(g.target_distance_km ?? 0),
+        target_elevation_m: Number(g.target_elevation_m ?? 0),
+        location: String(g.location ?? ""),
+        notes: String(g.notes ?? ""),
+        calendar_event_id: g.calendar_event_id ? String(g.calendar_event_id) : null,
+        status:
+          g.status === "completed" || g.status === "cancelled" ? g.status : "active",
+        created_at: String(g.created_at ?? params.nowIso),
+        updated_at: String(g.updated_at ?? params.nowIso),
+      }))
+    : (snapshotData?.fitness_race_goals ?? []);
+
+  const recentExerciseLines = hydratedExerciseLogs.map(formatExerciseContextLine);
+  const fitnessCoachSnapshot = scope.activity
+    ? buildFitnessCoachSnapshot({
+        logs: hydratedExerciseLogs,
+        bodyMetrics: hydratedBodyMetrics,
+        raceGoals: hydratedRaceGoals,
+        profile: snapshotData?.fitness_profile ?? null,
+        todayIso: today,
+      })
+    : null;
 
   const recentWorkLines = (workSessRes.data ?? []).map(
     (w) =>
@@ -1028,6 +1109,7 @@ export async function hydrateAgentContext(params: {
     todayTruthSlotsLine,
     recentCheckinsLines,
     recentExerciseLines,
+    fitnessCoachSnapshot,
     recentWorkLines,
     weeklyGoalLine,
     recentJournalLines,

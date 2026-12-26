@@ -754,4 +754,39 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     const badDraft = buildBosqueActionDraft(badDebitSpread, CATALOGS, "2026-12-22");
     expect(badDraft.warnings.some((w) => w.includes("ancho del spread"))).toBe(true);
   });
+
+  it("builds ready drafts for LOG_BODY_METRIC and SET_RACE_GOAL inside EXERCISE_LOG", () => {
+    const weightOp = bosqueOperationSchema.parse({
+      operation_type: "EXERCISE_LOG",
+      confidence: "HIGH",
+      human_summary: "Registrar peso actual",
+      date: "2026-12-22",
+      exercise_data: {
+        sub_action: "LOG_BODY_METRIC",
+        weight_value: 164.5,
+        weight_unit: "lb",
+      },
+    });
+    const weightDraft = buildBosqueActionDraft(weightOp, CATALOGS, "2026-12-22");
+    expect(weightDraft.isReadyToConfirm).toBe(true);
+    expect(weightDraft.title).toContain("164.5 lb");
+
+    const raceOp = bosqueOperationSchema.parse({
+      operation_type: "EXERCISE_LOG",
+      confidence: "HIGH",
+      human_summary: "Agendar carrera MTB",
+      date: "2026-12-22",
+      exercise_data: {
+        sub_action: "SET_RACE_GOAL",
+        race_title: "Maratón MTB 50K",
+        race_date: "2027-02-15",
+        distance_km: 50,
+        elevation_m: 1400,
+      },
+    });
+    const raceDraft = buildBosqueActionDraft(raceOp, CATALOGS, "2026-12-22");
+    expect(raceDraft.isReadyToConfirm).toBe(true);
+    expect(raceDraft.title).toContain("Maratón MTB 50K");
+    expect(raceDraft.detailRows.some((r) => r.value.includes("50 km"))).toBe(true);
+  });
 });

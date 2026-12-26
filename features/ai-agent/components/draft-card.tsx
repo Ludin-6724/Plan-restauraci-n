@@ -1265,7 +1265,114 @@ export function DraftCard({
           </div>
         )}
 
-      {op.operation_type === "EXERCISE_LOG" && op.exercise_data && (
+      {op.operation_type === "EXERCISE_LOG" && op.exercise_data && op.exercise_data.sub_action === "LOG_BODY_METRIC" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="number"
+            step="0.1"
+            min="25"
+            max="660"
+            aria-label="Peso corporal"
+            value={op.exercise_data.weight_value ?? ""}
+            onChange={(e) => {
+              const raw = e.target.value.trim();
+              const parsed = raw ? Number(raw) : null;
+              onPatchDraft({
+                ...op,
+                exercise_data: {
+                  ...op.exercise_data!,
+                  weight_value: parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                },
+              });
+            }}
+            placeholder="Peso"
+            className="input-field min-h-10 w-28 !py-1.5 !px-2.5 text-xs font-mono tabular-nums"
+          />
+          {(["lb", "kg"] as const).map((u) => (
+            <button
+              key={u}
+              type="button"
+              onClick={() =>
+                onPatchDraft({
+                  ...op,
+                  exercise_data: { ...op.exercise_data!, weight_unit: u },
+                })
+              }
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-mono font-medium transition ${
+                (op.exercise_data?.weight_unit ?? "lb") === u
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              {u}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {op.operation_type === "EXERCISE_LOG" && op.exercise_data && op.exercise_data.sub_action === "SET_RACE_GOAL" && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <input
+            type="text"
+            aria-label="Nombre de competencia"
+            value={op.exercise_data.race_title ?? ""}
+            onChange={(e) =>
+              onPatchDraft({
+                ...op,
+                exercise_data: { ...op.exercise_data!, race_title: e.target.value || null },
+              })
+            }
+            placeholder="Nombre carrera"
+            className="input-field min-h-10 col-span-2 sm:col-span-3 !py-1.5 !px-2.5 text-xs"
+          />
+          <input
+            type="date"
+            aria-label="Fecha competencia"
+            value={op.exercise_data.race_date ?? op.date ?? ""}
+            onChange={(e) =>
+              onPatchDraft({
+                ...op,
+                exercise_data: { ...op.exercise_data!, race_date: e.target.value || null },
+              })
+            }
+            className="input-field min-h-10 !py-1.5 !px-2 text-xs font-mono"
+          />
+          <input
+            type="number"
+            min="0"
+            aria-label="Distancia km"
+            value={op.exercise_data.distance_km ?? ""}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              onPatchDraft({
+                ...op,
+                exercise_data: { ...op.exercise_data!, distance_km: v ? Number(v) : null },
+              });
+            }}
+            placeholder="km"
+            className="input-field min-h-10 !py-1.5 !px-2.5 text-xs font-mono"
+          />
+          <input
+            type="number"
+            min="0"
+            aria-label="Desnivel m"
+            value={op.exercise_data.elevation_m ?? ""}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              onPatchDraft({
+                ...op,
+                exercise_data: { ...op.exercise_data!, elevation_m: v ? Number(v) : null },
+              });
+            }}
+            placeholder="+m desnivel"
+            className="input-field min-h-10 !py-1.5 !px-2.5 text-xs font-mono"
+          />
+        </div>
+      )}
+
+      {op.operation_type === "EXERCISE_LOG" &&
+        op.exercise_data &&
+        (op.exercise_data.sub_action ?? "LOG_SESSION") === "LOG_SESSION" && (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {[15, 30, 45, 60].map((mins) => (

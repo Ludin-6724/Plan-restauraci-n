@@ -71,6 +71,7 @@ export function defaultFitnessProfile(): FitnessProfile {
     calisthenics_target: 3,
     mtb_target: 2,
     split_mode: "hybrid_ppl",
+    weight_unit: "lb",
     equipment: {
       pullup_bar: false,
       dip_bars: false,
@@ -120,6 +121,7 @@ export function normalizeFitnessProfile(raw?: Partial<FitnessProfile> | null): F
     calisthenics_target: Math.max(0, Math.min(7, Number(raw.calisthenics_target ?? base.calisthenics_target))),
     mtb_target: Math.max(0, Math.min(7, Number(raw.mtb_target ?? base.mtb_target))),
     split_mode: splitMode,
+    weight_unit: raw.weight_unit === "kg" || raw.weight_unit === "lb" ? raw.weight_unit : "lb",
     equipment: {
       pullup_bar: Boolean(raw.equipment?.pullup_bar),
       dip_bars: Boolean(raw.equipment?.dip_bars),
@@ -217,6 +219,8 @@ export function createInitialData(packId: ContentPackId = DEFAULT_PACK_ID): AppD
     morning_ritual_config: defaultMorningRitualConfig(),
     custom_routine_items: [],
     fitness_profile: defaultFitnessProfile(),
+    body_metrics: [],
+    fitness_race_goals: [],
   };
   return applyPackToData(empty, packId);
 }
@@ -324,6 +328,8 @@ export function migrateData(raw: AppData): AppData {
   if (!Array.isArray(data.software_weekly)) data.software_weekly = [];
   if (!Array.isArray(data.exercise_logs)) data.exercise_logs = [];
   data.fitness_profile = normalizeFitnessProfile(data.fitness_profile);
+  if (!Array.isArray(data.body_metrics)) data.body_metrics = [];
+  if (!Array.isArray(data.fitness_race_goals)) data.fitness_race_goals = [];
   if (!Array.isArray(data.trading_entries)) data.trading_entries = [];
   return data;
 }

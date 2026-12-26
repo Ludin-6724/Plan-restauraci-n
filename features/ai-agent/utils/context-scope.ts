@@ -23,7 +23,7 @@ const ROUTINES_RE =
   /\b(rutina|rutinas|habito|habitos|pilar|pilares|manana|tarde|noche|agua|luz|oracion|sueno|dormir|marca|marcar|marcame|hecho|completado|completada|parcial|omitido|pendiente|bloque|bloques|santuario|ritual|cierre del dia|arranque)\b/;
 
 const ACTIVITY_RE =
-  /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|software|codigo|programar|programacion|proyecto|sesion|sesiones|meta semanal|entregable|trabajo|proposito|minutos|hora|horas)\b/;
+  /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|calistenia|mtb|bici|bicicleta|ciclismo|rodada|rodadas|sendero|trail|desnivel|km|kilometros|peso|kilos|kg|libras|lb|pesaje|cuerpo|fisico|fisicamente|dominadas|flexiones|fondos|plancha|movilidad|estiramiento|competencia|carrera|maraton|gran fondo|tapering|progresion|progresiones|software|codigo|programar|programacion|proyecto|sesion|sesiones|meta semanal|entregable|trabajo|proposito|minutos|hora|horas)\b/;
 
 const REFLECTION_RE =
   /\b(diario|gracias|verdad|verdades|afirmacion|afirmaciones|manana hare|semanal|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|anota|anotar|nota|notas|cita de libro|cierre)\b/;
@@ -53,7 +53,10 @@ const CALENDAR_EXPLICIT_RE =
   /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamadas|(?:una|mi|la|tengo|agendar|programar|hacer)\s+llamada|llamada\s+(?:con|telef|a\s+las|de\s+trabajo)|meet|zoom|teams|posponer|pospon|reprogramar|reprograma|horario|horarios|libre|disponible|ocupado|doctor|dentista|medico|cumpleanos|vuelo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame)\b/;
 
 const ACTIVITY_EXPLICIT_RE =
-  /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|programar|programacion|sesion|sesiones|meta semanal|entregable|minutos|hora|horas)\b/;
+  /\b(ejercicio|entrene|entrenar|entrenamiento|camine|caminar|caminata|circuito|rpe|gimnasio|calistenia|mtb|bici|bicicleta|ciclismo|rodada|rodadas|sendero|trail|desnivel|km|kilometros|peso|kilos|kg|libras|lb|pesaje|cuerpo|fisico|fisicamente|dominadas|flexiones|fondos|plancha|movilidad|estiramiento|competencia|carrera|maraton|gran fondo|tapering|progresion|progresiones|programar|programacion|sesion|sesiones|meta semanal|entregable|minutos|hora|horas)\b/;
+
+const FITNESS_RACE_CALENDAR_RE =
+  /\b(competencia|carrera|maraton|gran fondo|reto mtb|carrera mtb)\b/;
 
 const REFLECTION_EXPLICIT_RE =
   /\b(diario|gracias|verdad|verdades|afirmacion|afirmaciones|manana hare|panico|ansiedad|crisis|ataque|respirar|respiracion|calma|pulso|libro|libros|lectura|lecturas|pagina|paginas|capitulo|lei|leer|nota|notas|cita de libro)\b/;
@@ -169,6 +172,9 @@ export function resolveContextScope(input: {
   if (TRADING_RE.test(combined)) scope.trading = true;
   if (ROUTINES_RE.test(combined)) scope.routines = true;
   if (ACTIVITY_RE.test(combined)) scope.activity = true;
+  if (scope.activity && FITNESS_RACE_CALENDAR_RE.test(combined)) {
+    scope.calendar = true;
+  }
   if (REFLECTION_RE.test(combined)) scope.reflection = true;
   if (CALENDAR_RE.test(combined)) scope.calendar = true;
   if (PALABRA_RE.test(combined)) scope.palabra = true;

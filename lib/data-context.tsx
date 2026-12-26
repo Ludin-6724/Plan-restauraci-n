@@ -16,6 +16,7 @@ import {
 } from "./storage";
 import type {
   AppData,
+  BodyMetricEntry,
   Book,
   BookNote,
   BookNoteKind,
@@ -24,6 +25,7 @@ import type {
   CustomRoutineItem,
   ExerciseLog,
   FitnessProfile,
+  FitnessRaceGoal,
   HolinessLog,
   ItemStatus,
   JournalEntry,
@@ -103,12 +105,19 @@ interface DataContextValue {
   removeHolinessLine: (id: string) => void;
   addHolinessLog: (log: Omit<HolinessLog, "id">) => void;
   addExercise: (log: Omit<ExerciseLog, "id">) => void;
+  updateExercise: (id: string, patch: Partial<Omit<ExerciseLog, "id">>) => void;
   deleteExercise: (id: string) => void;
   updateFitnessProfile: (patch: Partial<FitnessProfile>) => void;
   updateExerciseProgression: (
     chainId: MovementChainId,
     patch: Partial<Omit<ChainProgressionState, "updated_at">>
   ) => void;
+  addBodyMetric: (entry: Omit<BodyMetricEntry, "id">) => string;
+  deleteBodyMetric: (id: string) => void;
+  upsertRaceGoal: (
+    goal: Omit<FitnessRaceGoal, "id" | "created_at" | "updated_at"> & { id?: string }
+  ) => FitnessRaceGoal;
+  deleteRaceGoal: (id: string) => void;
   addSoftwareSession: (s: Omit<SoftwareSession, "id">) => void;
   saveSoftwareWeekly: (w: Omit<SoftwareWeekly, "id"> & { id?: string }) => void;
   updateTradingRules: (rules: TradingRules) => void;
@@ -1091,6 +1100,89 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           exercise_logs: [{ id: uid(), ...log }, ...prev.exercise_logs],
         }));
+      },
+
+      updateExercise: (id, patch) => {
+        commit((prev) => ({
+          ...prev,
+          exercise_logs: prev.exercise_logs.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  ...patch,
+                  details:
+                    patch.details !== undefined ? patch.details : e.details,
+                }
+              : e
+          ),
+        }));
+      },
+
+      addBodyMetric: (entry) => {
+        const id = uid();
+        commit((prev) => ({
+          ...prev,
+          body_metrics: [{ id, ...entry }, ...(prev.body_metrics ?? [])],
+        }));
+        return id;
+      },
+
+      deleteBodyMetric: (id) => {
+        commit((prev) => ({
+          ...prev,
+          body_metrics: (prev.body_metrics ?? []).filter((m) => m.id !== id),
+        }));
+        void deleteModuleRowNow("body_metrics", id);
+      },
+
+      upsertRaceGoal: (goal) => {
+        const now = new Date().toISOString();
+        const id = goal.id ?? uid();
+        const saved: FitnessRaceGoal = {
+          id,
+          title: goal.title,
+          race_date: goal.race_date,
+          target_distance_km: goal.target_distance_km,
+          target_elevation_m: goal.target_elevation_m,
+          location: goal.location ?? "",
+          notes: goal.notes ?? "",
+          calendar_event_id: goal.calendar_event_id ?? null,
+          status: goal.status ?? "active",
+          created_at: now,
+          updated_at: now,
+        };
+        commit((prev) => {
+          const list = Array.isArray(prev.fitness_race_goals) ? prev.fitness_race_goals : [];
+          const existing = list.find((g) => g.id === id);
+          if (existing) {
+            return {
+              ...prev,
+              fitness_race_goals: list.map((g) =>
+                g.id === id
+                  ? {
+                      ...g,
+                      ...saved,
+                      created_at: g.created_at,
+                      updated_at: now,
+                    }
+                  : g
+              ),
+            };
+          }
+          return {
+            ...prev,
+            fitness_race_goals: [saved, ...list],
+          };
+        });
+        return saved;
+      },
+
+      deleteRaceGoal: (id) => {
+        commit((prev) => ({
+          ...prev,
+          fitness_race_goals: (prev.fitness_race_goals ?? []).filter((g) => g.id !== id),
+        }));
+        void deleteModuleRowNow("fitness_race_goals", id);
       },
 
       updateFitnessProfile: (patch) => {

@@ -1,15 +1,35 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertTriangle, BarChart3, Bike, Flame, Mountain } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Bike,
+  CalendarClock,
+  CheckCircle2,
+  Flame,
+  Flag,
+  Mountain,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
-import type { ExerciseDiscipline } from "@/lib/types";
+import type { ExerciseDiscipline, WeightUnit } from "@/lib/types";
 import type {
   BodyBalanceEntry,
   HeatmapDayCell,
   MtbSummaryMetrics,
   WeeklyVolumePoint,
 } from "../types";
+import {
+  displayWeightValue,
+  formatWeight,
+  formatWeightDelta,
+  type BodyMetricsSummary,
+} from "../engine/body-metrics";
+import type { RaceReadinessAssessment } from "../engine/race-readiness";
 
 export const DISCIPLINE_META: Record<
   ExerciseDiscipline,
@@ -496,6 +516,352 @@ export function BodyBalanceChart({
             </div>
           ))}
         </div>
+      )}
+    </GlassCard>
+  );
+}
+
+/**
+ * 90-day Body Weight Trend SVG Chart + Calisthenics Relative Strength & MTB Climbing Work.
+ */
+export function WeightTrendChart({
+  summary,
+  unit,
+  onToggleUnit,
+}: {
+  summary: BodyMetricsSummary;
+  unit: WeightUnit;
+  onToggleUnit: (next: WeightUnit) => void;
+}) {
+  const series = summary.series90d;
+  const viewW = 400;
+  const viewH = 144;
+  const padX = 18;
+  const padTop = 16;
+  const padBottom = 22;
+  const plotW = viewW - padX * 2;
+  const plotH = viewH - padTop - padBottom;
+
+  const vals = series.map((p) => displayWeightValue(p.weightKg, unit));
+  const minVal = vals.length > 0 ? Math.min(...vals) - 1.5 : 0;
+  const maxVal = vals.length > 0 ? Math.max(...vals) + 1.5 : 100;
+  const span = Math.max(2, maxVal - minVal);
+
+  const coords = series.map((pt, idx) => {
+    const x =
+      series.length === 1
+        ? padX + plotW / 2
+        : padX + (idx / (series.length - 1)) * plotW;
+    const wDisplay = displayWeightValue(pt.weightKg, unit);
+    const avgDisplay = displayWeightValue(pt.rollingAvgKg, unit);
+    const y = padTop + plotH * (1 - (wDisplay - minVal) / span);
+    const yAvg = padTop + plotH * (1 - (avgDisplay - minVal) / span);
+    return { pt, x, y, yAvg, wDisplay };
+  });
+
+  const avgPolyline = coords.map((c) => `${c.x.toFixed(1)},${c.yAvg.toFixed(1)}`).join(" ");
+
+  return (
+    <GlassCard className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Scale size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-ink">Peso y fuerza relativa</h3>
+        </div>
+        <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5 text-[11px]">
+          {(["lb", "kg"] as WeightUnit[]).map((u) => (
+            <button
+              key={u}
+              type="button"
+              onClick={() => onToggleUnit(u)}
+              className={`rounded-md px-2 py-0.5 font-mono font-semibold transition ${
+                unit === u ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+              }`}
+            >
+              {u}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Top KPI strip */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-xl border border-line bg-sunken p-2.5">
+          <p className="text-[10px] uppercase tracking-wider text-subtle">Actual</p>
+          <p className="mt-0.5 text-base font-bold font-mono text-ink">
+            {summary.currentWeightKg !== null
+              ? formatWeight(summary.currentWeightKg, unit)
+              : "—"}
+          </p>
+        </div>
+        <div className="rounded-xl border border-line bg-sunken p-2.5">
+          <p className="text-[10px] uppercase tracking-wider text-subtle">Cambio 30d</p>
+          <p className="mt-0.5 text-base font-bold font-mono text-primary-bright inline-flex items-center gap-1">
+            {summary.delta30dKg !== null ? (
+              <>
+                {summary.delta30dKg <= 0 ? (
+                  <TrendingDown size={13} aria-hidden="true" />
+                ) : (
+                  <TrendingUp size={13} aria-hidden="true" />
+                )}
+                {formatWeightDelta(summary.delta30dKg, unit)}
+              </>
+            ) : (
+              "—"
+            )}
+          </p>
+        </div>
+        <div className="rounded-xl border border-line bg-sunken p-2.5">
+          <p className="text-[10px] uppercase tracking-wider text-subtle">Nivel Calist.</p>
+          <p className="mt-0.5 text-base font-bold font-mono text-info">
+            N{summary.avgCalisthenicsLevel}
+            <span className="text-[10px] font-normal text-muted">/5</span>
+          </p>
+        </div>
+      </div>
+
+      {series.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-line bg-surface-soft/35 p-4 text-center space-y-1">
+          <p className="text-xs font-medium text-ink">
+            Aún no hay pesajes registrados.
+          </p>
+          <p className="text-[11px] text-subtle">
+            Registra tu peso actual en Hoy o por Colibrí para seguir tu tendencia y trabajo de escalada.
+          </p>
+        </div>
+      ) : (
+        <div className="w-full overflow-hidden">
+          <svg
+            viewBox={`0 0 ${viewW} ${viewH}`}
+            role="img"
+            aria-label="Tendencia de peso corporal de los últimos 90 días"
+            className="w-full h-36 select-none"
+          >
+            {[0, 0.5, 1].map((step) => {
+              const y = padTop + plotH * (1 - step);
+              const val = (minVal + span * step).toFixed(0);
+              return (
+                <g key={step}>
+                  <line
+                    x1={padX}
+                    x2={viewW - padX}
+                    y1={y}
+                    y2={y}
+                    stroke="var(--chart-grid)"
+                    strokeWidth="1"
+                    strokeDasharray="2 4"
+                  />
+                  <text x={padX} y={y - 3} fontSize="8.5" fill="var(--chart-axis)">
+                    {val} {unit}
+                  </text>
+                </g>
+              );
+            })}
+
+            {coords.length >= 2 && (
+              <polyline
+                fill="none"
+                stroke="var(--primary-bright)"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={avgPolyline}
+              />
+            )}
+
+            {coords.map((c) => (
+              <g key={c.pt.id}>
+                <circle cx={c.x} cy={c.y} r="3.4" fill="var(--info)" />
+                <title>
+                  {c.pt.date}: {c.wDisplay} {unit}
+                </title>
+              </g>
+            ))}
+
+            {coords.length > 0 && (
+              <>
+                <text x={padX} y={viewH - 6} fontSize="8.5" fill="var(--chart-axis)">
+                  {coords[0].pt.date.slice(5)}
+                </text>
+                <text
+                  x={viewW - padX}
+                  y={viewH - 6}
+                  textAnchor="end"
+                  fontSize="8.5"
+                  fill="var(--chart-axis)"
+                >
+                  {coords[coords.length - 1].pt.date.slice(5)}
+                </text>
+              </>
+            )}
+          </svg>
+        </div>
+      )}
+
+      {/* Hybrid linkage: Calisthenics effective tonnage + MTB climbing work */}
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="rounded-xl border border-line bg-sunken px-3 py-2">
+          <p className="text-[10px] uppercase text-subtle">Volumen efectivo 14d</p>
+          <p className="font-mono font-semibold text-primary-bright">
+            {summary.effectiveCalisthenicsTonnage14dKg > 0
+              ? `${summary.effectiveCalisthenicsTonnage14dKg.toLocaleString("es-MX")} kg`
+              : "—"}
+          </p>
+          <p className="text-[10px] text-subtle">Calistenia × palanca</p>
+        </div>
+        <div className="rounded-xl border border-line bg-sunken px-3 py-2">
+          <p className="text-[10px] uppercase text-subtle">Trabajo vertical MTB</p>
+          <p className="font-mono font-semibold text-info">
+            {summary.mtbClimbingWork30dKj > 0
+              ? `${summary.mtbClimbingWork30dKj.toLocaleString("es-MX")} kJ`
+              : "—"}
+          </p>
+          <p className="text-[10px] text-subtle">
+            {summary.mtbGradientMeterPerKm > 0
+              ? `${summary.mtbGradientMeterPerKm} m/km promedio`
+              : "Últimos 30 días"}
+          </p>
+        </div>
+      </div>
+
+      {summary.healthAlert && (
+        <div className="flex items-start gap-2 rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-xs text-ink">
+          <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{summary.healthAlert}</span>
+        </div>
+      )}
+
+      <p className="text-[11px] text-muted">{summary.insight}</p>
+    </GlassCard>
+  );
+}
+
+/**
+ * Race / MTB Competition Readiness & Gap Analysis Card.
+ */
+export function RaceReadinessCard({
+  assessment,
+  compact = false,
+  onEdit,
+}: {
+  assessment: RaceReadinessAssessment;
+  compact?: boolean;
+  onEdit?: () => void;
+}) {
+  const { goal } = assessment;
+  const phaseBadgeClass =
+    assessment.phase === "taper"
+      ? "bg-warning-soft border-warning-line text-warning"
+      : assessment.phase === "specific"
+        ? "bg-info-soft border-info-line text-info"
+        : "bg-success-soft border-success-line text-primary-bright";
+
+  return (
+    <GlassCard className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${phaseBadgeClass}`}
+            >
+              <Flag size={10} aria-hidden="true" /> {assessment.phaseMeta.shortLabel}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-mono text-muted">
+              <CalendarClock size={12} aria-hidden="true" />
+              {assessment.daysRemaining === 0
+                ? "¡Hoy!"
+                : assessment.daysRemaining > 0
+                  ? `Faltan ${assessment.daysRemaining} días (${assessment.weeksRemaining} sem)`
+                  : "Finalizada"}
+            </span>
+          </div>
+          <h3 className="text-base font-semibold text-ink truncate">{goal.title}</h3>
+          <p className="text-xs text-muted">
+            {goal.race_date}
+            {goal.target_distance_km > 0 ? ` · ${goal.target_distance_km} km` : ""}
+            {goal.target_elevation_m > 0 ? ` · +${goal.target_elevation_m} m` : ""}
+            {goal.location ? ` · ${goal.location}` : ""}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="text-right">
+            <p className="text-[10px] uppercase text-subtle">Preparación</p>
+            <p className="text-xl font-bold font-mono text-primary-bright">
+              {assessment.readinessScore}
+              <span className="text-xs font-normal text-muted">/100</span>
+            </p>
+          </div>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="rounded-lg border border-line bg-surface-soft px-2.5 py-1.5 text-xs font-medium text-muted hover:text-ink"
+            >
+              Ajustar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Distance & Elevation gap bars */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="rounded-xl border border-line bg-sunken p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-muted">Tirada larga (30d)</span>
+            <span className="font-mono font-semibold text-ink">
+              {assessment.longestRideKm30d} / {goal.target_distance_km} km
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+            <div
+              className="h-full rounded-full bg-primary transition-all"
+              style={{ width: `${Math.min(100, assessment.distanceCoveragePct)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-line bg-sunken p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-muted">Desnivel máx. (30d)</span>
+            <span className="font-mono font-semibold text-info">
+              +{assessment.maxRideElevation30d} / +{goal.target_elevation_m} m
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
+            <div
+              className="h-full rounded-full bg-info transition-all"
+              style={{ width: `${Math.min(100, assessment.elevationCoveragePct)}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Weekly concrete actions */}
+      {!compact && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
+            Qué reforzar esta semana ({assessment.phaseMeta.label})
+          </p>
+          <ul className="space-y-1.5">
+            {assessment.weeklyActions.map((act) => (
+              <li
+                key={act}
+                className="flex items-start gap-2 rounded-xl border border-line bg-surface-soft/35 px-3 py-2 text-xs text-ink"
+              >
+                <CheckCircle2 size={14} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{act}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {compact && assessment.weeklyActions[0] && (
+        <p className="text-xs text-ink rounded-xl border border-line bg-surface-soft/35 px-3 py-2">
+          <span className="font-semibold text-primary-bright">Enfoque semana:</span>{" "}
+          {assessment.weeklyActions[0]}
+        </p>
       )}
     </GlassCard>
   );

@@ -117,6 +117,15 @@ export type ReceiptUndoTarget =
       recordId: string;
     }
   | {
+      kind: "BODY_METRIC";
+      recordId: string;
+    }
+  | {
+      kind: "RACE_GOAL";
+      recordId: string;
+      calendarEventId?: string | null;
+    }
+  | {
       kind: "SOFTWARE_SESSION";
       recordId: string;
     }

@@ -20,7 +20,9 @@ import {
   createCalendarEvent,
   deleteCalendarEvent,
   updateCalendarEvent,
+  upsertCalendarEventBySourceRef,
 } from "@/features/calendar/services/calendar-repository";
+import { lbToKg } from "@/features/fitness/engine/body-metrics";
 import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
@@ -649,6 +651,130 @@ export async function executeBosqueOperation(params: {
 
     case "EXERCISE_LOG": {
       const d = operation.exercise_data!;
+      const subAction = d.sub_action ?? "LOG_SESSION";
+
+      if (subAction === "LOG_BODY_METRIC") {
+        const rawWeight = d.weight_value;
+        const unit = d.weight_unit ?? "lb";
+        if (!rawWeight || rawWeight <= 0) {
+          throw new Error("Indica tu peso corporal para registrarlo.");
+        }
+        const weightKg = unit === "lb" ? lbToKg(rawWeight) : Math.round(rawWeight * 100) / 100;
+        const { data: insertedMetric, error: metricErr } = await admin
+          .from("body_metrics")
+          .insert({
+            user_id: userId,
+            date: operation.date || catalogs.today,
+            weight_kg: weightKg,
+            notes: d.notes ?? "",
+          })
+          .select("id")
+          .single();
+
+        if (metricErr || !insertedMetric) {
+          throw new Error(`No se pudo registrar tu peso: ${metricErr?.message ?? "error"}`);
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Peso registrado · ${rawWeight} ${unit}`,
+          receiptDetail: `${operation.date || catalogs.today} (${weightKg.toFixed(1)} kg)`,
+          detailLines: [
+            `Guardado en tu tendencia corporal para calcular fuerza relativa y trabajo de escalada MTB.`,
+          ],
+          undoTarget: {
+            kind: "BODY_METRIC",
+            recordId: String(insertedMetric.id),
+          },
+          domainRefresh: "activities",
+          domainHref: "/ejercicio",
+        };
+      }
+
+      if (subAction === "SET_RACE_GOAL") {
+        const raceTitle = d.race_title?.trim();
+        const raceDate = d.race_date || operation.date || catalogs.today;
+        if (!raceTitle) {
+          throw new Error("Indica el nombre de la competencia MTB.");
+        }
+        const distKm = d.distance_km ?? 0;
+        const elevM = Math.round(d.elevation_m ?? 0);
+
+        const { data: insertedRace, error: raceErr } = await admin
+          .from("fitness_race_goals")
+          .insert({
+            user_id: userId,
+            title: raceTitle,
+            race_date: raceDate,
+            target_distance_km: distKm,
+            target_elevation_m: elevM,
+            location: d.race_location ?? "",
+            notes: d.notes ?? "",
+            status: "active",
+          })
+          .select("id")
+          .single();
+
+        if (raceErr || !insertedRace) {
+          throw new Error(`No se pudo guardar la competencia: ${raceErr?.message ?? "error"}`);
+        }
+
+        // Sync automatically to /calendario with 24h Web Push reminder
+        let calEventId: string | null = null;
+        try {
+          const [ry, rm, rd] = raceDate.split("-").map(Number);
+          const startUtc = new Date(Date.UTC(ry!, (rm || 1) - 1, rd || 1, 12, 0, 0));
+          const endUtc = new Date(startUtc.getTime() + 3 * 60 * 60_000);
+          const metaLine = [
+            distKm > 0 ? `${distKm} km` : null,
+            elevM > 0 ? `+${elevM} m desnivel` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const calEvent = await upsertCalendarEventBySourceRef({
+            userId,
+            sourceRef: `fit:race:${insertedRace.id}`,
+            input: {
+              title: raceTitle,
+              startsAtIso: startUtc.toISOString(),
+              endsAtIso: endUtc.toISOString(),
+              allDay: false,
+              category: "salud",
+              location: d.race_location ?? "",
+              notes: [metaLine ? `Meta MTB: ${metaLine}` : null, d.notes ?? null]
+                .filter(Boolean)
+                .join("\n"),
+              reminderMinutesBefore: 1440,
+              source: "AGENT",
+            },
+          });
+          calEventId = calEvent.id;
+          await admin
+            .from("fitness_race_goals")
+            .update({ calendar_event_id: calEventId })
+            .eq("id", insertedRace.id)
+            .eq("user_id", userId);
+        } catch {
+          // Keep race goal saved even if calendar sync fails
+        }
+
+        return {
+          ok: true,
+          receiptTitle: `Competencia agendada · ${raceTitle}`,
+          receiptDetail: `${raceDate}${distKm ? ` · ${distKm} km` : ""}${elevM ? ` · +${elevM} m` : ""}`,
+          detailLines: [
+            "Sincronizada con tu Calendario (aviso 24h antes) y activada en Cuerpo para periodización automática.",
+          ],
+          undoTarget: {
+            kind: "RACE_GOAL",
+            recordId: String(insertedRace.id),
+            calendarEventId: calEventId,
+          },
+          domainRefresh: "activities",
+          domainHref: "/ejercicio",
+        };
+      }
+
       const resolvedDiscipline =
         d.discipline || (d.walk_only ? "walk" : d.circuit_done ? "calisthenics" : "other");
       const detailsPayload =
@@ -3030,6 +3156,30 @@ export async function undoBosqueOperation(params: {
         .delete()
         .eq("id", undoTarget.recordId)
         .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "BODY_METRIC": {
+      await admin
+        .from("body_metrics")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      return { ok: true, domainRefresh: "activities" };
+    }
+
+    case "RACE_GOAL": {
+      await admin
+        .from("fitness_race_goals")
+        .delete()
+        .eq("id", undoTarget.recordId)
+        .eq("user_id", userId);
+      if (undoTarget.calendarEventId) {
+        await deleteCalendarEvent({
+          userId,
+          eventId: undoTarget.calendarEventId,
+        }).catch(() => {});
+      }
       return { ok: true, domainRefresh: "activities" };
     }
 

@@ -2,11 +2,13 @@
 
 import type {
   AppData,
+  BodyMetricEntry,
   Book,
   BookNote,
   BookNoteKind,
   BookStatus,
   ExerciseLog,
+  FitnessRaceGoal,
   ItemStatus,
   JournalEntry,
   JournalMood,
@@ -121,6 +123,8 @@ export async function pullCloudData(): Promise<AppData | null> {
       scriptureRes,
       truthSessRes,
       customTruthsRes,
+      bodyMetricsRes,
+      raceGoalsRes,
     ] = await Promise.all([
       sb.from("books").select("*").eq("user_id", userId),
       sb.from("book_notes").select("*").eq("user_id", userId),
@@ -142,6 +146,8 @@ export async function pullCloudData(): Promise<AppData | null> {
       sb.from("scripture_logs").select("*").eq("user_id", userId),
       sb.from("truth_sessions").select("*").eq("user_id", userId),
       sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
+      sb.from("body_metrics").select("*").eq("user_id", userId),
+      sb.from("fitness_race_goals").select("*").eq("user_id", userId),
     ]);
 
     if (booksRes.data?.length) {
@@ -285,6 +291,42 @@ export async function pullCloudData(): Promise<AppData | null> {
       app = {
         ...app,
         exercise_logs: mergeById(app.exercise_logs || [], exercise_logs),
+      };
+    }
+
+    if (bodyMetricsRes.data?.length) {
+      const body_metrics: BodyMetricEntry[] = bodyMetricsRes.data.map((m) => ({
+        id: String(m.id),
+        date: String(m.date),
+        weight_kg: Number(m.weight_kg),
+        body_fat_pct: m.body_fat_pct != null ? Number(m.body_fat_pct) : null,
+        waist_cm: m.waist_cm != null ? Number(m.waist_cm) : null,
+        notes: String(m.notes ?? ""),
+      }));
+      app = {
+        ...app,
+        body_metrics: mergeById(app.body_metrics || [], body_metrics),
+      };
+    }
+
+    if (raceGoalsRes.data?.length) {
+      const fitness_race_goals: FitnessRaceGoal[] = raceGoalsRes.data.map((g) => ({
+        id: String(g.id),
+        title: String(g.title),
+        race_date: String(g.race_date),
+        target_distance_km: Number(g.target_distance_km ?? 0),
+        target_elevation_m: Number(g.target_elevation_m ?? 0),
+        location: String(g.location ?? ""),
+        notes: String(g.notes ?? ""),
+        calendar_event_id: g.calendar_event_id ? String(g.calendar_event_id) : null,
+        status:
+          g.status === "completed" || g.status === "cancelled" ? g.status : "active",
+        created_at: String(g.created_at ?? new Date().toISOString()),
+        updated_at: String(g.updated_at ?? new Date().toISOString()),
+      }));
+      app = {
+        ...app,
+        fitness_race_goals: mergeById(app.fitness_race_goals || [], fitness_race_goals),
       };
     }
 
@@ -491,6 +533,8 @@ export async function pullAuthoritativeActivities(
     scriptureRes,
     truthSessRes,
     customTruthsRes,
+    bodyMetricsRes,
+    raceGoalsRes,
   ] = await Promise.all([
     sb.from("daily_routines").select("*").eq("user_id", userId),
     sb
@@ -512,6 +556,8 @@ export async function pullAuthoritativeActivities(
     sb.from("scripture_logs").select("*").eq("user_id", userId),
     sb.from("truth_sessions").select("*").eq("user_id", userId),
     sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
+    sb.from("body_metrics").select("*").eq("user_id", userId),
+    sb.from("fitness_race_goals").select("*").eq("user_id", userId),
   ]);
 
   let next: AppData = { ...currentApp };
@@ -581,6 +627,40 @@ export async function pullAuthoritativeActivities(
               : (prev?.details ?? null),
         };
       }),
+    };
+  }
+
+  if (bodyMetricsRes.data) {
+    next = {
+      ...next,
+      body_metrics: bodyMetricsRes.data.map((m) => ({
+        id: String(m.id),
+        date: String(m.date),
+        weight_kg: Number(m.weight_kg),
+        body_fat_pct: m.body_fat_pct != null ? Number(m.body_fat_pct) : null,
+        waist_cm: m.waist_cm != null ? Number(m.waist_cm) : null,
+        notes: String(m.notes ?? ""),
+      })),
+    };
+  }
+
+  if (raceGoalsRes.data) {
+    next = {
+      ...next,
+      fitness_race_goals: raceGoalsRes.data.map((g) => ({
+        id: String(g.id),
+        title: String(g.title),
+        race_date: String(g.race_date),
+        target_distance_km: Number(g.target_distance_km ?? 0),
+        target_elevation_m: Number(g.target_elevation_m ?? 0),
+        location: String(g.location ?? ""),
+        notes: String(g.notes ?? ""),
+        calendar_event_id: g.calendar_event_id ? String(g.calendar_event_id) : null,
+        status:
+          g.status === "completed" || g.status === "cancelled" ? g.status : "active",
+        created_at: String(g.created_at ?? new Date().toISOString()),
+        updated_at: String(g.updated_at ?? new Date().toISOString()),
+      })),
     };
   }
 
@@ -1122,6 +1202,30 @@ async function syncAllModuleTables(userId: string, app: AppData) {
   }
   const dailyRoutines = [...routinesByKey.values()];
 
+  const bodyMetrics = (app.body_metrics ?? []).map((m) => ({
+    id: m.id,
+    user_id: userId,
+    date: m.date,
+    weight_kg: m.weight_kg,
+    body_fat_pct: m.body_fat_pct ?? null,
+    waist_cm: m.waist_cm ?? null,
+    notes: m.notes || "",
+  }));
+
+  const raceGoals = (app.fitness_race_goals ?? []).map((g) => ({
+    id: g.id,
+    user_id: userId,
+    title: g.title,
+    race_date: g.race_date,
+    target_distance_km: g.target_distance_km || 0,
+    target_elevation_m: Math.round(g.target_elevation_m || 0),
+    location: g.location || "",
+    notes: g.notes || "",
+    calendar_event_id: g.calendar_event_id ?? null,
+    status: g.status || "active",
+    updated_at: g.updated_at || syncStamp,
+  }));
+
   const tasks: Promise<unknown>[] = [
     upsertRows("books", books, "id", booksLegacy),
     upsertRows("book_notes", bookNotes, "id", bookNotesLegacy),
@@ -1130,6 +1234,8 @@ async function syncAllModuleTables(userId: string, app: AppData) {
     upsertRows("software_weekly", softWeek),
     upsertRows("trading_entries", trading),
     upsertRows("exercise_logs", exercise, "id", exerciseLegacy),
+    upsertRows("body_metrics", bodyMetrics),
+    upsertRows("fitness_race_goals", raceGoals),
     upsertRows("journal_entries", journal, "user_id,date", journalLegacy),
     upsertRows("panic_episodes", panicEpisodes),
     upsertRows("sermon_ideas", sermonIdeas, "id", sermonIdeasLegacy),
@@ -1222,6 +1328,8 @@ export type DeletableModuleTable =
   | "book_notes"
   | "reading_logs"
   | "exercise_logs"
+  | "body_metrics"
+  | "fitness_race_goals"
   | "software_sessions"
   | "panic_episodes"
   | "trading_entries"

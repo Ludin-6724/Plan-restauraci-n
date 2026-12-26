@@ -6,6 +6,8 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Minus,
   Pause,
@@ -131,6 +133,7 @@ export function GuidedWorkoutSheet({
 
   // Rest timer state
   const [restRemaining, setRestRemaining] = useState<number>(0);
+  const [showCues, setShowCues] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishedAt, setFinishedAt] = useState<number | null>(null);
   const [finalRpe, setFinalRpe] = useState<number>(7);
@@ -344,7 +347,7 @@ export function GuidedWorkoutSheet({
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto px-4 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
           {!finishing && currentSlot && currentEx ? (
             <>
               {/* Step progress bar */}
@@ -382,7 +385,7 @@ export function GuidedWorkoutSheet({
 
               {/* Rest countdown overlay banner */}
               {restRemaining > 0 && (
-                <div className="rounded-2xl border border-info-line bg-info-soft p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-2xl border border-info-line bg-info-soft p-3 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5">
                     <Clock size={18} className="text-info shrink-0" aria-hidden="true" />
                     <div>
@@ -417,11 +420,12 @@ export function GuidedWorkoutSheet({
                 phaseLabels={currentEx.phaseLabels}
                 tempo={currentEx.tempo}
                 title={currentSlot.effectiveName}
+                compact
               />
 
               {/* Live progression swap controls */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/40 px-3 py-2">
-                <span className="text-xs text-muted">¿Muy duro o muy fácil hoy?</span>
+                <span className="text-xs text-muted">Ajustar dificultad hoy</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -442,125 +446,27 @@ export function GuidedWorkoutSheet({
                 </div>
               </div>
 
-              {/* Dual-mode sweaty-finger tracker (Reps stepper OR Isometric Hold timer) */}
-              {currentEx.trackingMode === "reps" ? (
-                <div className="rounded-2xl border border-line bg-sunken p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs uppercase tracking-wider text-subtle font-semibold">
-                      Repeticiones logradas
-                    </span>
-                    <span className="text-xs text-muted">Objetivo: {currentEx.targetReps} reps</span>
+              {/* Collapsible Form Cues so figure + sticky thumb bar fit on 1 mobile screen */}
+              <div className="rounded-xl border border-line bg-surface-soft/30 px-3 py-2 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCues((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-semibold text-ink"
+                >
+                  <span>Claves técnicas y error común</span>
+                  {showCues ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {showCues && (
+                  <div className="space-y-1.5 pt-1">
+                    <ul className="space-y-1 text-xs text-muted list-disc pl-4">
+                      {currentSlot.effectiveCues.map((cue) => (
+                        <li key={cue}>{cue}</li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-warning pt-0.5">
+                      Evita: {currentEx.commonMistake}
+                    </p>
                   </div>
-                  <div className="flex items-center justify-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setRepsValue((v) => Math.max(1, v - 1))}
-                      aria-label="Restar 1 repetición"
-                      className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface-raised text-ink hover:border-primary-bright active:scale-95 transition"
-                    >
-                      <Minus size={20} />
-                    </button>
-                    <span className="min-w-16 text-center text-4xl font-bold font-mono tabular-nums text-ink">
-                      {repsValue}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setRepsValue((v) => Math.min(100, v + 1))}
-                      aria-label="Sumar 1 repetición"
-                      className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface-raised text-ink hover:border-primary-bright active:scale-95 transition"
-                    >
-                      <Plus size={20} />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-line bg-sunken p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs uppercase tracking-wider text-subtle font-semibold">
-                      Cronómetro isométrico
-                    </span>
-                    <span className="text-xs text-muted">Objetivo: {holdTarget}s</span>
-                  </div>
-                  <div className="flex items-center justify-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = Math.max(10, holdTarget - 5);
-                        setHoldValues(next, next);
-                        setHoldRunning(false);
-                      }}
-                      className="inline-flex h-11 px-3 items-center justify-center rounded-xl border border-line bg-surface-raised text-xs font-semibold text-muted hover:text-ink"
-                    >
-                      -5s
-                    </button>
-                    <span className="min-w-24 text-center text-4xl font-bold font-mono tabular-nums text-primary-bright">
-                      {holdRemaining}s
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = Math.min(180, holdTarget + 5);
-                        setHoldValues(next, next);
-                        setHoldRunning(false);
-                      }}
-                      className="inline-flex h-11 px-3 items-center justify-center rounded-xl border border-line bg-surface-raised text-xs font-semibold text-muted hover:text-ink"
-                    >
-                      +5s
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-center gap-2">
-                    <SecondaryButton
-                      onClick={() => setHoldRunning((r) => !r)}
-                      className="min-h-11 px-5"
-                    >
-                      {holdRunning ? <Pause size={16} /> : <Play size={16} />}
-                      {holdRunning ? "Pausar" : holdRemaining === 0 ? "Listo" : "Iniciar hold"}
-                    </SecondaryButton>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHoldRunning(false);
-                        setHoldValues(holdTarget, holdTarget);
-                      }}
-                      aria-label="Reiniciar cronómetro"
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:text-ink"
-                    >
-                      <RotateCcw size={16} />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Form cues */}
-              <div className="rounded-xl border border-line bg-surface-soft/30 p-3 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
-                  Claves técnicas
-                </p>
-                <ul className="space-y-1 text-xs text-muted list-disc pl-4">
-                  {currentSlot.effectiveCues.map((cue) => (
-                    <li key={cue}>{cue}</li>
-                  ))}
-                </ul>
-                <p className="text-[11px] text-warning pt-1">
-                  Evita: {currentEx.commonMistake}
-                </p>
-              </div>
-
-              {/* Primary CTA */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                <PrimaryButton onClick={recordCurrentSet} className="w-full min-h-12 text-sm">
-                  <Check size={17} />
-                  {currentSetNum >= currentEx.targetSets && stepIdx >= resolved.exercises.length - 1
-                    ? "Completar última serie y cerrar"
-                    : `Completar serie ${currentSetNum}/${currentEx.targetSets}`}
-                </PrimaryButton>
-                {totalSetsCompleted > 0 && (
-                  <SecondaryButton
-                    onClick={enterFinishing}
-                    className="sm:w-auto min-h-12 shrink-0 text-xs"
-                  >
-                    Finalizar ahora
-                  </SecondaryButton>
                 )}
               </div>
             </>
@@ -627,6 +533,107 @@ export function GuidedWorkoutSheet({
             </div>
           )}
         </div>
+
+        {/* Sticky Thumb-Zone Footer for zero-scroll mid-set logging */}
+        {!finishing && currentSlot && currentEx && (
+          <div className="shrink-0 border-t border-line bg-surface-raised px-4 py-3 space-y-2.5 safe-bottom">
+            {currentEx.trackingMode === "reps" ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted">
+                  Reps <span className="text-subtle">(meta {currentEx.targetReps})</span>
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setRepsValue((v) => Math.max(1, v - 1))}
+                    aria-label="Restar 1 repetición"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-sunken text-ink hover:border-primary-bright active:scale-95 transition"
+                  >
+                    <Minus size={18} />
+                  </button>
+                  <span className="min-w-10 text-center text-2xl font-bold font-mono tabular-nums text-ink">
+                    {repsValue}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRepsValue((v) => Math.min(100, v + 1))}
+                    aria-label="Sumar 1 repetición"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-sunken text-ink hover:border-primary-bright active:scale-95 transition"
+                  >
+                    <Plus size={18} />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(10, holdTarget - 5);
+                      setHoldValues(next, next);
+                      setHoldRunning(false);
+                    }}
+                    className="h-9 px-2 rounded-lg border border-line bg-sunken text-[11px] font-mono text-muted"
+                  >
+                    -5s
+                  </button>
+                  <span className="min-w-14 text-center text-2xl font-bold font-mono tabular-nums text-primary-bright">
+                    {holdRemaining}s
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(180, holdTarget + 5);
+                      setHoldValues(next, next);
+                      setHoldRunning(false);
+                    }}
+                    className="h-9 px-2 rounded-lg border border-line bg-sunken text-[11px] font-mono text-muted"
+                  >
+                    +5s
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <SecondaryButton
+                    onClick={() => setHoldRunning((r) => !r)}
+                    className="min-h-10 px-3 text-xs"
+                  >
+                    {holdRunning ? <Pause size={14} /> : <Play size={14} />}
+                    {holdRunning ? "Pausa" : "Hold"}
+                  </SecondaryButton>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoldRunning(false);
+                      setHoldValues(holdTarget, holdTarget);
+                    }}
+                    aria-label="Reiniciar cronómetro"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-sunken text-muted hover:text-ink"
+                  >
+                    <RotateCcw size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <PrimaryButton onClick={recordCurrentSet} className="flex-1 min-h-12 text-sm">
+                <Check size={17} />
+                {currentSetNum >= currentEx.targetSets && stepIdx >= resolved.exercises.length - 1
+                  ? "Completar y cerrar"
+                  : `Completar serie ${currentSetNum}/${currentEx.targetSets}`}
+              </PrimaryButton>
+              {totalSetsCompleted > 0 && (
+                <SecondaryButton
+                  onClick={enterFinishing}
+                  className="min-h-12 shrink-0 px-3 text-xs"
+                >
+                  Terminar
+                </SecondaryButton>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

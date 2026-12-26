@@ -104,7 +104,11 @@ const ROUTINES_AGENT_RULES = `
 `.trim();
 
 const ACTIVITY_AGENT_RULES = `
-- "EXERCISE_LOG": Ejercicio (calistenia, MTB/ciclismo de montaña, movilidad o caminata). Campos: minutes, discipline ("calisthenics"|"mtb"|"mobility"|"walk"|"other"), session_title, distance_km (para MTB), elevation_m (desnivel +m para MTB), circuit_done, walk_only, rpe 1..10, notes.
+- "EXERCISE_LOG": Coach Físico híbrido (Calistenia + MTB + Peso + Competencias) en exercise_data:
+  * sub_action="LOG_SESSION" (por defecto): registrar sesión de ejercicio. Campos: minutes, discipline ("calisthenics"|"mtb"|"mobility"|"walk"|"other"), session_title, distance_km (MTB), elevation_m (desnivel +m MTB), circuit_done, walk_only, rpe 1..10, notes.
+  * sub_action="LOG_BODY_METRIC": registrar peso actual ("peso 164 libras", "hoy pesé 74.5 kg"). Campos: weight_value (número positivo), weight_unit ("lb"|"kg", infiere "lb" si dice libras/lb o "kg" si dice kilos/kg), notes opcional.
+  * sub_action="SET_RACE_GOAL": registrar o agendar una competencia/reto MTB ("tengo carrera MTB de 50 km y 1400m el 20 de junio en Tecpán"). Campos: race_title, race_date ("YYYY-MM-DD" usando LOCAL_CALENDAR_REF), distance_km (km objetivo), elevation_m (desnivel +m objetivo), race_location opcional, notes opcional. Esto también la agenda en Calendario automáticamente.
+  * MODO COACH ("¿cómo voy físicamente?", "¿qué entreno hoy?", "¿qué me falta hacer?", "¿llego bien a mi competencia?"): responde SIEMPRE con conversation_action="CONVERSATION" usando exclusivamente los datos reales de FITNESS_COACH_SNAPSHOT y RECENT_EXERCISE_30D (qué hizo, qué descuidó, fatiga MTB, peso, brechas de km/desnivel y fase de carrera). Nunca inventes métricas.
 - "WORK_SESSION": LOG_SESSION (minutes, deliverable, notes) o SET_WEEKLY_GOAL (deliverable, weekly_done).
 `.trim();
 
@@ -378,6 +382,11 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
       type: Type.OBJECT,
       nullable: true,
       properties: {
+        sub_action: {
+          type: Type.STRING,
+          enum: ["LOG_SESSION", "LOG_BODY_METRIC", "SET_RACE_GOAL"],
+          nullable: true,
+        },
         minutes: { type: Type.INTEGER, nullable: true },
         discipline: {
           type: Type.STRING,
@@ -390,6 +399,11 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         circuit_done: { type: Type.BOOLEAN, nullable: true },
         walk_only: { type: Type.BOOLEAN, nullable: true },
         rpe: { type: Type.INTEGER, nullable: true },
+        weight_value: { type: Type.NUMBER, nullable: true },
+        weight_unit: { type: Type.STRING, enum: ["kg", "lb"], nullable: true },
+        race_title: { type: Type.STRING, nullable: true },
+        race_date: { type: Type.STRING, nullable: true },
+        race_location: { type: Type.STRING, nullable: true },
         notes: { type: Type.STRING, nullable: true },
       },
     },
@@ -1334,6 +1348,7 @@ export function normalizeBosqueOperation(
     case "EXERCISE_LOG":
       base.exercise_data = op.exercise_data
         ? {
+            sub_action: op.exercise_data.sub_action ?? "LOG_SESSION",
             minutes: op.exercise_data.minutes ?? null,
             discipline: op.exercise_data.discipline ?? null,
             session_title: op.exercise_data.session_title?.trim() || null,
@@ -1353,6 +1368,19 @@ export function normalizeBosqueOperation(
               op.exercise_data.rpe !== null && op.exercise_data.rpe !== undefined
                 ? Math.max(1, Math.min(10, Math.round(op.exercise_data.rpe)))
                 : 6,
+            weight_value:
+              typeof op.exercise_data.weight_value === "number" &&
+              Number.isFinite(op.exercise_data.weight_value) &&
+              op.exercise_data.weight_value > 0
+                ? Math.round(op.exercise_data.weight_value * 10) / 10
+                : null,
+            weight_unit:
+              op.exercise_data.weight_unit === "kg" || op.exercise_data.weight_unit === "lb"
+                ? op.exercise_data.weight_unit
+                : null,
+            race_title: op.exercise_data.race_title?.trim().slice(0, 180) || null,
+            race_date: sanitizeLocalDate(op.exercise_data.race_date),
+            race_location: op.exercise_data.race_location?.trim().slice(0, 180) || null,
             notes: op.exercise_data.notes?.trim() || null,
           }
         : null;
@@ -2285,6 +2313,7 @@ export function buildBosqueDynamicContextLines(params: {
   todayTruthSlotsLine?: string | null;
   recentCheckinsLines: string[];
   recentExerciseLines: string[];
+  fitnessCoachSnapshot?: string | null;
   recentWorkLines: string[];
   weeklyGoalLine: string | null;
   recentJournalLines: string[];
@@ -2440,10 +2469,13 @@ export function buildBosqueDynamicContextLines(params: {
           .join("\n")}`
       );
     }
+    if (params.fitnessCoachSnapshot) {
+      lines.push(params.fitnessCoachSnapshot);
+    }
     if (params.recentExerciseLines.length > 0) {
       lines.push(
-        `RECENT_EXERCISE_7D:\n${params.recentExerciseLines
-          .slice(0, compact ? 4 : 8)
+        `RECENT_EXERCISE_30D:\n${params.recentExerciseLines
+          .slice(0, compact ? 5 : 14)
           .join("\n")}`
       );
     }
