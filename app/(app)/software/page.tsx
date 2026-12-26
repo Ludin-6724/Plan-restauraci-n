@@ -15,6 +15,7 @@ import {
   DURATION_PRESETS,
   formatMinutesCompact,
 } from "@/features/software/utils/software-summary";
+import { AssetActionPlanPanel } from "@/features/action-plan/components/AssetActionPlanPanel";
 
 function weekLabel(weekStart: string) {
   try {
@@ -177,6 +178,9 @@ export default function SoftwarePage() {
           </p>
         )}
       </GlassCard>
+
+      {/* 1.5. Plan de Acción por Activos (comercial + técnico + desbloqueo Entrega B) */}
+      <AssetActionPlanPanel />
 
       {/* 2. Registro rápido de sesión */}
       <GlassCard className="space-y-3">
