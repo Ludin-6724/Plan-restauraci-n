@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
 import { parseAndValidateImageDataUrl } from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { AiQuotaError, assertAiQuota } from "@/features/ai-agent/services/quota-guard";
 import {
   getOrInitFinancePreferences,
   listFinanceAccounts,
@@ -177,6 +178,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
 
+    await assertAiQuota({
+      userId: user.id,
+      email: user.email,
+      displayName:
+        typeof user.user_metadata?.full_name === "string"
+          ? user.user_metadata.full_name
+          : null,
+      feature: "finance_statement_ocr",
+    });
+
     const body = (await request.json().catch(() => null)) as {
       imageDataUrls?: unknown;
       imageDataUrl?: unknown;
@@ -287,6 +298,17 @@ export async function POST(request: Request) {
       usage: visionRes.usage,
     });
   } catch (err) {
+    if (err instanceof AiQuotaError) {
+      outcome = err.status === 402 ? "payment_required" : "quota_exceeded";
+      metric("finance.statement_ocr.completed", 1, { outcome });
+      return NextResponse.json(
+        {
+          error: err.message,
+          quota: { used: err.used, limit: err.limit, resetsAt: err.resetsAt },
+        },
+        { status: err.status }
+      );
+    }
     metric("finance.statement_ocr.completed", 1, { outcome: "error" });
     return NextResponse.json(
       {

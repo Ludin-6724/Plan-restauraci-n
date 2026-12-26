@@ -19,6 +19,7 @@ import {
   getWeekdayFromYmd,
 } from "@/features/finance/engine/weekly-digest";
 import { markRecurringItemPaid } from "@/features/finance/services/finance-repository";
+import { getEligibleFinanceCronUserIds } from "@/features/finance-saas/services/saas-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -162,7 +163,7 @@ export const POST = handleSchedule(async (metadata) => {
     const debts = (debtsRes.data ?? []) as unknown as FinanceDebt[];
     const receivables = (receivablesRes.data ?? []) as unknown as FinanceReceivable[];
 
-    const userIds = [
+    const candidateUserIds = [
       ...new Set([
         ...cards.map((c) => String(c.user_id)),
         ...recurringItems.map((r) => String(r.user_id)),
@@ -170,6 +171,8 @@ export const POST = handleSchedule(async (metadata) => {
         ...receivables.map((r) => String(r.user_id)),
       ]),
     ];
+    const eligibleSet = await getEligibleFinanceCronUserIds(candidateUserIds);
+    const userIds = candidateUserIds.filter((id) => eligibleSet.has(id));
 
     if (userIds.length === 0) {
       metric("finance.reminders.swept", 0, { outcome: "empty" });

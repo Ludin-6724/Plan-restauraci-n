@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { AiQuotaError, assertAiQuota } from "@/features/ai-agent/services/quota-guard";
 import {
   getFinanceOverview,
   listFinanceCoachReports,
@@ -74,6 +75,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
 
+    await assertAiQuota({
+      userId: user.id,
+      email: user.email,
+      displayName:
+        typeof user.user_metadata?.full_name === "string"
+          ? user.user_metadata.full_name
+          : null,
+      feature: "finance_stewardship_coach",
+    });
+
     const rawBody = await request.json().catch(() => ({}));
     const parsed = postSchema.safeParse(rawBody ?? {});
     if (!parsed.success) {
@@ -127,6 +138,17 @@ export async function POST(request: Request) {
       briefing: coachRes.briefing,
     });
   } catch (err) {
+    if (err instanceof AiQuotaError) {
+      outcome = err.status === 402 ? "payment_required" : "quota_exceeded";
+      metric("finance.stewardship.generated", 1, { outcome });
+      return NextResponse.json(
+        {
+          error: err.message,
+          quota: { used: err.used, limit: err.limit, resetsAt: err.resetsAt },
+        },
+        { status: err.status }
+      );
+    }
     metric("finance.stewardship.generated", 1, { outcome: "error" });
     return NextResponse.json(
       {

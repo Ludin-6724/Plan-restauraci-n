@@ -28,6 +28,12 @@ import {
 } from "@/features/ai-agent/utils/map-to-domain";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
+import {
+  AiQuotaError,
+  assertAiQuota,
+  FINANCE_ONLY_AGENT_SCOPE,
+  isFinanceSaasAllowedOperation,
+} from "@/features/ai-agent/services/quota-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -108,6 +114,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
     userId = user.id;
+    const displayName =
+      typeof user.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : typeof user.user_metadata?.name === "string"
+          ? user.user_metadata.name
+          : null;
+
+    const { isOwner } = await assertAiQuota({
+      userId: user.id,
+      email: user.email,
+      displayName,
+      feature: "colibri_chat",
+    });
 
     if (await isDailyAiQuotaExceeded(user.id)) {
       outcome = "rate_limited";
@@ -180,12 +199,14 @@ export async function POST(request: Request) {
 
     const now = new Date();
     const today = parsedBody.data.clientDate ?? now.toISOString().slice(0, 10);
-    const scope = resolveContextScope({
-      message,
-      hasImage,
-      draftQueueTypes: draftQueue.map((d) => d.operation_type),
-      recentHistoryText: history.slice(-2).map((h) => h.text).join(" "),
-    });
+    const scope = isOwner
+      ? resolveContextScope({
+          message,
+          hasImage,
+          draftQueueTypes: draftQueue.map((d) => d.operation_type),
+          recentHistoryText: history.slice(-2).map((h) => h.text).join(" "),
+        })
+      : FINANCE_ONLY_AGENT_SCOPE;
 
     const hydrated = await hydrateAgentContext({
       userId: user.id,
@@ -249,10 +270,20 @@ export async function POST(request: Request) {
           recentAnalyses: hydrated.catalogs.recentAnalyses,
           knownFinanceAccounts: hydrated.catalogs.finance?.accounts,
         }),
-      defaultConversationFallback: hasImage
-        ? "No pude extraer los campos de la imagen con suficiente claridad. Intenta recortarla un poco más cerca o indícame el símbolo, strike y precio de entrada."
-        : "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
+      defaultConversationFallback: !isOwner
+        ? hasImage
+          ? "No pude extraer los montos de la captura con suficiente claridad. Intenta con una imagen más nítida o díctame el gasto, ingreso o saldo."
+          : "Puedo registrar tus gastos, ingresos, tarjetas bimoneda, deudas, cuentas por cobrar y hacer tu cierre semanal. ¿Qué deseas registrar?"
+        : hasImage
+          ? "No pude extraer los campos de la imagen con suficiente claridad. Intenta recortarla un poco más cerca o indícame el símbolo, strike y precio de entrada."
+          : "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
     });
+
+    const allowedOperations = isOwner
+      ? result.data.operations
+      : result.data.operations.filter((op) =>
+          isFinanceSaasAllowedOperation(op.operation_type)
+        );
 
     // Direct single-round-trip auto-execution for conflict-free text/voice ops.
     // Multimodal turns with attached/shared images ALWAYS require explicit 1-click
@@ -265,10 +296,10 @@ export async function POST(request: Request) {
         result.data.conversation_action === "UPDATE_DRAFT" ||
         result.data.conversation_action === "REPLACE_DRAFT");
 
-    if (canAutoExecAction && result.data.operations.length > 0) {
+    if (canAutoExecAction && allowedOperations.length > 0) {
       let currentCatalogs = hydrated.catalogs;
-      for (let i = 0; i < result.data.operations.length; i++) {
-        const op = result.data.operations[i]!;
+      for (let i = 0; i < allowedOperations.length; i++) {
+        const op = allowedOperations[i]!;
         const mapped = buildBosqueActionDraft(op, currentCatalogs, today);
         if (isAutoExecutableOperation(op, mapped)) {
           try {
@@ -285,7 +316,7 @@ export async function POST(request: Request) {
             });
             // Re-hydrate catalogs between chained multi-op finance turns (e.g. create account -> pay card, or pass-through income -> expense)
             if (
-              i < result.data.operations.length - 1 &&
+              i < allowedOperations.length - 1 &&
               (op.operation_type === "FINANCE_ACCOUNT" ||
                 op.operation_type === "FINANCE_TX" ||
                 op.operation_type === "FINANCE_DEBT")
@@ -311,7 +342,7 @@ export async function POST(request: Request) {
         remainingOperations.push(op);
       }
     } else {
-      remainingOperations.push(...result.data.operations);
+      remainingOperations.push(...allowedOperations);
     }
 
     const finalEnvelope = {
@@ -348,6 +379,18 @@ export async function POST(request: Request) {
       usage: result.usage,
     });
   } catch (err) {
+    if (err instanceof AiQuotaError) {
+      outcome = err.status === 402 ? "payment_required" : "quota_exceeded";
+      metric("ai_agent.parse_intent.completed", 1, { outcome });
+      return NextResponse.json(
+        {
+          error: err.message,
+          quota: { used: err.used, limit: err.limit, resetsAt: err.resetsAt },
+        },
+        { status: err.status }
+      );
+    }
+
     if (err instanceof GeminiConfigError) {
       outcome = "config_error";
       return NextResponse.json({ error: err.message }, { status: 503 });

@@ -2,6 +2,8 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { isBosqueOwnerEmail } from "@/lib/auth/owner";
+import { isFinanceSaasAllowedOperation } from "@/features/ai-agent/services/quota-guard";
 import { DisciplineGateError } from "@/features/options-trading/services/trading-repository";
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
 import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrator";
@@ -44,6 +46,18 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Operación inválida para ejecutar.", issues: parsed.error.issues },
         { status: 400 }
+      );
+    }
+
+    const isOwner = isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true });
+    if (
+      !isOwner &&
+      !isFinanceSaasAllowedOperation(parsed.data.operation.operation_type)
+    ) {
+      outcome = "forbidden";
+      return NextResponse.json(
+        { error: "Esta operación solo está disponible para el módulo de Finanzas." },
+        { status: 403 }
       );
     }
 

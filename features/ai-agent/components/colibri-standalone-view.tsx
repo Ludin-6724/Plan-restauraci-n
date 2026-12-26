@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Mic, RotateCcw, Smartphone, X } from "lucide-react";
+import { Download, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { LoginScreen } from "@/components/auth/LoginScreen";
+import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import {
   BosqueAiAssistant,
@@ -26,6 +30,13 @@ import { usePwaInstallState } from "../utils/pwa-install-store";
  */
 export function ColibriStandaloneView() {
   const { ready, user, cloudStatus, refreshFromCloud } = useData();
+  const { session: saasSession } = useSaasSession();
+  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+  const isFinanceHostClient = useSyncExternalStore(
+    () => () => {},
+    () => (typeof window !== "undefined" ? isFinanceHost(window.location.host) : false),
+    () => false
+  );
   const supabaseConfigured = isSupabaseConfigured();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -188,7 +199,11 @@ export function ColibriStandaloneView() {
   }
 
   if (supabaseConfigured && !user) {
-    return <LoginScreen errorHint={authErrorHint} />;
+    return isFinanceHostClient ? (
+      <ColibriFinanceLoginScreen errorHint={authErrorHint} />
+    ) : (
+      <LoginScreen errorHint={authErrorHint} />
+    );
   }
 
   const shouldShowInstallBanner =
@@ -212,18 +227,30 @@ export function ColibriStandaloneView() {
             <p className="text-[11px] text-subtle truncate">
               {cloudStatus === "syncing"
                 ? "Sincronizando…"
-                : "Tickets IBKR · Recordatorios · Actividades"}
+                : isSaasCustomer
+                  ? "Finanzas personales · Voz y capturas"
+                  : "Tickets IBKR · Recordatorios · Actividades"}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <ColibriSpendPill
-            sessionDeltaUsd={sessionSpend.usd}
-            sessionDeltaRequests={sessionSpend.reqs}
-            sessionDeltaTokens={sessionSpend.tokens}
-            lastUsage={lastUsage}
-          />
+          {isSaasCustomer ? (
+            <Link
+              href="/finanzas"
+              className="inline-flex h-8 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition"
+            >
+              <Wallet size={12} aria-hidden="true" />
+              <span>Finanzas</span>
+            </Link>
+          ) : (
+            <ColibriSpendPill
+              sessionDeltaUsd={sessionSpend.usd}
+              sessionDeltaRequests={sessionSpend.reqs}
+              sessionDeltaTokens={sessionSpend.tokens}
+              lastUsage={lastUsage}
+            />
+          )}
           {hasMessages && (
             <button
               type="button"

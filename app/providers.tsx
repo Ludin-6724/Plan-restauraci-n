@@ -7,38 +7,64 @@ import { ForestBackground } from "@/components/forest/ForestBackground";
 import { ThemeEffect } from "@/components/theme/ThemeEffect";
 import { PwaRegistrar } from "@/components/pwa/PwaRegistrar";
 import { UndoToastProvider } from "@/components/ui/UndoToast";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import {
+  SaasSessionProvider,
+  useSaasSession,
+} from "@/features/finance-saas/context/SaasSessionContext";
 
 const noopSubscribe = () => () => {};
 
-function getIsColibriHostClient(): boolean {
+function getIsLightweightHostClient(): boolean {
   if (typeof window === "undefined") return false;
-  return window.location.hostname.toLowerCase().startsWith("colibri");
+  const host = window.location.host.toLowerCase();
+  return host.startsWith("colibri") || isFinanceHost(host);
 }
 
-function getIsColibriHostServer(): boolean {
-  return true; // Defer heavy 3D WebGL canvas until client confirms non-Colibrí host
+function getIsLightweightHostServer(): boolean {
+  return true; // Defer heavy 3D WebGL canvas until client confirms full Bosque host
+}
+
+function ProvidersCanvas({
+  isLightweightRoute,
+  children,
+}: {
+  isLightweightRoute: boolean;
+  children: React.ReactNode;
+}) {
+  const { session } = useSaasSession();
+  const hideForestBackground =
+    isLightweightRoute || Boolean(session && !session.isOwner);
+
+  return (
+    <div className="app-shell">
+      {!hideForestBackground && <ForestBackground />}
+      <div className="app-ui">{children}</div>
+    </div>
+  );
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isColibriHost = useSyncExternalStore(
+  const isLightweightHost = useSyncExternalStore(
     noopSubscribe,
-    getIsColibriHostClient,
-    getIsColibriHostServer
+    getIsLightweightHostClient,
+    getIsLightweightHostServer
   );
   const isColibriPath =
     pathname === "/colibri" || pathname?.startsWith("/colibri/");
-  const isLightweightAgentRoute = isColibriHost || isColibriPath;
+  const isLightweightRoute = isLightweightHost || isColibriPath;
 
   return (
     <DataProvider>
       <ThemeEffect />
       <PwaRegistrar />
       <UndoToastProvider>
-        <div className="app-shell">
-          {!isLightweightAgentRoute && <ForestBackground />}
-          <div className="app-ui">{children}</div>
-        </div>
+        <SaasSessionProvider>
+          <ProvidersCanvas isLightweightRoute={isLightweightRoute}>
+            {children}
+          </ProvidersCanvas>
+        </SaasSessionProvider>
       </UndoToastProvider>
     </DataProvider>
   );

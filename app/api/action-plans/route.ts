@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import {
   createCustomActionPlan,
   createOrGetSaasFinanceTemplatePlan,
@@ -38,6 +39,10 @@ export async function GET() {
     if (error || !user) {
       outcome = "unauthorized";
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+    if (!isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true })) {
+      outcome = "forbidden";
+      return NextResponse.json({ error: "Acceso restringido." }, { status: 403 });
     }
 
     const plans = await listActionPlansWithSteps(user.id);
@@ -78,6 +83,10 @@ export async function POST(request: Request) {
     if (error || !user) {
       outcome = "unauthorized";
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+    if (!isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true })) {
+      outcome = "forbidden";
+      return NextResponse.json({ error: "Acceso restringido." }, { status: 403 });
     }
 
     const rawBody = await request.json().catch(() => null);

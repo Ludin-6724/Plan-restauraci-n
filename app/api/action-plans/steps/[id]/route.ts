@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import {
   ACTION_STEP_CATEGORIES,
   ACTION_STEP_STATUSES,
@@ -45,6 +46,10 @@ export async function PATCH(
     if (error || !user) {
       outcome = "unauthorized";
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+    if (!isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true })) {
+      outcome = "forbidden";
+      return NextResponse.json({ error: "Acceso restringido." }, { status: 403 });
     }
 
     const { id } = await context.params;
@@ -104,6 +109,10 @@ export async function DELETE(
     if (error || !user) {
       outcome = "unauthorized";
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+    }
+    if (!isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true })) {
+      outcome = "forbidden";
+      return NextResponse.json({ error: "Acceso restringido." }, { status: 403 });
     }
 
     const { id } = await context.params;

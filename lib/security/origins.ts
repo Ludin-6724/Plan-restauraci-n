@@ -2,7 +2,7 @@ const DEFAULT_BOSQUE_ORIGIN = "https://plan-restauraci-n.vercel.app";
 const DEFAULT_COLIBRI_ORIGIN = "https://colibri-bosque.vercel.app";
 
 const PROJECT_PREVIEW_ORIGIN_RE =
-  /^https:\/\/(?:plan-restauraci-n|colibri-bosque)(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+  /^https:\/\/(?:plan-restauraci-n|colibri-bosque|finanzas-[a-z0-9-]+)(?:-[a-z0-9-]+)?\.vercel\.app$/i;
 
 const LOCAL_DEV_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
 
@@ -31,6 +31,11 @@ export function getConfiguredAllowedOrigins(): Set<string> {
   const envCandidates = [
     process.env.NEXT_PUBLIC_APP_URL,
     process.env.NEXT_PUBLIC_COLIBRI_URL,
+    process.env.NEXT_PUBLIC_FINANCE_URL,
+    ...(process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
     process.env.VERCEL_PROJECT_PRODUCTION_URL,
     process.env.VERCEL_URL,
     process.env.VERCEL_BRANCH_URL,

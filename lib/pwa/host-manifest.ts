@@ -80,6 +80,29 @@ export function isColibriHost(hostHeader: string | null | undefined): boolean {
   return host.startsWith("colibri");
 }
 
+function getConfiguredFinanceHosts(): string[] {
+  return (process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+    .filter(Boolean);
+}
+
+/**
+ * Identifies dedicated Colibrí Finanzas SaaS hosts (configured via `NEXT_PUBLIC_FINANCE_HOSTS`
+ * or any subdomain starting with `finanzas`, e.g. `finanzas-colibri.vercel.app`).
+ */
+export function isFinanceHost(hostHeader: string | null | undefined): boolean {
+  const host = normalizeHostHeader(hostHeader);
+  if (!host) return false;
+  const hostNoPort = host.split(":")[0] ?? host;
+  if (hostNoPort.startsWith("finanzas")) return true;
+  const configured = getConfiguredFinanceHosts();
+  return configured.some((entry) => {
+    const entryNoPort = entry.split(":")[0] ?? entry;
+    return host === entry || hostNoPort === entryNoPort;
+  });
+}
+
 export function resolveBosqueOrigin(): string {
   const raw = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
   if (raw) {
@@ -122,6 +145,70 @@ export function buildBosqueCanonicalUrl(pathOrUrl: string): string {
 export function buildWebManifestForHost(
   hostHeader: string | null | undefined
 ): WebAppManifest {
+  if (isFinanceHost(hostHeader)) {
+    return {
+      id: "/?app=finanzas",
+      name: "Colibrí Finanzas",
+      short_name: "Colibrí Finanzas",
+      description:
+        "Finanzas personales inteligentes en Guatemala: tarjetas bimoneda, deudas, cuentas por cobrar y registro por voz.",
+      start_url: "/finanzas",
+      scope: "/",
+      display: "standalone",
+      orientation: "portrait-primary",
+      background_color: "#071a12",
+      theme_color: "#071a12",
+      lang: "es",
+      icons: [
+        {
+          src: "/icons/colibri-96.png?v=3",
+          sizes: "96x96",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-192.png?v=3",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-512.png?v=3",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-maskable-512.png?v=3",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable",
+        },
+      ],
+      shortcuts: [
+        {
+          name: "Dictar movimiento",
+          short_name: "Dictar",
+          description: "Registra un gasto o ingreso dictando a Colibrí",
+          url: "/finanzas?source=shortcut",
+          icons: [
+            {
+              src: "/icons/colibri-voice-96.png?v=3",
+              sizes: "96x96",
+              type: "image/png",
+            },
+            {
+              src: "/icons/colibri-voice-192.png?v=3",
+              sizes: "192x192",
+              type: "image/png",
+            },
+          ],
+        },
+      ],
+      share_target: SHARED_IMAGE_SHARE_TARGET,
+    };
+  }
+
   if (isColibriHost(hostHeader)) {
     return {
       id: "/?app=colibri",

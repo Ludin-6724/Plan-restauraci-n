@@ -8,9 +8,10 @@ import {
 import { buildBosqueCanonicalUrl } from "@/lib/pwa/host-manifest";
 
 describe("security origins & redirect guards (H-3, M-6)", () => {
-  it("allows canonical Bosque, Colibrí, and project-scoped Vercel preview origins", () => {
+  it("allows canonical Bosque, Colibrí, Finanzas, and project-scoped Vercel preview origins", () => {
     expect(isAllowedAppOrigin("https://plan-restauraci-n.vercel.app")).toBe(true);
     expect(isAllowedAppOrigin("https://colibri-bosque.vercel.app")).toBe(true);
+    expect(isAllowedAppOrigin("https://finanzas-colibri.vercel.app")).toBe(true);
     expect(
       isAllowedAppOrigin("https://plan-restauraci-n-git-feat-test.vercel.app")
     ).toBe(true);

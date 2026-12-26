@@ -84,6 +84,19 @@ import {
 } from "./FinanceCharts";
 import { ReceivablesSection } from "./ReceivablesSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
+import {
+  COLIBRI_FINANCE_ONBOARDING_PROMPT,
+  ColibriFinanceOnboardingCard,
+} from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
+
+const SaasOwnerInboxPanel = dynamic(
+  () =>
+    import("@/features/finance-saas/components/SaasOwnerInboxPanel").then(
+      (m) => m.SaasOwnerInboxPanel
+    ),
+  { ssr: false }
+);
 
 const TransactionFormModal = dynamic(
   () => import("./FinanceModals").then((m) => m.TransactionFormModal),
@@ -526,11 +539,20 @@ export function FinanceWorkspace() {
   );
 
   const {
+    session: saasSession,
+    refreshSession: refreshSaasSession,
+    openPaymentModal,
+  } = useSaasSession();
+  const isOwner = Boolean(saasSession?.isOwner);
+  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+
+  const {
     overview,
     loading,
     refreshing,
     error,
     saving,
+    refresh,
     createTransaction,
     updateTransaction,
     deleteTransaction,
@@ -1062,6 +1084,47 @@ export function FinanceWorkspace() {
         </GlassCard>
       )}
 
+      {/* Owner alert: pending SaaS transfer proofs waiting for confirmation */}
+      {isOwner && (saasSession?.pendingProofsCount ?? 0) > 0 && tab !== "cobrar" && (
+        <div className="rounded-xl border border-warning-line bg-warning-soft/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-warning">
+            Tienes {saasSession?.pendingProofsCount}{" "}
+            {saasSession?.pendingProofsCount === 1
+              ? "comprobante SaaS por confirmar"
+              : "comprobantes SaaS por confirmar"}
+            .
+          </span>
+          <button
+            type="button"
+            onClick={() => selectTab("cobrar")}
+            className="rounded-lg border border-warning-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
+          >
+            Revisar en Por cobrar →
+          </button>
+        </div>
+      )}
+
+      {/* Customer notice: expired trial/plan — manual tracking remains 100% available */}
+      {isSaasCustomer && saasSession?.access && !saasSession.access.hasAiAccess && (
+        <div className="rounded-xl border border-warning-line bg-warning-soft/75 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <p className="font-semibold text-warning">
+              {saasSession.access.reason ?? "Tu periodo de Colibrí IA venció."}
+            </p>
+            <p className="text-[11px] text-muted">
+              Puedes seguir registrando tus cuentas y movimientos manualmente, o reactivar voz y OCR por transferencia.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openPaymentModal}
+            className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs shrink-0 cursor-pointer"
+          >
+            Activar plan (Q{saasSession.bankDetails.founderPriceGtq}/mes)
+          </button>
+        </div>
+      )}
+
       {/* Primary URL-synced Tabs positioned ABOVE KPIs so every section is 1 tap away on 375px mobile */}
       <div
         role="tablist"
@@ -1372,7 +1435,9 @@ export function FinanceWorkspace() {
                     {summary
                       ? fmtDisplay(
                           summary.totalInvestmentsValueInBase +
-                            (overview?.tradingBridge.openPremiumInBase ?? 0)
+                            (isSaasCustomer
+                              ? 0
+                              : (overview?.tradingBridge.openPremiumInBase ?? 0))
                         )
                       : fmtDisplay(0)}
                   </p>
@@ -1423,6 +1488,27 @@ export function FinanceWorkspace() {
           aria-labelledby="finance-tab-resumen"
           className="space-y-4"
         >
+          {!loading && overview && accounts.length === 0 && debts.length === 0 && (
+            <ColibriFinanceOnboardingCard
+              userName={saasSession?.userName}
+              onStartVoiceGuide={() =>
+                openColibriForFinance({
+                  autoSendPrompt: COLIBRI_FINANCE_ONBOARDING_PROMPT,
+                })
+              }
+              onOpenScanner={() =>
+                setScannerModal({ open: true, targetAccount: null })
+              }
+              onOpenNewAccount={() =>
+                setAccountModal({
+                  open: true,
+                  editing: null,
+                  defaultType: "checking",
+                })
+              }
+            />
+          )}
+
           {(upcoming.length > 0 || overview?.bestCardToday) && (
             <GlassCard className="border-primary/35 space-y-3 !p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2747,38 +2833,50 @@ export function FinanceWorkspace() {
 
       {/* TAB: POR COBRAR (PRÓXIMOS INGRESOS — ÚNICOS Y RECURRENTES, SEPARADO DE DEUDAS) */}
       {tab === "cobrar" && (
-        <ReceivablesSection
-          receivables={receivables}
-          recurringIncomes={recurringIncomes}
-          totalReceivablesInBase={summary?.totalReceivablesInBase ?? 0}
-          receivables30dInBase={summary?.receivables30dInBase ?? 0}
-          upcomingObligations30dInBase={summary?.upcomingUnpaid30dInBase ?? 0}
-          displayCur={displayCur}
-          saving={saving}
-          fmtDisplay={fmtDisplay}
-          fmtEquivalentInDisplay={fmtEquivalentInDisplay}
-          onNew={(opts) =>
-            setReceivableModal({
-              open: true,
-              editing: null,
-              defaultCategory: opts?.defaultCategory,
-              defaultRecurring: opts?.defaultRecurring,
-            })
-          }
-          onDictate={() => openColibriForFinance({ voice: true })}
-          onEdit={(item) => setReceivableModal({ open: true, editing: item })}
-          onCollect={(item) => setReceivableCollectModal(item)}
-          onDelete={async (item) => {
-            await deleteReceivable(item.id);
-            showToast(`Cuenta por cobrar de ${item.client_name} eliminada.`);
-          }}
-          onCollectRecurring={(rec) => setRecurringPaymentModal(rec)}
-          onEditRecurring={(rec) => setRecurringModal({ open: true, editing: rec })}
-          onDeleteRecurring={async (rec) => {
-            await deleteRecurring(rec.id);
-            showToast(`Cobro recurrente «${rec.name}» eliminado.`);
-          }}
-        />
+        <div className="space-y-4">
+          {isOwner && (
+            <SaasOwnerInboxPanel
+              liquidAccounts={liquidAccounts}
+              onMutated={() => {
+                void refresh();
+                void refreshSaasSession();
+              }}
+              onToast={(msg) => showToast(msg)}
+            />
+          )}
+          <ReceivablesSection
+            receivables={receivables}
+            recurringIncomes={recurringIncomes}
+            totalReceivablesInBase={summary?.totalReceivablesInBase ?? 0}
+            receivables30dInBase={summary?.receivables30dInBase ?? 0}
+            upcomingObligations30dInBase={summary?.upcomingUnpaid30dInBase ?? 0}
+            displayCur={displayCur}
+            saving={saving}
+            fmtDisplay={fmtDisplay}
+            fmtEquivalentInDisplay={fmtEquivalentInDisplay}
+            onNew={(opts) =>
+              setReceivableModal({
+                open: true,
+                editing: null,
+                defaultCategory: opts?.defaultCategory,
+                defaultRecurring: opts?.defaultRecurring,
+              })
+            }
+            onDictate={() => openColibriForFinance({ voice: true })}
+            onEdit={(item) => setReceivableModal({ open: true, editing: item })}
+            onCollect={(item) => setReceivableCollectModal(item)}
+            onDelete={async (item) => {
+              await deleteReceivable(item.id);
+              showToast(`Cuenta por cobrar de ${item.client_name} eliminada.`);
+            }}
+            onCollectRecurring={(rec) => setRecurringPaymentModal(rec)}
+            onEditRecurring={(rec) => setRecurringModal({ open: true, editing: rec })}
+            onDeleteRecurring={async (rec) => {
+              await deleteRecurring(rec.id);
+              showToast(`Cobro recurrente «${rec.name}» eliminado.`);
+            }}
+          />
+        </div>
       )}
 
       {/* TAB 4: DEUDAS GENERALES (SOLO LO QUE DEBES PAGAR A OTROS) */}
@@ -3344,8 +3442,8 @@ export function FinanceWorkspace() {
       {/* TAB 5: INVERSIONES */}
       {tab === "inversiones" && (
         <div className="space-y-4">
-          {/* Live Bridge Card to /trading (IBKR Options) */}
-          {overview && (
+          {/* Live Bridge Card to /trading (IBKR Options — owner only) */}
+          {overview && !isSaasCustomer && (
             <GlassCard className="border-primary/35 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
                 <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">

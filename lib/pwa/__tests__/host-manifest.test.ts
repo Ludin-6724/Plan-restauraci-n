@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWebManifestForHost,
   isColibriHost,
+  isFinanceHost,
   normalizeHostHeader,
 } from "../host-manifest";
 
@@ -42,6 +43,18 @@ describe("host-manifest", () => {
     expect(manifest.short_name).toBe("Bosque");
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");
+    expect(manifest.display).toBe("standalone");
+  });
+
+  it("detects finanzas hosts and builds dedicated Colibrí Finanzas SaaS manifest", () => {
+    expect(isFinanceHost("finanzas-colibri.vercel.app")).toBe(true);
+    expect(isFinanceHost("FINANZAS.ejemplo.com")).toBe(true);
+    expect(isFinanceHost("plan-restauraci-n.vercel.app")).toBe(false);
+
+    const manifest = buildWebManifestForHost("finanzas-colibri.vercel.app");
+    expect(manifest.id).toBe("/?app=finanzas");
+    expect(manifest.name).toBe("Colibrí Finanzas");
+    expect(manifest.start_url).toBe("/finanzas");
     expect(manifest.display).toBe("standalone");
   });
 });

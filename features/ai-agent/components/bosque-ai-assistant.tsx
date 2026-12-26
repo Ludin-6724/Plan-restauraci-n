@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { useData } from "@/lib/data-context";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import {
   buildBosqueCanonicalUrl,
   isColibriHost,
@@ -99,6 +100,19 @@ function isColibriDebugEnabled(): boolean {
     return false;
   }
 }
+
+const FINANCE_SAAS_STARTER_PROMPTS = [
+  "🚀 Guíame en 2 minutos a estructurar mis cuentas",
+  "💳 ¿Qué tarjeta o pago vence pronto?",
+  "💸 Gasté Q45 en café y desayuno",
+  "📊 ¿Cuánto llevo gastado este mes por categoría?",
+];
+
+const FINANCE_SAAS_IMAGE_CONTEXT_CHIPS = [
+  "Registrar gasto / recibo",
+  "Actualizar estado de tarjeta",
+  "Actualizar saldo bancario",
+] as const;
 
 const IMAGE_CONTEXT_CHIPS = [
   "Registrar gasto / recibo",
@@ -302,6 +316,8 @@ export function BosqueAiAssistant({
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const { user } = useData();
+  const { session: saasSession, refreshSession: refreshSaasSession } = useSaasSession();
+  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const userId = user?.id ?? null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -739,9 +755,13 @@ export function BosqueAiAssistant({
       localEditedRef.current = true;
       const effectiveMessage =
         text ||
-        (imagesToSend.length > 1
-          ? `Analiza estas ${imagesToSend.length} capturas juntas. Si son partes desplazadas (scroll) de la misma tarjeta o estado de cuenta bancario, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT; si son distintas posiciones de IBKR o recibos, clasifica cada una en el módulo correcto.`
-          : "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).");
+        (isSaasCustomer
+          ? imagesToSend.length > 1
+            ? `Analiza estas ${imagesToSend.length} capturas juntas de estados de cuenta, tarjetas o recibos financieros. Si corresponden a la misma tarjeta o cuenta bancaria, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT.`
+            : "Analiza este recibo, factura, voucher o captura bancaria y prepárame la operación financiera correspondiente."
+          : imagesToSend.length > 1
+            ? `Analiza estas ${imagesToSend.length} capturas juntas. Si son partes desplazadas (scroll) de la misma tarjeta o estado de cuenta bancario, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT; si son distintas posiciones de IBKR o recibos, clasifica cada una en el módulo correcto.`
+            : "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).");
 
       setVoiceError(null);
       setInputText("");
@@ -1019,6 +1039,9 @@ export function BosqueAiAssistant({
         }
 
         // CONVERSATION
+        if (isSaasCustomer) {
+          void refreshSaasSession();
+        }
         setMessages((prev) => [
           ...prev,
           {
@@ -1026,7 +1049,9 @@ export function BosqueAiAssistant({
             kind: "assistant",
             text:
               env.assistant_reply ||
-              "¿Qué deseas revisar o registrar en tus rutinas, calendario o tickets de trading?",
+              (isSaasCustomer
+                ? "¿Qué movimiento, tarjeta, deuda o cuenta por cobrar deseas revisar o registrar hoy?"
+                : "¿Qué deseas revisar o registrar en tus rutinas, calendario o tickets de trading?"),
           },
         ]);
       } catch (err) {
@@ -1062,10 +1087,12 @@ export function BosqueAiAssistant({
       handleDiscardDraft,
       handleOpenManual,
       handlePatchDraft,
+      isSaasCustomer,
       notifyDomainUpdated,
       onUsageReported,
       openDraftMessages,
       pendingImages,
+      refreshSaasSession,
       resolvedActiveDraftId,
     ]
   );
@@ -1498,10 +1525,20 @@ export function BosqueAiAssistant({
   // Contextual follow-up chips positioned within thumb reach above composer
   const contextualChips = useMemo<string[]>(() => {
     if (isAnalyzing || speech.isListening) return [];
-    if (pendingImages.length > 0) return [...IMAGE_CONTEXT_CHIPS];
+    if (pendingImages.length > 0) {
+      return isSaasCustomer
+        ? [...FINANCE_SAAS_IMAGE_CONTEXT_CHIPS]
+        : [...IMAGE_CONTEXT_CHIPS];
+    }
     if (messages.length === 0 || openDraftMessages.length > 0) return [];
     const lastMsg = messages[messages.length - 1];
     if (lastMsg?.kind === "receipt" && !lastMsg.undone) {
+      if (isSaasCustomer) {
+        return [
+          "¿Qué tarjeta vence pronto?",
+          "¿Cuánto llevo gastado este mes?",
+        ];
+      }
       if (lastMsg.domainHref === "/trading") {
         return [
           "Programar recordatorio",
@@ -1515,17 +1552,32 @@ export function BosqueAiAssistant({
       return ["¿Qué me falta hoy?", "¿Cuánto llevo gastado en IA?"];
     }
     return [];
-  }, [isAnalyzing, messages, openDraftMessages.length, pendingImages.length, speech.isListening]);
+  }, [
+    isAnalyzing,
+    isSaasCustomer,
+    messages,
+    openDraftMessages.length,
+    pendingImages.length,
+    speech.isListening,
+  ]);
 
   const analyzingText = analyzingHasImage
     ? analyzingStage === 0
       ? "Analizando imagen…"
       : "Clasificando y preparando acción…"
     : analyzingStage === 0
-      ? "Consultando tu Bosque (agenda, rutinas, metas)…"
+      ? isSaasCustomer
+        ? "Consultando tus finanzas…"
+        : "Consultando tu Bosque (agenda, rutinas, metas)…"
       : "Preparando respuesta…";
 
-  const starterPrompts = useMemo(() => getTimeAwareStarterPrompts(), []);
+  const starterPrompts = useMemo(
+    () =>
+      isSaasCustomer
+        ? FINANCE_SAAS_STARTER_PROMPTS
+        : getTimeAwareStarterPrompts(),
+    [isSaasCustomer]
+  );
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
@@ -1546,11 +1598,14 @@ export function BosqueAiAssistant({
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-ink">
-                ¿Qué organizamos o registramos hoy?
+                {isSaasCustomer
+                  ? "¿Qué movimiento o cuenta registramos hoy?"
+                  : "¿Qué organizamos o registramos hoy?"}
               </p>
               <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-                Registra rutinas y hábitos, organiza recordatorios en tu calendario o revisa tus
-                tickets de trading. Escribe, dicta por voz o pega una captura.
+                {isSaasCustomer
+                  ? "Registra gastos e ingresos por voz, revisa fechas de corte de tarjetas, controla deudas y cobros, o pega una captura bancaria."
+                  : "Registra rutinas y hábitos, organiza recordatorios en tu calendario o revisa tus tickets de trading. Escribe, dicta por voz o pega una captura."}
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">

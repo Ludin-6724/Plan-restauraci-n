@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import { AgentModalHost } from "./agent-modal-host";
 import {
@@ -119,6 +120,8 @@ function pixelsToNormalized(x: number, y: number): NormalizedPos {
  */
 export function AiAgentShellLauncher() {
   const { refreshFromCloud } = useData();
+  const { session: saasSession } = useSaasSession();
+  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
@@ -501,16 +504,22 @@ export function AiAgentShellLauncher() {
         hasOpened={hasOpened}
         onClose={handleClose}
         title="Colibrí"
-        subtitle="Finanzas · Agenda · Rutinas · Trading"
+        subtitle={
+          isSaasCustomer
+            ? "Finanzas personales · Voz y OCR"
+            : "Finanzas · Agenda · Rutinas · Trading"
+        }
         headerActions={
           <>
-            <ColibriSpendPill
-              sessionDeltaUsd={sessionSpend.usd}
-              sessionDeltaRequests={sessionSpend.reqs}
-              sessionDeltaTokens={sessionSpend.tokens}
-              lastUsage={lastUsage}
-              onNavigate={handleClose}
-            />
+            {!isSaasCustomer && (
+              <ColibriSpendPill
+                sessionDeltaUsd={sessionSpend.usd}
+                sessionDeltaRequests={sessionSpend.reqs}
+                sessionDeltaTokens={sessionSpend.tokens}
+                lastUsage={lastUsage}
+                onNavigate={handleClose}
+              />
+            )}
             {hasMessages &&
               (isResetConfirmVisible ? (
                 <div className="inline-flex items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-1.5 py-0.5">

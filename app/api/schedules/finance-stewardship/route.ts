@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { getEligibleFinanceCronUserIds } from "@/features/finance-saas/services/saas-service";
 import {
   getFinanceOverview,
   saveFinanceCoachReport,
@@ -61,8 +62,9 @@ export const POST = handleSchedule(async (metadata) => {
   let skippedDuplicate = 0;
   let failed = 0;
   const pushReady = isWebPushConfigured();
+  const eligibleUserIds = await getEligibleFinanceCronUserIds(userIds);
 
-  for (const userId of userIds) {
+  for (const userId of eligibleUserIds) {
     try {
       const overview = await getFinanceOverview({ userId, today });
       const hasAnyData =
