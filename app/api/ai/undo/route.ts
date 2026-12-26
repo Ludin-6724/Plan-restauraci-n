@@ -3,6 +3,16 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { undoBosqueOperation } from "@/features/ai-agent/services/operation-executor";
+import {
+  calendarEventRestorePatchSchema,
+  financeAccountRestorePatchSchema,
+  financeDebtRestorePatchSchema,
+  financeInvestmentRestorePatchSchema,
+  financeReceivableRestorePatchSchema,
+  financeRecurringRestorePatchSchema,
+  financeTxRestoreSchema,
+  tradeSnapshotPatchSchema,
+} from "@/features/ai-agent/utils/undo-sanitizer";
 import type { ReceiptUndoTarget } from "@/features/ai-agent/types/envelope";
 
 export const runtime = "nodejs";
@@ -35,11 +45,11 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("TRADE_SNAPSHOT"),
     tradeId: z.string().uuid(),
-    previousTradePatch: z.record(z.string(), z.unknown()),
-    createdAlertIds: z.array(z.string().uuid()),
-    cancelledAlertIds: z.array(z.string().uuid()),
+    previousTradePatch: tradeSnapshotPatchSchema,
+    createdAlertIds: z.array(z.string().uuid()).max(20),
+    cancelledAlertIds: z.array(z.string().uuid()).max(20),
     previousCoolOffUntil: z.string().nullable().optional(),
-    previousCoolOffReason: z.string().optional(),
+    previousCoolOffReason: z.string().max(400).optional(),
   }),
   z.object({
     kind: z.literal("ROUTINE_STATUS"),
@@ -115,7 +125,7 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("CALENDAR_EVENT_RESTORE"),
     eventId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: calendarEventRestorePatchSchema,
   }),
   z.object({
     kind: z.literal("BOOK_CREATED"),
@@ -185,7 +195,7 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     kind: z.literal("FINANCE_TX_RESTORE"),
     txId: z.string().uuid(),
     existed: z.boolean(),
-    previousTx: z.record(z.string(), z.unknown()).nullable(),
+    previousTx: financeTxRestoreSchema.nullable(),
   }),
   z.object({
     kind: z.literal("FINANCE_ACCOUNT_CREATED"),
@@ -194,8 +204,9 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("FINANCE_ACCOUNT_RESTORE"),
     accountId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: financeAccountRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
+    createdTxIds: z.array(z.string().uuid()).max(10).optional(),
   }),
   z.object({
     kind: z.literal("FINANCE_RECURRING_CREATED"),
@@ -204,17 +215,18 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("FINANCE_RECURRING_RESTORE"),
     recurringId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: financeRecurringRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
   }),
   z.object({
     kind: z.literal("FINANCE_INVESTMENT_CREATED"),
     investmentId: z.string().uuid(),
+    createdTxId: z.string().uuid().nullable().optional(),
   }),
   z.object({
     kind: z.literal("FINANCE_INVESTMENT_RESTORE"),
     investmentId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: financeInvestmentRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
   }),
   z.object({
@@ -224,7 +236,7 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("FINANCE_DEBT_RESTORE"),
     debtId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: financeDebtRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
   }),
   z.object({
@@ -234,7 +246,7 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("FINANCE_RECEIVABLE_RESTORE"),
     receivableId: z.string().uuid(),
-    previousPatch: z.record(z.string(), z.unknown()),
+    previousPatch: financeReceivableRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
   }),
 ]);

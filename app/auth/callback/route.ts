@@ -2,23 +2,26 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getSupabaseEnv, isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  resolveSafeRequestOrigin,
+  sanitizeRelativePath,
+} from "@/lib/security/origins";
 
-function sanitizeNextPath(raw: string | null): string {
-  if (!raw) return "/";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
-    return "/";
-  }
-  return trimmed;
+function safeRedirect(url: string): NextResponse {
+  const res = NextResponse.redirect(url);
+  res.headers.set("Cache-Control", "no-store, max-age=0");
+  res.headers.set("Referrer-Policy", "no-referrer");
+  return res;
 }
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = resolveSafeRequestOrigin(request);
   const code = searchParams.get("code");
-  const next = sanitizeNextPath(searchParams.get("next"));
+  const next = sanitizeRelativePath(searchParams.get("next"));
 
   if (!isSupabaseConfigured()) {
-    return NextResponse.redirect(`${origin}/?error=config`);
+    return safeRedirect(`${origin}/?error=config`);
   }
 
   if (code) {
@@ -43,9 +46,9 @@ export async function GET(request: Request) {
 
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.user) {
-      return NextResponse.redirect(`${origin}${next}`);
+      return safeRedirect(`${origin}${next}`);
     }
   }
 
-  return NextResponse.redirect(`${origin}/?error=auth`);
+  return safeRedirect(`${origin}/?error=auth`);
 }

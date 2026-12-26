@@ -10,12 +10,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { TradingEntry } from "@/lib/types";
-import type { CardonaSetupId } from "../types";
+import { MIN_SETUP_SAMPLE, type CardonaSetupId } from "../types";
 import type {
   DisciplineSummaryStats,
   OptionsTradeRecord,
 } from "../services/trading-repository";
-import { MIN_SETUP_SAMPLE } from "../services/trading-repository";
 import { SETUP_LABELS } from "../engine/cardona-playbook";
 import { parseLocaleNumber } from "../engine/number-normalizer";
 

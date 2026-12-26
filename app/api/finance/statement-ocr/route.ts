@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
+import { parseAndValidateImageDataUrl } from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import {
   getOrInitFinancePreferences,
@@ -33,13 +34,11 @@ function normalizeName(raw: string): string {
 function parseImageDataUrl(
   dataUrl: string
 ): { mimeType: "image/png" | "image/jpeg" | "image/webp"; base64Data: string } | null {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(
-    dataUrl.trim()
-  );
-  if (!match) return null;
+  const validated = parseAndValidateImageDataUrl(dataUrl, 5 * 1024 * 1024);
+  if (!validated) return null;
   return {
-    mimeType: match[1] as "image/png" | "image/jpeg" | "image/webp",
-    base64Data: match[2]!.replace(/\s+/g, ""),
+    mimeType: validated.mimeType,
+    base64Data: validated.base64Data,
   };
 }
 

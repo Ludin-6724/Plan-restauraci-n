@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/mailer";
 import { buildRoutineInviteEmail } from "@/lib/email/templates/routine-invite";
 import { ROUTINE_ITEMS } from "@/lib/seeds/content";
+import { resolveSafeRequestOrigin } from "@/lib/security/origins";
 import type { AppData } from "@/lib/types";
 import type { InvitationPreview, RoutineInvitation } from "../types";
 
@@ -26,19 +27,11 @@ export function maskEmail(email: string): string {
 }
 
 export function resolveAppOrigin(request: Request): string {
-  const envUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
-  if (envUrl && /^https?:\/\//.test(envUrl)) {
-    return envUrl;
-  }
-  const reqOrigin = new URL(request.url).origin;
-  if (reqOrigin && reqOrigin !== "null") {
-    return reqOrigin;
-  }
-  const vercelUrl = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || "").trim();
-  if (vercelUrl) {
-    return vercelUrl.startsWith("http") ? vercelUrl : `https://${vercelUrl}`;
-  }
-  return "http://localhost:3000";
+  return resolveSafeRequestOrigin(request);
+}
+
+function sanitizeDisplayName(raw: string): string {
+  return raw.replace(/[\r\n\t]+/g, " ").trim().slice(0, 80);
 }
 
 function generateToken(): string {
@@ -50,7 +43,7 @@ function futureExpiryIso(days = INVITE_TTL_DAYS): string {
 }
 
 async function resolveOwnerDisplayName(user: User, providedName?: string): Promise<string> {
-  const explicit = (providedName || "").trim();
+  const explicit = sanitizeDisplayName(providedName || "");
   if (explicit) return explicit;
 
   const admin = createAdminClient();
@@ -66,12 +59,12 @@ async function resolveOwnerDisplayName(user: User, providedName?: string): Promi
     (typeof user.user_metadata?.name === "string" && user.user_metadata.name.trim()) ||
     "";
 
-  return (
+  return sanitizeDisplayName(
     snapshotName ||
-    profileName ||
-    metaName ||
-    user.email?.split("@")[0] ||
-    "Tu acompañante"
+      profileName ||
+      metaName ||
+      user.email?.split("@")[0] ||
+      "Tu acompañante"
   );
 }
 
@@ -442,7 +435,7 @@ export async function updateInvitationAction(params: {
   }
 
   if (params.action === "update_name") {
-    const cleanName = (params.displayName || "").trim().slice(0, 80);
+    const cleanName = sanitizeDisplayName(params.displayName || "");
     if (!cleanName) throw new Error("Escribe un nombre válido.");
 
     const patch = isOwner

@@ -10,6 +10,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const uuidSchema = z.string().uuid();
+
 const PatchTradeSchema = z.object({
   action: z.enum([
     "TAKE_PARTIAL",
@@ -53,6 +55,9 @@ export async function PATCH(
     }
 
     const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "ID de operación inválido." }, { status: 400 });
+    }
     const rawBody = await request.json().catch(() => ({}));
     const parsed = PatchTradeSchema.safeParse(rawBody);
     if (!parsed.success) {

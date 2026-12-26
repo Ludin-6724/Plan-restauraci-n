@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
+import { hasValidImageMagicBytes } from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import type { ChartSlot } from "@/features/options-trading/types";
 import { extractChartsBatchFromImages } from "@/features/options-trading/services/chart-vision-extractor";
@@ -72,10 +73,19 @@ export async function POST(request: Request) {
         outcome = "bad_request";
         return NextResponse.json({ error: "Cada imagen debe pesar menos de 5 MB." }, { status: 400 });
       }
+      const mediaType = file.type as SupportedImageMediaType;
+      const buffer = Buffer.from(await file.arrayBuffer());
+      if (!hasValidImageMagicBytes(buffer, mediaType)) {
+        outcome = "bad_request";
+        return NextResponse.json(
+          { error: "El archivo no corresponde a una imagen PNG, JPEG o WEBP válida." },
+          { status: 400 }
+        );
+      }
       uploads.push({
         slot,
-        buffer: Buffer.from(await file.arrayBuffer()),
-        mediaType: file.type as SupportedImageMediaType,
+        buffer,
+        mediaType,
       });
     }
 

@@ -1,6 +1,11 @@
 import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import {
+  hasValidImageMagicBytes,
+  parseAndValidateImageDataUrl,
+} from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { reconcileExecutionWithTrade } from "@/features/options-trading/engine/execution-reconciler";
 import { extractExecutionFillFromImage } from "@/features/options-trading/services/execution-vision-extractor";
@@ -23,15 +28,15 @@ const ALLOWED_MIME_SET = new Set<SupportedImageMediaType>([
   "image/webp",
 ]);
 
+const uuidSchema = z.string().uuid();
+
 function parseBase64DataUrl(dataUrl: string): {
   buffer: Buffer;
   mediaType: SupportedImageMediaType;
 } | null {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim());
-  if (!match) return null;
-  const mediaType = match[1] as SupportedImageMediaType;
-  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-  return { buffer, mediaType };
+  const validated = parseAndValidateImageDataUrl(dataUrl, MAX_IMAGE_BYTES);
+  if (!validated) return null;
+  return { buffer: validated.buffer, mediaType: validated.mimeType };
 }
 
 export async function POST(
@@ -53,6 +58,10 @@ export async function POST(
     }
 
     const { id: tradeId } = await context.params;
+    if (!uuidSchema.safeParse(tradeId).success) {
+      outcome = "bad_request";
+      return NextResponse.json({ error: "ID de trade inválido." }, { status: 400 });
+    }
     const [trade, config] = await Promise.all([
       getTradeByIdForUser(user.id, tradeId),
       getOrInitRiskConfig(user.id),
@@ -97,6 +106,13 @@ export async function POST(
       }
       mediaType = file.type as SupportedImageMediaType;
       imageBuffer = Buffer.from(await file.arrayBuffer());
+      if (!hasValidImageMagicBytes(imageBuffer, mediaType)) {
+        outcome = "bad_request";
+        return NextResponse.json(
+          { error: "El archivo no corresponde a una imagen PNG, JPEG o WEBP válida." },
+          { status: 400 }
+        );
+      }
     } else {
       const body = (await request.json().catch(() => ({}))) as { imageDataUrl?: unknown };
       if (typeof body.imageDataUrl !== "string") {

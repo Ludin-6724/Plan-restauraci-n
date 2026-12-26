@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { hasValidImageMagicBytes } from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import type { AiRequestUsageMeta } from "@/features/ai-agent/types/envelope";
 import { parseLocaleNumber } from "@/features/options-trading/engine/number-normalizer";
@@ -26,6 +27,8 @@ const ALLOWED_MIME_SET = new Set<SupportedImageMediaType>([
   "image/jpeg",
   "image/webp",
 ]);
+
+const uuidSchema = z.string().uuid();
 
 const ManualRecheckSchema = z.object({
   currentOptionPrice: z.number().nonnegative(),
@@ -54,6 +57,9 @@ export async function GET(
     }
 
     const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "ID de trade inválido." }, { status: 400 });
+    }
     const checkins = await listTradeCheckins(user.id, id);
     return NextResponse.json({ checkins });
   } catch (err) {
@@ -81,6 +87,10 @@ export async function POST(
     }
 
     const { id: tradeId } = await context.params;
+    if (!uuidSchema.safeParse(tradeId).success) {
+      outcome = "bad_request";
+      return NextResponse.json({ error: "ID de trade inválido." }, { status: 400 });
+    }
     const contentType = request.headers.get("content-type") || "";
 
     let currentOptionPrice: number | null = null;
@@ -129,6 +139,13 @@ export async function POST(
 
         const mediaType = file.type as SupportedImageMediaType;
         const imageBuffer = Buffer.from(await file.arrayBuffer());
+        if (!hasValidImageMagicBytes(imageBuffer, mediaType)) {
+          outcome = "bad_request";
+          return NextResponse.json(
+            { error: "El archivo no corresponde a una imagen PNG, JPEG o WEBP válida." },
+            { status: 400 }
+          );
+        }
         const sideText = trade.direction === "BULLISH" ? "CALL" : "PUT";
         const strikeText = trade.short_strike
           ? `${trade.long_strike}/${trade.short_strike}`

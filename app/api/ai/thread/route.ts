@@ -6,10 +6,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_MESSAGES = 30;
+const MAX_THREAD_PAYLOAD_BYTES = 120_000;
 const THREAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+const threadMessageSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    kind: z.enum(["user", "assistant", "draft", "receipt", "error"]),
+  })
+  .passthrough();
+
 const putBodySchema = z.object({
-  messages: z.array(z.record(z.string(), z.unknown())).max(MAX_MESSAGES),
+  messages: z.array(threadMessageSchema).max(MAX_MESSAGES),
 });
 
 function sanitizeMessages(raw: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
@@ -78,6 +86,12 @@ export async function PUT(request: Request) {
     }
 
     const clean = sanitizeMessages(parsed.data.messages);
+    if (Buffer.byteLength(JSON.stringify(clean), "utf8") > MAX_THREAD_PAYLOAD_BYTES) {
+      return NextResponse.json(
+        { error: "El hilo excede el tamaño máximo permitido." },
+        { status: 413 }
+      );
+    }
     const updatedAt = new Date().toISOString();
     const { error: upsertErr } = await sb.from("agent_threads").upsert(
       {
@@ -89,12 +103,14 @@ export async function PUT(request: Request) {
     );
 
     if (upsertErr) {
-      return NextResponse.json({ error: upsertErr.message }, { status: 500 });
+      console.error("[ai/thread] PUT error:", upsertErr.message);
+      return NextResponse.json({ error: "No se pudo guardar el hilo." }, { status: 500 });
     }
     return NextResponse.json({ ok: true, updatedAt });
   } catch (err) {
+    console.error("[ai/thread] PUT exception:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "No se pudo guardar el hilo." },
+      { error: "No se pudo guardar el hilo." },
       { status: 500 }
     );
   }

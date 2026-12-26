@@ -7,6 +7,8 @@ import { reconcileFinanceAccountBalance } from "@/features/finance/services/fina
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const uuidSchema = z.string().uuid();
+
 const reconcileBodySchema = z.object({
   counted_balance: z.number().finite(),
   tx_date: z
@@ -35,6 +37,10 @@ export async function POST(
     }
 
     const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      outcome = "bad_request";
+      return NextResponse.json({ error: "ID de cuenta inválido." }, { status: 400 });
+    }
     const rawBody = await request.json().catch(() => null);
     const parsed = reconcileBodySchema.safeParse(rawBody);
     if (!parsed.success) {

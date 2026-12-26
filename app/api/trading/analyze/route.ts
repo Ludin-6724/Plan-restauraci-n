@@ -3,6 +3,10 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import {
+  hasValidImageMagicBytes,
+  parseAndValidateImageDataUrl,
+} from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { evaluateOptionsChain } from "@/features/options-trading/engine/quant-engine";
 import {
@@ -40,11 +44,9 @@ function parseBase64DataUrl(dataUrl: string): {
   buffer: Buffer;
   mediaType: SupportedImageMediaType;
 } | null {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim());
-  if (!match) return null;
-  const mediaType = match[1] as SupportedImageMediaType;
-  const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-  return { buffer, mediaType };
+  const validated = parseAndValidateImageDataUrl(dataUrl, MAX_IMAGE_BYTES);
+  if (!validated) return null;
+  return { buffer: validated.buffer, mediaType: validated.mimeType };
 }
 
 export async function POST(request: Request) {
@@ -99,6 +101,13 @@ export async function POST(request: Request) {
       }
       mediaType = file.type as SupportedImageMediaType;
       imageBuffer = Buffer.from(await file.arrayBuffer());
+      if (!hasValidImageMagicBytes(imageBuffer, mediaType)) {
+        outcome = "bad_request";
+        return NextResponse.json(
+          { error: "El archivo no corresponde a una imagen PNG, JPEG o WEBP válida." },
+          { status: 400 }
+        );
+      }
     } else {
       const body = (await request.json().catch(() => ({}))) as {
         direction?: unknown;

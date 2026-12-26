@@ -1,9 +1,11 @@
+import "server-only";
 import * as webpush from "web-push";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   buildBosqueCanonicalUrl,
   isColibriHost,
 } from "@/lib/pwa/host-manifest";
+import { isAllowedPushEndpointUrl } from "./validate-endpoint";
 
 export type PushUrgency = "very-low" | "low" | "normal" | "high";
 
@@ -97,6 +99,11 @@ async function deliverBatch(
 
   await Promise.all(
     subs.map(async (sub) => {
+      if (!isAllowedPushEndpointUrl(sub.endpoint)) {
+        failed += 1;
+        staleIds.push(sub.id);
+        return;
+      }
       try {
         await webpush.sendNotification(
           {

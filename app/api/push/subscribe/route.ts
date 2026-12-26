@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { getVapidPublicKey, isWebPushConfigured } from "@/lib/push/web-push";
+import { validatePushSubscriptionInput } from "@/lib/push/validate-endpoint";
 import {
   isColibriHost,
   normalizeHostHeader,
@@ -9,6 +9,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10;
 
 function resolveRequestHost(request: Request): string {
   return normalizeHostHeader(
@@ -29,8 +31,7 @@ export async function GET(request: Request) {
     }
 
     const currentHost = resolveRequestHost(request);
-    const admin = createAdminClient();
-    const { data: rows } = await admin
+    const { data: rows } = await sb
       .from("push_subscriptions")
       .select("id, app_host")
       .eq("user_id", user.id);
@@ -56,8 +57,8 @@ export async function GET(request: Request) {
       hasColibriSubscriptions: colibriSubscribedCount > 0,
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Error consultando push.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[push/subscribe] GET error:", e);
+    return NextResponse.json({ error: "Error consultando estado de notificaciones." }, { status: 500 });
   }
 }
 
@@ -82,37 +83,103 @@ export async function POST(request: Request) {
     const p256dh = (body.keys?.p256dh || "").trim();
     const auth = (body.keys?.auth || "").trim();
 
-    if (!endpoint || !p256dh || !auth) {
+    const validation = await validatePushSubscriptionInput({
+      endpoint,
+      p256dh,
+      auth,
+    });
+    if (!validation.ok) {
       return NextResponse.json(
-        { error: "Suscripción push incompleta." },
+        { error: validation.error || "Suscripción push inválida." },
         { status: 400 }
       );
     }
 
     const appHost = resolveRequestHost(request).slice(0, 120);
-    const admin = createAdminClient();
-    const { error: upsertErr } = await admin.from("push_subscriptions").upsert(
-      {
-        user_id: user.id,
-        endpoint,
-        p256dh,
-        auth,
-        app_host: appHost,
-        user_agent: (request.headers.get("user-agent") || "").slice(0, 240),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "endpoint" }
-    );
+    const nowIso = new Date().toISOString();
+    const userAgent = (request.headers.get("user-agent") || "").slice(0, 240);
 
-    if (upsertErr) {
-      return NextResponse.json({ error: upsertErr.message }, { status: 500 });
+    // Use user-scoped RLS client so another user's endpoint row can never be hijacked
+    const { data: existingOwn } = await sb
+      .from("push_subscriptions")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("endpoint", endpoint)
+      .maybeSingle();
+
+    if (existingOwn) {
+      const { error: updateErr } = await sb
+        .from("push_subscriptions")
+        .update({
+          p256dh,
+          auth,
+          app_host: appHost,
+          user_agent: userAgent,
+          updated_at: nowIso,
+        })
+        .eq("id", existingOwn.id)
+        .eq("user_id", user.id);
+
+      if (updateErr) {
+        console.error("[push/subscribe] update error:", updateErr.message);
+        return NextResponse.json(
+          { error: "No se pudo actualizar la suscripción push." },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({ ok: true, appHost });
+    }
+
+    // Enforce bounded device subscriptions per user (prune oldest beyond cap)
+    const { data: ownSubs } = await sb
+      .from("push_subscriptions")
+      .select("id, updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: true });
+
+    if (ownSubs && ownSubs.length >= MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
+      const overflowCount = ownSubs.length - MAX_PUSH_SUBSCRIPTIONS_PER_USER + 1;
+      const staleIds = ownSubs.slice(0, overflowCount).map((r) => String(r.id));
+      if (staleIds.length > 0) {
+        await sb
+          .from("push_subscriptions")
+          .delete()
+          .in("id", staleIds)
+          .eq("user_id", user.id);
+      }
+    }
+
+    const { error: insertErr } = await sb.from("push_subscriptions").insert({
+      user_id: user.id,
+      endpoint,
+      p256dh,
+      auth,
+      app_host: appHost,
+      user_agent: userAgent,
+      updated_at: nowIso,
+    });
+
+    if (insertErr) {
+      if (insertErr.code === "23505") {
+        return NextResponse.json(
+          { error: "Esta suscripción push ya está vinculada a otro dispositivo o cuenta." },
+          { status: 409 }
+        );
+      }
+      console.error("[push/subscribe] insert error:", insertErr.message);
+      return NextResponse.json(
+        { error: "No se pudo guardar la suscripción push." },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ ok: true, appHost });
   } catch (e) {
-    const message =
-      e instanceof Error ? e.message : "No se pudo guardar la suscripción.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[push/subscribe] POST error:", e);
+    return NextResponse.json(
+      { error: "No se pudo guardar la suscripción." },
+      { status: 500 }
+    );
   }
 }
 
@@ -133,10 +200,8 @@ export async function DELETE(request: Request) {
       scope?: "colibri";
     };
 
-    const admin = createAdminClient();
-
     if (body.scope === "colibri") {
-      await admin
+      await sb
         .from("push_subscriptions")
         .delete()
         .eq("user_id", user.id)
@@ -149,7 +214,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Falta endpoint." }, { status: 400 });
     }
 
-    await admin
+    await sb
       .from("push_subscriptions")
       .delete()
       .eq("user_id", user.id)
@@ -157,8 +222,10 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (e) {
-    const message =
-      e instanceof Error ? e.message : "No se pudo desactivar la suscripción.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[push/subscribe] DELETE error:", e);
+    return NextResponse.json(
+      { error: "No se pudo desactivar la suscripción." },
+      { status: 500 }
+    );
   }
 }

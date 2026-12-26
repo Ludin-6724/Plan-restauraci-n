@@ -15,6 +15,7 @@ import type {
   BosqueOperation,
 } from "../types/bosque-operations";
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
+import { sanitizeUndoPatch } from "../utils/undo-sanitizer";
 import {
   createCalendarEvent,
   deleteCalendarEvent,
@@ -2916,10 +2917,14 @@ export async function undoBosqueOperation(params: {
     }
 
     case "TRADE_SNAPSHOT": {
-      if (Object.keys(undoTarget.previousTradePatch).length > 0) {
+      const safeTradePatch = sanitizeUndoPatch(
+        "options_trades",
+        undoTarget.previousTradePatch
+      );
+      if (Object.keys(safeTradePatch).length > 0) {
         await admin
           .from("options_trades")
-          .update(undoTarget.previousTradePatch)
+          .update(safeTradePatch)
           .eq("id", undoTarget.tradeId)
           .eq("user_id", userId);
       }
@@ -3079,11 +3084,17 @@ export async function undoBosqueOperation(params: {
     }
 
     case "CALENDAR_EVENT_RESTORE": {
-      await admin
-        .from("calendar_events")
-        .update(undoTarget.previousPatch)
-        .eq("id", undoTarget.eventId)
-        .eq("user_id", userId);
+      const safeCalendarPatch = sanitizeUndoPatch(
+        "calendar_events",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeCalendarPatch).length > 0) {
+        await admin
+          .from("calendar_events")
+          .update(safeCalendarPatch)
+          .eq("id", undoTarget.eventId)
+          .eq("user_id", userId);
+      }
       return { ok: true, domainRefresh: "calendar" };
     }
 
@@ -3222,10 +3233,14 @@ export async function undoBosqueOperation(params: {
       for (const txId of [...new Set(txIdsToDelete)]) {
         await deleteFinanceTransaction(userId, txId);
       }
-      if (Object.keys(undoTarget.previousPatch).length > 0) {
+      const safeAccountPatch = sanitizeUndoPatch(
+        "finance_accounts",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeAccountPatch).length > 0) {
         await admin
           .from("finance_accounts")
-          .update(undoTarget.previousPatch)
+          .update(safeAccountPatch)
           .eq("id", undoTarget.accountId)
           .eq("user_id", userId);
       }
@@ -3241,10 +3256,14 @@ export async function undoBosqueOperation(params: {
       if (undoTarget.createdTxId) {
         await deleteFinanceTransaction(userId, undoTarget.createdTxId);
       }
-      if (Object.keys(undoTarget.previousPatch).length > 0) {
+      const safeRecurringPatch = sanitizeUndoPatch(
+        "finance_recurring_items",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeRecurringPatch).length > 0) {
         await admin
           .from("finance_recurring_items")
-          .update(undoTarget.previousPatch)
+          .update(safeRecurringPatch)
           .eq("id", undoTarget.recurringId)
           .eq("user_id", userId);
       }
@@ -3263,10 +3282,14 @@ export async function undoBosqueOperation(params: {
       if (undoTarget.createdTxId) {
         await deleteFinanceTransaction(userId, undoTarget.createdTxId);
       }
-      if (Object.keys(undoTarget.previousPatch).length > 0) {
+      const safeInvestmentPatch = sanitizeUndoPatch(
+        "finance_investments",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeInvestmentPatch).length > 0) {
         await admin
           .from("finance_investments")
-          .update(undoTarget.previousPatch)
+          .update(safeInvestmentPatch)
           .eq("id", undoTarget.investmentId)
           .eq("user_id", userId);
       }
@@ -3282,7 +3305,11 @@ export async function undoBosqueOperation(params: {
       if (undoTarget.createdTxId) {
         await deleteFinanceTransaction(userId, undoTarget.createdTxId);
       }
-      if (Object.keys(undoTarget.previousPatch).length > 0) {
+      const safeDebtPatch = sanitizeUndoPatch(
+        "finance_debts",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeDebtPatch).length > 0) {
         const { data: existingDebt } = await admin
           .from("finance_debts")
           .select("id")
@@ -3292,14 +3319,14 @@ export async function undoBosqueOperation(params: {
         if (existingDebt) {
           await admin
             .from("finance_debts")
-            .update(undoTarget.previousPatch)
+            .update(safeDebtPatch)
             .eq("id", undoTarget.debtId)
             .eq("user_id", userId);
         } else {
           await admin.from("finance_debts").insert({
+            ...safeDebtPatch,
             id: undoTarget.debtId,
             user_id: userId,
-            ...undoTarget.previousPatch,
           });
         }
       }
@@ -3315,7 +3342,11 @@ export async function undoBosqueOperation(params: {
       if (undoTarget.createdTxId) {
         await deleteFinanceTransaction(userId, undoTarget.createdTxId);
       }
-      if (Object.keys(undoTarget.previousPatch).length > 0) {
+      const safeReceivablePatch = sanitizeUndoPatch(
+        "finance_receivables",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeReceivablePatch).length > 0) {
         const { data: existingRec } = await admin
           .from("finance_receivables")
           .select("id")
@@ -3325,14 +3356,14 @@ export async function undoBosqueOperation(params: {
         if (existingRec) {
           await admin
             .from("finance_receivables")
-            .update(undoTarget.previousPatch)
+            .update(safeReceivablePatch)
             .eq("id", undoTarget.receivableId)
             .eq("user_id", userId);
         } else {
           await admin.from("finance_receivables").insert({
+            ...safeReceivablePatch,
             id: undoTarget.receivableId,
             user_id: userId,
-            ...undoTarget.previousPatch,
           });
         }
       }

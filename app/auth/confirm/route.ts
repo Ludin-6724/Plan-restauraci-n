@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { metric } from "@vercel/functions";
 import { getSupabaseEnv, isSupabaseConfigured } from "@/lib/supabase/config";
+import { resolveSafeRequestOrigin } from "@/lib/security/origins";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,24 +25,7 @@ function parseOtpType(raw: string | null): EmailOtpType {
 }
 
 function resolveRequestOrigin(request: NextRequest): string {
-  const forwardedHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]!
-    .trim();
-  const forwardedProto = (
-    request.headers.get("x-forwarded-proto") ||
-    request.nextUrl.protocol.replace(":", "") ||
-    "https"
-  )
-    .split(",")[0]!
-    .trim();
-  if (forwardedHost) {
-    return `${forwardedProto}://${forwardedHost}`;
-  }
-  return request.nextUrl.origin;
+  return resolveSafeRequestOrigin(request);
 }
 
 /**
@@ -64,6 +48,7 @@ export async function GET(request: NextRequest) {
   const buildRedirect = (targetUrl: URL): NextResponse => {
     const res = NextResponse.redirect(targetUrl, 307);
     res.headers.set("Cache-Control", "no-store, max-age=0");
+    res.headers.set("Referrer-Policy", "no-referrer");
     return res;
   };
 

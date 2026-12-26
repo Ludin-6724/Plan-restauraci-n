@@ -65,6 +65,8 @@ const SHARED_IMAGE_SHARE_TARGET: WebAppManifest["share_target"] = {
   },
 };
 
+import { isAllowedAppOrigin, sanitizeRelativePath } from "@/lib/security/origins";
+
 export const DEFAULT_BOSQUE_ORIGIN = "https://plan-restauraci-n.vercel.app";
 
 export function normalizeHostHeader(hostHeader: string | null | undefined): string {
@@ -95,9 +97,21 @@ export function resolveBosqueOrigin(): string {
 
 export function buildBosqueCanonicalUrl(pathOrUrl: string): string {
   const trimmed = (pathOrUrl || "/").trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return new URL(normalizedPath, resolveBosqueOrigin()).toString();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (isAllowedAppOrigin(parsed.origin)) {
+        return parsed.toString();
+      }
+    } catch {
+      /* fall through to canonical origin */
+    }
+    return new URL("/", resolveBosqueOrigin()).toString();
+  }
+  const safePath = sanitizeRelativePath(
+    trimmed.startsWith("/") ? trimmed : `/${trimmed}`
+  );
+  return new URL(safePath, resolveBosqueOrigin()).toString();
 }
 
 /**

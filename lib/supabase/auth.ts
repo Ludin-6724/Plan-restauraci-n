@@ -55,8 +55,40 @@ export async function signInWithEmail(email: string, nextPath?: string) {
   });
 }
 
+async function clearSensitiveClientCaches(userId?: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (userId) {
+      window.localStorage.removeItem(`bosque-restauracion-v1:u:${userId}`);
+      window.localStorage.removeItem(`bosque:colibri-thread:v2:${userId}`);
+    }
+    window.localStorage.removeItem("bosque-restauracion-v1:guest");
+    window.localStorage.removeItem("bosque:colibri-thread:v2:anon");
+    window.localStorage.removeItem("bosque:colibri-thread:v1");
+  } catch {
+    /* ignore storage restrictions */
+  }
+  try {
+    if ("caches" in window && typeof window.caches?.delete === "function") {
+      await window.caches.delete("colibri-share-v1");
+    }
+  } catch {
+    /* ignore cache API errors */
+  }
+}
+
 export async function signOut() {
   const sb = tryCreateClient();
+  let uid: string | null = null;
+  if (sb) {
+    try {
+      const { data } = await sb.auth.getSession();
+      uid = data.session?.user?.id ?? null;
+    } catch {
+      /* ignore */
+    }
+  }
+  await clearSensitiveClientCaches(uid);
   if (!sb) return;
   await sb.auth.signOut();
 }

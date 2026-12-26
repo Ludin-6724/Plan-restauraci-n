@@ -2,7 +2,9 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { GeminiConfigError, getGeminiVisionModel } from "@/lib/gemini/client";
+import { parseAndValidateImageDataUrl } from "@/lib/security/image-validation";
 import { chatTurnSchema } from "@/features/ai-agent/types/envelope";
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
 import {
@@ -32,8 +34,33 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024; // ~5 MB binary (single image)
+const MAX_IMAGE_BINARY_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGES_PER_TURN = 4;
 const MAX_TOTAL_IMAGES_BASE64_CHARS = 4_200_000; // safely under Vercel's 4.5 MB body cap
+const DEFAULT_DAILY_AI_REQUEST_QUOTA = 200;
+
+function resolveDailyAiQuota(): number {
+  const raw = Number(process.env.AI_MAX_REQUESTS_PER_DAY_PER_USER ?? "");
+  if (Number.isFinite(raw) && raw > 0) return Math.floor(raw);
+  return DEFAULT_DAILY_AI_REQUEST_QUOTA;
+}
+
+async function isDailyAiQuotaExceeded(userId: string): Promise<boolean> {
+  try {
+    const quota = resolveDailyAiQuota();
+    const startOfDayIso = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+    const admin = createAdminClient();
+    const { count, error } = await admin
+      .from("ai_usage_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .gte("created_at", startOfDayIso);
+    if (error || typeof count !== "number") return false;
+    return count >= quota;
+  } catch {
+    return false;
+  }
+}
 
 const requestBodySchema = z.object({
   message: z.string().trim().min(1).max(1500),
@@ -56,14 +83,11 @@ const requestBodySchema = z.object({
 function parseImageDataUrl(
   dataUrl: string | null | undefined
 ): { mimeType: string; base64Data: string } | null {
-  if (!dataUrl) return null;
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(
-    dataUrl.trim()
-  );
-  if (!match) return null;
+  const validated = parseAndValidateImageDataUrl(dataUrl, MAX_IMAGE_BINARY_BYTES);
+  if (!validated) return null;
   return {
-    mimeType: match[1]!,
-    base64Data: match[2]!.replace(/\s+/g, ""),
+    mimeType: validated.mimeType,
+    base64Data: validated.base64Data,
   };
 }
 
@@ -84,6 +108,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
     userId = user.id;
+
+    if (await isDailyAiQuotaExceeded(user.id)) {
+      outcome = "rate_limited";
+      return NextResponse.json(
+        {
+          error:
+            "Alcanzaste el límite diario de solicitudes al asistente IA. Intenta de nuevo mañana.",
+        },
+        { status: 429 }
+      );
+    }
 
     const rawBody = await request.json().catch(() => null);
     const parsedBody = requestBodySchema.safeParse(rawBody);
@@ -219,13 +254,16 @@ export async function POST(request: Request) {
         : "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
     });
 
-    // Direct single-round-trip auto-execution for conflict-free, ready calendar & reminder ops
+    // Direct single-round-trip auto-execution for conflict-free text/voice ops.
+    // Multimodal turns with attached/shared images ALWAYS require explicit 1-click
+    // Draft confirmation to neutralize indirect visual prompt injection (OWASP LLM01/LLM06).
     const autoExecutedReceipts: ExecutionReceiptResult[] = [];
     const remainingOperations: typeof result.data.operations = [];
     const canAutoExecAction =
-      result.data.conversation_action === "CREATE_OPERATIONS" ||
-      result.data.conversation_action === "UPDATE_DRAFT" ||
-      result.data.conversation_action === "REPLACE_DRAFT";
+      !hasImage &&
+      (result.data.conversation_action === "CREATE_OPERATIONS" ||
+        result.data.conversation_action === "UPDATE_DRAFT" ||
+        result.data.conversation_action === "REPLACE_DRAFT");
 
     if (canAutoExecAction && result.data.operations.length > 0) {
       let currentCatalogs = hydrated.catalogs;
@@ -365,13 +403,11 @@ export async function POST(request: Request) {
       });
     }
 
+    console.error("[ai/parse-intent] unhandled error:", err);
     metric("ai_agent.parse_intent.completed", 1, { outcome: "error" });
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Error inesperado procesando tu solicitud.",
+        error: "Error inesperado procesando tu solicitud.",
       },
       { status: 500 }
     );

@@ -10,13 +10,13 @@ export interface InstallColibriActionProps {
   onOpened?: () => void;
 }
 
-const COLIBRI_HANDOFF_HREF = "/api/auth/colibri-handoff";
+const COLIBRI_HANDOFF_ACTION = "/api/auth/colibri-handoff";
 
 /**
- * Direct anchor link into `/api/auth/colibri-handoff` (`target="_blank" rel="noopener noreferrer"`).
+ * Direct POST form into `/api/auth/colibri-handoff` (`target="_blank"`).
  * Opens `colibri-bosque.vercel.app` with an independent server-minted Supabase OTP session
- * (`generateLink` + `verifyOtp`) — avoiding popup blockers on Android Chrome and preventing
- * cross-origin refresh-token reuse revocation.
+ * (`generateLink` + `verifyOtp`) — preserving direct user-gesture compatibility on Android
+ * Chrome while protecting the handoff with POST + same-site Origin verification.
  */
 export function InstallColibriAction({
   variant = "menu-tile",
@@ -24,24 +24,29 @@ export function InstallColibriAction({
 }: InstallColibriActionProps) {
   if (variant === "sidebar-link") {
     return (
-      <a
-        href={COLIBRI_HANDOFF_HREF}
+      <form
+        method="POST"
+        action={COLIBRI_HANDOFF_ACTION}
         target="_blank"
-        rel="noopener noreferrer"
-        onClick={onOpened}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-primary-bright bg-primary/10 border border-primary/25 hover:bg-primary/16 transition"
+        className="w-full"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/icons/colibri-mascot.png?v=2"
-          alt=""
-          width={20}
-          height={20}
-          className="h-5 w-5 shrink-0 object-contain"
-        />
-        <span className="truncate flex-1">Instalar / Abrir Colibrí</span>
-        <ExternalLink size={13} className="shrink-0 opacity-85" aria-hidden="true" />
-      </a>
+        <button
+          type="submit"
+          onClick={onOpened}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-primary-bright bg-primary/10 border border-primary/25 hover:bg-primary/16 transition text-left"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icons/colibri-mascot.png?v=2"
+            alt=""
+            width={20}
+            height={20}
+            className="h-5 w-5 shrink-0 object-contain"
+          />
+          <span className="truncate flex-1">Instalar / Abrir Colibrí</span>
+          <ExternalLink size={13} className="shrink-0 opacity-85" aria-hidden="true" />
+        </button>
+      </form>
     );
   }
 
@@ -70,16 +75,16 @@ export function InstallColibriAction({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={COLIBRI_HANDOFF_HREF}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onOpened}
-            className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-2"
-          >
-            <Download size={14} aria-hidden="true" />
-            <span>Instalar / Abrir Colibrí</span>
-          </a>
+          <form method="POST" action={COLIBRI_HANDOFF_ACTION} target="_blank">
+            <button
+              type="submit"
+              onClick={onOpened}
+              className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-2"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Instalar / Abrir Colibrí</span>
+            </button>
+          </form>
           <span className="text-[11px] text-subtle">
             Sesión independiente automática
           </span>
@@ -90,35 +95,40 @@ export function InstallColibriAction({
 
   // Default: "menu-tile" inside Mobile ConfigMenu sheet
   return (
-    <a
-      href={COLIBRI_HANDOFF_HREF}
+    <form
+      method="POST"
+      action={COLIBRI_HANDOFF_ACTION}
       target="_blank"
-      rel="noopener noreferrer"
-      onClick={onOpened}
-      className="nav-tile nav-tile--row nav-tile--flat flex items-center gap-3 px-3 py-3 select-none"
+      className="w-full"
     >
-      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/icons/colibri-mascot.png?v=2"
-          alt=""
-          width={34}
-          height={34}
-          className="h-8 w-8 object-contain"
-        />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="nav-tile__title block text-sm font-semibold leading-tight">
-          Instalar / Abrir Colibrí
+      <button
+        type="submit"
+        onClick={onOpened}
+        className="w-full nav-tile nav-tile--row nav-tile--flat flex items-center gap-3 px-3 py-3 select-none text-left"
+      >
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icons/colibri-mascot.png?v=2"
+            alt=""
+            width={34}
+            height={34}
+            className="h-8 w-8 object-contain"
+          />
         </span>
-        <span className="nav-tile__hint block text-[11px] leading-snug">
-          App independiente con tu cuenta lista
+        <span className="min-w-0 flex-1">
+          <span className="nav-tile__title block text-sm font-semibold leading-tight">
+            Instalar / Abrir Colibrí
+          </span>
+          <span className="nav-tile__hint block text-[11px] leading-snug">
+            App independiente con tu cuenta lista
+          </span>
         </span>
-      </span>
-      <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-on-primary shrink-0">
-        <Download size={12} aria-hidden="true" />
-        <span>Instalar</span>
-      </span>
-    </a>
+        <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-on-primary shrink-0">
+          <Download size={12} aria-hidden="true" />
+          <span>Instalar</span>
+        </span>
+      </button>
+    </form>
   );
 }

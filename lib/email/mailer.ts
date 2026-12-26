@@ -1,3 +1,4 @@
+import "server-only";
 import nodemailer from "nodemailer";
 
 export interface MailPayload {
@@ -80,7 +81,7 @@ export async function sendEmail(payload: MailPayload): Promise<MailResult> {
     console.error("[mailer] sendEmail failed:", message);
     return {
       sent: false,
-      reason: message,
+      reason: "delivery_failed",
     };
   }
 }

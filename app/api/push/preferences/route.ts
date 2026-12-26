@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,8 +48,7 @@ export async function GET() {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
 
-    const admin = createAdminClient();
-    const { data } = await admin
+    const { data } = await sb
       .from("push_preferences")
       .select(
         "timezone, morning_enabled, morning_time, night_enabled, night_time, partner_rescue_enabled, partner_rescue_time"
@@ -63,8 +61,8 @@ export async function GET() {
       hasSaved: Boolean(data),
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Error cargando preferencias.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[push/preferences] GET error:", e);
+    return NextResponse.json({ error: "Error cargando preferencias." }, { status: 500 });
   }
 }
 
@@ -112,8 +110,7 @@ export async function PUT(request: Request) {
       partner_rescue_time,
     };
 
-    const admin = createAdminClient();
-    const { error: upsertErr } = await admin.from("push_preferences").upsert(
+    const { error: upsertErr } = await sb.from("push_preferences").upsert(
       {
         user_id: user.id,
         ...record,
@@ -123,12 +120,19 @@ export async function PUT(request: Request) {
     );
 
     if (upsertErr) {
-      return NextResponse.json({ error: upsertErr.message }, { status: 500 });
+      console.error("[push/preferences] PUT error:", upsertErr.message);
+      return NextResponse.json(
+        { error: "No se pudieron guardar las preferencias." },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ ok: true, preferences: record });
   } catch (e) {
-    const message = e instanceof Error ? e.message : "No se pudieron guardar las preferencias.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[push/preferences] PUT exception:", e);
+    return NextResponse.json(
+      { error: "No se pudieron guardar las preferencias." },
+      { status: 500 }
+    );
   }
 }

@@ -1537,6 +1537,56 @@ async function applyTransactionEffects(params: {
   return { accountSnapshots, investmentSnapshot };
 }
 
+async function assertFinanceForeignKeysOwned(
+  userId: string,
+  refs: {
+    account_id?: string | null;
+    counterparty_account_id?: string | null;
+    investment_id?: string | null;
+    recurring_item_id?: string | null;
+    debt_id?: string | null;
+    receivable_id?: string | null;
+  }
+): Promise<void> {
+  const admin = createAdminClient();
+  const checks: Array<PromiseLike<{ label: string; ok: boolean }>> = [];
+
+  const checkId = (table: string, id: string, label: string) =>
+    admin
+      .from(table)
+      .select("id")
+      .eq("id", id)
+      .eq("user_id", userId)
+      .maybeSingle()
+      .then(({ data, error }) => ({ label, ok: !error && Boolean(data) }));
+
+  if (refs.account_id) {
+    checks.push(checkId("finance_accounts", refs.account_id, "cuenta"));
+  }
+  if (refs.counterparty_account_id) {
+    checks.push(checkId("finance_accounts", refs.counterparty_account_id, "cuenta destino"));
+  }
+  if (refs.investment_id) {
+    checks.push(checkId("finance_investments", refs.investment_id, "inversión"));
+  }
+  if (refs.recurring_item_id) {
+    checks.push(checkId("finance_recurring_items", refs.recurring_item_id, "compromiso recurrente"));
+  }
+  if (refs.debt_id) {
+    checks.push(checkId("finance_debts", refs.debt_id, "deuda"));
+  }
+  if (refs.receivable_id) {
+    checks.push(checkId("finance_receivables", refs.receivable_id, "cuenta por cobrar"));
+  }
+
+  if (checks.length === 0) return;
+  const results = await Promise.all(checks);
+  const failed = results.find((r) => !r.ok);
+  if (failed) {
+    throw new Error(`La referencia de ${failed.label} no existe o no pertenece a tu cuenta.`);
+  }
+}
+
 export async function createFinanceTransaction(
   userId: string,
   input: CreateFinanceTransactionInput
@@ -1546,6 +1596,15 @@ export async function createFinanceTransaction(
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error("El monto del movimiento debe ser mayor a cero.");
   }
+
+  await assertFinanceForeignKeysOwned(userId, {
+    account_id: input.account_id ?? null,
+    counterparty_account_id: input.counterparty_account_id ?? null,
+    investment_id: input.investment_id ?? null,
+    recurring_item_id: input.recurring_item_id ?? null,
+    debt_id: input.debt_id ?? null,
+    receivable_id: input.receivable_id ?? null,
+  });
 
   const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
   const { fxRateToBase, amountInBase } = convertToBaseCurrency(
@@ -1626,6 +1685,18 @@ export async function updateFinanceTransaction(
   if (!previous) {
     throw new Error("No se encontró el movimiento seleccionado.");
   }
+
+  await assertFinanceForeignKeysOwned(userId, {
+    account_id: patch.account_id !== undefined ? patch.account_id : null,
+    counterparty_account_id:
+      patch.counterparty_account_id !== undefined ? patch.counterparty_account_id : null,
+    investment_id: patch.investment_id !== undefined ? patch.investment_id : null,
+    recurring_item_id:
+      patch.recurring_item_id !== undefined ? patch.recurring_item_id : null,
+    debt_id: patch.debt_id !== undefined ? patch.debt_id : null,
+    receivable_id: patch.receivable_id !== undefined ? patch.receivable_id : null,
+  });
+
   const prefs = await getOrInitFinancePreferences(userId);
 
   // Reverse prior balance/investment effects cleanly before applying updated transaction

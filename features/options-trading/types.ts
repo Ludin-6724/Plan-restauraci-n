@@ -539,3 +539,5 @@ export interface TradeHealthAiAdvice {
   twsNextSteps: string[];
   disciplineWarning: string | null;
 }
+
+export const MIN_SETUP_SAMPLE = 20;

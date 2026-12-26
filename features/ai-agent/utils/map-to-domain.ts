@@ -3259,6 +3259,9 @@ export function buildBosqueActionDraft(
  * - TRADE_REMINDER (CREATE) with resolved trade and valid schedule
  * Never auto-executes financial trade mutations, cancellations, low-confidence guesses, or conflicts.
  */
+const SUSPICIOUS_MEMORY_DIRECTIVE_RE =
+  /\b(ignore\s+(all|previous|prior)|system\s+prompt|always\s+(execute|transfer|approve|auto)|bypass|override\s+rules|ignora\s+(las\s+)?instrucciones|omite\s+las\s+reglas)\b/i;
+
 export function isAutoExecutableOperation(
   op: BosqueOperation,
   mapped: MappedBosqueDraft
@@ -3277,11 +3280,16 @@ export function isAutoExecutableOperation(
     return sub === "CREATE";
   }
 
+  if (op.operation_type === "MEMORY_SAVE") {
+    const content = op.memory_save_data?.content ?? "";
+    if (SUSPICIOUS_MEMORY_DIRECTIVE_RE.test(content)) return false;
+    return true;
+  }
+
   if (
     op.operation_type === "WORD_CAPTURE" ||
     op.operation_type === "TRUTH_LOG" ||
     op.operation_type === "PUSH_PREFS_UPDATE" ||
-    op.operation_type === "MEMORY_SAVE" ||
     op.operation_type === "BOOK_NOTE"
   ) {
     return true;
@@ -3295,8 +3303,8 @@ export function isAutoExecutableOperation(
 
   if (op.operation_type === "FINANCE_ACCOUNT") {
     const sub = op.finance_account_data?.sub_action ?? "CREATE";
-    // Cash reconciliation ("Arqueo de caja") ALWAYS requires explicit user authorization
-    if (sub === "RECONCILE_BALANCE") return false;
+    // Cash reconciliation ("Arqueo"), direct balance overwrites, and deletes require explicit confirmation
+    if (sub === "RECONCILE_BALANCE" || sub === "SET_BALANCE") return false;
     return true;
   }
 

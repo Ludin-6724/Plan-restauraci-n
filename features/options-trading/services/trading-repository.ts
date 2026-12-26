@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { MIN_SETUP_SAMPLE } from "../types";
 import type {
   AlertStatus,
   AlertType,
@@ -235,7 +236,7 @@ export interface DisciplineSummaryStats {
   bySetup: SetupPerformanceStats[];
 }
 
-export const MIN_SETUP_SAMPLE = 20;
+export { MIN_SETUP_SAMPLE };
 
 export function computeSetupPerformance(trades: OptionsTradeRecord[]): SetupPerformanceStats[] {
   const buckets = new Map<CardonaSetupId | "NONE", OptionsTradeRecord[]>();

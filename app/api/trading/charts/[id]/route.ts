@@ -12,6 +12,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const uuidSchema = z.string().uuid();
+
 const ConfirmSchema = z.object({
   facts: z.array(ChartFactsSchema).min(1).max(3),
   userInputs: z.object({
@@ -30,6 +32,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "No autenticado." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!uuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "ID de análisis inválido." }, { status: 400 });
+  }
   const record = await getChartAnalysisForUser(user.id, id);
   if (!record) {
     return NextResponse.json({ error: "Análisis de gráfico no encontrado." }, { status: 404 });
@@ -49,6 +54,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
 
     const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "ID de análisis inválido." }, { status: 400 });
+    }
     const parsed = ConfirmSchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) {
       return NextResponse.json(
