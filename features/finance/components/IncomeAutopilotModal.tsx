@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Check, Loader2, ShieldCheck, Sparkles, Wallet, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, Loader2, ShieldCheck, Sparkles, Wallet } from "lucide-react";
+import { FinanceModalFrame } from "./FinanceModalFrame";
 import {
   formatAccountDisplayName,
   formatMoney,
@@ -108,14 +109,6 @@ export function IncomeAutopilotModal({
   const [amountMap, setAmountMap] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const effectiveExecutableRows = useMemo(
     () =>
@@ -296,52 +289,82 @@ export function IncomeAutopilotModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center sm:p-4">
-      <button
-        type="button"
-        aria-label="Cerrar"
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim backdrop-blur-[2px]"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Plan de reparto automático"
-        className="relative z-10 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-line bg-surface-raised shadow-2xl"
-      >
-        {/* Subtle mobile drag handle */}
-        <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-line-strong" />
-        </div>
-
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2 border-b border-line px-5 pt-3 sm:pt-4 pb-3 shrink-0">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
-              <Sparkles size={12} aria-hidden="true" />
-              Autopilot de Ingresos
-            </p>
-            <h3 className="text-base font-bold text-ink mt-0.5 tabular-nums">
-              Entraron {fmtDisplay(plan.incomingAmountInBase)}
-              {incomeLabel ? ` · ${incomeLabel}` : ""}
-            </h3>
-            <p className="text-[11px] text-subtle mt-0.5">
-              Revisa o ajusta los montos y aplica tus pagos prioritarios en 1 toque.
-            </p>
+    <FinanceModalFrame
+      stickyLayout
+      ariaLabel="Plan de reparto automático"
+      onClose={onClose}
+      title={
+        <span className="block">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
+            <Sparkles size={12} aria-hidden="true" />
+            Autopilot de Ingresos
+          </span>
+          <span className="block text-base font-bold text-ink mt-0.5 tabular-nums">
+            Entraron {fmtDisplay(plan.incomingAmountInBase)}
+            {incomeLabel ? ` · ${incomeLabel}` : ""}
+          </span>
+        </span>
+      }
+      subtitle="Revisa o ajusta los montos y aplica tus pagos prioritarios en 1 toque."
+      footer={
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-xs tabular-nums">
+            <span className="text-muted">Restante libre de este ingreso</span>
+            <span
+              className={`font-bold ${
+                selectionSummary.exceedsIncoming ? "text-danger-text" : "text-success"
+              }`}
+            >
+              {fmtDisplay(selectionSummary.remainingInAccountInBase)}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar plan de reparto"
-            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
-          >
-            <X size={17} aria-hidden="true" />
-          </button>
-        </div>
 
+          {selectionSummary.exceedsIncoming && (
+            <p className="text-[11px] text-warning">
+              Los pagos marcados superan este ingreso; la diferencia se cubrirá con tu saldo actual.
+            </p>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="btn-secondary flex-1 min-h-11 text-xs cursor-pointer"
+            >
+              Omitir por ahora
+            </button>
+            <button
+              type="button"
+              disabled={
+                submitting ||
+                saving ||
+                selectionSummary.selectedCount === 0
+              }
+              onClick={() => void handleApply()}
+              className="btn-primary flex-[1.5] min-h-11 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  Aplicando…
+                </>
+              ) : (
+                <>
+                  <Check size={14} aria-hidden="true" />
+                  Aplicar {selectionSummary.selectedCount}{" "}
+                  {selectionSummary.selectedCount === 1 ? "pago" : "pagos"} ·{" "}
+                  {fmtDisplay(selectionSummary.selectedTotalInBase, { compact: true })}
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4">
         {/* Slim Allocation Progress Strip */}
-        <div className="px-5 py-2 border-b border-line bg-surface-soft/35 space-y-1 shrink-0">
+        <div className="rounded-xl border border-line bg-surface-soft/35 px-3.5 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] tabular-nums">
             <span className="text-muted">
               Asignado: <strong className="text-ink">{allocatedPct}%</strong>
@@ -359,7 +382,7 @@ export function IncomeAutopilotModal({
           </div>
           <div className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-200 ${
+              className={`h-full rounded-full transition-[width] duration-200 ${
                 selectionSummary.exceedsIncoming ? "bg-warning" : "bg-primary"
               }`}
               style={{ width: `${allocatedPct}%` }}
@@ -367,8 +390,7 @@ export function IncomeAutopilotModal({
           </div>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+        <div className="space-y-4">
           {error && (
             <div className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text">
               {error}
@@ -479,62 +501,7 @@ export function IncomeAutopilotModal({
             </div>
           )}
         </div>
-
-        {/* Sticky Footer */}
-        <div className="border-t border-line bg-surface-raised/90 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between text-xs tabular-nums">
-            <span className="text-muted">Restante libre de este ingreso</span>
-            <span
-              className={`font-bold ${
-                selectionSummary.exceedsIncoming ? "text-danger-text" : "text-success"
-              }`}
-            >
-              {fmtDisplay(selectionSummary.remainingInAccountInBase)}
-            </span>
-          </div>
-
-          {selectionSummary.exceedsIncoming && (
-            <p className="text-[11px] text-warning">
-              Los pagos marcados superan este ingreso; la diferencia se cubrirá con tu saldo actual.
-            </p>
-          )}
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onClose}
-              className="btn-secondary flex-1 min-h-11 text-xs cursor-pointer"
-            >
-              Omitir por ahora
-            </button>
-            <button
-              type="button"
-              disabled={
-                submitting ||
-                saving ||
-                selectionSummary.selectedCount === 0
-              }
-              onClick={() => void handleApply()}
-              className="btn-primary flex-[1.5] min-h-11 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                  Aplicando…
-                </>
-              ) : (
-                <>
-                  <Check size={14} aria-hidden="true" />
-                  Aplicar {selectionSummary.selectedCount}{" "}
-                  {selectionSummary.selectedCount === 1 ? "pago" : "pagos"} ·{" "}
-                  {fmtDisplay(selectionSummary.selectedTotalInBase, { compact: true })}
-                </>
-              )}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </FinanceModalFrame>
   );
 }

@@ -147,7 +147,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/panico"
                 aria-label="Protocolo de pánico"
-                className={`lg:hidden inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95 ${
+                className={`lg:hidden inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-[11px] font-semibold transition active:scale-95 ${
                   panicActive
                     ? "bg-danger-solid border-danger-line text-on-solid"
                     : "bg-danger-soft border-danger-line text-danger-text hover:bg-danger-solid hover:text-on-solid"

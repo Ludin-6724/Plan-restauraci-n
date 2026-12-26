@@ -833,7 +833,7 @@ export function WealthAndCoverageCard({
             </div>
             <div className="h-2 rounded-full bg-surface-raised overflow-hidden">
               <div
-                className="h-full rounded-full transition-all"
+                className="h-full rounded-full transition-[width]"
                 style={{
                   width: `${Math.max(dueInBase > 0 ? 4 : 100, coveragePct)}%`,
                   background:

@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
+import { FinanceModalFrame } from "./FinanceModalFrame";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
 import type { StatementOcrResponse } from "../hooks/use-finance-overview";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
@@ -446,42 +447,22 @@ export function StatementScannerModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-4">
-      <button
-        type="button"
-        aria-label="Cerrar"
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim backdrop-blur-[2px]"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Leer captura bancaria"
-        className="relative z-10 w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-line bg-canvas p-5 shadow-2xl space-y-4"
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
-          <div>
-            <h3 className="text-base font-semibold text-ink flex items-center gap-2">
-              <Camera size={16} className="text-primary-bright" aria-hidden="true" />
-              {targetAccount
-                ? `Actualizar con captura · ${formatAccountDisplayName(targetAccount)}`
-                : "Subir o pegar captura bancaria"}
-            </h3>
-            <p className="text-xs text-subtle mt-0.5">
-              Sube o pega de 1 a {MAX_SCAN_IMAGES} capturas juntas (ideal para pantallas móviles con scroll como Banrural, BAC o BI). Fusiona saldos Q/US$, disponible, corte, pago contado, mínimo y límite.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar ventana"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-surface-soft text-muted hover:text-ink cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
+    <FinanceModalFrame
+      maxWidthClass="max-w-2xl"
+      ariaLabel="Leer captura bancaria"
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          <Camera size={16} className="text-primary-bright shrink-0" aria-hidden="true" />
+          <span>
+            {targetAccount
+              ? `Actualizar con captura · ${formatAccountDisplayName(targetAccount)}`
+              : "Subir o pegar captura bancaria"}
+          </span>
+        </span>
+      }
+      subtitle={`Sube o pega de 1 a ${MAX_SCAN_IMAGES} capturas juntas (ideal para pantallas móviles con scroll como Banrural, BAC o BI). Fusiona saldos Q/US$, disponible, corte, pago contado, mínimo y límite.`}
+    >
 
         {/* Hidden multi-file input */}
         <input
@@ -1401,7 +1382,6 @@ export function StatementScannerModal({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </FinanceModalFrame>
   );
 }

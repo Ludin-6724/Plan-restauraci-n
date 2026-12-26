@@ -785,6 +785,10 @@ a .glass-card:hover {
 .input-field::placeholder {
   color: var(--text-subtle);
 }
+select.input-field option {
+  background-color: var(--surface-raised);
+  color: var(--text);
+}
 
 .check-row {
   display: flex;
@@ -1628,13 +1632,18 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-enter {
+  .page-enter,
+  .tree-sway,
+  .forest-mist,
+  .forest-rays,
+  .animate-pulse {
     animation: none;
   }
   .glass-card,
   .btn-primary,
   .btn-secondary,
-  .check-row {
+  .check-row,
+  .breath-circle {
     transition: none;
   }
 }

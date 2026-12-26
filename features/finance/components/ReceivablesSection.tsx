@@ -10,9 +10,9 @@ import {
   Pencil,
   Plus,
   Repeat,
-  Trash2,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
+import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import {
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCY_LABELS,
@@ -199,7 +199,7 @@ export function ReceivablesSection({
             </div>
             <div className="h-2 w-full rounded-full bg-surface-soft overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
+                className={`h-full rounded-full transition-[width] duration-300 ${
                   gapOrSurplus30d >= 0 ? "bg-success" : "bg-primary"
                 }`}
                 style={{ width: `${coveragePct}%` }}
@@ -422,7 +422,7 @@ export function ReceivablesSection({
                       <button
                         type="button"
                         onClick={() => onCollectRecurring(inc)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:opacity-95 transition cursor-pointer"
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:opacity-95 transition cursor-pointer"
                       >
                         <ArrowDownLeft size={13} aria-hidden="true" />
                         Registrar cobro
@@ -436,21 +436,17 @@ export function ReceivablesSection({
                           type="button"
                           onClick={() => onEditRecurring(inc)}
                           aria-label={`Editar cobro recurrente ${inc.name}`}
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                         >
-                          <Pencil size={13} />
+                          <Pencil size={14} aria-hidden="true" />
                         </button>
                       )}
                       {onDeleteRecurring && (
-                        <button
-                          type="button"
+                        <ConfirmDeleteButton
                           disabled={saving}
-                          onClick={() => void onDeleteRecurring(inc)}
-                          aria-label={`Eliminar cobro recurrente ${inc.name}`}
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                          ariaLabel={`Eliminar cobro recurrente ${inc.name}`}
+                          onConfirm={() => onDeleteRecurring(inc)}
+                        />
                       )}
                     </div>
                   </div>
@@ -529,7 +525,7 @@ export function ReceivablesSection({
                       <div className="space-y-1">
                         <div className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-success transition-all"
+                            className="h-full rounded-full bg-success transition-[width]"
                             style={{ width: `${Math.min(100, rec.progressPct)}%` }}
                           />
                         </div>
@@ -555,7 +551,7 @@ export function ReceivablesSection({
                     <button
                       type="button"
                       onClick={() => onCollect(rec)}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:opacity-95 transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:opacity-95 transition cursor-pointer"
                     >
                       <ArrowDownLeft size={13} aria-hidden="true" />
                       Registrar cobro
@@ -565,19 +561,15 @@ export function ReceivablesSection({
                         type="button"
                         onClick={() => onEdit(rec)}
                         aria-label={`Editar cobro de ${rec.client_name}`}
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={() => void onDelete(rec)}
-                        aria-label={`Eliminar cobro de ${rec.client_name}`}
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                        ariaLabel={`Eliminar cobro de ${rec.client_name}`}
+                        onConfirm={() => onDelete(rec)}
+                      />
                     </div>
                   </div>
                 </GlassCard>
@@ -655,15 +647,11 @@ export function ReceivablesSection({
                     {rec.status === "cancelled" ? "Cancelado" : "Cobrado 100%"}
                   </p>
                 </div>
-                <button
-                  type="button"
+                <ConfirmDeleteButton
                   disabled={saving}
-                  onClick={() => void onDelete(rec)}
-                  aria-label="Eliminar cobro completado"
-                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                >
-                  <Trash2 size={13} />
-                </button>
+                  ariaLabel="Eliminar cobro completado"
+                  onConfirm={() => onDelete(rec)}
+                />
               </div>
             ))}
           </div>

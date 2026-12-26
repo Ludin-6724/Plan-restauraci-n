@@ -227,7 +227,7 @@ export function StewardshipPanel({
               { id: "reparto", label: "Reparto y Gasto" },
               { id: "deudas", label: "Salida de deudas" },
             ] as const
-          ).map((item) => {
+          ).map((item, idx, arr) => {
             const active = subView === item.id;
             return (
               <button
@@ -235,8 +235,18 @@ export function StewardshipPanel({
                 role="tab"
                 type="button"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setSubView(item.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    setSubView(arr[(idx + 1) % arr.length]!.id);
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    setSubView(arr[(idx - 1 + arr.length) % arr.length]!.id);
+                  }
+                }}
+                className={`min-h-10 sm:min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                   active
                     ? "bg-primary text-on-primary shadow-sm"
                     : "text-muted hover:text-ink"

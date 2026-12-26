@@ -112,7 +112,7 @@ export function CurrencyToggle({
           onChange={(e) => {
             if (e.target.value) onChange(e.target.value);
           }}
-          className={`rounded-lg px-1.5 py-1.5 text-[11px] font-semibold bg-transparent focus:outline-none cursor-pointer ${
+          className={`rounded-lg px-1.5 py-1.5 text-[11px] font-semibold bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer ${
             isExtra ? "bg-primary text-on-primary" : "text-subtle hover:text-ink"
           }`}
         >

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useState } from "react";
+import { FinanceModalFrame } from "./FinanceModalFrame";
 import {
   COMMON_CURRENCIES,
   FINANCE_RECEIVABLE_CATEGORIES,
@@ -28,49 +28,15 @@ function ReceivableModalFrame({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center sm:p-4">
-      <button
-        type="button"
-        aria-label="Cerrar"
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim backdrop-blur-[2px]"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative z-10 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-line bg-surface-raised shadow-2xl"
-      >
-        <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-line-strong" />
-        </div>
-        <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-3 sm:pt-4 pb-3 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-ink">{title}</h3>
-            {subtitle && <p className="text-xs text-subtle mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar modal"
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {children}
-        </div>
-      </div>
-    </div>
+    <FinanceModalFrame
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      stickyLayout
+    >
+      {children}
+    </FinanceModalFrame>
   );
 }
 

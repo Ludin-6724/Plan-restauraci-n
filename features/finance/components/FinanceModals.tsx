@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { CurrencyToggle } from "./CurrencyToggle";
+import { FinanceModalFrame } from "./FinanceModalFrame";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import {
   COMMON_CURRENCIES,
@@ -50,45 +50,10 @@ function ModalFrame({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-4">
-      <button
-        type="button"
-        aria-label="Cerrar"
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim backdrop-blur-[2px]"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative z-10 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-2xl border border-line bg-canvas p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
-      >
-        <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-ink">{title}</h3>
-            {subtitle && <p className="text-xs text-subtle mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar ventana"
-            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
-          >
-            <X size={17} aria-hidden="true" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <FinanceModalFrame title={title} subtitle={subtitle} onClose={onClose}>
+      {children}
+    </FinanceModalFrame>
   );
 }
 
@@ -242,6 +207,8 @@ export function TransactionFormModal({
             <span className="text-xs font-medium text-muted">Monto *</span>
             <input
               type="number"
+              name="finance-tx-amount"
+              autoComplete="off"
               inputMode="decimal"
               step="0.01"
               min="0.01"
@@ -1373,13 +1340,14 @@ export function RecurringPaymentModal({
             </span>
             <input
               type="number"
+              name="recurring-paid-amount"
+              autoComplete="off"
               inputMode="decimal"
               step="0.01"
               min="0.01"
-              autoFocus
               value={paidAmount}
               onChange={(e) => setPaidAmount(e.target.value)}
-              placeholder="Ej. 485.00"
+              placeholder="Ej. 485.00…"
               className="input-field text-base font-bold tabular-nums"
               required
             />

@@ -461,7 +461,7 @@ export function AppNav() {
         <div className="p-4 border-b border-line flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-2 text-ink font-semibold">
-              <TreePine className="text-primary-bright" size={22} />
+              <TreePine className="text-primary-bright" size={22} aria-hidden="true" />
               <span>Bosque</span>
             </div>
             <p className="text-xs text-subtle mt-1">Restauración</p>
@@ -473,13 +473,14 @@ export function AppNav() {
             title="Ocultar menú"
             aria-label="Ocultar menú"
           >
-            <PanelLeftClose size={18} />
+            <PanelLeftClose size={18} aria-hidden="true" />
           </button>
         </div>
         <nav className="flex-1 overflow-y-auto p-2 space-y-3" aria-label="Menú lateral">
           <div className="space-y-0.5">
             <DesktopLink item={HOME} pathname={pathname} />
             <DesktopLink item={RUTINA} pathname={pathname} />
+            <DesktopLink item={NAV_BY_HREF["/finanzas"]} pathname={pathname} />
             <DesktopLink
               item={{ ...NAV_BY_HREF["/software"], label: purposeLabel }}
               pathname={pathname}
@@ -489,7 +490,11 @@ export function AppNav() {
             .map((group) => ({
               ...group,
               items: group.items.filter(
-                (i) => i.href !== "/rutina" && i.href !== "/software" && i.href !== "/tablero"
+                (i) =>
+                  i.href !== "/rutina" &&
+                  i.href !== "/finanzas" &&
+                  i.href !== "/software" &&
+                  i.href !== "/tablero"
               ),
             }))
             .filter((g) => g.items.length > 0)
@@ -660,6 +665,7 @@ function DesktopLink({ item, pathname }: { item: NavItem; pathname: string }) {
       )}
       <Icon
         size={16}
+        aria-hidden="true"
         className={item.spiritual ? "text-spiritual" : active ? "text-primary-bright" : ""}
       />
       {item.label}
@@ -691,14 +697,14 @@ function BottomTab({
           active ? "bg-primary/16" : ""
         }`}
       >
-        <Icon size={20} />
+        <Icon size={20} aria-hidden="true" />
       </span>
       {label}
     </Link>
   );
 }
 
-/** Unified Mobile "Menú" sheet: 2-column quick modules, tracking, settings, appearance, profile, and Colibrí install. */
+/** Unified Mobile "Menú" sheet: 2-column quick modules, tracking, settings, appearance, and Colibrí install. */
 function MoreMenu({
   tasks,
   pathname,
@@ -710,13 +716,10 @@ function MoreMenu({
   onGo: (href: string) => (e: MouseEvent) => void;
   onCloseSheet: () => void;
 }) {
-  const { data, updateProfile, user, cloudStatus, forceSync } = useData();
+  const { user, cloudStatus, forceSync } = useData();
   const [syncMsg, setSyncMsg] = useState("");
   const [syncError, setSyncError] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  // Local draft commits on blur to avoid global state updates per keystroke
-  const [nameDraft, setNameDraft] = useState<string | null>(null);
-  const nameValue = nameDraft ?? data.profile.name;
 
   const handleManualSync = async () => {
     if (syncing) return;
@@ -868,40 +871,6 @@ function MoreMenu({
         </div>
       </section>
 
-      {/* Quick profile editor */}
-      <section className="space-y-2">
-        <p className="text-xs font-semibold text-ink px-0.5">Perfil</p>
-        <div className="rounded-2xl border border-line bg-surface-raised p-3 space-y-2.5">
-          <label className="block space-y-1">
-            <span className="text-[11px] text-muted">Nombre</span>
-            <input
-              className="input-field !py-2"
-              value={nameValue}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={() => {
-                if (nameDraft !== null && nameDraft !== data.profile.name) {
-                  updateProfile({ name: nameDraft });
-                }
-                setNameDraft(null);
-              }}
-              placeholder="Tu nombre"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-[11px] text-muted">Inicio del plan</span>
-            <input
-              className="input-field !py-2"
-              type="date"
-              value={data.profile.plan_start_date}
-              onChange={(e) => updateProfile({ plan_start_date: e.target.value })}
-            />
-          </label>
-          {user?.email && (
-            <p className="text-[11px] text-subtle truncate">Sesión: {user.email}</p>
-          )}
-        </div>
-      </section>
-
       {/* Standalone Colibrí install */}
       <section className="space-y-2">
         <p className="text-xs font-semibold text-ink px-0.5">Asistente Colibrí</p>
@@ -909,6 +878,19 @@ function MoreMenu({
           <InstallColibriAction variant="menu-tile" onOpened={onCloseSheet} />
         </div>
       </section>
+
+      {user?.email && (
+        <p className="text-[11px] text-subtle text-center truncate px-2">
+          Sesión: {user.email} · Perfil y respaldo en{" "}
+          <a
+            href="/ajustes"
+            onClick={onGo("/ajustes")}
+            className="font-medium text-primary-bright hover:underline"
+          >
+            Ajustes
+          </a>
+        </p>
+      )}
     </div>
   );
 }

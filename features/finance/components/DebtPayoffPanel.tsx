@@ -147,16 +147,18 @@ export function DebtPayoffPanel({
       {/* Extra monthly payment controls (continuous slider + numeric input + presets) */}
       <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/35 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs">
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30 transition">
             <span className="text-muted font-medium">Extra / mes ({baseCur}):</span>
             <input
               type="number"
+              name="debt-payoff-extra"
+              autoComplete="off"
               inputMode="decimal"
               min="0"
               step="100"
               value={extraInput}
               onChange={(e) => setExtraInput(e.target.value)}
-              className="w-24 bg-transparent text-right font-bold text-ink tabular-nums outline-none"
+              className="w-24 bg-transparent text-right font-bold text-ink tabular-nums focus:outline-none"
             />
           </label>
           <div className="flex flex-wrap items-center gap-1.5">

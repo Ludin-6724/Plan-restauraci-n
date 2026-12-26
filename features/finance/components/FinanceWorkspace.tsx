@@ -32,7 +32,6 @@ import {
   Landmark,
   LineChart,
   Mic,
-  Palette,
   Pause,
   Pencil,
   Play,
@@ -41,13 +40,11 @@ import {
   Search,
   Settings2,
   Sparkles,
-  Trash2,
   TrendingUp,
   Wallet,
   X,
 } from "lucide-react";
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
-import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import { todayISO } from "@/lib/plan-calendar";
 import {
   FINANCE_ACCOUNT_TYPE_LABELS,
@@ -86,6 +83,7 @@ import {
   WealthAndCoverageCard,
 } from "./FinanceCharts";
 import { ReceivablesSection } from "./ReceivablesSection";
+import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 
 const TransactionFormModal = dynamic(
   () => import("./FinanceModals").then((m) => m.TransactionFormModal),
@@ -216,8 +214,21 @@ function setStoredDisplayCurrency(cur: "GTQ" | "USD") {
   window.dispatchEvent(new CustomEvent("bosque:finance-display-cur"));
 }
 
-function nextQuickCurrency(current: string): "GTQ" | "USD" {
-  return current.trim().toUpperCase() === "USD" ? "GTQ" : "USD";
+function syncFinanceUrlParams(patch: Record<string, string | null>) {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value) {
+        url.searchParams.delete(key);
+      } else {
+        url.searchParams.set(key, value);
+      }
+    }
+    window.history.replaceState(null, "", url.toString());
+  } catch {
+    // Ignore history restrictions
+  }
 }
 
 function formatMonthLabelEs(monthYm: string): string {
@@ -343,13 +354,18 @@ export function FinanceWorkspace() {
             ? (initialTabParam as FinanceTab)
             : "resumen";
 
+  const initialMonthParam = searchParams.get("month");
+  const initialMonth =
+    initialMonthParam && /^\d{4}-\d{2}$/.test(initialMonthParam)
+      ? initialMonthParam
+      : today.slice(0, 7);
+
   const [tab, setTab] = useState<FinanceTab>(mappedInitialTab);
-  const [month, setMonth] = useState<string>(today.slice(0, 7));
+  const [month, setMonth] = useState<string>(initialMonth);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [showVoiceExamples, setShowVoiceExamples] = useState<boolean | null>(null);
   const quickAddRef = useRef<HTMLDivElement>(null);
-  const themeMenuRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const ritualLaunchedRef = useRef(false);
 
   const ritualParam = searchParams.get("ritual");
@@ -357,55 +373,40 @@ export function FinanceWorkspace() {
     if (ritualParam !== "cierre-semanal" || ritualLaunchedRef.current) return;
     ritualLaunchedRef.current = true;
     openColibriForFinance({ autoSendPrompt: WEEKLY_CLOSE_RITUAL_PROMPT });
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("ritual");
-      window.history.replaceState(null, "", url.toString());
-    } catch {
-      // Ignore history restrictions
-    }
+    syncFinanceUrlParams({ ritual: null });
   }, [ritualParam]);
 
   const selectTab = (nextTab: FinanceTab) => {
     setTab(nextTab);
-    if (typeof window !== "undefined") {
-      try {
-        const url = new URL(window.location.href);
-        if (nextTab === "resumen") {
-          url.searchParams.delete("tab");
-        } else {
-          url.searchParams.set("tab", nextTab);
-        }
-        window.history.replaceState(null, "", url.toString());
-      } catch {
-        // Ignore history restrictions
-      }
-    }
+    syncFinanceUrlParams({ tab: nextTab === "resumen" ? null : nextTab });
+  };
+
+  const selectMonth = (nextMonth: string) => {
+    setMonth(nextMonth);
+    syncFinanceUrlParams({
+      month: nextMonth === today.slice(0, 7) ? null : nextMonth,
+    });
   };
 
   useEffect(() => {
-    if (!quickAddOpen && !themeMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    if (!quickAddOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
       if (quickAddRef.current && !quickAddRef.current.contains(e.target as Node)) {
         setQuickAddOpen(false);
-      }
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
-        setThemeMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setQuickAddOpen(false);
-        setThemeMenuOpen(false);
       }
     };
-    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [quickAddOpen, themeMenuOpen]);
+  }, [quickAddOpen]);
 
   // Modal states
   const [txModal, setTxModal] = useState<{
@@ -482,11 +483,37 @@ export function FinanceWorkspace() {
   const [quickInvAccountId, setQuickInvAccountId] = useState("");
   const [quickInvNote, setQuickInvNote] = useState("");
 
-  // Movement filters
-  const [txSearch, setTxSearch] = useState("");
-  const [txTypeFilter, setTxTypeFilter] = useState<string>("all");
-  const [txAccountFilter, setTxAccountFilter] = useState<string>("all");
-  const [txCategoryFilter, setTxCategoryFilter] = useState<string>("all");
+  // Movement filters (initialized from URL query params for reload/share fidelity)
+  const [txSearch, setTxSearch] = useState(() => searchParams.get("q") ?? "");
+  const [txTypeFilter, setTxTypeFilter] = useState<string>(
+    () => searchParams.get("type") ?? "all"
+  );
+  const [txAccountFilter, setTxAccountFilter] = useState<string>(
+    () => searchParams.get("account") ?? "all"
+  );
+  const [txCategoryFilter, setTxCategoryFilter] = useState<string>(
+    () => searchParams.get("category") ?? "all"
+  );
+
+  const updateTxSearch = (value: string) => {
+    setTxSearch(value);
+    syncFinanceUrlParams({ q: value.trim() ? value : null });
+  };
+
+  const updateTxTypeFilter = (value: string) => {
+    setTxTypeFilter(value);
+    syncFinanceUrlParams({ type: value === "all" ? null : value });
+  };
+
+  const updateTxAccountFilter = (value: string) => {
+    setTxAccountFilter(value);
+    syncFinanceUrlParams({ account: value === "all" ? null : value });
+  };
+
+  const updateTxCategoryFilter = (value: string) => {
+    setTxCategoryFilter(value);
+    syncFinanceUrlParams({ category: value === "all" ? null : value });
+  };
   const [actionToast, setActionToast] = useState<{
     message: string;
     undo?: () => Promise<void>;
@@ -710,7 +737,7 @@ export function FinanceWorkspace() {
   const shiftMonth = (delta: number) => {
     const [y, m] = month.split("-").map(Number);
     const next = shiftYearMonth(y!, m!, delta);
-    setMonth(`${next.year}-${String(next.month).padStart(2, "0")}`);
+    selectMonth(`${next.year}-${String(next.month).padStart(2, "0")}`);
   };
 
   const handleQuickInvSubmit = async (e: React.FormEvent) => {
@@ -780,23 +807,23 @@ export function FinanceWorkspace() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Compact Header + Unified 3-Action Capture Strip (keeps Hero KPIs above the fold on mobile) */}
-      <div className="space-y-3">
+      {/* Compact Header + Unified 3-Action Capture Strip */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink text-balance">
               Finanzas
             </h1>
-            <div className="inline-flex items-center rounded-xl border border-line bg-surface-raised px-1 py-0.5">
+            <div className="inline-flex items-center rounded-xl border border-line bg-surface-raised p-0.5">
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
                 aria-label="Mes anterior"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={16} aria-hidden="true" />
               </button>
-              <span className="px-2 text-xs font-semibold text-ink min-w-[112px] text-center inline-flex items-center justify-center gap-1.5">
+              <span className="px-1.5 text-xs font-semibold text-ink min-w-[104px] text-center inline-flex items-center justify-center gap-1.5 tabular-nums">
                 {formatMonthLabelEs(month)}
                 {refreshing && (
                   <span
@@ -809,9 +836,9 @@ export function FinanceWorkspace() {
                 type="button"
                 onClick={() => shiftMonth(1)}
                 aria-label="Mes siguiente"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -823,7 +850,7 @@ export function FinanceWorkspace() {
                 openColibriForFinance({ autoSendPrompt: WEEKLY_CLOSE_RITUAL_PROMPT })
               }
               title="Inicia tu cierre financiero semanal guiado de 2 minutos con Colibrí"
-              className="relative inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition cursor-pointer"
+              className="relative inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition cursor-pointer"
             >
               <Sparkles size={13} className="text-primary-bright" aria-hidden="true" />
               <span>Cierre 2m</span>
@@ -850,7 +877,7 @@ export function FinanceWorkspace() {
                     type="button"
                     onClick={() => setStoredDisplayCurrency(cur)}
                     aria-pressed={active}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-10 sm:min-h-8 min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
                       active
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink hover:bg-hover"
@@ -862,62 +889,23 @@ export function FinanceWorkspace() {
               })}
             </div>
 
-            {/* Quick Minimalist Theme Switcher Popover */}
-            <div ref={themeMenuRef} className="relative">
-              <button
-                type="button"
-                aria-expanded={themeMenuOpen}
-                aria-haspopup="dialog"
-                onClick={() => setThemeMenuOpen((v) => !v)}
-                aria-label="Cambiar tema minimalista"
-                title="Cambiar tema minimalista"
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
-              >
-                <Palette size={15} aria-hidden="true" />
-              </button>
-              {themeMenuOpen && (
-                <div
-                  role="dialog"
-                  aria-label="Selector rápido de temas minimalistas"
-                  className="absolute right-0 top-full mt-1.5 z-50 w-64 rounded-2xl border border-line bg-surface-raised p-3 shadow-2xl space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
-                      Tema minimalista
-                    </p>
-                    <Link
-                      href="/ajustes#tema"
-                      onClick={() => setThemeMenuOpen(false)}
-                      className="text-[11px] font-medium text-primary-bright hover:underline"
-                    >
-                      Ver todos
-                    </Link>
-                  </div>
-                  <ThemePickerCompact
-                    minimalistOnly
-                    onPicked={() => setThemeMenuOpen(false)}
-                  />
-                </div>
-              )}
-            </div>
-
             <button
               type="button"
               onClick={() => setPrefsModalOpen(true)}
               aria-label="Preferencias financieras"
               title="Moneda, tipo de cambio y recordatorios"
-              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
             >
-              <Settings2 size={15} />
+              <Settings2 size={15} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Clean 3-action capture bar (replaces 7 wrapping buttons) */}
+        {/* Clean 3-action capture bar */}
         <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <PrimaryButton
             onClick={() => openColibriForFinance({ voice: true })}
-            className="min-h-10 !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5"
+            className="min-h-11 sm:min-h-10 !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5"
           >
             <Mic size={14} aria-hidden="true" />
             <span>Dictar</span>
@@ -926,7 +914,7 @@ export function FinanceWorkspace() {
           <button
             type="button"
             onClick={() => setScannerModal({ open: true, targetAccount: null })}
-            className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+            className="min-h-11 sm:min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
           >
             <Camera size={14} aria-hidden="true" />
             <span>Captura</span>
@@ -938,7 +926,7 @@ export function FinanceWorkspace() {
               aria-expanded={quickAddOpen}
               aria-haspopup="menu"
               onClick={() => setQuickAddOpen((v) => !v)}
-              className="btn-secondary w-full min-h-10 !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn-secondary w-full min-h-11 sm:min-h-10 !py-2 !px-3 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus size={14} aria-hidden="true" />
               <span>Registrar</span>
@@ -1074,7 +1062,135 @@ export function FinanceWorkspace() {
         </GlassCard>
       )}
 
-      {/* Tiered Executive KPI Strip: 2 Hero Cards + 4 Compact Metrics (zero "—" flash via skeletons) */}
+      {/* Primary URL-synced Tabs positioned ABOVE KPIs so every section is 1 tap away on 375px mobile */}
+      <div
+        role="tablist"
+        aria-label="Secciones de finanzas"
+        className="flex items-center gap-1.5 overflow-x-auto scrollbar-none scroll-fade-x pr-5 pb-0.5"
+      >
+        {TABS.map((t, idx) => {
+          const active = tab === t.id;
+          const Icon = t.icon;
+          const badge = tabBadgeCount(t.id);
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              id={`finance-tab-${t.id}`}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              aria-controls={`finance-panel-${t.id}`}
+              tabIndex={active ? 0 : -1}
+              onClick={() => selectTab(t.id)}
+              onKeyDown={(e) => {
+                let nextIdx: number | null = null;
+                if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
+                else if (e.key === "ArrowLeft")
+                  nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                else if (e.key === "Home") nextIdx = 0;
+                else if (e.key === "End") nextIdx = TABS.length - 1;
+                if (nextIdx !== null) {
+                  e.preventDefault();
+                  selectTab(TABS[nextIdx]!.id);
+                  tabRefs.current[nextIdx]?.focus();
+                }
+              }}
+              className={`shrink-0 min-h-11 sm:min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                active
+                  ? "border-primary bg-primary text-on-primary"
+                  : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/40"
+              }`}
+            >
+              <Icon size={13} aria-hidden="true" />
+              <span>{t.label}</span>
+              {badge !== null && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    active
+                      ? "bg-on-primary-soft text-on-primary"
+                      : "bg-surface-soft text-subtle"
+                  }`}
+                >
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Compact 1-line contextual strip on non-Resumen tabs (saves ~340px vertical space on mobile) */}
+      {tab !== "resumen" && summary && (
+        <div className="rounded-xl border border-line bg-surface-raised/75 px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-muted">
+              Capital:{" "}
+              <strong className="text-ink">{fmtDisplay(summary.liquidAssetsInBase)}</strong>
+            </span>
+            <span className="text-muted">
+              Deudas:{" "}
+              <strong className={summary.totalDebtInBase > 0 ? "text-warning" : "text-ink"}>
+                {fmtDisplay(summary.totalDebtInBase, { compact: true })}
+              </strong>
+            </span>
+            <span className="text-muted hidden sm:inline">
+              Flujo:{" "}
+              <strong
+                className={
+                  summary.monthNetCashflowInBase >= 0 ? "text-success" : "text-danger-text"
+                }
+              >
+                {fmtDisplay(summary.monthNetCashflowInBase, { signed: true, compact: true })}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => selectTab("resumen")}
+            className="text-[11px] font-semibold text-primary-bright hover:underline cursor-pointer"
+          >
+            Ver KPIs →
+          </button>
+        </div>
+      )}
+
+      {/* Compact 1-line urgency ribbon ONLY on non-Resumen tabs when a payment is due within ≤ 2 days */}
+      {tab !== "resumen" &&
+        (() => {
+          const urgentItems = upcoming.filter(
+            (u) => !u.isPaid && u.kind !== "card_cutoff" && u.daysUntil <= 2
+          );
+          if (urgentItems.length === 0) return null;
+          const nextUrgent = urgentItems[0]!;
+          return (
+            <div className="rounded-xl border border-warning-line/70 bg-warning-soft/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bell size={13} className="text-warning shrink-0" aria-hidden="true" />
+                <span className="text-ink truncate">
+                  <strong className="text-warning">
+                    {urgentItems.length === 1
+                      ? "1 pago urgente"
+                      : `${urgentItems.length} pagos urgentes`}
+                  </strong>{" "}
+                  · {nextUrgent.title} ({nextUrgent.daysUntil <= 0 ? "hoy" : `en ${nextUrgent.daysUntil}d`})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectTab("resumen")}
+                className="shrink-0 text-[11px] font-semibold text-primary-bright hover:underline cursor-pointer"
+              >
+                Ver radar →
+              </button>
+            </div>
+          );
+        })()}
+
+      {/* Tiered Executive KPI Strip shown on Resumen only so inner tabs open immediately above the fold */}
+      {tab === "resumen" && (
       <div className="space-y-2.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <GlassCard className="border-primary/30 space-y-1.5 !p-4 h-full">
@@ -1297,83 +1413,16 @@ export function FinanceWorkspace() {
           </GlassCard>
         </div>
       </div>
-
-      {/* Compact 1-line urgency ribbon ONLY on non-Resumen tabs when a payment is due within ≤ 2 days */}
-      {tab !== "resumen" &&
-        (() => {
-          const urgentItems = upcoming.filter(
-            (u) => !u.isPaid && u.kind !== "card_cutoff" && u.daysUntil <= 2
-          );
-          if (urgentItems.length === 0) return null;
-          const nextUrgent = urgentItems[0]!;
-          return (
-            <div className="rounded-xl border border-warning-line/70 bg-warning-soft/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bell size={13} className="text-warning shrink-0" aria-hidden="true" />
-                <span className="text-ink truncate">
-                  <strong className="text-warning">
-                    {urgentItems.length === 1
-                      ? "1 pago urgente"
-                      : `${urgentItems.length} pagos urgentes`}
-                  </strong>{" "}
-                  · {nextUrgent.title} ({nextUrgent.daysUntil <= 0 ? "hoy" : `en ${nextUrgent.daysUntil}d`})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => selectTab("resumen")}
-                className="shrink-0 text-[11px] font-semibold text-primary-bright hover:underline cursor-pointer"
-              >
-                Ver radar →
-              </button>
-            </div>
-          );
-        })()}
-
-      {/* URL-synced Tabs with icons, badges, and mobile scroll-fade affordance */}
-      <div
-        role="tablist"
-        aria-label="Secciones de finanzas"
-        className="flex items-center gap-1.5 overflow-x-auto scrollbar-none scroll-fade-x pr-5 pb-0.5"
-      >
-        {TABS.map((t) => {
-          const active = tab === t.id;
-          const Icon = t.icon;
-          const badge = tabBadgeCount(t.id);
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              type="button"
-              aria-selected={active}
-              onClick={() => selectTab(t.id)}
-              className={`shrink-0 min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                active
-                  ? "border-primary bg-primary text-on-primary"
-                  : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/40"
-              }`}
-            >
-              <Icon size={13} aria-hidden="true" />
-              <span>{t.label}</span>
-              {badge !== null && (
-                <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
-                    active
-                      ? "bg-on-primary-soft text-on-primary"
-                      : "bg-surface-soft text-subtle"
-                  }`}
-                >
-                  {badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      )}
 
       {/* TAB 1: RESUMEN (Payment Radar + Visual Charts + Reconciled Coverage + Recent Movements) */}
       {tab === "resumen" && (
-        <div className="space-y-4">
+        <div
+          id="finance-panel-resumen"
+          role="tabpanel"
+          aria-labelledby="finance-tab-resumen"
+          className="space-y-4"
+        >
           {(upcoming.length > 0 || overview?.bestCardToday) && (
             <GlassCard className="border-primary/35 space-y-3 !p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1455,7 +1504,7 @@ export function FinanceWorkspace() {
                               </p>
                             ) : null}
                           </div>
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1.5">
                             {(ob.kind === "card_cutoff" ||
                               (ob.kind === "card_payment" && ob.needsFreshCapture)) && (
                               <button
@@ -1465,9 +1514,9 @@ export function FinanceWorkspace() {
                                   setScannerModal({ open: true, targetAccount: foundCard });
                                 }}
                                 title="Subir captura actualizada del banco"
-                                className="inline-flex items-center gap-1 rounded-lg border border-warning-line bg-warning-soft px-2 py-1 text-[10px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
+                                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
                               >
-                                <Camera size={10} />
+                                <Camera size={11} aria-hidden="true" />
                                 Captura
                               </button>
                             )}
@@ -1504,9 +1553,9 @@ export function FinanceWorkspace() {
                                     }
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                               >
-                                <Check size={11} />
+                                <Check size={12} aria-hidden="true" />
                                 {ob.kind === "debt_due"
                                   ? "Abonar"
                                   : ob.kind === "recurring_due" && ob.isVariable
@@ -1570,9 +1619,9 @@ export function FinanceWorkspace() {
                         <button
                           type="button"
                           onClick={() => setReceivableCollectModal(rec)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success hover:opacity-90 cursor-pointer"
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success hover:opacity-90 cursor-pointer"
                         >
-                          <ArrowDownLeft size={10} aria-hidden="true" />
+                          <ArrowDownLeft size={11} aria-hidden="true" />
                           Cobrar
                         </button>
                       </div>
@@ -1589,7 +1638,7 @@ export function FinanceWorkspace() {
               series={overview?.monthlyTrend ?? []}
               activeMonth={month}
               fmtDisplay={fmtDisplay}
-              onSelectMonth={(nextYm) => setMonth(nextYm)}
+              onSelectMonth={(nextYm) => selectMonth(nextYm)}
             />
 
             {/* 2. Interactive Expense Category Donut Chart (click drills down to Movimientos) */}
@@ -1599,8 +1648,8 @@ export function FinanceWorkspace() {
               monthLabel={formatMonthLabelEs(month)}
               fmtDisplay={fmtDisplay}
               onSelectCategory={(slug) => {
-                setTxCategoryFilter(slug);
-                setTxTypeFilter("expense");
+                updateTxCategoryFilter(slug);
+                updateTxTypeFilter("expense");
                 selectTab("movimientos");
               }}
             />
@@ -1785,30 +1834,48 @@ export function FinanceWorkspace() {
 
       {/* TAB 2: MOVIMIENTOS */}
       {tab === "movimientos" && (
+        <div
+          id="finance-panel-movimientos"
+          role="tabpanel"
+          aria-labelledby="finance-tab-movimientos"
+        >
         <GlassCard className="space-y-3.5">
           <div className="space-y-2">
             <div className="relative w-full">
               <Search
                 size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle pointer-events-none"
                 aria-hidden="true"
               />
               <input
-                type="text"
+                type="search"
+                name="finance-tx-search"
+                autoComplete="off"
+                aria-label="Buscar movimientos por comercio, categoría o tarjeta"
                 value={txSearch}
-                onChange={(e) => setTxSearch(e.target.value)}
+                onChange={(e) => updateTxSearch(e.target.value)}
                 placeholder="Buscar comercio, categoría, tarjeta…"
-                className="input-field !pl-8 !py-2 text-xs"
+                className="input-field !pl-8 !pr-10 !py-2 text-xs"
               />
+              {txSearch && (
+                <button
+                  type="button"
+                  onClick={() => updateTxSearch("")}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
                 <select
                   value={txTypeFilter}
-                  onChange={(e) => setTxTypeFilter(e.target.value)}
+                  onChange={(e) => updateTxTypeFilter(e.target.value)}
                   aria-label="Filtrar por tipo"
-                  className="input-field !w-auto min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todos los tipos</option>
                   <option value="expense">Gastos</option>
@@ -1826,9 +1893,9 @@ export function FinanceWorkspace() {
 
                 <select
                   value={txAccountFilter}
-                  onChange={(e) => setTxAccountFilter(e.target.value)}
+                  onChange={(e) => updateTxAccountFilter(e.target.value)}
                   aria-label="Filtrar por cuenta"
-                  className="input-field !w-auto min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todas las cuentas</option>
                   {accounts.map((a) => (
@@ -1844,17 +1911,17 @@ export function FinanceWorkspace() {
                   type="button"
                   disabled={filteredTransactions.length === 0}
                   onClick={() => downloadTransactionsCsv(filteredTransactions, accountMap, month)}
-                  className="btn-secondary min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Download size={13} />
+                  <Download size={13} aria-hidden="true" />
                   CSV
                 </button>
                 <button
                   type="button"
                   onClick={() => setTxModal({ open: true, editing: null })}
-                  className="btn-primary min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                  className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
                 >
-                  <Plus size={13} />
+                  <Plus size={13} aria-hidden="true" />
                   Nuevo
                 </button>
               </div>
@@ -1869,11 +1936,11 @@ export function FinanceWorkspace() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setTxCategoryFilter("all")}
+                    onClick={() => updateTxCategoryFilter("all")}
                     aria-label="Quitar filtro de categoría"
-                    className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
                   >
-                    <X size={11} />
+                    <X size={11} aria-hidden="true" />
                   </button>
                 </span>
               </div>
@@ -1934,25 +2001,9 @@ export function FinanceWorkspace() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        title={`Cambiar moneda a ${nextQuickCurrency(tx.currency)} (mantiene el monto y recalcula equivalencia)`}
-                        onClick={async () => {
-                          const prevCur = tx.currency;
-                          const nextCur = nextQuickCurrency(prevCur);
-                          await updateTransaction(tx.id, { currency: nextCur });
-                          showToast(
-                            `Movimiento cambiado a ${nextCur} (${formatMoney(tx.amount, nextCur)}).`,
-                            async () => {
-                              await updateTransaction(tx.id, { currency: prevCur });
-                            }
-                          );
-                        }}
-                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
-                      >
+                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
                         {tx.currency}
-                      </button>
+                      </span>
                       <div className="text-right tabular-nums">
                         <p className={`font-bold ${tone.colorClass}`}>
                           {tone.sign}
@@ -1968,22 +2019,18 @@ export function FinanceWorkspace() {
                         type="button"
                         onClick={() => setTxModal({ open: true, editing: tx })}
                         aria-label="Editar movimiento"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={async () => {
+                        ariaLabel="Eliminar movimiento"
+                        onConfirm={async () => {
                           await deleteTransaction(tx.id);
                           showToast("Movimiento eliminado y saldos ajustados.");
                         }}
-                        aria-label="Eliminar movimiento"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      />
                     </div>
                   </div>
                 );
@@ -1991,6 +2038,7 @@ export function FinanceWorkspace() {
             </div>
           )}
         </GlassCard>
+        </div>
       )}
 
       {/* TAB 3: CAPITAL Y TARJETAS */}
@@ -2086,12 +2134,13 @@ export function FinanceWorkspace() {
                       </span>
                       <input
                         type="number"
+                        name="quick-reconcile-balance"
+                        autoComplete="off"
                         inputMode="decimal"
                         step="0.01"
                         value={quickBalanceValue}
                         onChange={(e) => setQuickBalanceValue(e.target.value)}
                         className="input-field !py-1.5 text-xs font-bold tabular-nums"
-                        autoFocus
                         required
                       />
                     </label>
@@ -2101,9 +2150,11 @@ export function FinanceWorkspace() {
                       </span>
                       <input
                         type="text"
+                        name="quick-reconcile-note"
+                        autoComplete="off"
                         value={quickBalanceNote}
                         onChange={(e) => setQuickBalanceNote(e.target.value)}
-                        placeholder="Ej. Gastos menores sin anotar"
+                        placeholder="Ej. Gastos menores sin anotar…"
                         className="input-field !py-1.5 text-xs"
                       />
                     </label>
@@ -2166,25 +2217,9 @@ export function FinanceWorkspace() {
                       <span className="font-bold text-ink tabular-nums text-sm">
                         {formatMoney(acc.current_balance, acc.currency)}
                       </span>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        title={`Cambiar moneda a ${nextQuickCurrency(acc.currency)}`}
-                        onClick={async () => {
-                          const prevCur = acc.currency;
-                          const nextCur = nextQuickCurrency(prevCur);
-                          await updateAccount(acc.id, { currency: nextCur });
-                          showToast(
-                            `${acc.name} cambiada a ${nextCur}.`,
-                            async () => {
-                              await updateAccount(acc.id, { currency: prevCur });
-                            }
-                          );
-                        }}
-                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
-                      >
+                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
                         {acc.currency}
-                      </button>
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
@@ -2192,7 +2227,7 @@ export function FinanceWorkspace() {
                           setQuickBalanceValue(String(acc.current_balance));
                           setQuickBalanceNote("");
                         }}
-                        className="rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50"
+                        className="min-h-10 sm:min-h-8 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
                         Arqueo
                       </button>
@@ -2200,22 +2235,18 @@ export function FinanceWorkspace() {
                         type="button"
                         onClick={() => setAccountModal({ open: true, editing: acc })}
                         aria-label="Editar cuenta"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={async () => {
+                        ariaLabel="Eliminar cuenta"
+                        onConfirm={async () => {
                           await deleteAccount(acc.id);
                           showToast("Cuenta eliminada.");
                         }}
-                        aria-label="Eliminar cuenta"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      />
                     </div>
                   </div>
                 ))}
@@ -2430,26 +2461,10 @@ export function FinanceWorkspace() {
                             {card.institution || "Tarjeta de crédito"}
                             {card.is_default ? " · Principal" : ""}
                           </span>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            title={`Cambiar moneda principal a ${nextQuickCurrency(card.currency)}`}
-                            onClick={async () => {
-                              const prevCur = card.currency;
-                              const nextCur = nextQuickCurrency(prevCur);
-                              await updateAccount(card.id, { currency: nextCur });
-                              showToast(
-                                `${card.name} cambiada a ${nextCur}.`,
-                                async () => {
-                                  await updateAccount(card.id, { currency: prevCur });
-                                }
-                              );
-                            }}
-                            className="rounded border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
-                          >
+                          <span className="rounded border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted">
                             {card.currency}
                             {isBimonetary ? ` + ${card.secondary_currency}` : ""}
-                          </button>
+                          </span>
                         </p>
                       </div>
 
@@ -2458,22 +2473,18 @@ export function FinanceWorkspace() {
                           type="button"
                           onClick={() => setAccountModal({ open: true, editing: card })}
                           aria-label="Editar tarjeta"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                         >
-                          <Pencil size={13} />
+                          <Pencil size={14} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
+                        <ConfirmDeleteButton
                           disabled={saving}
-                          onClick={async () => {
+                          ariaLabel="Eliminar tarjeta"
+                          onConfirm={async () => {
                             await deleteAccount(card.id);
                             showToast("Tarjeta eliminada.");
                           }}
-                          aria-label="Eliminar tarjeta"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        />
                       </div>
                     </div>
 
@@ -2713,22 +2724,18 @@ export function FinanceWorkspace() {
                         type="button"
                         onClick={() => setAccountModal({ open: true, editing: acc })}
                         aria-label="Editar cuenta"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={async () => {
+                        ariaLabel="Eliminar cuenta"
+                        onConfirm={async () => {
                           await deleteAccount(acc.id);
                           showToast("Cuenta eliminada.");
                         }}
-                        aria-label="Eliminar cuenta"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      />
                     </div>
                   </div>
                 ))}
@@ -2958,22 +2965,18 @@ export function FinanceWorkspace() {
                           type="button"
                           onClick={() => setDebtModal({ open: true, editing: debt })}
                           aria-label="Editar deuda"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                         >
-                          <Pencil size={13} />
+                          <Pencil size={14} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
+                        <ConfirmDeleteButton
                           disabled={saving}
-                          onClick={async () => {
+                          ariaLabel="Eliminar deuda"
+                          onConfirm={async () => {
                             await deleteDebt(debt.id);
                             showToast("Deuda eliminada.");
                           }}
-                          aria-label="Eliminar deuda"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        />
                       </div>
                     </div>
 
@@ -2983,25 +2986,9 @@ export function FinanceWorkspace() {
                           <p className="text-[10px] uppercase tracking-wide text-subtle">
                             Saldo pendiente
                           </p>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            title={`Cambiar moneda a ${nextQuickCurrency(debt.currency)}`}
-                            onClick={async () => {
-                              const prevCur = debt.currency;
-                              const nextCur = nextQuickCurrency(prevCur);
-                              await updateDebt(debt.id, { currency: nextCur });
-                              showToast(
-                                `Deuda con ${debt.creditor} cambiada a ${nextCur} (${formatMoney(debt.remaining_balance, nextCur)}).`,
-                                async () => {
-                                  await updateDebt(debt.id, { currency: prevCur });
-                                }
-                              );
-                            }}
-                            className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
-                          >
-                            {debt.currency} ⇄
-                          </button>
+                          <span className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted">
+                            {debt.currency}
+                          </span>
                         </div>
                         <p className="text-base font-bold text-warning tabular-nums">
                           {formatMoney(debt.remaining_balance, debt.currency)}
@@ -3038,7 +3025,7 @@ export function FinanceWorkspace() {
                       </div>
                       <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-success transition-all"
+                          className="h-full rounded-full bg-success transition-[width]"
                           style={{ width: `${Math.min(100, debt.progressPct)}%` }}
                         />
                       </div>
@@ -3109,22 +3096,18 @@ export function FinanceWorkspace() {
                         type="button"
                         onClick={() => setAccountModal({ open: true, editing: acc })}
                         aria-label="Editar préstamo"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={async () => {
+                        ariaLabel="Eliminar préstamo"
+                        onConfirm={async () => {
                           await deleteAccount(acc.id);
                           showToast("Préstamo eliminado.");
                         }}
-                        aria-label="Eliminar préstamo"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      />
                     </div>
                   </div>
                 ))}
@@ -3152,18 +3135,14 @@ export function FinanceWorkspace() {
                         {debt.status === "forgiven" ? "Condonada" : "Pagada 100%"}
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <ConfirmDeleteButton
                       disabled={saving}
-                      onClick={async () => {
+                      ariaLabel="Eliminar deuda liquidada"
+                      onConfirm={async () => {
                         await deleteDebt(debt.id);
                         showToast("Registro eliminado.");
                       }}
-                      aria-label="Eliminar deuda liquidada"
-                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    />
                   </div>
                 ))}
               </div>
@@ -3272,25 +3251,9 @@ export function FinanceWorkspace() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        title={`Cambiar moneda a ${nextQuickCurrency(rec.currency)}`}
-                        onClick={async () => {
-                          const prevCur = rec.currency;
-                          const nextCur = nextQuickCurrency(prevCur);
-                          await updateRecurring(rec.id, { currency: nextCur });
-                          showToast(
-                            `${rec.name} cambiado a ${nextCur}${rec.effectiveAmount > 0 ? ` (${formatMoney(rec.effectiveAmount, nextCur)})` : ""}.`,
-                            async () => {
-                              await updateRecurring(rec.id, { currency: prevCur });
-                            }
-                          );
-                        }}
-                        className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[10px] font-mono font-semibold text-muted hover:border-primary/60 hover:text-primary-bright transition cursor-pointer"
-                      >
+                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
                         {rec.currency}
-                      </button>
+                      </span>
                       <div className="text-right tabular-nums">
                         {isVar ? (
                           rec.effectiveAmount > 0 ? (
@@ -3347,32 +3310,28 @@ export function FinanceWorkspace() {
                           showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
                         }}
                         aria-label={paused ? "Reactivar" : "Pausar"}
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        {paused ? <Play size={13} /> : <Pause size={13} />}
+                        {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setRecurringModal({ open: true, editing: rec })}
                         aria-label="Editar compromiso"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                       >
-                        <Pencil size={13} />
+                        <Pencil size={14} aria-hidden="true" />
                       </button>
 
-                      <button
-                        type="button"
+                      <ConfirmDeleteButton
                         disabled={saving}
-                        onClick={async () => {
+                        ariaLabel="Eliminar compromiso"
+                        onConfirm={async () => {
                           await deleteRecurring(rec.id);
                           showToast("Compromiso eliminado.");
                         }}
-                        aria-label="Eliminar compromiso"
-                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      />
                     </div>
                   </div>
                 );
@@ -3563,14 +3522,16 @@ export function FinanceWorkspace() {
                 >
                   <input
                     type="number"
+                    name="quick-inv-amount"
+                    autoComplete="off"
+                    aria-label={`Monto en ${quickInvAction.investment.currency}`}
                     inputMode="decimal"
                     step="0.01"
                     min="0"
                     value={quickInvAmount}
                     onChange={(e) => setQuickInvAmount(e.target.value)}
-                    placeholder={`Monto (${quickInvAction.investment.currency})`}
+                    placeholder={`Monto (${quickInvAction.investment.currency})…`}
                     className="input-field !w-40 !py-2 text-xs tabular-nums"
-                    autoFocus
                     required
                   />
                   {showAccountSelect && (
@@ -3602,12 +3563,15 @@ export function FinanceWorkspace() {
                   )}
                   <input
                     type="text"
+                    name="quick-inv-note"
+                    autoComplete="off"
+                    aria-label="Concepto o nota del movimiento de inversión"
                     value={quickInvNote}
                     onChange={(e) => setQuickInvNote(e.target.value)}
                     placeholder={
                       quickInvAction.mode === "record_expense"
-                        ? "Concepto (ej. Repuestos, insumos)"
-                        : "Nota (ej. Venta del día / Semana 4)"
+                        ? "Concepto (ej. Repuestos, insumos)…"
+                        : "Nota (ej. Venta del día / Semana 4)…"
                     }
                     className="input-field !w-52 !py-2 text-xs"
                   />
@@ -3674,22 +3638,18 @@ export function FinanceWorkspace() {
                           type="button"
                           onClick={() => setInvestmentModal({ open: true, editing: inv })}
                           aria-label="Editar inversión"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                         >
-                          <Pencil size={13} />
+                          <Pencil size={14} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
+                        <ConfirmDeleteButton
                           disabled={saving}
-                          onClick={async () => {
+                          ariaLabel="Eliminar inversión"
+                          onConfirm={async () => {
                             await deleteInvestment(inv.id);
                             showToast("Inversión eliminada.");
                           }}
-                          aria-label="Eliminar inversión"
-                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        />
                       </div>
                     </div>
 
@@ -3777,7 +3737,7 @@ export function FinanceWorkspace() {
                         {inv.paybackPct !== null && (
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
                             <div
-                              className="h-full rounded-full bg-primary transition-all"
+                              className="h-full rounded-full bg-primary transition-[width]"
                               style={{
                                 width: `${Math.max(0, Math.min(100, inv.paybackPct))}%`,
                               }}
@@ -3929,18 +3889,14 @@ export function FinanceWorkspace() {
                               </p>
                             )}
                           </div>
-                          <button
-                            type="button"
+                          <ConfirmDeleteButton
                             disabled={saving}
-                            onClick={async () => {
+                            ariaLabel="Eliminar movimiento de inversión"
+                            onConfirm={async () => {
                               await deleteTransaction(tx.id);
                               showToast("Movimiento de inversión revertido.");
                             }}
-                            aria-label="Eliminar movimiento de inversión"
-                            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-danger-text transition cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          />
                         </div>
                       </div>
                     );
