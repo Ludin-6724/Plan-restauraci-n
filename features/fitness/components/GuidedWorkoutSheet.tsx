@@ -315,15 +315,17 @@ export function GuidedWorkoutSheet({
         className="absolute inset-0 bg-scrim"
       />
 
-      <div className="relative z-10 w-full sm:max-w-xl max-h-[94dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-line bg-surface-1 shadow-2xl overflow-hidden">
-        {/* Header */}
+      <div className="relative z-10 w-full sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-line bg-surface-1 shadow-2xl overflow-hidden">
+        {/* Compact Header */}
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3 shrink-0">
           <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold">
-              Modo guiado · {template.shortLabel}
+            <p className="text-xs text-primary-bright font-semibold">
+              {finishing
+                ? "Cierre de sesión"
+                : `Ejercicio ${stepIdx + 1}/${resolved.exercises.length} · Serie ${currentSetNum}/${currentEx?.targetSets ?? 3}`}
             </p>
             <h2 className="text-base font-semibold text-ink truncate">
-              {finishing ? "Cierre de sesión" : currentSlot?.effectiveName}
+              {finishing ? template.name : currentSlot?.effectiveName}
             </h2>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -347,40 +349,33 @@ export function GuidedWorkoutSheet({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3.5">
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
           {!finishing && currentSlot && currentEx ? (
             <>
-              {/* Step progress bar */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span>
-                    Ejercicio {stepIdx + 1} de {resolved.exercises.length} · Nivel {currentSlot.level}/5
-                  </span>
-                  <span className="font-semibold text-primary-bright">
-                    Serie {currentSetNum} de {currentEx.targetSets}
-                  </span>
-                </div>
-                <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${resolved.exercises.length}, minmax(0, 1fr))` }}>
-                  {resolved.exercises.map((slot, idx) => (
-                    <button
-                      key={slot.slotIndex}
-                      type="button"
-                      onClick={() => {
-                        setStepIdx(idx);
-                        setCurrentSetNum(1);
-                        setRestRemaining(0);
-                      }}
-                      className={`h-2 rounded-full transition ${
-                        idx < stepIdx
-                          ? "bg-primary"
-                          : idx === stepIdx
-                            ? "bg-primary-bright"
-                            : "bg-sunken border border-line"
-                      }`}
-                      aria-label={`Ir al ejercicio ${idx + 1}: ${slot.effectiveName}`}
-                    />
-                  ))}
-                </div>
+              {/* Clean progress bar */}
+              <div
+                className="grid gap-1.5"
+                style={{ gridTemplateColumns: `repeat(${resolved.exercises.length}, minmax(0, 1fr))` }}
+              >
+                {resolved.exercises.map((slot, idx) => (
+                  <button
+                    key={slot.slotIndex}
+                    type="button"
+                    onClick={() => {
+                      setStepIdx(idx);
+                      setCurrentSetNum(1);
+                      setRestRemaining(0);
+                    }}
+                    className={`h-2 rounded-full transition ${
+                      idx < stepIdx
+                        ? "bg-primary"
+                        : idx === stepIdx
+                          ? "bg-primary-bright"
+                          : "bg-sunken border border-line"
+                    }`}
+                    aria-label={`Ir al ejercicio ${idx + 1}: ${slot.effectiveName}`}
+                  />
+                ))}
               </div>
 
               {/* Rest countdown overlay banner */}
@@ -487,23 +482,30 @@ export function GuidedWorkoutSheet({
                 </div>
               </div>
 
+              {/* Completion RPE 4-button human selector */}
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                  Esfuerzo percibido (RPE {finalRpe}/10)
-                </p>
-                <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => (
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-ink">¿Qué tan exigente se sintió?</p>
+                  <span className="text-xs font-mono text-primary-bright">RPE {finalRpe}/10</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: "Suave", val: 4 },
+                    { label: "Moderado", val: 6 },
+                    { label: "Duro", val: 8 },
+                    { label: "Máximo", val: 9 },
+                  ].map((opt) => (
                     <button
-                      key={lvl}
+                      key={opt.label}
                       type="button"
-                      onClick={() => setFinalRpe(lvl)}
-                      className={`min-h-10 rounded-xl border text-xs font-semibold transition ${
-                        finalRpe === lvl
+                      onClick={() => setFinalRpe(opt.val)}
+                      className={`min-h-11 rounded-xl border text-sm font-semibold transition ${
+                        finalRpe === opt.val
                           ? "border-primary bg-primary text-on-primary"
-                          : "border-line bg-surface-soft text-muted hover:text-ink"
+                          : "border-line bg-surface-soft text-ink"
                       }`}
                     >
-                      {lvl}
+                      {opt.label}
                     </button>
                   ))}
                 </div>

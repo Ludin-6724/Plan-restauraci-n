@@ -349,23 +349,23 @@ export function WeeklyVolumeLoadChart({ series }: { series: WeeklyVolumePoint[] 
           </div>
 
           {activePoint && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-line bg-sunken p-2.5 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-xl border border-line bg-sunken p-3 text-xs">
               <div>
-                <p className="text-[10px] text-subtle uppercase">Semana {activePoint.label}</p>
-                <p className="font-semibold text-ink">{activePoint.totalMinutes} min · {activePoint.sessions} ses.</p>
+                <p className="text-xs text-subtle">Semana {activePoint.label}</p>
+                <p className="font-semibold text-ink text-sm">{activePoint.totalMinutes} min · {activePoint.sessions} ses.</p>
               </div>
               <div>
-                <p className="text-[10px] text-subtle uppercase">Calistenia</p>
-                <p className="font-semibold text-primary-bright">{activePoint.calisthenicsMin} min</p>
+                <p className="text-xs text-subtle">Calistenia</p>
+                <p className="font-semibold text-primary-bright text-sm">{activePoint.calisthenicsMin} min</p>
               </div>
               <div>
-                <p className="text-[10px] text-subtle uppercase">MTB</p>
-                <p className="font-semibold text-info">{activePoint.mtbMin} min</p>
+                <p className="text-xs text-subtle">MTB</p>
+                <p className="font-semibold text-info text-sm">{activePoint.mtbMin} min</p>
               </div>
               <div>
-                <p className="text-[10px] text-subtle uppercase">Carga / RPE</p>
-                <p className="font-semibold text-warning">
-                  {activePoint.totalLoad} · RPE {activePoint.avgRpe || "—"}
+                <p className="text-xs text-subtle">Esfuerzo medio</p>
+                <p className="font-semibold text-warning text-sm">
+                  RPE {activePoint.avgRpe || "—"}/10
                 </p>
               </div>
             </div>
@@ -390,37 +390,37 @@ export function MtbTelemetryCard({ mtb }: { mtb: MtbSummaryMetrics }) {
         <span className="tag tag--muted">{mtb.rides30d} salidas</span>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle">Distancia</p>
-          <p className="mt-0.5 text-lg font-bold font-mono text-ink">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div className="rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle">Distancia</p>
+          <p className="mt-1 text-xl font-bold font-mono text-ink">
             {mtb.distanceKm30d}
-            <span className="text-xs font-normal text-muted ml-0.5">km</span>
+            <span className="text-xs font-normal text-muted ml-1">km</span>
           </p>
         </div>
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle inline-flex items-center gap-1">
-            <Mountain size={10} aria-hidden="true" /> Desnivel
+        <div className="rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle inline-flex items-center gap-1">
+            <Mountain size={12} aria-hidden="true" /> Desnivel
           </p>
-          <p className="mt-0.5 text-lg font-bold font-mono text-info">
+          <p className="mt-1 text-xl font-bold font-mono text-info">
             +{mtb.elevationM30d}
-            <span className="text-xs font-normal text-muted ml-0.5">m</span>
+            <span className="text-xs font-normal text-muted ml-1">m</span>
           </p>
         </div>
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle">Tiempo</p>
-          <p className="mt-0.5 text-lg font-bold font-mono text-ink">
+        <div className="col-span-2 sm:col-span-1 rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle">Tiempo total (30d)</p>
+          <p className="mt-1 text-xl font-bold font-mono text-ink">
             {mtb.minutes30d}
-            <span className="text-xs font-normal text-muted ml-0.5">min</span>
+            <span className="text-xs font-normal text-muted ml-1">min</span>
           </p>
         </div>
       </div>
 
       {/* 80/20 Base vs Intensity distribution */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] text-muted">
+        <div className="flex items-center justify-between text-xs text-muted">
           <span>Base Zona 2 ({mtb.zone2SharePct}%)</span>
-          <span>Sendero / Intervalos ({mtb.intenseSharePct}%)</span>
+          <span>Sendero / Intenso ({mtb.intenseSharePct}%)</span>
         </div>
         <div className="h-2.5 w-full rounded-full bg-sunken border border-line overflow-hidden flex">
           {mtb.rides30d > 0 ? (
@@ -438,10 +438,10 @@ export function MtbTelemetryCard({ mtb }: { mtb: MtbSummaryMetrics }) {
             <div className="h-full w-full bg-surface-soft/50" />
           )}
         </div>
-        <p className="text-[11px] text-subtle">
+        <p className="text-xs text-muted">
           {mtb.rides30d === 0
-            ? "Registra tu próxima rodada con km y desnivel para seguir tu proporción base/intensidad (ideal ~70–80% Zona 2)."
-            : `Última rodada: ${mtb.lastRideDate ?? "—"} · Referencia híbrida saludable: 70–80% base aeróbica, 20–30% intensidad/técnico.`}
+            ? "Registra tu próxima rodada con km y desnivel para ver tu proporción base vs. intensidad."
+            : `Última rodada: ${mtb.lastRideDate ?? "—"} · Ideal: 70–80% Zona 2, 20–30% intensidad.`}
         </p>
       </div>
     </GlassCard>
@@ -584,25 +584,25 @@ export function WeightTrendChart({
         </div>
       </div>
 
-      {/* Top KPI strip */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle">Actual</p>
-          <p className="mt-0.5 text-base font-bold font-mono text-ink">
+      {/* Top KPI strip — spacious 2-col on mobile, 3-col on sm+ */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div className="rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle">Peso actual</p>
+          <p className="mt-1 text-xl font-bold font-mono text-ink">
             {summary.currentWeightKg !== null
               ? formatWeight(summary.currentWeightKg, unit)
               : "—"}
           </p>
         </div>
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle">Cambio 30d</p>
-          <p className="mt-0.5 text-base font-bold font-mono text-primary-bright inline-flex items-center gap-1">
+        <div className="rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle">Cambio 30 días</p>
+          <p className="mt-1 text-xl font-bold font-mono text-primary-bright inline-flex items-center gap-1">
             {summary.delta30dKg !== null ? (
               <>
                 {summary.delta30dKg <= 0 ? (
-                  <TrendingDown size={13} aria-hidden="true" />
+                  <TrendingDown size={14} aria-hidden="true" />
                 ) : (
-                  <TrendingUp size={13} aria-hidden="true" />
+                  <TrendingUp size={14} aria-hidden="true" />
                 )}
                 {formatWeightDelta(summary.delta30dKg, unit)}
               </>
@@ -611,11 +611,11 @@ export function WeightTrendChart({
             )}
           </p>
         </div>
-        <div className="rounded-xl border border-line bg-sunken p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-subtle">Nivel Calist.</p>
-          <p className="mt-0.5 text-base font-bold font-mono text-info">
+        <div className="col-span-2 sm:col-span-1 rounded-xl border border-line bg-sunken p-3">
+          <p className="text-xs text-subtle">Nivel Calistenia</p>
+          <p className="mt-1 text-xl font-bold font-mono text-info">
             N{summary.avgCalisthenicsLevel}
-            <span className="text-[10px] font-normal text-muted">/5</span>
+            <span className="text-xs font-normal text-muted">/5</span>
           </p>
         </div>
       </div>
@@ -699,39 +699,33 @@ export function WeightTrendChart({
       )}
 
       {/* Hybrid linkage: Calisthenics effective tonnage + MTB climbing work */}
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="rounded-xl border border-line bg-sunken px-3 py-2">
-          <p className="text-[10px] uppercase text-subtle">Volumen efectivo 14d</p>
-          <p className="font-mono font-semibold text-primary-bright">
+      <div className="grid grid-cols-2 gap-2.5 text-xs">
+        <div className="rounded-xl border border-line bg-sunken px-3 py-2.5">
+          <p className="text-xs text-subtle">Fuerza movida (14d)</p>
+          <p className="mt-0.5 text-base font-mono font-semibold text-primary-bright">
             {summary.effectiveCalisthenicsTonnage14dKg > 0
               ? `${summary.effectiveCalisthenicsTonnage14dKg.toLocaleString("es-MX")} kg`
               : "—"}
           </p>
-          <p className="text-[10px] text-subtle">Calistenia × palanca</p>
         </div>
-        <div className="rounded-xl border border-line bg-sunken px-3 py-2">
-          <p className="text-[10px] uppercase text-subtle">Trabajo vertical MTB</p>
-          <p className="font-mono font-semibold text-info">
+        <div className="rounded-xl border border-line bg-sunken px-3 py-2.5">
+          <p className="text-xs text-subtle">Trabajo subida MTB</p>
+          <p className="mt-0.5 text-base font-mono font-semibold text-info">
             {summary.mtbClimbingWork30dKj > 0
               ? `${summary.mtbClimbingWork30dKj.toLocaleString("es-MX")} kJ`
               : "—"}
-          </p>
-          <p className="text-[10px] text-subtle">
-            {summary.mtbGradientMeterPerKm > 0
-              ? `${summary.mtbGradientMeterPerKm} m/km promedio`
-              : "Últimos 30 días"}
           </p>
         </div>
       </div>
 
       {summary.healthAlert && (
-        <div className="flex items-start gap-2 rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-xs text-ink">
-          <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="flex items-start gap-2 rounded-xl border border-warning-line bg-warning-soft px-3 py-2.5 text-xs text-ink">
+          <AlertTriangle size={15} className="text-warning shrink-0 mt-0.5" aria-hidden="true" />
           <span>{summary.healthAlert}</span>
         </div>
       )}
 
-      <p className="text-[11px] text-muted">{summary.insight}</p>
+      <p className="text-xs text-muted">{summary.insight}</p>
     </GlassCard>
   );
 }

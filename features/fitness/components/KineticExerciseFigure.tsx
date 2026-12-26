@@ -1065,7 +1065,7 @@ export function KineticExerciseFigure({
                     highlightGuide={idx === 1}
                   />
                 </svg>
-                <p className="text-[10px] text-center text-muted truncate px-1 pb-1">
+                <p className="text-xs text-center text-muted truncate px-1 pb-1.5 font-medium">
                   {idx === 0 ? "1. Inicio" : "2. Tensión"}
                 </p>
               </div>
@@ -1076,7 +1076,7 @@ export function KineticExerciseFigure({
             viewBox="0 0 220 138"
             role="img"
             aria-label={`Demostración visual de ${title}: ${phaseLabels[activePhaseIdx]}`}
-            className={`w-full select-none ${compact ? "h-32" : "h-40 sm:h-44"}`}
+            className={`w-full select-none ${compact ? "h-36" : "h-44 sm:h-48"}`}
           >
             {/* Technical reference grid */}
             <line x1="16" y1="40" x2="204" y2="40" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
@@ -1092,44 +1092,44 @@ export function KineticExerciseFigure({
         )}
 
         {/* Top-left Tempo badge */}
-        <span className="absolute top-2 left-2 rounded-full border border-line bg-surface-raised/90 px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
-          Tempo {tempo}
+        <span className="absolute top-2 left-2 rounded-full border border-line bg-surface-raised/90 px-2.5 py-0.5 text-xs font-mono font-medium text-muted">
+          {tempo}
         </span>
 
         {/* Top-right Compare + Play/Pause controls */}
-        <div className="absolute top-2 right-2 flex items-center gap-1">
+        <div className="absolute top-2 right-2 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setUserCompareMode(!compareMode)}
             title={compareMode ? "Volver a animación" : "Comparar Inicio vs Tensión"}
             aria-label={compareMode ? "Volver a vista animada" : "Comparar fases lado a lado"}
             aria-pressed={compareMode}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
               compareMode
                 ? "border-primary bg-primary text-on-primary"
                 : "border-line bg-surface-raised/90 text-muted hover:text-ink hover:border-primary-bright"
             }`}
           >
-            <Columns2 size={13} />
+            <Columns2 size={15} />
           </button>
           <button
             type="button"
             onClick={togglePlay}
             aria-label={playing && effectiveManualPhase === null ? "Pausar demostración" : "Reproducir demostración"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-raised/90 text-ink hover:border-primary-bright transition"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface-raised/90 text-ink hover:border-primary-bright transition"
           >
-            {playing && effectiveManualPhase === null ? <Pause size={13} /> : <Play size={13} />}
+            {playing && effectiveManualPhase === null ? <Pause size={15} /> : <Play size={15} />}
           </button>
         </div>
       </div>
 
       {/* Interactive 3-phase biomechanical scrubber */}
-      <div className="border-t border-line bg-surface-soft/35 px-2.5 py-2 space-y-1.5">
+      <div className="border-t border-line bg-surface-soft/35 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] font-medium text-ink truncate">
+          <p className="text-xs font-medium text-ink truncate">
             {compareMode
               ? `Comparativa: ${phaseLabels[0]} → ${phaseLabels[1]}`
-              : `Fase ${activePhaseIdx + 1}: ${phaseLabels[activePhaseIdx]}`}
+              : phaseLabels[activePhaseIdx]}
           </p>
           <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Fases del movimiento">
             {([0, 1, 2] as const).map((idx) => {
@@ -1145,7 +1145,7 @@ export function KineticExerciseFigure({
                   }}
                   aria-label={`Ver fase ${idx + 1}: ${phaseLabels[idx]}`}
                   aria-pressed={!compareMode && manualPhase === idx}
-                  className={`h-6 min-w-6 rounded-md px-1.5 text-[10px] font-semibold transition ${
+                  className={`h-8 min-w-8 rounded-lg px-2 text-xs font-semibold transition ${
                     active
                       ? "bg-primary text-on-primary"
                       : "bg-surface-raised text-muted hover:text-ink border border-line"
