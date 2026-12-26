@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState } from "react";
 import {
   ArrowRight,
-  Bird,
   Check,
   ChevronDown,
   Lock,
+  Mail,
   Moon,
   ShieldCheck,
   Smartphone,
@@ -15,67 +16,43 @@ import {
 import { signInWithEmail, signInWithGoogle } from "@/lib/supabase/auth";
 import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import { useFinanceLandingTheme } from "@/components/theme/use-resolved-theme";
-import { DEFAULT_FOUNDER_PRICE_GTQ } from "../types";
-import { ColibriLiveSimulator } from "./ColibriLiveSimulator";
+import { DEFAULT_FOUNDER_PRICE_GTQ, TRIAL_DURATION_DAYS } from "../types";
+import { ColibriDemoVideoStage } from "./ColibriDemoVideoStage";
 
-const BEFORE_AFTER_ROWS = [
+const CORE_OUTCOMES = [
   {
-    topic: "Tarjetas en Q y US$",
-    before:
-      "Sumar dos monedas entre BI y BAC, confundir fecha de corte con pago y regalar intereses con el pago mínimo.",
-    after:
-      "Subes una captura bancaria y ves pago contado, corte y qué tarjeta te conviene usar hoy para tener más días sin interés.",
+    title: "Dicta un gasto en 5 segundos",
+    detail:
+      "Habla o escribe «gasté Q85 en almuerzo» desde tu teléfono. Sin hojas de cálculo que se abandonan al cuarto día.",
   },
   {
-    topic: "Registro diario real",
-    before:
-      "Bajar una plantilla de Excel compleja que prometes llenar cada noche y terminas abandonando al cuarto día.",
-    after:
-      "Dictas «gasté Q85 en almuerzo» en 5 segundos por voz o chat y tu saldo se actualiza al instante.",
+    title: "Tarjetas en Q y US$ bajo control",
+    detail:
+      "Sube una captura bancaria y ve fecha de corte, pago contado y qué tarjeta te conviene usar hoy para no regalar intereses.",
   },
   {
-    topic: "Deudas vs. Por cobrar",
-    before:
-      "Ver efectivo en la cuenta sin saber cuánto ya está comprometido en pagos fijos y cuánto te deben tus clientes.",
-    after:
-      "Un solo indicador de liquidez libre a 30 días que cruza tu capital, cobros pendientes, tarjetas y gastos fijos.",
-  },
-] as const;
-
-const ONBOARDING_STEPS = [
-  {
-    step: "01",
-    title: "Entra en 10 segundos",
-    body: "Usa Google o un enlace mágico a tu correo. No pedimos tarjeta ni contraseñas bancarias.",
-  },
-  {
-    step: "02",
-    title: "Arranque guiado de 2 minutos",
-    body: "Colibrí te ayuda por voz o con una captura bancaria a dejar tus cuentas, tarjetas y fijos ordenados desde hoy.",
-  },
-  {
-    step: "03",
-    title: "Úsala como app en tu teléfono",
-    body: "Instala la PWA directo desde Chrome o Safari y registra cualquier gasto o ingreso hablando en 5 segundos.",
+    title: "Tu liquidez libre a 30 días",
+    detail:
+      "Cruza tu capital en banco, cuentas por cobrar, tarjetas y gastos fijos para saber cuánto dinero realmente puedes usar.",
   },
 ] as const;
 
 const FAQ_ITEMS = [
   {
-    q: "¿Necesito dar contraseñas o conectar directamente mi banca en línea?",
-    a: "No. Jamás pedimos claves ni accesos bancarios. Tú decides qué registrar dictando por voz, escribiendo o subiendo una captura de pantalla para que el OCR extraiga los montos.",
+    q: "¿Necesito dar contraseñas o conectar mi banca en línea?",
+    a: "No. Nunca pedimos claves ni accesos bancarios. Registras dictando por voz, escribiendo o subiendo una captura de pantalla para que el OCR lea los montos.",
   },
   {
-    q: "¿Funciona en Android y iPhone sin tiendas de aplicaciones?",
-    a: "Sí. Colibrí Finanzas es una Progressive Web App (PWA) ligera: al entrar puedes instalarla en tu pantalla de inicio en 2 toques y abrirla como una app normal.",
+    q: "¿Funciona en Android y iPhone sin descargar nada de tiendas?",
+    a: "Sí. Al entrar puedes instalar Colibrí Finanzas directo en tu pantalla de inicio en 2 toques y abrirla como una app normal.",
   },
   {
-    q: "¿Cómo pago cuando terminen mis 14 días si no quiero usar tarjeta?",
-    a: "Pagas por transferencia bancaria local en Guatemala (BI, Banrural, BAC, etc.) con 0% de recargo. Subes tu boleta, el OCR la verifica y te da acceso inmediato.",
+    q: "¿Cómo pago después de los 14 días si no quiero usar tarjeta?",
+    a: "Pagas por transferencia bancaria local en Guatemala (BI, Banrural, BAC, etc.) con 0% de comisión. Subes tu boleta y tu acceso se activa al instante.",
   },
   {
-    q: "¿Qué pasa con mis datos si pasan los 14 días y decido no pagar?",
-    a: "Tu historial y tus registros manuales siguen siendo tuyos y accesibles. Solo se pausan el registro por voz con IA y el escaneo OCR hasta que decidas reactivar.",
+    q: "¿Qué pasa con mis datos si decido no continuar?",
+    a: "Tu historial y tus registros manuales siguen siendo tuyos y accesibles. Solo se pausan las funciones de voz con IA y escaneo OCR hasta que reactives.",
   },
 ] as const;
 
@@ -88,25 +65,27 @@ export function ColibriFinanceLoginScreen({
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState(errorHint || "");
   const [isSuccess, setIsSuccess] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<"google" | "email" | null>(null);
 
-  const accessSectionRef = useRef<HTMLElement | null>(null);
+  const enrollBoxRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
 
-  const scrollToAccess = (focusEmail = false) => {
-    accessSectionRef.current?.scrollIntoView({
+  const busy = busyMode !== null;
+
+  const focusEnrollment = (focusEmail = false) => {
+    enrollBoxRef.current?.scrollIntoView({
       behavior: "smooth",
       block: "center",
     });
     if (focusEmail) {
       window.setTimeout(() => {
         emailInputRef.current?.focus({ preventScroll: true });
-      }, 360);
+      }, 320);
     }
   };
 
   const handleGoogle = async () => {
-    setBusy(true);
+    setBusyMode("google");
     setMsg("");
     setIsSuccess(false);
     try {
@@ -114,64 +93,72 @@ export function ColibriFinanceLoginScreen({
       if (error) setMsg(error.message);
       else if (data?.url) window.location.href = data.url;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "No se pudo conectar con Google.");
+      setMsg(
+        e instanceof Error
+          ? e.message
+          : "No se pudo conectar con Google. Intenta de nuevo."
+      );
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   };
 
   const handleEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
-    setBusy(true);
+    setBusyMode("email");
     setMsg("");
     setIsSuccess(false);
     try {
-      const { error } = await signInWithEmail(email, "/finanzas");
+      const { error } = await signInWithEmail(email.trim(), "/finanzas");
       if (error) {
         setMsg(error.message);
       } else {
         setIsSuccess(true);
         setMsg(
-          "Te enviamos un enlace mágico a tu correo para entrar directo a Colibrí Finanzas."
+          "Revisa tu correo: te enviamos un enlace directo para entrar a Colibrí Finanzas."
         );
       }
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   };
 
   return (
-    <div className="min-h-[100dvh] bg-canvas text-ink relative z-10">
-      {/* Sticky Minimal Editorial Topbar */}
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 py-2.5">
+    <div className="min-h-[100dvh] bg-canvas text-ink relative z-10 selection:bg-primary/20 selection:text-ink">
+      {/* Minimal Sticky Topbar */}
+      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-sm">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 py-3">
           <a
             href="#inicio"
-            className="inline-flex items-center gap-2 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+            className="inline-flex items-center gap-2.5 min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface-soft text-primary-bright">
-              <Bird size={16} aria-hidden="true" />
-            </span>
+            <Image
+              src="/icons/colibri-96.png"
+              alt=""
+              width={32}
+              height={32}
+              priority
+              className="h-8 w-8 shrink-0 rounded-lg border border-line object-cover"
+            />
             <span className="text-sm font-semibold tracking-tight text-ink truncate">
               Colibrí Finanzas
             </span>
           </a>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Live Papel / Grafito Theme Switcher */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <div
               role="group"
               aria-label="Cambiar apariencia entre Papel y Grafito"
-              className="inline-flex items-center rounded-xl border border-line bg-surface-soft p-0.5"
+              className="inline-flex items-center rounded-full border border-line bg-surface-soft p-0.5"
             >
               <button
                 type="button"
                 aria-pressed={activeLandingTheme === "blanco"}
                 onClick={() => writeFinanceLandingTheme("blanco")}
-                className={`inline-flex min-h-9 sm:min-h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "blanco"
-                    ? "bg-canvas text-ink shadow-xs border border-line"
+                    ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
                 }`}
               >
@@ -182,9 +169,9 @@ export function ColibriFinanceLoginScreen({
                 type="button"
                 aria-pressed={activeLandingTheme === "grafito"}
                 onClick={() => writeFinanceLandingTheme("grafito")}
-                className={`inline-flex min-h-9 sm:min-h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "grafito"
-                    ? "bg-canvas text-ink shadow-xs border border-line"
+                    ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
                 }`}
               >
@@ -195,323 +182,282 @@ export function ColibriFinanceLoginScreen({
 
             <button
               type="button"
-              onClick={() => scrollToAccess(false)}
-              className="hidden sm:inline-flex min-h-9 items-center rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-primary/50 transition cursor-pointer"
+              onClick={() => focusEnrollment(false)}
+              className="btn-primary min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Entrar
-            </button>
-
-            <button
-              type="button"
-              onClick={() => scrollToAccess(false)}
-              className="btn-primary min-h-10 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>14 días gratis</span>
-              <ArrowRight size={12} aria-hidden="true" />
+              <span>Inscribirme</span>
+              <ArrowRight size={13} aria-hidden="true" />
             </button>
           </div>
         </div>
       </header>
 
       <main id="inicio" className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        {/* HERO: Editorial Thesis (Left) + Live Interactive Simulator (Right) */}
-        <section className="py-8 sm:py-12 lg:py-14 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-          <div className="lg:col-span-5 space-y-5 lg:pt-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle">
-              Finanzas personales · Guatemala (Q y US$)
-            </p>
+        {/* OPENING HERO: Enrollment Action (Left) + Demo Video Stage (Right) */}
+        <section className="py-10 sm:py-14 lg:py-16 grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
+          {/* Left: Clear Promise + Working Enrollment Form Right Above the Fold */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="space-y-3.5">
+              <h1 className="font-serif text-[2.35rem] sm:text-[3rem] leading-[1.06] tracking-[-0.025em] text-ink text-balance">
+                Deja de adivinar cuánto te queda{" "}
+                <em className="italic text-primary-bright">libre</em> este mes.
+              </h1>
 
-            <h1 className="font-serif text-[2.2rem] sm:text-[2.75rem] leading-[1.08] tracking-tight text-ink text-balance">
-              Deja de adivinar cuánto te queda{" "}
-              <em className="italic text-primary-bright">libre</em> este mes.
-            </h1>
+              <p className="max-w-[46ch] text-sm sm:text-base text-muted leading-relaxed text-pretty">
+                Dicta un gasto en 5 segundos o sube una captura de tu banco. Colibrí ordena tus
+                tarjetas en Q y US$, tus deudas y tu liquidez real a 30 días.
+              </p>
+            </div>
 
-            <p className="text-sm sm:text-[15px] text-muted leading-relaxed text-pretty">
-              Dicta un gasto en 5 segundos o sube una captura de tu banca en línea. Colibrí
-              ordena tus tarjetas bimoneda, separa tus deudas de lo que te deben y calcula tu
-              liquidez real a 30 días sin hojas de cálculo.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {/* Working Enrollment Form — No Scrolling Required */}
+            <div
+              id="inscripcion"
+              ref={enrollBoxRef}
+              className="rounded-2xl border border-line-strong bg-surface-raised p-4 sm:p-5 space-y-3.5"
+            >
               <button
                 type="button"
-                onClick={() => scrollToAccess(false)}
-                className="btn-primary min-h-11 px-5 text-sm inline-flex items-center gap-2 cursor-pointer"
+                disabled={busy}
+                onClick={() => void handleGoogle()}
+                className="btn-primary w-full min-h-12 text-sm font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
               >
-                <span>Empezar 14 días gratis</span>
-                <ArrowRight size={15} aria-hidden="true" />
+                <GoogleMark />
+                <span>
+                  {busyMode === "google"
+                    ? "Conectando con Google…"
+                    : `Empezar ${TRIAL_DURATION_DAYS} días gratis con Google`}
+                </span>
               </button>
 
-              <a
-                href="#plan"
-                className="btn-secondary min-h-11 px-4 text-sm inline-flex items-center justify-center"
-              >
-                Ver plan fundador (Q{DEFAULT_FOUNDER_PRICE_GTQ}/mes)
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-[11px] text-subtle border-t border-line">
-              <span className="inline-flex items-center gap-1.5">
-                <Check size={12} className="text-primary-bright" aria-hidden="true" />
-                Sin tarjeta al iniciar
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Lock size={12} className="text-primary-bright" aria-hidden="true" />
-                Sin claves bancarias
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Smartphone size={12} className="text-primary-bright" aria-hidden="true" />
-                App PWA Android / iPhone
-              </span>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7">
-            <ColibriLiveSimulator onStartTrial={() => scrollToAccess(false)} />
-          </div>
-        </section>
-
-        {/* SECTION 2: BEFORE VS AFTER (GUATEMALA REAL FRICTION) */}
-        <section className="border-t border-line py-10 sm:py-14 space-y-6">
-          <div className="max-w-2xl space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle">
-              Por qué abandonamos las finanzas en el día 4
-            </p>
-            <h2 className="font-serif text-2xl sm:text-3xl tracking-tight text-ink text-balance">
-              No necesitas otra tabla complicada. Necesitas claridad diaria en 2 minutos.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {BEFORE_AFTER_ROWS.map((row) => (
-              <article
-                key={row.topic}
-                className="rounded-2xl border border-line bg-surface-raised p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <h3 className="text-sm font-semibold text-ink">{row.topic}</h3>
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-                      Hoy sin sistema
-                    </span>
-                    <p className="text-xs text-muted leading-relaxed">{row.before}</p>
-                  </div>
-                </div>
-                <div className="border-t border-line pt-3 space-y-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-primary-bright">
-                    Con Colibrí Finanzas
-                  </span>
-                  <p className="text-xs text-ink leading-relaxed font-medium">{row.after}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* SECTION 3: 3 REAL STEPS (ACTUAL CHRONOLOGICAL SEQUENCE) */}
-        <section className="border-t border-line py-10 sm:py-14 space-y-6">
-          <div className="max-w-xl space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle">
-              Arranque real
-            </p>
-            <h2 className="font-serif text-2xl sm:text-3xl tracking-tight text-ink">
-              En 2 minutos pasas del desorden a ver tu mapa completo.
-            </h2>
-          </div>
-
-          <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {ONBOARDING_STEPS.map((item) => (
-              <li
-                key={item.step}
-                className="rounded-2xl border border-line bg-surface-soft p-5 space-y-2.5"
-              >
-                <span className="inline-block font-mono text-xs font-bold text-primary-bright tabular-nums">
-                  {item.step}
-                </span>
-                <h3 className="text-sm font-semibold text-ink">{item.title}</h3>
-                <p className="text-xs text-muted leading-relaxed">{item.body}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {/* SECTION 4: FOUNDER PRICING + DIRECT PRIVATE ACCESS */}
-        <section
-          id="plan"
-          ref={accessSectionRef}
-          className="border-t border-line py-10 sm:py-14 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start"
-        >
-          {/* Left: Transparent Founder Pricing & Honest Loss-Aversion Anchor */}
-          <div className="lg:col-span-6 rounded-2xl border border-line bg-surface-soft p-5 sm:p-6 space-y-5">
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary-bright">
-                Plan Fundador · Precio congelado
-              </p>
-              <div className="flex items-baseline gap-2">
-                <span className="font-mono text-4xl font-bold tracking-tight text-ink tabular-nums">
-                  Q{DEFAULT_FOUNDER_PRICE_GTQ}
-                </span>
-                <span className="text-sm text-muted">/ mes después de tus 14 días gratis</span>
+              <div className="flex items-center gap-3 text-[11px] text-subtle">
+                <span className="h-px flex-1 bg-line" />
+                <span>o inscríbete con tu correo</span>
+                <span className="h-px flex-1 bg-line" />
               </div>
-              <p className="text-xs text-muted leading-relaxed">
-                Un solo cargo por pago tardío o interés de pago mínimo en tarjeta en Guatemala
-                (<strong className="font-mono text-ink tabular-nums">Q150 – Q350</strong>) cuesta
-                entre 3 y 7 meses de Colibrí.
-              </p>
-            </div>
 
-            <ul className="space-y-2.5 border-t border-line pt-4 text-xs text-ink">
-              <li className="flex items-start gap-2.5">
-                <Check size={14} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  <strong>14 días de prueba sin tarjeta</strong> con 30 registros por voz/chat IA, 5
-                  escaneos OCR bancarios y 4 diagnósticos de liquidez.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check size={14} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  <strong>Plan Fundador completo:</strong> 150 chats/voz al mes, 20 escaneos OCR de
-                  estados de cuenta y 10 análisis Coach.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check size={14} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  <strong>Pago local por transferencia bancaria</strong> (0% comisión): subes tu
-                  boleta y Colibrí te activa de inmediato.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check size={14} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  <strong>Sin candados:</strong> cancelas cuando quieras y tus cuentas e historial
-                  manual siempre siguen disponibles.
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Right: Focused Sign-In / Trial Activation Card */}
-          <div
-            id="acceso"
-            className="lg:col-span-6 rounded-2xl border border-line-strong bg-surface-raised p-5 sm:p-6 shadow-sm space-y-5"
-          >
-            <div className="space-y-1.5">
-              <h2 className="font-serif text-2xl text-ink tracking-tight">
-                Crea tu espacio privado ahora
-              </h2>
-              <p className="text-xs text-muted leading-relaxed">
-                Al entrar, Colibrí te guía paso a paso para estructurar tus cuentas y tarjetas en 2
-                minutos.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleGoogle()}
-              className="btn-primary w-full min-h-11 text-sm cursor-pointer disabled:opacity-60"
-            >
-              {busy ? "Conectando…" : "Continuar con Google"}
-            </button>
-
-            <div className="flex items-center gap-3 text-[11px] text-subtle">
-              <span className="h-px flex-1 bg-line" />
-              <span>o entra con enlace a tu correo</span>
-              <span className="h-px flex-1 bg-line" />
-            </div>
-
-            <form onSubmit={(e) => void handleEmail(e)} className="space-y-2.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-muted">Correo electrónico</span>
-                <input
-                  ref={emailInputRef}
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  spellCheck={false}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu@correo.com…"
-                  required
-                  className="input-field min-h-11 text-sm"
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={busy || !email.trim()}
-                className="btn-secondary w-full min-h-11 text-sm font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {busy ? "Enviando enlace…" : "Recibir enlace de acceso"}
-              </button>
-            </form>
-
-            {msg && (
-              <p
-                role="status"
-                aria-live="polite"
-                className={`rounded-xl border px-3 py-2 text-xs leading-relaxed ${
-                  isSuccess
-                    ? "border-success-line bg-success-soft text-success"
-                    : "border-danger-line bg-danger-soft text-danger-text"
-                }`}
-              >
-                {msg}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-4 text-[11px] text-subtle">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
-                Aislamiento privado por cuenta
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Lock size={13} className="text-muted shrink-0" aria-hidden="true" />
-                Cero acceso a contraseñas bancarias
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 5: 4 REAL OBJECTIONS FAQ */}
-        <section className="border-t border-line py-10 sm:py-12 space-y-4">
-          <h2 className="font-serif text-xl sm:text-2xl text-ink tracking-tight">
-            Preguntas frecuentes
-          </h2>
-          <div className="divide-y divide-line rounded-2xl border border-line bg-surface-raised overflow-hidden">
-            {FAQ_ITEMS.map((item) => (
-              <details key={item.q} className="group">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-xs sm:text-sm font-semibold text-ink hover:bg-hover transition [&::-webkit-details-marker]:hidden">
-                  <span>{item.q}</span>
-                  <ChevronDown
+              <form onSubmit={(e) => void handleEmail(e)} className="flex flex-col sm:flex-row gap-2">
+                <label className="sr-only" htmlFor="colibri-enroll-email">
+                  Correo electrónico
+                </label>
+                <div className="relative flex-1">
+                  <Mail
                     size={15}
                     aria-hidden="true"
-                    className="shrink-0 text-subtle transition-transform duration-150 group-open:rotate-180"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
                   />
-                </summary>
-                <div className="px-4 sm:px-5 pb-4 text-xs text-muted leading-relaxed">
-                  {item.a}
+                  <input
+                    id="colibri-enroll-email"
+                    ref={emailInputRef}
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    spellCheck={false}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="tu@correo.com"
+                    required
+                    className="input-field min-h-11 w-full !pl-9 text-sm"
+                  />
                 </div>
-              </details>
-            ))}
+                <button
+                  type="submit"
+                  disabled={busy || !email.trim()}
+                  className="btn-secondary min-h-11 px-4 text-sm font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {busyMode === "email" ? "Enviando…" : "Enviar enlace"}
+                </button>
+              </form>
+
+              {msg && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className={`rounded-xl border px-3 py-2 text-xs leading-relaxed ${
+                    isSuccess
+                      ? "border-success-line bg-success-soft text-success"
+                      : "border-danger-line bg-danger-soft text-danger-text"
+                  }`}
+                >
+                  {msg}
+                </p>
+              )}
+
+              <p className="text-[11px] text-subtle leading-relaxed">
+                Sin tarjeta al iniciar · Sin contraseñas bancarias · Luego{" "}
+                <span className="font-mono font-medium text-ink tabular-nums">
+                  Q{DEFAULT_FOUNDER_PRICE_GTQ}/mes
+                </span>{" "}
+                si decides quedarte.
+              </p>
+            </div>
+          </div>
+
+          {/* Right: Dedicated Video Showcase Stage */}
+          <div className="lg:col-span-7">
+            <ColibriDemoVideoStage />
+          </div>
+        </section>
+
+        {/* SECTION 2: EDITORIAL LEDGER (WHAT COLIBRÍ SOLVES) */}
+        <section className="border-t border-line py-12 sm:py-16">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-4 space-y-2.5">
+              <h2 className="font-serif text-2xl sm:text-3xl leading-tight tracking-[-0.02em] text-ink text-balance">
+                Orden real en dos minutos al día.
+              </h2>
+              <p className="text-sm text-muted leading-relaxed">
+                Pensado para el día a día en Guatemala: dos monedas, tarjetas con fechas distintas y
+                cero tiempo para llenar tablas.
+              </p>
+            </div>
+
+            <div className="lg:col-span-8 divide-y divide-line border-t border-b border-line">
+              {CORE_OUTCOMES.map((item) => (
+                <div
+                  key={item.title}
+                  className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-12 sm:gap-6"
+                >
+                  <h3 className="sm:col-span-5 text-sm sm:text-[15px] font-semibold text-ink">
+                    {item.title}
+                  </h3>
+                  <p className="sm:col-span-7 text-sm text-muted leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 3: TRANSPARENT FOUNDER OFFER + DIRECT ENROLL CTA */}
+        <section className="border-t border-line py-12 sm:py-16">
+          <div className="rounded-2xl border border-line bg-surface-soft p-6 sm:p-8 lg:p-10 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="space-y-2">
+                <h2 className="font-serif text-2xl sm:text-3xl leading-tight tracking-[-0.02em] text-ink text-balance">
+                  Prueba {TRIAL_DURATION_DAYS} días gratis. Después,{" "}
+                  <span className="font-mono font-bold tabular-nums">
+                    Q{DEFAULT_FOUNDER_PRICE_GTQ}
+                  </span>{" "}
+                  al mes.
+                </h2>
+                <p className="max-w-[54ch] text-sm text-muted leading-relaxed">
+                  Un solo interés por pago tardío en tarjeta en Guatemala cuesta entre{" "}
+                  <span className="font-mono text-ink tabular-nums">Q150</span> y{" "}
+                  <span className="font-mono text-ink tabular-nums">Q350</span>. Con Plan Fundador
+                  congelas tu tarifa y pagas por transferencia bancaria local sin recargos.
+                </p>
+              </div>
+
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs text-ink pt-1">
+                <li className="inline-flex items-center gap-2">
+                  <Check size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <span>150 registros por voz o chat al mes</span>
+                </li>
+                <li className="inline-flex items-center gap-2">
+                  <Check size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <span>20 escaneos OCR de estados de cuenta</span>
+                </li>
+                <li className="inline-flex items-center gap-2">
+                  <Smartphone size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <span>App instalable en Android y iPhone</span>
+                </li>
+                <li className="inline-flex items-center gap-2">
+                  <ShieldCheck size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <span>Espacio privado · Cancelas cuando quieras</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="lg:col-span-5 flex flex-col gap-2.5 lg:items-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleGoogle()}
+                className="btn-primary w-full lg:w-auto min-h-12 px-6 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <span>
+                  {busyMode === "google"
+                    ? "Conectando…"
+                    : "Inscribirme gratis ahora"}
+                </span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => focusEnrollment(true)}
+                className="inline-flex min-h-10 items-center justify-center px-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+              >
+                Prefiero inscribirme con correo electrónico
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: 4 CONCISE OBJECTIONS */}
+        <section className="border-t border-line py-12 sm:py-14">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-4">
+              <h2 className="font-serif text-2xl text-ink tracking-[-0.02em]">
+                Preguntas frecuentes
+              </h2>
+            </div>
+
+            <div className="lg:col-span-8 divide-y divide-line border-t border-b border-line">
+              {FAQ_ITEMS.map((item) => (
+                <details key={item.q} className="group">
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-medium text-ink hover:text-primary-bright transition [&::-webkit-details-marker]:hidden">
+                    <span>{item.q}</span>
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className="shrink-0 text-subtle transition-transform duration-150 group-open:rotate-180"
+                    />
+                  </summary>
+                  <p className="pb-4 pr-6 text-sm text-muted leading-relaxed">
+                    {item.a}
+                  </p>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
       </main>
 
-      {/* Clean Editorial Footer */}
+      {/* Clean Minimal Footer */}
       <footer className="border-t border-line py-6">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 text-[11px] text-subtle">
-          <span>Colibrí Finanzas · Control real de tu dinero en Guatemala (Q y US$).</span>
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6 text-xs text-subtle">
+          <span className="inline-flex items-center gap-1.5">
+            <Lock size={12} aria-hidden="true" />
+            <span>Colibrí Finanzas · Guatemala (Q y US$)</span>
+          </span>
           <button
             type="button"
-            onClick={() => scrollToAccess(true)}
-            className="font-semibold text-primary-bright hover:underline cursor-pointer"
+            onClick={() => focusEnrollment(false)}
+            className="font-medium text-primary-bright hover:underline cursor-pointer"
           >
-            Empezar 14 días gratis →
+            Empezar {TRIAL_DURATION_DAYS} días gratis →
           </button>
         </div>
       </footer>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        fill="currentColor"
+        d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.7 4.35-5.27 4.35-3.17 0-5.76-2.63-5.76-5.87s2.59-5.87 5.76-5.87c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.2 12.17 3.2 7.22 3.2 3.2 7.22 3.2 12.5s4.02 9.3 8.97 9.3c5.18 0 8.62-3.64 8.62-8.77 0-.59-.06-1.04-.14-1.93Z"
+      />
+    </svg>
   );
 }
