@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import { Columns2, Pause, Play } from "lucide-react";
 import type { ExerciseFigureKey } from "../types";
 
@@ -697,14 +706,231 @@ function renderApparatus(kind: ApparatusKind) {
   }
 }
 
-function AnatomicalFigureLayer({
+const FRAME_INTERVAL_MS = 34; // ~30fps cap: smooth biomechanics without 120Hz GPU thrash
+
+interface AnatomicalSvgRefs {
+  shadow?: SVGEllipseElement | null;
+  arrowGroup?: SVGGElement | null;
+  farUpperArm?: SVGPathElement | null;
+  farForearm?: SVGPathElement | null;
+  farHand?: SVGCircleElement | null;
+  farThigh?: SVGPathElement | null;
+  farCalf?: SVGPathElement | null;
+  farFoot?: SVGPathElement | null;
+  thigh?: SVGPathElement | null;
+  calf?: SVGPathElement | null;
+  foot?: SVGPathElement | null;
+  torso?: SVGPathElement | null;
+  neck?: SVGPathElement | null;
+  upperArm?: SVGPathElement | null;
+  forearm?: SVGPathElement | null;
+  hand?: SVGCircleElement | null;
+  shoulder?: SVGCircleElement | null;
+  elbow?: SVGCircleElement | null;
+  hip?: SVGCircleElement | null;
+  knee?: SVGCircleElement | null;
+  head?: SVGCircleElement | null;
+  visor?: SVGCircleElement | null;
+  guideGroup?: SVGGElement | null;
+  guideLine?: SVGLineElement | null;
+  guideArc?: SVGPathElement | null;
+  guideText?: SVGTextElement | null;
+}
+
+function setCirclePos(el: SVGCircleElement | null | undefined, pt: Pt) {
+  if (!el) return;
+  el.setAttribute("cx", pt[0].toFixed(1));
+  el.setAttribute("cy", pt[1].toFixed(1));
+}
+
+function setPathD(el: SVGPathElement | null | undefined, d: string) {
+  if (!el) return;
+  el.setAttribute("d", d);
+}
+
+function computeFigureDerived(pose: SkeletonPose, def: FigureAnimationDef) {
+  const centerX = (pose.shoulder[0] + pose.hip[0] + pose.foot[0]) / 3;
+  const avgHeightAboveFloor = Math.max(4, 122 - Math.min(pose.hip[1], pose.shoulder[1]));
+  const shadowRx = Math.max(14, Math.min(46, 52 - avgHeightAboveFloor * 0.35));
+  const shadowOpacity =
+    def.apparatus === "pullup_bar"
+      ? 0.14
+      : Math.max(0.14, 0.38 - avgHeightAboveFloor * 0.0025);
+
+  const footTip = footTipFor(pose.knee, pose.foot, def.apparatus);
+  const foot2Tip =
+    pose.knee2 && pose.foot2 ? footTipFor(pose.knee2, pose.foot2, def.apparatus) : null;
+
+  const hdx = pose.head[0] - pose.shoulder[0];
+  const hdy = pose.head[1] - pose.shoulder[1];
+  const hLen = Math.max(1, Math.hypot(hdx, hdy));
+  const visor: Pt = [
+    pose.head[0] + (hdx / hLen) * 3.8,
+    pose.head[1] + (hdy / hLen) * 3.8,
+  ];
+
+  return { centerX, shadowRx, shadowOpacity, footTip, foot2Tip, visor };
+}
+
+function computeAngleGuide(pose: SkeletonPose, joint: "elbow" | "knee" | "hip" | "shoulder") {
+  const jointPts: Record<"elbow" | "knee" | "hip" | "shoulder", [Pt, Pt, Pt]> = {
+    elbow: [pose.elbow, pose.shoulder, pose.hand],
+    knee: [pose.knee, pose.hip, pose.foot],
+    hip: [pose.hip, pose.shoulder, pose.knee],
+    shoulder: [pose.shoulder, pose.hip, pose.elbow],
+  };
+  const [v, p1, p2] = jointPts[joint];
+  return jointAngleArcPath(v, p1, p2, 13);
+}
+
+/**
+ * Mutates SVG DOM geometry directly via refs so animation runs at 0 React re-renders/sec.
+ */
+function applyPoseToSvg(
+  refs: AnatomicalSvgRefs,
+  pose: SkeletonPose,
+  def: FigureAnimationDef,
+  highlightGuide: boolean
+) {
+  const { centerX, shadowRx, shadowOpacity, footTip, foot2Tip, visor } =
+    computeFigureDerived(pose, def);
+
+  if (refs.shadow) {
+    refs.shadow.setAttribute("cx", centerX.toFixed(1));
+    refs.shadow.setAttribute("rx", shadowRx.toFixed(1));
+    refs.shadow.setAttribute("opacity", shadowOpacity.toFixed(2));
+  }
+
+  if (refs.arrowGroup) {
+    refs.arrowGroup.setAttribute("opacity", highlightGuide ? "0.92" : "0.35");
+  }
+
+  if (pose.elbow2 && pose.hand2) {
+    setPathD(refs.farUpperArm, taperedCapsulePath(pose.shoulder, pose.elbow2, 3.6, 2.8));
+    setPathD(refs.farForearm, taperedCapsulePath(pose.elbow2, pose.hand2, 2.7, 2.0));
+    setCirclePos(refs.farHand, pose.hand2);
+  }
+
+  if (pose.knee2 && pose.foot2) {
+    setPathD(refs.farThigh, taperedCapsulePath(pose.hip, pose.knee2, 4.6, 3.3));
+    setPathD(refs.farCalf, taperedCapsulePath(pose.knee2, pose.foot2, 3.2, 2.2));
+    if (foot2Tip) {
+      setPathD(refs.farFoot, taperedCapsulePath(pose.foot2, foot2Tip, 2.2, 1.5));
+    }
+  }
+
+  setPathD(refs.thigh, taperedCapsulePath(pose.hip, pose.knee, 5.2, 3.7));
+  setPathD(refs.calf, taperedCapsulePath(pose.knee, pose.foot, 3.6, 2.3));
+  setPathD(refs.foot, taperedCapsulePath(pose.foot, footTip, 2.4, 1.6));
+
+  setPathD(refs.torso, taperedCapsulePath(pose.shoulder, pose.hip, 6.8, 5.2));
+  setPathD(refs.neck, taperedCapsulePath(pose.shoulder, pose.head, 2.8, 2.4));
+
+  setPathD(refs.upperArm, taperedCapsulePath(pose.shoulder, pose.elbow, 4.0, 3.1));
+  setPathD(refs.forearm, taperedCapsulePath(pose.elbow, pose.hand, 3.0, 2.2));
+  setCirclePos(refs.hand, pose.hand);
+
+  setCirclePos(refs.shoulder, pose.shoulder);
+  setCirclePos(refs.elbow, pose.elbow);
+  setCirclePos(refs.hip, pose.hip);
+  setCirclePos(refs.knee, pose.knee);
+  setCirclePos(refs.head, pose.head);
+  setCirclePos(refs.visor, visor);
+
+  if (refs.guideGroup && def.guide) {
+    if (!highlightGuide) {
+      refs.guideGroup.setAttribute("opacity", "0");
+    } else if (def.guide.kind === "alignment") {
+      refs.guideGroup.setAttribute("opacity", "0.88");
+      if (refs.guideLine) {
+        refs.guideLine.setAttribute("x1", pose.shoulder[0].toFixed(1));
+        refs.guideLine.setAttribute("y1", pose.shoulder[1].toFixed(1));
+        refs.guideLine.setAttribute("x2", pose.foot[0].toFixed(1));
+        refs.guideLine.setAttribute("y2", pose.foot[1].toFixed(1));
+      }
+      if (refs.guideText) {
+        const mx = (pose.shoulder[0] + pose.foot[0]) / 2;
+        const my = Math.max(14, (pose.shoulder[1] + pose.foot[1]) / 2 - 12);
+        refs.guideText.setAttribute("x", mx.toFixed(1));
+        refs.guideText.setAttribute("y", my.toFixed(1));
+      }
+    } else if (def.guide.kind === "vertical") {
+      const anchor = pose[def.guide.anchor];
+      refs.guideGroup.setAttribute("opacity", "0.85");
+      if (refs.guideLine) {
+        refs.guideLine.setAttribute("x1", anchor[0].toFixed(1));
+        refs.guideLine.setAttribute("y1", Math.max(10, anchor[1] - 22).toFixed(1));
+        refs.guideLine.setAttribute("x2", anchor[0].toFixed(1));
+        refs.guideLine.setAttribute("y2", Math.min(122, anchor[1] + 28).toFixed(1));
+      }
+      if (refs.guideText) {
+        refs.guideText.setAttribute("x", Math.min(192, anchor[0] + 6).toFixed(1));
+        refs.guideText.setAttribute("y", Math.max(18, anchor[1] - 12).toFixed(1));
+      }
+    } else if (def.guide.kind === "angle") {
+      const arc = computeAngleGuide(pose, def.guide.joint);
+      if (arc) {
+        refs.guideGroup.setAttribute("opacity", "0.9");
+        setPathD(refs.guideArc, arc.d);
+        if (refs.guideText) {
+          refs.guideText.setAttribute(
+            "x",
+            Math.max(20, Math.min(198, arc.labelPt[0])).toFixed(1)
+          );
+          refs.guideText.setAttribute(
+            "y",
+            Math.max(14, Math.min(118, arc.labelPt[1])).toFixed(1)
+          );
+        }
+      } else {
+        refs.guideGroup.setAttribute("opacity", "0");
+      }
+    }
+  }
+}
+
+function evaluateCyclePose(
+  def: FigureAnimationDef,
+  progress: number
+): { pose: SkeletonPose; phaseIdx: 0 | 1 | 2 } {
+  if (progress < 0.42) {
+    const t = smoothstep(progress / 0.42);
+    return {
+      pose: lerpPose(def.phases[0], def.phases[1], t),
+      phaseIdx: progress < 0.2 ? 0 : 1,
+    };
+  }
+  if (progress < 0.58) {
+    return { pose: def.phases[1], phaseIdx: 1 };
+  }
+  if (progress < 0.86) {
+    const t = smoothstep((progress - 0.58) / 0.28);
+    return {
+      pose: lerpPose(def.phases[1], def.phases[2], t),
+      phaseIdx: 2,
+    };
+  }
+  const t = smoothstep((progress - 0.86) / 0.14);
+  return {
+    pose: lerpPose(def.phases[2], def.phases[0], t),
+    phaseIdx: 0,
+  };
+}
+
+const ApparatusLayer = memo(function ApparatusLayer({ kind }: { kind: ApparatusKind }) {
+  return <>{renderApparatus(kind)}</>;
+});
+
+const AnatomicalFigureLayer = memo(function AnatomicalFigureLayer({
   pose,
   def,
   highlightGuide,
+  svgRefs,
 }: {
   pose: SkeletonPose;
   def: FigureAnimationDef;
   highlightGuide: boolean;
+  svgRefs?: RefObject<AnatomicalSvgRefs>;
 }) {
   const focus = def.focusZone;
   const accentColor = focus === "mobility" ? "var(--spiritual)" : "var(--primary-bright)";
@@ -716,31 +942,25 @@ function AnatomicalFigureLayer({
       ? accentColor
       : "var(--primary)";
 
-  // Dynamic ground contact shadow scaled by vertical height of hips/torso
-  const centerX = (pose.shoulder[0] + pose.hip[0] + pose.foot[0]) / 3;
-  const avgHeightAboveFloor = Math.max(4, 122 - Math.min(pose.hip[1], pose.shoulder[1]));
-  const shadowRx = Math.max(14, Math.min(46, 52 - avgHeightAboveFloor * 0.35));
-  const shadowOpacity = def.apparatus === "pullup_bar" ? 0.14 : Math.max(0.14, 0.38 - avgHeightAboveFloor * 0.0025);
+  const { centerX, shadowRx, shadowOpacity, footTip, foot2Tip, visor } =
+    computeFigureDerived(pose, def);
 
-  const footTip = footTipFor(pose.knee, pose.foot, def.apparatus);
-  const foot2Tip = pose.knee2 && pose.foot2 ? footTipFor(pose.knee2, pose.foot2, def.apparatus) : null;
+  const hasFarArm = Boolean(pose.elbow2 && pose.hand2);
+  const hasFarLeg = Boolean(pose.knee2 && pose.foot2);
 
-  // Head look direction dot (slight forward offset along shoulder -> head vector)
-  const hdx = pose.head[0] - pose.shoulder[0];
-  const hdy = pose.head[1] - pose.shoulder[1];
-  const hLen = Math.max(1, Math.hypot(hdx, hdy));
-  const visorX = pose.head[0] + (hdx / hLen) * 3.8;
-  const visorY = pose.head[1] + (hdy / hLen) * 3.8;
-
-  // Biomechanical guide geometry
+  // Initial guide geometry (updated imperatively via refs when animating)
   let guideEl: React.ReactNode = null;
-  if (def.guide && highlightGuide) {
+  if (def.guide) {
     if (def.guide.kind === "alignment") {
       const mx = (pose.shoulder[0] + pose.foot[0]) / 2;
-      const my = (pose.shoulder[1] + pose.foot[1]) / 2 - 12;
+      const my = Math.max(14, (pose.shoulder[1] + pose.foot[1]) / 2 - 12);
       guideEl = (
-        <g opacity="0.88">
+        <g
+          ref={svgRefs ? (el) => { svgRefs.current.guideGroup = el; } : undefined}
+          opacity={highlightGuide ? 0.88 : 0}
+        >
           <line
+            ref={svgRefs ? (el) => { svgRefs.current.guideLine = el; } : undefined}
             x1={pose.shoulder[0]}
             y1={pose.shoulder[1]}
             x2={pose.foot[0]}
@@ -749,7 +969,15 @@ function AnatomicalFigureLayer({
             strokeWidth="1.4"
             strokeDasharray="3 3"
           />
-          <text x={mx} y={Math.max(14, my)} textAnchor="middle" fontSize="7.5" fill="var(--info)" fontWeight="600">
+          <text
+            ref={svgRefs ? (el) => { svgRefs.current.guideText = el; } : undefined}
+            x={mx}
+            y={my}
+            textAnchor="middle"
+            fontSize="7.5"
+            fill="var(--info)"
+            fontWeight="600"
+          >
             {def.guide.label}
           </text>
         </g>
@@ -757,8 +985,12 @@ function AnatomicalFigureLayer({
     } else if (def.guide.kind === "vertical") {
       const anchor = pose[def.guide.anchor];
       guideEl = (
-        <g opacity="0.85">
+        <g
+          ref={svgRefs ? (el) => { svgRefs.current.guideGroup = el; } : undefined}
+          opacity={highlightGuide ? 0.85 : 0}
+        >
           <line
+            ref={svgRefs ? (el) => { svgRefs.current.guideLine = el; } : undefined}
             x1={anchor[0]}
             y1={Math.max(10, anchor[1] - 22)}
             x2={anchor[0]}
@@ -768,6 +1000,7 @@ function AnatomicalFigureLayer({
             strokeDasharray="2 3"
           />
           <text
+            ref={svgRefs ? (el) => { svgRefs.current.guideText = el; } : undefined}
             x={Math.min(192, anchor[0] + 6)}
             y={Math.max(18, anchor[1] - 12)}
             fontSize="7.5"
@@ -779,31 +1012,33 @@ function AnatomicalFigureLayer({
         </g>
       );
     } else if (def.guide.kind === "angle") {
-      const jointPts: Record<"elbow" | "knee" | "hip" | "shoulder", [Pt, Pt, Pt]> = {
-        elbow: [pose.elbow, pose.shoulder, pose.hand],
-        knee: [pose.knee, pose.hip, pose.foot],
-        hip: [pose.hip, pose.shoulder, pose.knee],
-        shoulder: [pose.shoulder, pose.hip, pose.elbow],
-      };
-      const [v, p1, p2] = jointPts[def.guide.joint];
-      const arc = jointAngleArcPath(v, p1, p2, 13);
-      if (arc) {
-        guideEl = (
-          <g opacity="0.9">
-            <path d={arc.d} fill="none" stroke="var(--info)" strokeWidth="1.6" strokeLinecap="round" />
-            <text
-              x={Math.max(20, Math.min(198, arc.labelPt[0]))}
-              y={Math.max(14, Math.min(118, arc.labelPt[1]))}
-              textAnchor="middle"
-              fontSize="7.5"
-              fill="var(--info)"
-              fontWeight="600"
-            >
-              {def.guide.label}
-            </text>
-          </g>
-        );
-      }
+      const arc = computeAngleGuide(pose, def.guide.joint);
+      guideEl = (
+        <g
+          ref={svgRefs ? (el) => { svgRefs.current.guideGroup = el; } : undefined}
+          opacity={highlightGuide && arc ? 0.9 : 0}
+        >
+          <path
+            ref={svgRefs ? (el) => { svgRefs.current.guideArc = el; } : undefined}
+            d={arc?.d ?? ""}
+            fill="none"
+            stroke="var(--info)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <text
+            ref={svgRefs ? (el) => { svgRefs.current.guideText = el; } : undefined}
+            x={arc ? Math.max(20, Math.min(198, arc.labelPt[0])) : 110}
+            y={arc ? Math.max(14, Math.min(118, arc.labelPt[1])) : 24}
+            textAnchor="middle"
+            fontSize="7.5"
+            fill="var(--info)"
+            fontWeight="600"
+          >
+            {def.guide.label}
+          </text>
+        </g>
+      );
     }
   }
 
@@ -811,6 +1046,7 @@ function AnatomicalFigureLayer({
     <g>
       {/* Dynamic ground shadow */}
       <ellipse
+        ref={svgRefs ? (el) => { svgRefs.current.shadow = el; } : undefined}
         cx={centerX}
         cy="122"
         rx={shadowRx}
@@ -821,7 +1057,10 @@ function AnatomicalFigureLayer({
 
       {/* Direction arrow */}
       {def.arrow && (
-        <g opacity={highlightGuide ? 0.92 : 0.35}>
+        <g
+          ref={svgRefs ? (el) => { svgRefs.current.arrowGroup = el; } : undefined}
+          opacity={highlightGuide ? 0.92 : 0.35}
+        >
           <line
             x1={def.arrow[0]}
             y1={def.arrow[1]}
@@ -837,32 +1076,42 @@ function AnatomicalFigureLayer({
       )}
 
       {/* ─── FAR / BACKGROUND LIMBS (clear depth separation) ─── */}
-      {pose.elbow2 && pose.hand2 && (
+      {hasFarArm && pose.elbow2 && pose.hand2 && (
         <g opacity="0.72">
           <path
+            ref={svgRefs ? (el) => { svgRefs.current.farUpperArm = el; } : undefined}
             d={taperedCapsulePath(pose.shoulder, pose.elbow2, 3.6, 2.8)}
             fill="var(--surface-soft-solid)"
             stroke="var(--text-subtle)"
             strokeWidth="1.1"
           />
           <path
+            ref={svgRefs ? (el) => { svgRefs.current.farForearm = el; } : undefined}
             d={taperedCapsulePath(pose.elbow2, pose.hand2, 2.7, 2.0)}
             fill="var(--surface-soft-solid)"
             stroke="var(--text-subtle)"
             strokeWidth="1.1"
           />
-          <circle cx={pose.hand2[0]} cy={pose.hand2[1]} r="2.3" fill="var(--text-subtle)" />
+          <circle
+            ref={svgRefs ? (el) => { svgRefs.current.farHand = el; } : undefined}
+            cx={pose.hand2[0]}
+            cy={pose.hand2[1]}
+            r="2.3"
+            fill="var(--text-subtle)"
+          />
         </g>
       )}
-      {pose.knee2 && pose.foot2 && (
+      {hasFarLeg && pose.knee2 && pose.foot2 && (
         <g opacity="0.72">
           <path
+            ref={svgRefs ? (el) => { svgRefs.current.farThigh = el; } : undefined}
             d={taperedCapsulePath(pose.hip, pose.knee2, 4.6, 3.3)}
             fill="var(--surface-soft-solid)"
             stroke="var(--text-subtle)"
             strokeWidth="1.1"
           />
           <path
+            ref={svgRefs ? (el) => { svgRefs.current.farCalf = el; } : undefined}
             d={taperedCapsulePath(pose.knee2, pose.foot2, 3.2, 2.2)}
             fill="var(--surface-soft-solid)"
             stroke="var(--text-subtle)"
@@ -870,6 +1119,7 @@ function AnatomicalFigureLayer({
           />
           {foot2Tip && (
             <path
+              ref={svgRefs ? (el) => { svgRefs.current.farFoot = el; } : undefined}
               d={taperedCapsulePath(pose.foot2, foot2Tip, 2.2, 1.5)}
               fill="var(--surface-soft-solid)"
               stroke="var(--text-subtle)"
@@ -881,24 +1131,28 @@ function AnatomicalFigureLayer({
 
       {/* ─── PRIMARY LEG (thigh taper + calf taper + foot) ─── */}
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.thigh = el; } : undefined}
         d={taperedCapsulePath(pose.hip, pose.knee, 5.2, 3.7)}
         fill={legFill}
         stroke="var(--surface-1)"
         strokeWidth="0.9"
       />
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.calf = el; } : undefined}
         d={taperedCapsulePath(pose.knee, pose.foot, 3.6, 2.3)}
         fill={legFill}
         stroke="var(--surface-1)"
         strokeWidth="0.9"
       />
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.foot = el; } : undefined}
         d={taperedCapsulePath(pose.foot, footTip, 2.4, 1.6)}
         fill={legFill}
       />
 
       {/* ─── ANATOMICAL TORSO (wider shoulders tapered to hips) ─── */}
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.torso = el; } : undefined}
         d={taperedCapsulePath(pose.shoulder, pose.hip, 6.8, 5.2)}
         fill={torsoFill}
         stroke="var(--surface-1)"
@@ -907,33 +1161,75 @@ function AnatomicalFigureLayer({
 
       {/* Neck bridge */}
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.neck = el; } : undefined}
         d={taperedCapsulePath(pose.shoulder, pose.head, 2.8, 2.4)}
         fill="var(--text-muted)"
       />
 
       {/* ─── PRIMARY ARM (upper arm + forearm + grip/hand) ─── */}
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.upperArm = el; } : undefined}
         d={taperedCapsulePath(pose.shoulder, pose.elbow, 4.0, 3.1)}
         fill={armFill}
         stroke="var(--surface-1)"
         strokeWidth="0.9"
       />
       <path
+        ref={svgRefs ? (el) => { svgRefs.current.forearm = el; } : undefined}
         d={taperedCapsulePath(pose.elbow, pose.hand, 3.0, 2.2)}
         fill={armFill}
         stroke="var(--surface-1)"
         strokeWidth="0.9"
       />
-      <circle cx={pose.hand[0]} cy={pose.hand[1]} r="2.7" fill={armFill} />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.hand = el; } : undefined}
+        cx={pose.hand[0]}
+        cy={pose.hand[1]}
+        r="2.7"
+        fill={armFill}
+      />
 
       {/* ─── ARTICULATION MARKERS (clean subtle biomechanical dots) ─── */}
-      <circle cx={pose.shoulder[0]} cy={pose.shoulder[1]} r="3.4" fill="var(--surface-raised-solid)" stroke={accentColor} strokeWidth="1.6" />
-      <circle cx={pose.elbow[0]} cy={pose.elbow[1]} r="2.4" fill="var(--surface-raised-solid)" stroke={armFill} strokeWidth="1.3" />
-      <circle cx={pose.hip[0]} cy={pose.hip[1]} r="3.4" fill="var(--surface-raised-solid)" stroke={accentColor} strokeWidth="1.6" />
-      <circle cx={pose.knee[0]} cy={pose.knee[1]} r="2.5" fill="var(--surface-raised-solid)" stroke={legFill} strokeWidth="1.3" />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.shoulder = el; } : undefined}
+        cx={pose.shoulder[0]}
+        cy={pose.shoulder[1]}
+        r="3.4"
+        fill="var(--surface-raised-solid)"
+        stroke={accentColor}
+        strokeWidth="1.6"
+      />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.elbow = el; } : undefined}
+        cx={pose.elbow[0]}
+        cy={pose.elbow[1]}
+        r="2.4"
+        fill="var(--surface-raised-solid)"
+        stroke={armFill}
+        strokeWidth="1.3"
+      />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.hip = el; } : undefined}
+        cx={pose.hip[0]}
+        cy={pose.hip[1]}
+        r="3.4"
+        fill="var(--surface-raised-solid)"
+        stroke={accentColor}
+        strokeWidth="1.6"
+      />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.knee = el; } : undefined}
+        cx={pose.knee[0]}
+        cy={pose.knee[1]}
+        r="2.5"
+        fill="var(--surface-raised-solid)"
+        stroke={legFill}
+        strokeWidth="1.3"
+      />
 
       {/* ─── HEAD WITH GAZE INDICATOR ─── */}
       <circle
+        ref={svgRefs ? (el) => { svgRefs.current.head = el; } : undefined}
         cx={pose.head[0]}
         cy={pose.head[1]}
         r="7.8"
@@ -941,13 +1237,19 @@ function AnatomicalFigureLayer({
         stroke={accentColor}
         strokeWidth="2.1"
       />
-      <circle cx={visorX} cy={visorY} r="1.5" fill={accentColor} />
+      <circle
+        ref={svgRefs ? (el) => { svgRefs.current.visor = el; } : undefined}
+        cx={visor[0]}
+        cy={visor[1]}
+        r="1.5"
+        fill={accentColor}
+      />
 
       {/* Biomechanical angle / alignment guide */}
       {guideEl}
     </g>
   );
-}
+});
 
 function subscribeReducedMotion(callback: () => void) {
   if (typeof window === "undefined" || !window.matchMedia) return () => {};
@@ -965,13 +1267,126 @@ function getReducedMotionServerSnapshot(): boolean {
   return false;
 }
 
-export function KineticExerciseFigure({
+function subscribeDocVisible(callback: () => void) {
+  if (typeof document === "undefined") return () => {};
+  document.addEventListener("visibilitychange", callback);
+  return () => document.removeEventListener("visibilitychange", callback);
+}
+
+function getDocVisibleSnapshot(): boolean {
+  if (typeof document === "undefined") return true;
+  return document.visibilityState !== "hidden";
+}
+
+function getDocVisibleServerSnapshot(): boolean {
+  return true;
+}
+
+/**
+ * Coordinates list views (e.g. Rutina cards) so at most ONE exercise figure
+ * animates at a time — whichever is most visible in the viewport or explicitly played.
+ */
+interface GroupMember {
+  ratio: number;
+  priority: number;
+  wantsPlay: boolean;
+}
+
+const groupMembers = new Map<string, Map<string, GroupMember>>();
+const groupActiveId = new Map<string, string | null>();
+const groupListeners = new Map<string, Set<() => void>>();
+let priorityClock = 1;
+
+function recomputeExclusiveGroup(group: string) {
+  const members = groupMembers.get(group);
+  let winner: string | null = null;
+  let bestPriority = -1;
+  let bestRatio = -1;
+
+  if (members) {
+    for (const [id, m] of members) {
+      if (!m.wantsPlay || m.ratio < 0.2) continue;
+      if (
+        m.priority > bestPriority ||
+        (m.priority === bestPriority && m.ratio > bestRatio)
+      ) {
+        winner = id;
+        bestPriority = m.priority;
+        bestRatio = m.ratio;
+      }
+    }
+  }
+
+  const prev = groupActiveId.get(group) ?? null;
+  if (prev !== winner) {
+    groupActiveId.set(group, winner);
+    const listeners = groupListeners.get(group);
+    if (listeners) {
+      for (const cb of listeners) cb();
+    }
+  }
+}
+
+function updateExclusiveMember(
+  group: string,
+  id: string,
+  patch: Partial<GroupMember>
+) {
+  let members = groupMembers.get(group);
+  if (!members) {
+    members = new Map();
+    groupMembers.set(group, members);
+  }
+  const current = members.get(id) ?? { ratio: 0, priority: 0, wantsPlay: true };
+  members.set(id, { ...current, ...patch });
+  recomputeExclusiveGroup(group);
+}
+
+function removeExclusiveMember(group: string, id: string) {
+  const members = groupMembers.get(group);
+  if (!members) return;
+  members.delete(id);
+  if (members.size === 0) {
+    groupMembers.delete(group);
+    groupActiveId.delete(group);
+  } else {
+    recomputeExclusiveGroup(group);
+  }
+}
+
+function subscribeExclusiveGroup(group: string | undefined, cb: () => void) {
+  if (!group) return () => {};
+  let set = groupListeners.get(group);
+  if (!set) {
+    set = new Set();
+    groupListeners.set(group, set);
+  }
+  set.add(cb);
+  return () => {
+    set?.delete(cb);
+    if (set && set.size === 0) {
+      groupListeners.delete(group);
+    }
+  };
+}
+
+function getExclusiveGroupSnapshot(group: string | undefined): string | null {
+  if (!group) return null;
+  return groupActiveId.get(group) ?? null;
+}
+
+function getExclusiveGroupServerSnapshot(): string | null {
+  return null;
+}
+
+export const KineticExerciseFigure = memo(function KineticExerciseFigure({
   figureKey,
   phaseLabels,
   tempo,
   title,
   compact = false,
   autoPlay = true,
+  exclusiveGroup,
 }: {
   figureKey: ExerciseFigureKey;
   phaseLabels: [string, string, string];
@@ -979,73 +1394,160 @@ export function KineticExerciseFigure({
   title: string;
   compact?: boolean;
   autoPlay?: boolean;
+  /** Optional group name so only the single most-visible figure in a list animates at once */
+  exclusiveGroup?: string;
 }) {
   const def = FIGURE_DEFS[figureKey] ?? FIGURE_DEFS.pushup;
+  const instanceId = useId();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const svgRefs = useRef<AnatomicalSvgRefs>({});
+
   const prefersReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
     getReducedMotionServerSnapshot
   );
+  const isDocVisible = useSyncExternalStore(
+    subscribeDocVisible,
+    getDocVisibleSnapshot,
+    getDocVisibleServerSnapshot
+  );
+  const subscribeGroup = useCallback(
+    (cb: () => void) => subscribeExclusiveGroup(exclusiveGroup, cb),
+    [exclusiveGroup]
+  );
+  const getGroupSnap = useCallback(
+    () => getExclusiveGroupSnapshot(exclusiveGroup),
+    [exclusiveGroup]
+  );
+  const activeGroupMemberId = useSyncExternalStore(
+    subscribeGroup,
+    getGroupSnap,
+    getExclusiveGroupServerSnapshot
+  );
+
+  const [isInView, setIsInView] = useState(true);
   const [userPlaying, setUserPlaying] = useState<boolean | null>(null);
   const [userCompareMode, setUserCompareMode] = useState<boolean | null>(null);
   const [manualPhase, setManualPhase] = useState<0 | 1 | 2 | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [animatedPhaseIdx, setAnimatedPhaseIdx] = useState<0 | 1 | 2>(0);
 
   const compareMode = userCompareMode ?? prefersReducedMotion;
-  const playing = !compareMode && (userPlaying ?? (autoPlay && !prefersReducedMotion));
-  const effectiveManualPhase =
-    manualPhase !== null ? manualPhase : !playing ? 1 : null;
+  const wantsPlay =
+    !compareMode &&
+    manualPhase === null &&
+    (userPlaying ?? (autoPlay && !prefersReducedMotion));
 
+  const groupAllowsPlay = !exclusiveGroup || activeGroupMemberId === instanceId;
+  const shouldAnimate = wantsPlay && isInView && isDocVisible && groupAllowsPlay;
+
+  // Viewport visibility observer — pauses off-screen figures completely
   useEffect(() => {
-    if (!playing || effectiveManualPhase !== null) return;
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      if (exclusiveGroup) {
+        updateExclusiveMember(exclusiveGroup, instanceId, { ratio: 1 });
+      }
+      return () => {
+        if (exclusiveGroup) removeExclusiveMember(exclusiveGroup, instanceId);
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const ratio = entry.isIntersecting ? entry.intersectionRatio : 0;
+        const visible = entry.isIntersecting && ratio >= 0.2;
+        setIsInView(visible);
+        if (exclusiveGroup) {
+          updateExclusiveMember(exclusiveGroup, instanceId, {
+            ratio,
+            ...(ratio < 0.1 ? { priority: 0 } : {}),
+          });
+        }
+      },
+      { threshold: [0, 0.2, 0.45, 0.7, 0.95] }
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (exclusiveGroup) removeExclusiveMember(exclusiveGroup, instanceId);
+    };
+  }, [exclusiveGroup, instanceId]);
+
+  // Keep exclusive group coordinator synced with wantsPlay state
+  useEffect(() => {
+    if (!exclusiveGroup) return;
+    updateExclusiveMember(exclusiveGroup, instanceId, { wantsPlay });
+  }, [exclusiveGroup, instanceId, wantsPlay]);
+
+  const restPhaseIdx: 0 | 1 | 2 = manualPhase ?? 1;
+  const restPose = def.phases[restPhaseIdx];
+  const restHighlight = restPhaseIdx === 1;
+  const activePhaseIdx: 0 | 1 | 2 = shouldAnimate ? animatedPhaseIdx : restPhaseIdx;
+
+  // Imperative 30fps SVG animation loop (0 React re-renders per frame)
+  useEffect(() => {
+    if (compareMode) return;
+    if (!shouldAnimate) {
+      applyPoseToSvg(svgRefs.current, restPose, def, restHighlight);
+      return;
+    }
+
     let rafId = 0;
     const start = performance.now();
+    let lastDraw = 0;
+    let lastPhase: 0 | 1 | 2 | null = null;
+
+    applyPoseToSvg(svgRefs.current, def.phases[0], def, false);
+
     const step = (now: number) => {
-      const elapsed = (now - start) % def.cycleMs;
-      setProgress(elapsed / def.cycleMs);
       rafId = window.requestAnimationFrame(step);
+      if (lastDraw !== 0 && now - lastDraw < FRAME_INTERVAL_MS) return;
+      lastDraw = now;
+
+      const elapsed = (now - start) % def.cycleMs;
+      const { pose, phaseIdx } = evaluateCyclePose(def, elapsed / def.cycleMs);
+      applyPoseToSvg(svgRefs.current, pose, def, phaseIdx === 1);
+
+      if (phaseIdx !== lastPhase) {
+        lastPhase = phaseIdx;
+        setAnimatedPhaseIdx(phaseIdx);
+      }
     };
+
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [playing, effectiveManualPhase, def.cycleMs]);
-
-  let pose: SkeletonPose;
-  let activePhaseIdx: 0 | 1 | 2;
-
-  if (effectiveManualPhase !== null) {
-    pose = def.phases[effectiveManualPhase];
-    activePhaseIdx = effectiveManualPhase;
-  } else {
-    if (progress < 0.42) {
-      const t = smoothstep(progress / 0.42);
-      pose = lerpPose(def.phases[0], def.phases[1], t);
-      activePhaseIdx = progress < 0.2 ? 0 : 1;
-    } else if (progress < 0.58) {
-      pose = def.phases[1];
-      activePhaseIdx = 1;
-    } else if (progress < 0.86) {
-      const t = smoothstep((progress - 0.58) / 0.28);
-      pose = lerpPose(def.phases[1], def.phases[2], t);
-      activePhaseIdx = 2;
-    } else {
-      const t = smoothstep((progress - 0.86) / 0.14);
-      pose = lerpPose(def.phases[2], def.phases[0], t);
-      activePhaseIdx = 0;
-    }
-  }
+  }, [compareMode, shouldAnimate, def, restPose, restHighlight]);
 
   const togglePlay = () => {
     setUserCompareMode(false);
-    if (effectiveManualPhase !== null) {
-      setManualPhase(null);
-      setUserPlaying(true);
-    } else {
-      setUserPlaying(!playing);
+    if (shouldAnimate) {
+      setUserPlaying(false);
+      return;
+    }
+    setManualPhase(null);
+    setUserPlaying(true);
+    if (exclusiveGroup) {
+      updateExclusiveMember(exclusiveGroup, instanceId, {
+        wantsPlay: true,
+        ratio: 1,
+        priority: ++priorityClock,
+      });
     }
   };
 
+  // Base pose passed to memoized SVG layer stays stable while animating
+  const layerPose = shouldAnimate ? def.phases[0] : restPose;
+  const layerHighlight = shouldAnimate ? false : restHighlight;
+
   return (
-    <div className="rounded-xl border border-line bg-sunken overflow-hidden">
+    <div
+      ref={rootRef}
+      className="rounded-xl border border-line bg-sunken overflow-hidden [contain:layout_paint_style]"
+    >
       <div className="relative">
         {compareMode ? (
           /* Dual Side-by-Side Comparison View (Inicio vs Punto Clave) */
@@ -1058,7 +1560,7 @@ export function KineticExerciseFigure({
                   aria-label={`${title} — ${idx === 0 ? "Inicio" : "Punto clave"}: ${phaseLabels[idx]}`}
                   className={`w-full select-none ${compact ? "h-24" : "h-32 sm:h-36"}`}
                 >
-                  {renderApparatus(def.apparatus)}
+                  <ApparatusLayer kind={def.apparatus} />
                   <AnatomicalFigureLayer
                     pose={def.phases[idx]}
                     def={def}
@@ -1082,11 +1584,12 @@ export function KineticExerciseFigure({
             <line x1="16" y1="40" x2="204" y2="40" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
             <line x1="16" y1="80" x2="204" y2="80" stroke="var(--chart-grid)" strokeWidth="0.7" strokeDasharray="2 5" />
 
-            {renderApparatus(def.apparatus)}
+            <ApparatusLayer kind={def.apparatus} />
             <AnatomicalFigureLayer
-              pose={pose}
+              pose={layerPose}
               def={def}
-              highlightGuide={activePhaseIdx === 1}
+              highlightGuide={layerHighlight}
+              svgRefs={svgRefs}
             />
           </svg>
         )}
@@ -1115,10 +1618,10 @@ export function KineticExerciseFigure({
           <button
             type="button"
             onClick={togglePlay}
-            aria-label={playing && effectiveManualPhase === null ? "Pausar demostración" : "Reproducir demostración"}
+            aria-label={shouldAnimate ? "Pausar demostración" : "Reproducir demostración"}
             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface-raised/90 text-ink hover:border-primary-bright transition"
           >
-            {playing && effectiveManualPhase === null ? <Pause size={15} /> : <Play size={15} />}
+            {shouldAnimate ? <Pause size={15} /> : <Play size={15} />}
           </button>
         </div>
       </div>
@@ -1160,4 +1663,4 @@ export function KineticExerciseFigure({
       </div>
     </div>
   );
-}
+});

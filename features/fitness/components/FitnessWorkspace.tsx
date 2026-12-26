@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -36,6 +36,7 @@ import type {
   CalisthenicsFocus,
   ExerciseDiscipline,
   ExerciseLog,
+  MovementChainId,
   MtbRideType,
   MtbTerrain,
   WeightUnit,
@@ -49,6 +50,7 @@ import {
   ROUTINE_BY_ID,
   ROUTINE_TEMPLATES,
 } from "../data/catalog";
+import type { ResolvedRoutine } from "../types";
 import { inferDiscipline, recommendTodaySession } from "../engine/recommendation";
 import { computeFitnessAnalytics } from "../engine/analytics";
 import {
@@ -115,6 +117,110 @@ function disciplineIcon(d: ExerciseDiscipline, size = 16) {
   }
 }
 
+const RoutineExerciseCard = memo(function RoutineExerciseCard({
+  slot,
+  onChangeLevel,
+}: {
+  slot: ResolvedRoutine["exercises"][number];
+  onChangeLevel: (chainId: MovementChainId, level: number) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const ex = slot.exercise;
+
+  return (
+    <article className="rounded-[var(--radius-card)] border border-line bg-surface-1 p-4 sm:p-5 shadow-sm space-y-3.5 [contain:layout_style]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold text-ink">
+            {slot.slotIndex + 1}. {slot.effectiveName}
+          </h3>
+          <p className="text-sm text-primary-bright font-mono font-medium mt-0.5">
+            {ex.targetSets} series ×{" "}
+            {ex.trackingMode === "hold"
+              ? `${ex.targetHoldSec}s`
+              : `${ex.targetReps} reps`}{" "}
+            · {ex.restSec}s descanso
+          </p>
+        </div>
+        <span className="rounded-full border border-line bg-sunken px-2.5 py-1 text-xs font-mono font-semibold text-muted shrink-0">
+          Nivel {slot.level}/5
+        </span>
+      </div>
+
+      {/* Protagonist Anatomical SVG Figure (1 active at a time in viewport) */}
+      <KineticExerciseFigure
+        figureKey={slot.effectiveFigureKey}
+        phaseLabels={ex.phaseLabels}
+        tempo={ex.tempo}
+        title={slot.effectiveName}
+        exclusiveGroup="rutina-list"
+      />
+
+      {slot.usingFallback && slot.fallbackNote && (
+        <p className="rounded-xl border border-info-line bg-info-soft px-3 py-2 text-xs text-ink">
+          {slot.fallbackNote}
+        </p>
+      )}
+
+      {/* Big thumb-friendly Difficulty Buttons */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={slot.level <= 1}
+          onClick={() => onChangeLevel(slot.chainId, slot.level - 1)}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-sunken text-sm font-medium text-ink disabled:opacity-35 hover:border-primary-bright transition"
+        >
+          <ArrowDown size={15} /> Más fácil
+        </button>
+        <button
+          type="button"
+          disabled={slot.level >= 5}
+          onClick={() => onChangeLevel(slot.chainId, slot.level + 1)}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-sunken text-sm font-medium text-ink disabled:opacity-35 hover:border-primary-bright transition"
+        >
+          <ArrowUp size={15} /> Más difícil
+        </button>
+      </div>
+
+      {/* Clean Collapsible Technique & Muscle Details */}
+      <div className="border-t border-line pt-2.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="w-full min-h-10 flex items-center justify-between text-sm font-medium text-muted hover:text-ink"
+        >
+          <span>Ver técnica, músculos y beneficio MTB</span>
+          {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+
+        {expanded && (
+          <div className="space-y-3 pt-2.5">
+            <ul className="space-y-1.5 text-sm text-muted list-disc pl-5">
+              {slot.effectiveCues.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-warning">
+              Evita: {ex.commonMistake}
+            </p>
+            <p className="text-xs text-info">
+              Transferencia MTB: {ex.mtbBenefit}
+            </p>
+            <div className="rounded-xl border border-line bg-sunken p-2.5">
+              <MuscleMapSvg
+                primary={ex.primaryMuscles}
+                secondary={ex.secondaryMuscles}
+                compact
+                showLegend
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});
+
 export function FitnessWorkspace() {
   const {
     data,
@@ -179,7 +285,13 @@ export function FitnessWorkspace() {
   const [tab, setTab] = useState<MainTab>("hoy");
   const [progressSub, setProgressSub] = useState<ProgressSubTab>("resumen");
   const [selectedRoutineId, setSelectedRoutineId] = useState<string | null>(null);
-  const [expandedExSlots, setExpandedExSlots] = useState<Record<number, boolean>>({});
+
+  const handleChangeProgressionLevel = useCallback(
+    (chainId: MovementChainId, level: number) => {
+      updateExerciseProgression(chainId, { level });
+    },
+    [updateExerciseProgression]
+  );
 
   // Focused native SlideSheets
   const [settingsSheet, setSettingsSheet] = useState<{
@@ -780,110 +892,13 @@ export function FitnessWorkspace() {
 
           {/* Clean Exercise Cards (1-col mobile, 2-col desktop) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {activeResolvedRoutine.exercises.map((slot) => {
-              const ex = slot.exercise;
-              const expanded = Boolean(expandedExSlots[slot.slotIndex]);
-              return (
-                <GlassCard key={slot.slotIndex} className="space-y-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-ink">
-                        {slot.slotIndex + 1}. {slot.effectiveName}
-                      </h3>
-                      <p className="text-sm text-primary-bright font-mono font-medium mt-0.5">
-                        {ex.targetSets} series ×{" "}
-                        {ex.trackingMode === "hold"
-                          ? `${ex.targetHoldSec}s`
-                          : `${ex.targetReps} reps`}{" "}
-                        · {ex.restSec}s descanso
-                      </p>
-                    </div>
-                    <span className="rounded-full border border-line bg-sunken px-2.5 py-1 text-xs font-mono font-semibold text-muted shrink-0">
-                      Nivel {slot.level}/5
-                    </span>
-                  </div>
-
-                  {/* Protagonist Anatomical SVG Figure */}
-                  <KineticExerciseFigure
-                    figureKey={slot.effectiveFigureKey}
-                    phaseLabels={ex.phaseLabels}
-                    tempo={ex.tempo}
-                    title={slot.effectiveName}
-                  />
-
-                  {slot.usingFallback && slot.fallbackNote && (
-                    <p className="rounded-xl border border-info-line bg-info-soft px-3 py-2 text-xs text-ink">
-                      {slot.fallbackNote}
-                    </p>
-                  )}
-
-                  {/* Big thumb-friendly Difficulty Buttons */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={slot.level <= 1}
-                      onClick={() =>
-                        updateExerciseProgression(slot.chainId, { level: slot.level - 1 })
-                      }
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-sunken text-sm font-medium text-ink disabled:opacity-35 hover:border-primary-bright transition"
-                    >
-                      <ArrowDown size={15} /> Más fácil
-                    </button>
-                    <button
-                      type="button"
-                      disabled={slot.level >= 5}
-                      onClick={() =>
-                        updateExerciseProgression(slot.chainId, { level: slot.level + 1 })
-                      }
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-sunken text-sm font-medium text-ink disabled:opacity-35 hover:border-primary-bright transition"
-                    >
-                      <ArrowUp size={15} /> Más difícil
-                    </button>
-                  </div>
-
-                  {/* Clean Collapsible Technique & Muscle Details */}
-                  <div className="border-t border-line pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedExSlots((prev) => ({
-                          ...prev,
-                          [slot.slotIndex]: !prev[slot.slotIndex],
-                        }))
-                      }
-                      className="w-full min-h-10 flex items-center justify-between text-sm font-medium text-muted hover:text-ink"
-                    >
-                      <span>Ver técnica, músculos y beneficio MTB</span>
-                      {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                    </button>
-
-                    {expanded && (
-                      <div className="space-y-3 pt-2.5">
-                        <ul className="space-y-1.5 text-sm text-muted list-disc pl-5">
-                          {slot.effectiveCues.map((c) => (
-                            <li key={c}>{c}</li>
-                          ))}
-                        </ul>
-                        <p className="text-xs text-warning">
-                          Evita: {ex.commonMistake}
-                        </p>
-                        <p className="text-xs text-info">
-                          Transferencia MTB: {ex.mtbBenefit}
-                        </p>
-                        <div className="rounded-xl border border-line bg-sunken p-2.5">
-                          <MuscleMapSvg
-                            primary={ex.primaryMuscles}
-                            secondary={ex.secondaryMuscles}
-                            compact
-                            showLegend
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </GlassCard>
-              );
-            })}
+            {activeResolvedRoutine.exercises.map((slot) => (
+              <RoutineExerciseCard
+                key={`${activeRoutineTemplate.id}:${slot.slotIndex}`}
+                slot={slot}
+                onChangeLevel={handleChangeProgressionLevel}
+              />
+            ))}
           </div>
 
           {/* Secondary Action: Explore Full Skill Tree in SlideSheet */}
