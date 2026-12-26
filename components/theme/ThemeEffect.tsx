@@ -4,24 +4,36 @@ import { useEffect } from "react";
 import { useData } from "@/lib/data-context";
 import { AUTO_THEME, getTheme, getThemePayload } from "@/lib/themes";
 import { applyThemePayload, writeThemeMirror } from "@/lib/theme-boot";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { useResolvedTheme } from "./use-resolved-theme";
 
 /**
  * Applies the chosen theme as CSS variables + data attributes on <html> (no remounts),
  * and mirrors it to localStorage so the inline boot script can paint it on the next load.
- * Lives inside DataProvider to read profile.settings.theme.
+ * Lives inside DataProvider + SaasSessionProvider to respect Papel/Grafito defaults for Finanzas.
  */
 export function ThemeEffect() {
-  const { data, ready } = useData();
+  const { data, ready, user } = useData();
+  const { session: saasSession, loading: saasLoading } = useSaasSession();
   const preference = data.profile.settings.theme;
   const theme = useResolvedTheme();
 
   useEffect(() => {
-    // Before data loads, settings hold defaults: keep whatever the boot script painted.
-    if (!ready) return;
+    // Before data or SaaS role loads, keep whatever the no-flash boot script painted.
+    if (!ready || (user && saasLoading)) return;
     applyThemePayload(getThemePayload(theme));
+
+    // Only write the authenticated `bosque-theme` mirror when signed in (so anonymous
+    // visits to /finanzas never clobber the owner's saved Bosque preference).
+    if (!user) return;
+    const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+    const effectivePref =
+      isSaasCustomer && (!preference || preference === "bosque")
+        ? theme.id
+        : preference;
+
     writeThemeMirror(
-      preference === "auto"
+      effectivePref === "auto"
         ? {
             auto: true,
             light: getThemePayload(getTheme(AUTO_THEME.light)),
@@ -29,7 +41,7 @@ export function ThemeEffect() {
           }
         : { auto: false, p: getThemePayload(theme) }
     );
-  }, [ready, theme, preference]);
+  }, [ready, user, saasLoading, saasSession, theme, preference]);
 
   return null;
 }

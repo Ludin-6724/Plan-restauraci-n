@@ -4,6 +4,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { AUTO_THEME, getTheme, THEMES, themeMode, themeStyle, type ThemeDef } from "@/lib/themes";
 import type { ThemeId } from "@/lib/types";
+import { useResolvedTheme } from "./use-resolved-theme";
 
 const FOCUS_THEMES = THEMES.filter((t) => themeStyle(t) === "flat");
 const IMMERSIVE_THEMES = THEMES.filter((t) => themeStyle(t) === "immersive");
@@ -91,7 +92,10 @@ function ThemeCard({
 /** Full theme picker (Ajustes → Apariencia): minimalist (flat) vs immersive (forest) groups. */
 export function ThemePicker() {
   const { data, updateSettings } = useData();
-  const active = data.profile.settings.theme ?? "bosque";
+  const resolvedTheme = useResolvedTheme();
+  const saved = data.profile.settings.theme ?? "bosque";
+  const active: ThemeId =
+    saved === "auto" ? "auto" : saved === "bosque" && resolvedTheme.id !== "bosque" ? resolvedTheme.id : saved;
   const pick = (theme: ThemeId) => updateSettings({ theme });
 
   return (
@@ -161,7 +165,10 @@ export function ThemePickerCompact({
   onPicked?: () => void;
 } = {}) {
   const { data, updateSettings } = useData();
-  const active = data.profile.settings.theme ?? "bosque";
+  const resolvedTheme = useResolvedTheme();
+  const saved = data.profile.settings.theme ?? "bosque";
+  const active: ThemeId =
+    saved === "auto" ? "auto" : saved === "bosque" && resolvedTheme.id !== "bosque" ? resolvedTheme.id : saved;
 
   const pick = (theme: ThemeId) => {
     updateSettings({ theme });

@@ -156,8 +156,8 @@ export function buildWebManifestForHost(
       scope: "/",
       display: "standalone",
       orientation: "portrait-primary",
-      background_color: "#071a12",
-      theme_color: "#071a12",
+      background_color: "#ffffff",
+      theme_color: "#ffffff",
       lang: "es",
       icons: [
         {

@@ -57,10 +57,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <DataProvider>
-      <ThemeEffect />
       <PwaRegistrar />
       <UndoToastProvider>
         <SaasSessionProvider>
+          <ThemeEffect />
           <ProvidersCanvas isLightweightRoute={isLightweightRoute}>
             {children}
           </ProvidersCanvas>

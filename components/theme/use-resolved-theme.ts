@@ -1,28 +1,87 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { useData } from "@/lib/data-context";
 import { getTheme, type ThemeDef } from "@/lib/themes";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import {
+  FINANCE_THEME_EVENT,
+  readFinanceLandingTheme,
+  type FinanceLandingThemeId,
+} from "@/lib/theme-boot";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 
 const QUERY = "(prefers-color-scheme: dark)";
 
-function subscribe(onChange: () => void) {
+function subscribeDark(onChange: () => void) {
   const mq = window.matchMedia?.(QUERY);
   mq?.addEventListener("change", onChange);
   return () => mq?.removeEventListener("change", onChange);
 }
 
-const getClient = () => window.matchMedia?.(QUERY).matches ?? false;
-const getServer = () => false;
+const getDarkClient = () => window.matchMedia?.(QUERY).matches ?? false;
+const getDarkServer = () => false;
+
+function subscribeFinanceTheme(onChange: () => void) {
+  window.addEventListener(FINANCE_THEME_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(FINANCE_THEME_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+const getFinanceThemeServer = (): FinanceLandingThemeId => "blanco";
+
+const noopSubscribe = () => () => {};
+const getIsFinanceHostClient = () =>
+  typeof window !== "undefined" ? isFinanceHost(window.location.host) : false;
+const getIsFinanceHostServer = () => false;
 
 /** OS dark-mode preference, live (used by the "auto" theme). */
 export function usePrefersDark(): boolean {
-  return useSyncExternalStore(subscribe, getClient, getServer);
+  return useSyncExternalStore(subscribeDark, getDarkClient, getDarkServer);
 }
 
-/** The concrete theme in effect, with "auto" resolved against the OS preference. */
+/** Visitor-chosen Papel/Grafito preference on Colibrí Finanzas surfaces. */
+export function useFinanceLandingTheme(): FinanceLandingThemeId {
+  return useSyncExternalStore(
+    subscribeFinanceTheme,
+    readFinanceLandingTheme,
+    getFinanceThemeServer
+  );
+}
+
+/**
+ * The concrete theme in effect, with "auto" resolved against the OS preference.
+ * On Colibrí Finanzas (unauthenticated finance surface or non-owner SaaS customers
+ * who still have the inherited "bosque" default), defaults to Papel (`blanco`) or Grafito.
+ */
 export function useResolvedTheme(): ThemeDef {
-  const { data } = useData();
+  const { data, user } = useData();
+  const { session: saasSession } = useSaasSession();
+  const pathname = usePathname();
   const prefersDark = usePrefersDark();
-  return getTheme(data.profile.settings.theme, prefersDark);
+  const financeLandingTheme = useFinanceLandingTheme();
+  const isFinanceHostClient = useSyncExternalStore(
+    noopSubscribe,
+    getIsFinanceHostClient,
+    getIsFinanceHostServer
+  );
+
+  const isFinanceSurface =
+    isFinanceHostClient || (pathname?.startsWith("/finanzas") ?? false);
+  const savedTheme = data.profile.settings.theme;
+  const isSaasCustomer = Boolean(user && saasSession && !saasSession.isOwner);
+
+  if (!user && isFinanceSurface) {
+    return getTheme(financeLandingTheme, prefersDark);
+  }
+
+  if (isSaasCustomer && (!savedTheme || savedTheme === "bosque")) {
+    return getTheme(financeLandingTheme, prefersDark);
+  }
+
+  return getTheme(savedTheme, prefersDark);
 }

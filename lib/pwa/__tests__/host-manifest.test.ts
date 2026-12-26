@@ -56,5 +56,7 @@ describe("host-manifest", () => {
     expect(manifest.name).toBe("Colibrí Finanzas");
     expect(manifest.start_url).toBe("/finanzas");
     expect(manifest.display).toBe("standalone");
+    expect(manifest.theme_color).toBe("#ffffff");
+    expect(manifest.background_color).toBe("#ffffff");
   });
 });
