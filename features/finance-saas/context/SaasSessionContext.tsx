@@ -12,6 +12,10 @@ import {
 import dynamic from "next/dynamic";
 import { useData } from "@/lib/data-context";
 import type { SaasSessionPayload } from "../types";
+import {
+  readCachedSaasSession,
+  writeCachedSaasSession,
+} from "../utils/session-cache";
 
 const SubscriptionPlanModal = dynamic(
   () =>
@@ -55,15 +59,21 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
   const [sessionState, setSessionState] = useState<SaasSessionPayload | null>(null);
   const [activeModal, setActiveModal] = useState<"none" | "plan" | "payment">("none");
 
+  const cachedForUser = useMemo(() => readCachedSaasSession(userId), [userId]);
+
   const loadForCurrentUser = useCallback(async (uid: string) => {
     try {
       const res = await fetch("/api/saas/session", { cache: "no-store" });
       if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          writeCachedSaasSession(uid, null);
+        }
         setSessionState(null);
         setFetchedForUserId(uid);
         return;
       }
       const payload = (await res.json()) as SaasSessionPayload;
+      writeCachedSaasSession(uid, payload);
       setSessionState(payload);
       setFetchedForUserId(uid);
     } catch {
@@ -73,6 +83,8 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Starts immediately once Supabase userId is known — never waits for Bosque DataProvider.ready.
+  // If a recent per-user sessionStorage entry exists, the UI unblocks immediately while this
+  // effect silently revalidates against the server.
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -81,17 +93,22 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
         const res = await fetch("/api/saas/session", { cache: "no-store" });
         if (cancelled) return;
         if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            writeCachedSaasSession(userId, null);
+          }
           setSessionState(null);
           setFetchedForUserId(userId);
           return;
         }
         const payload = (await res.json()) as SaasSessionPayload;
         if (cancelled) return;
+        writeCachedSaasSession(userId, payload);
         setSessionState(payload);
         setFetchedForUserId(userId);
       } catch {
         if (cancelled) return;
-        setSessionState(null);
+        // On transient network error, keep valid cached session if present instead of locking out offline
+        setSessionState((prev) => prev ?? readCachedSaasSession(userId));
         setFetchedForUserId(userId);
       }
     })();
@@ -105,8 +122,12 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
     await loadForCurrentUser(userId);
   }, [userId, loadForCurrentUser]);
 
-  const effectiveSession = userId && fetchedForUserId === userId ? sessionState : null;
-  const loading = Boolean(userId && fetchedForUserId !== userId);
+  const effectiveSession = userId
+    ? fetchedForUserId === userId
+      ? sessionState
+      : cachedForUser
+    : null;
+  const loading = Boolean(userId && fetchedForUserId !== userId && !cachedForUser);
 
   const openPlanModal = useCallback(() => {
     setActiveModal("plan");

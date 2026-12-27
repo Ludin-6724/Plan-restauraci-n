@@ -59,19 +59,20 @@ import {
   deleteBookCascadeNow,
   deleteModuleRowNow,
   pullAuthoritativeActivities,
-  pullCloudData,
+  pullCloudDataSmart,
   pushCloudData,
   syncCustomRoutineItemNow,
 } from "./supabase/cloud";
-import { getUser, onAuthChange } from "./supabase/auth";
+import { getSession, getUser, onAuthChange } from "./supabase/auth";
 import { isFinanceHost } from "./pwa/host-manifest";
 import type { User } from "@supabase/supabase-js";
+
+export type CloudSyncStatus = "idle" | "syncing" | "saved" | "error" | "offline";
 
 interface DataContextValue {
   data: AppData;
   ready: boolean;
   user: User | null;
-  cloudStatus: "idle" | "syncing" | "saved" | "error" | "offline";
   updateProfile: (patch: Partial<Profile> | ((p: Profile) => Profile)) => void;
   updateSettings: (patch: Partial<Profile["settings"]>) => void;
   setRoutineStatus: (date: string, itemKey: string, status: ItemStatus, notes?: string) => void;
@@ -184,6 +185,7 @@ interface DataContextValue {
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
+const CloudStatusContext = createContext<CloudSyncStatus>("offline");
 
 /** Colecciones que applyDerivedSync lee: si ninguna cambió de referencia, se omite. */
 const DERIVED_INPUT_KEYS = [
@@ -210,8 +212,9 @@ function derivedInputsChanged(a: AppData, b: AppData): boolean {
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<DataContextValue["cloudStatus"]>("offline");
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>("offline");
   const syncTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleHydrateCancel = React.useRef<(() => void) | null>(null);
   const hydrated = React.useRef(false);
 
   const dataRef = React.useRef<AppData | null>(null);
@@ -267,9 +270,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     // Quitar del UI el plan del usuario anterior de inmediato
     if (persistTimer.current) clearTimeout(persistTimer.current);
     if (syncTimer.current) clearTimeout(syncTimer.current);
+    if (idleHydrateCancel.current) {
+      idleHydrateCancel.current();
+      idleHydrateCancel.current = null;
+    }
 
     userIdRef.current = u.id;
-    setCloudStatus("syncing");
     hydrated.current = false;
 
     const isDedicatedFinanceHost =
@@ -302,103 +308,201 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       painted = applyDerivedSync({ ...localOwned, owner_user_id: u.id }, todayISO());
       dataRef.current = painted;
       setData(painted);
-      // La UI ya puede trabajar mientras llega la nube
+      // La UI ya puede trabajar mientras la nube reconcilia en tiempo ocioso
       hydrated.current = true;
+      setCloudStatus("saved");
     } else if (isFinanceSurfaceClient) {
       const quickBase = { ...(localOwned ?? freshUserData(u.id)), owner_user_id: u.id };
       painted = quickBase;
       dataRef.current = quickBase;
       setData(quickBase);
       hydrated.current = true;
+      setCloudStatus("saved");
     } else {
       dataRef.current = null;
       setData(null);
+      setCloudStatus("syncing");
     }
 
-    try {
-      const remote = await pullCloudData();
-      // Si cambió de cuenta mientras esperábamos la red, abortar
+    const runCloudReconcile = async (isWarmBoot: boolean) => {
       if (userIdRef.current !== u.id) return;
+      try {
+        const pullRes = await pullCloudDataSmart(
+          isWarmBoot ? { skipIfUnchangedWithinMs: 60_000 } : undefined
+        );
+        // Si cambió de cuenta mientras esperábamos la red, abortar
+        if (userIdRef.current !== u.id) return;
 
-      // Si el usuario editó algo mientras llegaba la nube, no pisar sus cambios
-      // (el sync normal ya los subirá)
-      const dirty = painted != null && dataRef.current !== painted;
+        if (pullRes.status === "unchanged") {
+          setCloudStatus("saved");
+          hydrated.current = true;
+          return;
+        }
 
-      if (remote) {
-        const migrated = migrateData(remote);
-        // Defensa extra: si el snapshot trae dueño distinto, no usarlo
-        if (migrated.owner_user_id && migrated.owner_user_id !== u.id) {
+        const remote = pullRes.status === "updated" ? pullRes.data : null;
+
+        // Si el usuario editó algo mientras llegaba la nube, no pisar sus cambios
+        // (el sync normal ya los subirá)
+        const dirty = painted != null && dataRef.current !== painted;
+
+        if (remote) {
+          const migrated = migrateData(remote);
+          // Defensa extra: si el snapshot trae dueño distinto, no usarlo
+          if (migrated.owner_user_id && migrated.owner_user_id !== u.id) {
+            if (!dirty) {
+              const fresh = applyDerivedSync(freshUserData(u.id), todayISO());
+              dataRef.current = fresh;
+              setData(fresh);
+              saveData(fresh, u.id);
+            }
+            setCloudStatus("saved");
+            hydrated.current = true;
+            return;
+          }
+          const merged = applyDerivedSync(
+            { ...migrated, owner_user_id: u.id },
+            todayISO()
+          );
           if (!dirty) {
-            const fresh = applyDerivedSync(freshUserData(u.id), todayISO());
-            dataRef.current = fresh;
-            setData(fresh);
-            saveData(fresh, u.id);
+            dataRef.current = merged;
+            setData(merged);
+            saveData(merged, u.id);
           }
           setCloudStatus("saved");
           hydrated.current = true;
           return;
         }
-        const merged = applyDerivedSync(
-          { ...migrated, owner_user_id: u.id },
-          todayISO()
-        );
-        if (!dirty) {
-          dataRef.current = merged;
-          setData(merged);
-          saveData(merged, u.id);
-        }
-        setCloudStatus("saved");
-        hydrated.current = true;
-        return;
-      }
 
-      // Sin snapshot en nube
-      if (!painted) {
-        // local SOLO de este userId (claimLegacy ya corrió en loadData)
-        let local = localOwned ?? freshUserData(u.id);
-        local = applyDerivedSync({ ...local, owner_user_id: u.id }, todayISO());
-        dataRef.current = local;
-        setData(local);
-        saveData(local, u.id);
-        // Solo subir si YA completó onboarding en ESTE dispositivo para ESTA cuenta
-        if (local.profile.onboarding_done) {
-          void pushCloudData(local).then((r) => {
-            if (userIdRef.current !== u.id) return;
-            setCloudStatus(r.ok ? "saved" : "error");
-          });
-        } else {
-          setCloudStatus("saved");
+        if (pullRes.status === "error") {
+          if (painted) {
+            setCloudStatus("offline");
+            return;
+          }
+          setCloudStatus("error");
+          const fallback = applyDerivedSync(freshUserData(u.id), todayISO());
+          dataRef.current = fallback;
+          setData(fallback);
+          hydrated.current = true;
+          return;
         }
-        hydrated.current = true;
-        return;
-      }
 
-      // Pintado desde local y nube vacía → subir el plan local (como antes)
-      void pushCloudData(dataRef.current ?? painted).then((r) => {
+        // Sin snapshot en nube
+        if (!painted) {
+          // local SOLO de este userId (claimLegacy ya corrió en loadData)
+          let local = localOwned ?? freshUserData(u.id);
+          local = applyDerivedSync({ ...local, owner_user_id: u.id }, todayISO());
+          dataRef.current = local;
+          setData(local);
+          saveData(local, u.id);
+          // Solo subir si YA completó onboarding en ESTE dispositivo para ESTA cuenta
+          if (local.profile.onboarding_done) {
+            void pushCloudData(local).then((r) => {
+              if (userIdRef.current !== u.id) return;
+              setCloudStatus(r.ok ? "saved" : "error");
+            });
+          } else {
+            setCloudStatus("saved");
+          }
+          hydrated.current = true;
+          return;
+        }
+
+        // Pintado desde local y nube vacía → subir el plan local (como antes)
+        void pushCloudData(dataRef.current ?? painted).then((r) => {
+          if (userIdRef.current !== u.id) return;
+          setCloudStatus(r.ok ? "saved" : "error");
+        });
+        hydrated.current = true;
+      } catch {
         if (userIdRef.current !== u.id) return;
-        setCloudStatus(r.ok ? "saved" : "error");
-      });
-      hydrated.current = true;
-    } catch {
-      if (userIdRef.current !== u.id) return;
-      if (painted) {
-        // Ya hay UI con datos locales: solo marcar la nube como no disponible
-        setCloudStatus("offline");
-        return;
+        if (painted) {
+          // Ya hay UI con datos locales: solo marcar la nube como no disponible
+          setCloudStatus("offline");
+          return;
+        }
+        setCloudStatus("error");
+        const fallback = applyDerivedSync(freshUserData(u.id), todayISO());
+        dataRef.current = fallback;
+        setData(fallback);
+        hydrated.current = true;
       }
-      setCloudStatus("error");
-      const fallback = applyDerivedSync(freshUserData(u.id), todayISO());
-      dataRef.current = fallback;
-      setData(fallback);
-      hydrated.current = true;
+    };
+
+    // On warm boot (UI already painted from localStorage), defer the multi-table cloud sync
+    // until the browser is idle so Dashboard / Calendar / Finance render without contention.
+    if (painted && typeof window !== "undefined") {
+      const w = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (w.requestIdleCallback) {
+        const idleId = w.requestIdleCallback(
+          () => {
+            idleHydrateCancel.current = null;
+            void runCloudReconcile(true);
+          },
+          { timeout: 1800 }
+        );
+        idleHydrateCancel.current = () => w.cancelIdleCallback?.(idleId);
+      } else {
+        const timerId = window.setTimeout(() => {
+          idleHydrateCancel.current = null;
+          void runCloudReconcile(true);
+        }, 1200);
+        idleHydrateCancel.current = () => window.clearTimeout(timerId);
+      }
+      return;
     }
+
+    await runCloudReconcile(false);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      // No cargar un plan “global” antes de saber quién es el usuario
-      const u = await getUser();
+      // 1) Fast local session check (0 ms, no network round-trip) so localStorage +
+      //    SaasSessionProvider unblock immediately instead of waiting on Supabase Auth RTT.
+      const localSession = await getSession().catch(() => null);
+      if (cancelled) return;
+      const localUser = localSession?.user ?? null;
+
+      if (localUser) {
+        setUser(localUser);
+        lastAuthId.current = localUser.id;
+        userIdRef.current = localUser.id;
+        void hydrateForUser(localUser);
+
+        // 2) Background authoritative token verification with Supabase Auth.
+        //    If the session was revoked/expired server-side, cleanly revert to guest.
+        //    Network errors keep offline local cache usable.
+        try {
+          const verifiedUser = await getUser();
+          if (cancelled) return;
+          if (!verifiedUser) {
+            lastAuthId.current = null;
+            userIdRef.current = null;
+            setUser(null);
+            const guest = freshUserData(null);
+            dataRef.current = guest;
+            setData(guest);
+            setCloudStatus("offline");
+            hydrated.current = true;
+          } else if (verifiedUser.id !== localUser.id) {
+            lastAuthId.current = verifiedUser.id;
+            userIdRef.current = verifiedUser.id;
+            setUser(verifiedUser);
+            await hydrateForUser(verifiedUser);
+          } else {
+            setUser(verifiedUser);
+          }
+        } catch {
+          // Offline / transient network error: keep local cached session active
+        }
+        return;
+      }
+
+      // No local session found -> verify once with Supabase Auth before settling as guest
+      const u = await getUser().catch(() => null);
       if (cancelled) return;
       setUser(u);
       lastAuthId.current = u?.id ?? null;
@@ -449,6 +553,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       unsub();
       if (syncTimer.current) clearTimeout(syncTimer.current);
       if (persistTimer.current) clearTimeout(persistTimer.current);
+      if (idleHydrateCancel.current) {
+        idleHydrateCancel.current();
+        idleHydrateCancel.current = null;
+      }
     };
   }, [hydrateForUser]);
 
@@ -488,7 +596,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       data: activeData,
       ready: data !== null,
       user,
-      cloudStatus,
 
       updateProfile: (patch) => {
         commit((prev) => ({
@@ -1508,15 +1615,29 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         // no-op liviano: el score de hoy se calcula en dashboard al vuelo
       },
     };
-  }, [data, bootFallback, commit, user, cloudStatus]);
+  }, [data, bootFallback, commit, user]);
 
-  return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+  return (
+    <DataContext.Provider value={value}>
+      <CloudStatusContext.Provider value={cloudStatus}>
+        {children}
+      </CloudStatusContext.Provider>
+    </DataContext.Provider>
+  );
 }
 
 export function useData(): DataContextValue {
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error("useData debe usarse dentro de DataProvider");
   return ctx;
+}
+
+/**
+ * Isolated cloud sync status subscription so `"syncing" → "saved"` transitions
+ * only re-render status badges instead of the entire DataContext tree.
+ */
+export function useCloudStatus(): CloudSyncStatus {
+  return useContext(CloudStatusContext);
 }
 
 export function useRoutineCompletion(date: string = todayISO()) {

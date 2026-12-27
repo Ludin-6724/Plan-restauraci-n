@@ -84,27 +84,129 @@ function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
   return [...map.values()];
 }
 
-export async function pullCloudData(): Promise<AppData | null> {
+const CLOUD_SYNC_META_PREFIX = "bosque:cloud-sync-meta:v1:";
+
+interface CloudSyncMeta {
+  snapshotUpdatedAt: string | null;
+  syncedAt: number;
+}
+
+function readCloudSyncMeta(userId: string): CloudSyncMeta | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${CLOUD_SYNC_META_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CloudSyncMeta>;
+    if (typeof parsed.syncedAt !== "number") return null;
+    return {
+      snapshotUpdatedAt:
+        typeof parsed.snapshotUpdatedAt === "string"
+          ? parsed.snapshotUpdatedAt
+          : null,
+      syncedAt: parsed.syncedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCloudSyncMeta(userId: string, snapshotUpdatedAt: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    const meta: CloudSyncMeta = {
+      snapshotUpdatedAt,
+      syncedAt: Date.now(),
+    };
+    window.localStorage.setItem(
+      `${CLOUD_SYNC_META_PREFIX}${userId}`,
+      JSON.stringify(meta)
+    );
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+export type PullCloudSmartResult =
+  | { status: "updated"; data: AppData }
+  | { status: "unchanged" }
+  | { status: "empty" }
+  | { status: "error" };
+
+export async function pullCloudDataSmart(options?: {
+  /** On warm reloads where localStorage already painted, skip the 17 module table queries
+   *  when `app_snapshots.updated_at` matches and the last full sync ran within this window. */
+  skipIfUnchangedWithinMs?: number;
+}): Promise<PullCloudSmartResult> {
   const sb = tryCreateClient();
-  if (!sb) return null;
+  if (!sb) return { status: "empty" };
   // getSession lee la sesión local (sin round-trip de red como getUser)
   const { data: auth } = await sb.auth.getSession();
-  if (!auth.session?.user) return null;
+  if (!auth.session?.user) return { status: "empty" };
   const userId = auth.session.user.id;
 
-  const { data, error } = await sb
+  const skipWindowMs = options?.skipIfUnchangedWithinMs ?? 0;
+  if (skipWindowMs > 0) {
+    const meta = readCloudSyncMeta(userId);
+    if (meta && meta.snapshotUpdatedAt && Date.now() - meta.syncedAt < skipWindowMs) {
+      const { data: headRow, error: headErr } = await sb
+        .from("app_snapshots")
+        .select("updated_at")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!headErr && headRow?.updated_at && String(headRow.updated_at) === meta.snapshotUpdatedAt) {
+        return { status: "unchanged" };
+      }
+    }
+  }
+
+  // Single parallel wave: fetch app_snapshots alongside the 17 relational module tables
+  // instead of waiting sequentially on app_snapshots first (cuts cold-start latency in half).
+  const snapshotPromise = sb
     .from("app_snapshots")
-    .select("data")
+    .select("data, updated_at")
     .eq("user_id", userId)
     .maybeSingle();
 
+  const modulesPromise = Promise.all([
+    sb.from("books").select("*").eq("user_id", userId),
+    sb.from("book_notes").select("*").eq("user_id", userId),
+    sb.from("reading_logs").select("*").eq("user_id", userId),
+    sb.from("software_sessions").select("*").eq("user_id", userId),
+    sb.from("software_weekly").select("*").eq("user_id", userId),
+    sb.from("trading_entries").select("*").eq("user_id", userId),
+    sb.from("exercise_logs").select("*").eq("user_id", userId),
+    sb.from("journal_entries").select("*").eq("user_id", userId),
+    sb.from("daily_routines").select("*").eq("user_id", userId),
+    sb.from("panic_episodes").select("*").eq("user_id", userId),
+    sb
+      .from("routine_items")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_custom", true)
+      .eq("is_active", true),
+    sb.from("sermon_ideas").select("*").eq("user_id", userId),
+    sb.from("scripture_logs").select("*").eq("user_id", userId),
+    sb.from("truth_sessions").select("*").eq("user_id", userId),
+    sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
+    sb.from("body_metrics").select("*").eq("user_id", userId),
+    sb.from("fitness_race_goals").select("*").eq("user_id", userId),
+  ]);
+
+  const { data, error } = await snapshotPromise;
+
   if (error) {
     console.error("pullCloudData", error);
-    return null;
+    void modulesPromise.catch(() => undefined);
+    return { status: "error" };
   }
 
   let app = data?.data ? migrateData(data.data as AppData) : null;
-  if (!app) return null;
+  if (!app) {
+    void modulesPromise.catch(() => undefined);
+    return { status: "empty" };
+  }
+  const snapshotUpdatedAt =
+    typeof data?.updated_at === "string" ? data.updated_at : null;
 
   try {
     const [
@@ -125,30 +227,7 @@ export async function pullCloudData(): Promise<AppData | null> {
       customTruthsRes,
       bodyMetricsRes,
       raceGoalsRes,
-    ] = await Promise.all([
-      sb.from("books").select("*").eq("user_id", userId),
-      sb.from("book_notes").select("*").eq("user_id", userId),
-      sb.from("reading_logs").select("*").eq("user_id", userId),
-      sb.from("software_sessions").select("*").eq("user_id", userId),
-      sb.from("software_weekly").select("*").eq("user_id", userId),
-      sb.from("trading_entries").select("*").eq("user_id", userId),
-      sb.from("exercise_logs").select("*").eq("user_id", userId),
-      sb.from("journal_entries").select("*").eq("user_id", userId),
-      sb.from("daily_routines").select("*").eq("user_id", userId),
-      sb.from("panic_episodes").select("*").eq("user_id", userId),
-      sb
-        .from("routine_items")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("is_custom", true)
-        .eq("is_active", true),
-      sb.from("sermon_ideas").select("*").eq("user_id", userId),
-      sb.from("scripture_logs").select("*").eq("user_id", userId),
-      sb.from("truth_sessions").select("*").eq("user_id", userId),
-      sb.from("truths").select("*").eq("user_id", userId).eq("is_custom", true),
-      sb.from("body_metrics").select("*").eq("user_id", userId),
-      sb.from("fitness_race_goals").select("*").eq("user_id", userId),
-    ]);
+    ] = await modulesPromise;
 
     if (booksRes.data?.length) {
       const existingById = new Map((app.books || []).map((b) => [b.id, b]));
@@ -501,7 +580,13 @@ export async function pullCloudData(): Promise<AppData | null> {
     console.warn("pull module tables", e);
   }
 
-  return app;
+  writeCloudSyncMeta(userId, snapshotUpdatedAt);
+  return { status: "updated", data: app };
+}
+
+export async function pullCloudData(): Promise<AppData | null> {
+  const res = await pullCloudDataSmart();
+  return res.status === "updated" ? res.data : null;
 }
 
 /**
@@ -927,13 +1012,15 @@ export async function pushCloudData(appData: AppData): Promise<{ ok: boolean; er
       .slice(-45),
   };
 
+  const updatedAt = new Date().toISOString();
   const { error } = await sb.from("app_snapshots").upsert({
     user_id: userId,
     data: payload,
-    updated_at: new Date().toISOString(),
+    updated_at: updatedAt,
   });
 
   if (error) return { ok: false, error: error.message };
+  writeCloudSyncMeta(userId, updatedAt);
 
   try {
     await syncAllModuleTables(userId, payload);

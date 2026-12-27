@@ -2,6 +2,7 @@
 
 import type { Session, User } from "@supabase/supabase-js";
 import { tryCreateClient } from "./client";
+import { saasSessionCacheKey } from "@/features/finance-saas/utils/session-cache";
 
 export async function getSession(): Promise<Session | null> {
   const sb = tryCreateClient();
@@ -61,6 +62,8 @@ async function clearSensitiveClientCaches(userId?: string | null) {
     if (userId) {
       window.localStorage.removeItem(`bosque-restauracion-v1:u:${userId}`);
       window.localStorage.removeItem(`bosque:colibri-thread:v2:${userId}`);
+      window.localStorage.removeItem(`bosque:cloud-sync-meta:v1:${userId}`);
+      window.sessionStorage.removeItem(saasSessionCacheKey(userId));
     }
     window.localStorage.removeItem("bosque-restauracion-v1:guest");
     window.localStorage.removeItem("bosque:colibri-thread:v2:anon");

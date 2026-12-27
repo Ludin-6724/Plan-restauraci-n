@@ -137,6 +137,13 @@ export async function getMonthlyAiUsageCounts(
   return { monthKey, resetsAt: resetsAtIso, chatUsed, ocrUsed, coachUsed };
 }
 
+const BANK_DETAILS_CACHE_TTL_MS = 60_000;
+let cachedBankDetails: {
+  ownerId: string;
+  value: SaasBankTransferDetails;
+  expiresAt: number;
+} | null = null;
+
 export async function getSaasBankTransferDetails(
   explicitOwnerId?: string | null
 ): Promise<SaasBankTransferDetails> {
@@ -162,6 +169,14 @@ export async function getSaasBankTransferDetails(
     };
   }
 
+  if (
+    cachedBankDetails &&
+    cachedBankDetails.ownerId === ownerId &&
+    cachedBankDetails.expiresAt > Date.now()
+  ) {
+    return cachedBankDetails.value;
+  }
+
   try {
     const admin = createAdminClient();
     const { data } = await admin
@@ -181,7 +196,7 @@ export async function getSaasBankTransferDetails(
     const founderPriceGtq =
       Number.isFinite(dbPrice) && dbPrice > 0 ? dbPrice : envPrice;
 
-    return {
+    const resolved: SaasBankTransferDetails = {
       bankName,
       accountType,
       accountNumber,
@@ -189,6 +204,12 @@ export async function getSaasBankTransferDetails(
       founderPriceGtq,
       isConfigured: Boolean(bankName && accountNumber && accountHolder),
     };
+    cachedBankDetails = {
+      ownerId,
+      value: resolved,
+      expiresAt: Date.now() + BANK_DETAILS_CACHE_TTL_MS,
+    };
+    return resolved;
   } catch {
     return {
       bankName: envBank,
@@ -227,6 +248,7 @@ export async function updateOwnerSaasBankDetails(
   if (error) {
     throw new Error(`No se pudieron guardar los datos bancarios: ${error.message}`);
   }
+  cachedBankDetails = null;
   return getSaasBankTransferDetails(ownerUserId);
 }
 
@@ -376,15 +398,16 @@ export async function getSaasSessionPayload(user: {
   const displayName =
     (user.displayName ?? "").trim() || (email ? email.split("@")[0]! : "");
   const isOwner = isBosqueOwnerEmail(email, { allowWhenUnconfigured: true });
-  const ownerId = isOwner ? user.id : await resolveOwnerUserId();
-  const bankDetails = await getSaasBankTransferDetails(ownerId);
 
   if (isOwner) {
     const admin = createAdminClient();
-    const { count } = await admin
-      .from("finance_payment_proofs")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending");
+    const [bankDetails, proofsRes] = await Promise.all([
+      getSaasBankTransferDetails(user.id),
+      admin
+        .from("finance_payment_proofs")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
+    ]);
 
     return {
       isOwner: true,
@@ -394,18 +417,21 @@ export async function getSaasSessionPayload(user: {
       access: null,
       quota: null,
       bankDetails,
-      pendingProofsCount: count ?? 0,
+      pendingProofsCount: proofsRes.count ?? 0,
     };
   }
 
-  const sub = await ensureCustomerSubscriptionAndLead({
-    id: user.id,
-    email,
-    displayName,
-  });
   const now = new Date();
+  const [bankDetails, sub, usage] = await Promise.all([
+    resolveOwnerUserId().then((ownerId) => getSaasBankTransferDetails(ownerId)),
+    ensureCustomerSubscriptionAndLead({
+      id: user.id,
+      email,
+      displayName,
+    }),
+    getMonthlyAiUsageCounts(user.id, now),
+  ]);
   const access = evaluateSubscriptionAccess(sub, now);
-  const usage = await getMonthlyAiUsageCounts(user.id, now);
   const quota: AiQuotaUsageSnapshot = {
     monthKey: usage.monthKey,
     resetsAt: usage.resetsAt,

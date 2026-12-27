@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useData } from "./data-context";
+import { useCloudStatus, useData } from "./data-context";
 
 type PersistOptions = {
   /** Se ejecuta DESPUÉS de guardar en nube — ideal para limpiar formularios */
@@ -10,7 +10,8 @@ type PersistOptions = {
 
 /** Guarda en estado + fuerza sync a la nube, limpia formulario y muestra mensaje. */
 export function usePersist() {
-  const { forceSync, cloudStatus } = useData();
+  const { forceSync } = useData();
+  const cloudStatus = useCloudStatus();
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
