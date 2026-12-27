@@ -1,7 +1,9 @@
-import type {
-  FinancePaymentProofWithCustomer,
-  SaasBillingEventAdminView,
-  SaasSubscriberAdminView,
+import {
+  SAAS_CANCEL_REASON_LABELS,
+  type FinancePaymentProofWithCustomer,
+  type SaasBillingEventAdminView,
+  type SaasCancellationFeedbackAdminView,
+  type SaasSubscriberAdminView,
 } from "../types";
 
 /**
@@ -145,4 +147,58 @@ export function buildPaymentsLedgerCsv(params: {
   );
 
   return buildCsvDocument(headers, combined);
+}
+
+export function buildCancellationFeedbackCsv(
+  entries: SaasCancellationFeedbackAdminView[]
+): string {
+  const headers = [
+    "Fecha",
+    "Tipo de salida",
+    "Cliente",
+    "Correo",
+    "Motivo",
+    "Comentario",
+    "Volvería",
+    "Plan",
+    "Método de cobro",
+    "Tarifa (GTQ)",
+    "Antigüedad (días)",
+    "Cuentas",
+    "Movimientos",
+    "Chats IA mes",
+    "OCR mes",
+    "Coach mes",
+    "Seguimiento",
+    "Nota del fundador",
+  ];
+
+  const rows = entries.map((e) => [
+    e.created_at.slice(0, 10),
+    e.event_kind,
+    e.customer_name || "",
+    e.customer_email || "",
+    SAAS_CANCEL_REASON_LABELS[e.reason_code] ?? e.reason_code,
+    e.reason_detail || "",
+    e.would_return === "yes"
+      ? "Sí"
+      : e.would_return === "maybe"
+        ? "Tal vez"
+        : e.would_return === "no"
+          ? "No"
+          : "",
+    e.plan_code,
+    e.billing_method,
+    Number(e.price_gtq ?? 0).toFixed(2),
+    e.tenure_days,
+    e.accounts_count,
+    e.transactions_count,
+    e.monthly_chat_used,
+    e.monthly_ocr_used,
+    e.monthly_coach_used,
+    e.owner_followup_status,
+    e.owner_followup_note || "",
+  ]);
+
+  return buildCsvDocument(headers, rows);
 }

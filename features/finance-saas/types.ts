@@ -30,6 +30,111 @@ export type PaymentProofStatus = (typeof PAYMENT_PROOF_STATUSES)[number];
 export const PAYMENT_PROOF_CONFIDENCES = ["high", "medium", "low", "manual"] as const;
 export type PaymentProofConfidence = (typeof PAYMENT_PROOF_CONFIDENCES)[number];
 
+export const SAAS_CANCEL_EVENT_KINDS = [
+  "card_cancel",
+  "transfer_non_renewal",
+  "trial_exit",
+  "webhook_cancel",
+  "admin_cancel",
+] as const;
+export type SaasCancelEventKind = (typeof SAAS_CANCEL_EVENT_KINDS)[number];
+
+export const SAAS_CANCEL_REASON_CODES = [
+  "too_expensive",
+  "not_using_enough",
+  "missing_feature",
+  "hard_to_use",
+  "technical_issue",
+  "prefer_manual_or_other_app",
+  "temporary_pause",
+  "other",
+  "skipped",
+] as const;
+export type SaasCancelReasonCode = (typeof SAAS_CANCEL_REASON_CODES)[number];
+
+export const SAAS_WOULD_RETURN_OPTIONS = ["", "yes", "maybe", "no"] as const;
+export type SaasWouldReturn = (typeof SAAS_WOULD_RETURN_OPTIONS)[number];
+
+export const SAAS_FOLLOWUP_STATUSES = [
+  "new",
+  "contacted",
+  "recovered",
+  "closed",
+] as const;
+export type SaasFollowupStatus = (typeof SAAS_FOLLOWUP_STATUSES)[number];
+
+export interface SaasCancelReasonOption {
+  code: Exclude<SaasCancelReasonCode, "skipped">;
+  label: string;
+  placeholder: string;
+  contextualTip?: string;
+}
+
+export const SAAS_CANCEL_REASONS: ReadonlyArray<SaasCancelReasonOption> = [
+  {
+    code: "too_expensive",
+    label: "El precio es alto para mi presupuesto actual",
+    placeholder: "¿Qué rango de precio o modalidad te funcionaría mejor? (opcional)",
+    contextualTip:
+      "Recuerda que al cancelar tus datos y el registro manual siguen siendo tuyos gratis, y puedes reactivar mes a mes cuando quieras (incluso por transferencia sin cobro automático).",
+  },
+  {
+    code: "not_using_enough",
+    label: "No la uso lo suficiente / no creé el hábito",
+    placeholder: "¿Qué te habría ayudado a usarla en tu día a día? (opcional)",
+    contextualTip:
+      "Si el problema fue falta de tiempo, puedes dictar gastos por voz en 5 segundos o tomar foto del ticket desde el botón rápido.",
+  },
+  {
+    code: "missing_feature",
+    label: "Me faltó una función importante",
+    placeholder: "¿Qué función o reporte te habría hecho quedarte? (opcional)",
+  },
+  {
+    code: "hard_to_use",
+    label: "Me costó configurarla o entenderla",
+    placeholder: "¿En qué pantalla o paso sentiste fricción? (opcional)",
+    contextualTip:
+      "Si quieres, podemos ayudarte a dejar tus cuentas y tarjetas listas en 5 minutos por WhatsApp o con el asistente guiado.",
+  },
+  {
+    code: "technical_issue",
+    label: "Tuve errores o fallos (voz, OCR, cámara o cobro)",
+    placeholder: "Cuéntanos brevemente qué falló para corregirlo con prioridad (opcional)",
+    contextualTip:
+      "Lamentamos el inconveniente. Tu reporte llega directo al creador de Colibrí para corregirlo hoy mismo.",
+  },
+  {
+    code: "prefer_manual_or_other_app",
+    label: "Prefiero Excel, otra app o llevarlo manual",
+    placeholder: "¿Qué hace mejor esa herramienta que te gustaría ver aquí? (opcional)",
+  },
+  {
+    code: "temporary_pause",
+    label: "Solo quiero pausar por un tiempo",
+    placeholder: "¿Algo que quieras que tengamos listo cuando vuelvas? (opcional)",
+    contextualTip:
+      "Tu historial, cuentas y tarjetas quedan intactos. Cuando decidas volver, retomas justo donde te quedaste.",
+  },
+  {
+    code: "other",
+    label: "Otro motivo",
+    placeholder: "Cuéntanos brevemente tu motivo o sugerencia (opcional)",
+  },
+];
+
+export const SAAS_CANCEL_REASON_LABELS: Record<SaasCancelReasonCode, string> = {
+  too_expensive: "Precio alto",
+  not_using_enough: "Poco uso / hábito",
+  missing_feature: "Faltó función",
+  hard_to_use: "Difícil de configurar",
+  technical_issue: "Error técnico",
+  prefer_manual_or_other_app: "Otra app / Excel",
+  temporary_pause: "Pausa temporal",
+  other: "Otro motivo",
+  skipped: "Sin especificar",
+};
+
 export const TRIAL_DURATION_DAYS = 14;
 export const PROVISIONAL_PASS_HOURS = 48;
 export const PAID_PERIOD_DAYS = 30;
@@ -60,6 +165,8 @@ export interface FinanceSubscription {
   provider_subscription_id?: string;
   auto_renew?: boolean;
   cancel_at_period_end?: boolean;
+  cancelled_at?: string | null;
+  last_cancel_reason?: string;
   last_payment_at?: string | null;
   last_payment_method?: string;
   admin_notes?: string;
@@ -169,10 +276,59 @@ export interface SaasCustomerBillingRecord {
   notes: string;
 }
 
+export interface FinanceCancellationFeedback {
+  id: string;
+  user_id: string;
+  event_kind: SaasCancelEventKind;
+  reason_code: SaasCancelReasonCode;
+  reason_detail: string;
+  would_return: SaasWouldReturn;
+  plan_code: string;
+  effective_tier: string;
+  billing_method: "card" | "transfer" | "trial" | "courtesy" | "other";
+  price_gtq: number;
+  tenure_days: number;
+  accounts_count: number;
+  transactions_count: number;
+  monthly_chat_used: number;
+  monthly_ocr_used: number;
+  monthly_coach_used: number;
+  access_until: string | null;
+  owner_followup_status: SaasFollowupStatus;
+  owner_followup_note: string;
+  owner_followed_up_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaasCancellationFeedbackAdminView extends FinanceCancellationFeedback {
+  customer_name: string;
+  customer_email: string;
+}
+
+export interface SaasChurnReasonBucket {
+  reasonCode: SaasCancelReasonCode;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface SaasChurnSummary {
+  totalResponses: number;
+  cancellationsLast30d: number;
+  unreviewedCount: number;
+  avgTenureDays: number;
+  onboardingChurnCount: number;
+  onboardingChurnPct: number;
+  winBackCandidatesCount: number;
+  reasonBreakdown: SaasChurnReasonBucket[];
+}
+
 export interface SaasDashboardSummary {
   totalSubscribers: number;
   activePaidCount: number;
   autoRenewCardCount: number;
+  cancellingAtPeriodEndCount: number;
   trialingCount: number;
   provisionalCount: number;
   expiringSoonCount: number;
@@ -180,6 +336,8 @@ export interface SaasDashboardSummary {
   pendingProofsCount: number;
   unclaimedPaymentsCount: number;
   failedPaymentsCount30d: number;
+  cancellationsLast30dCount: number;
+  unreviewedFeedbackCount: number;
   activeMrrGtq: number;
   collectedThisMonthGtq: number;
 }

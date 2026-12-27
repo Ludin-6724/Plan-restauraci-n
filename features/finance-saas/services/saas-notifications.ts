@@ -3,6 +3,12 @@ import { sendEmail, isSmtpConfigured } from "@/lib/email/mailer";
 import { renderColibriTransactionalEmail } from "@/lib/email/saas-email-template";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import { formatMoney } from "@/features/finance/types";
+import {
+  SAAS_CANCEL_REASON_LABELS,
+  type SaasCancelEventKind,
+  type SaasCancelReasonCode,
+  type SaasWouldReturn,
+} from "../types";
 
 function getAppBaseUrl(): string {
   const configured =
@@ -443,9 +449,94 @@ export async function notifyCustomerAutoRenewCancelled(params: {
         `Hola ${params.customerName || ""},`,
         `Confirmamos que detuvimos los cobros automáticos en tu tarjeta. ${untilText}`,
         "Cuando termine tu período actual, tus cuentas y el registro manual seguirán intactos y podrás reactivar cuando gustes.",
+        "Si en algún momento quieres compartirnos alguna sugerencia adicional, puedes responder directamente a este correo.",
       ],
       ctaLabel: "Abrir Colibrí Finanzas",
       ctaPath: "/finanzas",
+    }),
+  ]);
+}
+
+const EVENT_KIND_OWNER_LABELS: Record<SaasCancelEventKind, string> = {
+  card_cancel: "Canceló renovación automática (tarjeta)",
+  transfer_non_renewal: "Feedback de salida (transferencia / manual)",
+  trial_exit: "Feedback de salida (prueba gratuita)",
+  webhook_cancel: "Suscripción cancelada vía Recurrente (externo)",
+  admin_cancel: "Renovación cancelada desde panel admin",
+};
+
+export async function notifyOwnerSubscriptionCancelled(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  feedbackId: string;
+  eventKind: SaasCancelEventKind;
+  customerName: string;
+  customerEmail: string;
+  reasonCode: SaasCancelReasonCode;
+  reasonDetail: string;
+  wouldReturn: SaasWouldReturn;
+  priceGtq: number;
+  tenureDays: number;
+  accountsCount: number;
+  transactionsCount: number;
+  monthlyChatUsed: number;
+  monthlyOcrUsed: number;
+  accessUntilYmd: string | null;
+}): Promise<void> {
+  const reasonLabel = SAAS_CANCEL_REASON_LABELS[params.reasonCode] ?? params.reasonCode;
+  const eventLabel = EVENT_KIND_OWNER_LABELS[params.eventKind] ?? params.eventKind;
+  const displayName = params.customerName || params.customerEmail || "Cliente";
+  const isExitFeedbackOnly =
+    params.eventKind === "trial_exit" || params.eventKind === "transfer_non_renewal";
+
+  const title = isExitFeedbackOnly
+    ? `Feedback de salida: ${displayName}`
+    : `Cancelación de suscripción: ${displayName}`;
+  const detailSnippet = params.reasonDetail.trim()
+    ? ` — "${params.reasonDetail.trim().slice(0, 140)}"`
+    : "";
+  const body = `Motivo: ${reasonLabel}${detailSnippet} · ${params.tenureDays}d · ${params.transactionsCount} movs`;
+
+  const returnLabel =
+    params.wouldReturn === "yes"
+      ? "Sí volvería"
+      : params.wouldReturn === "maybe"
+        ? "Tal vez volvería"
+        : params.wouldReturn === "no"
+          ? "No planea volver"
+          : "Sin respuesta";
+
+  const bodyLines = [
+    `Evento: ${eventLabel}`,
+    `Cliente: ${displayName} (${params.customerEmail || "sin correo"})`,
+    `Motivo elegido: ${reasonLabel} · ¿Volvería?: ${returnLabel}`,
+    ...(params.reasonDetail.trim()
+      ? [`Comentario del cliente: "${params.reasonDetail.trim()}"`]
+      : ["Comentario del cliente: (no dejó comentario adicional)"]),
+    `Contexto de uso: ${params.tenureDays} días de antigüedad · ${params.accountsCount} cuentas · ${params.transactionsCount} movimientos · ${params.monthlyChatUsed} chats IA / ${params.monthlyOcrUsed} OCR este mes · Tarifa ${formatMoney(params.priceGtq, "GTQ")}/mes.`,
+    ...(params.accessUntilYmd
+      ? [`Conserva acceso completo hasta el ${params.accessUntilYmd}.`]
+      : []),
+  ];
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/suscriptores",
+          tag: `saas-owner-cancel-${params.feedbackId}`,
+          urgency: "high",
+          actionLabel: "Ver feedback",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí] ${title} (${reasonLabel})`,
+      headline: title,
+      bodyLines,
+      ctaLabel: "Ver feedback en Suscriptores",
+      ctaPath: "/suscriptores",
     }),
   ]);
 }

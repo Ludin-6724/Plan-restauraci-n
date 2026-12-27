@@ -35,23 +35,33 @@ import {
 } from "@/features/finance/types";
 import { formatShortDateEs } from "../navigation";
 import { buildWhatsAppRenewalUrl } from "../utils/saas-admin-metrics";
-import { buildPaymentsLedgerCsv, buildSubscribersCsv } from "../utils/saas-csv";
+import {
+  buildCancellationFeedbackCsv,
+  buildPaymentsLedgerCsv,
+  buildSubscribersCsv,
+} from "../utils/saas-csv";
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
+  SAAS_CANCEL_REASON_LABELS,
   type FinancePaymentProofWithCustomer,
   type SaasBankTransferDetails,
   type SaasBillingEventAdminView,
+  type SaasCancelReasonCode,
+  type SaasCancellationFeedbackAdminView,
+  type SaasChurnSummary,
   type SaasDashboardSummary,
   type SaasSubscriberAdminView,
   type SaasSystemHealthStatus,
 } from "../types";
+import { SaasChurnFeedbackTab } from "./SaasChurnFeedbackTab";
 import { SubscriberEditModal } from "./SubscriberEditModal";
 
-type ConsoleTab = "subscribers" | "proofs" | "card";
+type ConsoleTab = "subscribers" | "proofs" | "card" | "cancellations";
 type SubscriberFilter =
   | "all"
   | "active"
   | "expiring"
+  | "cancelling"
   | "trial"
   | "expired"
   | "card"
@@ -85,6 +95,10 @@ export function SaasAdminConsole({
   const [proofs, setProofs] = useState<FinancePaymentProofWithCustomer[]>([]);
   const [subscribers, setSubscribers] = useState<SaasSubscriberAdminView[]>([]);
   const [billingEvents, setBillingEvents] = useState<SaasBillingEventAdminView[]>([]);
+  const [cancellationFeedback, setCancellationFeedback] = useState<
+    SaasCancellationFeedbackAdminView[]
+  >([]);
+  const [churnSummary, setChurnSummary] = useState<SaasChurnSummary | null>(null);
   const [summary, setSummary] = useState<SaasDashboardSummary | null>(null);
   const [bankDetails, setBankDetails] = useState<SaasBankTransferDetails | null>(
     null
@@ -131,6 +145,8 @@ export function SaasAdminConsole({
         proofs?: FinancePaymentProofWithCustomer[];
         subscribers?: SaasSubscriberAdminView[];
         billingEvents?: SaasBillingEventAdminView[];
+        cancellationFeedback?: SaasCancellationFeedbackAdminView[];
+        churnSummary?: SaasChurnSummary;
         summary?: SaasDashboardSummary;
         bankDetails?: SaasBankTransferDetails;
         health?: SaasSystemHealthStatus;
@@ -148,6 +164,8 @@ export function SaasAdminConsole({
       setProofs(nextProofs);
       setSubscribers(body.subscribers ?? []);
       setBillingEvents(nextEvents);
+      setCancellationFeedback(body.cancellationFeedback ?? []);
+      if (body.churnSummary) setChurnSummary(body.churnSummary);
       if (body.summary) setSummary(body.summary);
       if (body.health) setHealth(body.health);
       if (body.bankDetails) {
@@ -230,6 +248,12 @@ export function SaasAdminConsole({
     return subscribers.filter((s) => {
       if (subFilter === "active" && s.effective_tier !== "paid") return false;
       if (subFilter === "expiring" && !s.expiring_soon) return false;
+      if (
+        subFilter === "cancelling" &&
+        !(!s.auto_renew && Boolean(s.cancel_at_period_end) && s.effective_tier === "paid")
+      ) {
+        return false;
+      }
       if (
         subFilter === "trial" &&
         s.effective_tier !== "trial" &&
@@ -789,6 +813,18 @@ export function SaasAdminConsole({
               count={unclaimedEvents.length > 0 ? unclaimedEvents.length : billingEvents.length}
               highlight={unclaimedEvents.length > 0}
             />
+            <TabButton
+              active={activeTab === "cancellations"}
+              onClick={() => setActiveTab("cancellations")}
+              icon={MessageCircle}
+              label="Cancelaciones"
+              count={
+                (churnSummary?.unreviewedCount ?? 0) > 0
+                  ? churnSummary!.unreviewedCount
+                  : cancellationFeedback.length
+              }
+              highlight={(churnSummary?.unreviewedCount ?? 0) > 0}
+            />
           </div>
 
           {liquidAccounts.length > 0 && (
@@ -834,6 +870,7 @@ export function SaasAdminConsole({
                     { id: "all", label: "Todos" },
                     { id: "active", label: "Activos" },
                     { id: "expiring", label: "Por vencer" },
+                    { id: "cancelling", label: "Canceló auto" },
                     { id: "trial", label: "Prueba" },
                     { id: "expired", label: "Vencidos" },
                     { id: "card", label: "Tarjeta auto" },
@@ -928,6 +965,25 @@ export function SaasAdminConsole({
                                 Tarjeta auto
                               </span>
                             )}
+                            {!sub.auto_renew &&
+                              sub.cancel_at_period_end &&
+                              sub.effective_tier === "paid" && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab("cancellations")}
+                                  title={
+                                    sub.last_cancel_reason
+                                      ? `Motivo: ${SAAS_CANCEL_REASON_LABELS[sub.last_cancel_reason as SaasCancelReasonCode] ?? sub.last_cancel_reason}`
+                                      : "Canceló renovación automática"
+                                  }
+                                  className="rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning cursor-pointer"
+                                >
+                                  Cancela{" "}
+                                  {sub.access_until
+                                    ? formatShortDateEs(sub.access_until)
+                                    : "al vencer"}
+                                </button>
+                              )}
                             {isCourtesy && (
                               <span className="rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-medium text-muted">
                                 Cortesía
@@ -1559,6 +1615,35 @@ export function SaasAdminConsole({
               )}
             </div>
           </div>
+        )}
+
+        {/* TAB 4: CANCELLATIONS & CHURN LEARNING FEEDBACK */}
+        {activeTab === "cancellations" && (
+          <SaasChurnFeedbackTab
+            entries={cancellationFeedback}
+            churnSummary={
+              churnSummary ?? {
+                totalResponses: cancellationFeedback.length,
+                cancellationsLast30d: 0,
+                unreviewedCount: 0,
+                avgTenureDays: 0,
+                onboardingChurnCount: 0,
+                onboardingChurnPct: 0,
+                winBackCandidatesCount: 0,
+                reasonBreakdown: [],
+              }
+            }
+            onExportCsv={() => {
+              const csv = buildCancellationFeedbackCsv(cancellationFeedback);
+              triggerCsvDownload(
+                `colibri-cancelaciones-feedback-${new Date().toISOString().slice(0, 10)}.csv`,
+                csv
+              );
+              onToast("Feedback de cancelaciones exportado a CSV.");
+            }}
+            onUpdated={loadDashboard}
+            onToast={onToast}
+          />
         )}
       </GlassCard>
 

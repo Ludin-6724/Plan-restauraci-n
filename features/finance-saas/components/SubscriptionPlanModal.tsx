@@ -18,8 +18,10 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
 import type { SaasCustomerBillingRecord, SaasSessionPayload } from "../types";
+import { CancelSubscriptionModal } from "./CancelSubscriptionModal";
 import { CustomerReceiptModal } from "./CustomerReceiptModal";
 
 function QuotaMeter({
@@ -80,8 +82,9 @@ export function SubscriptionPlanModal({
   const [reloadTick, setReloadTick] = useState(0);
   const [startingCard, setStartingCard] = useState(false);
   const [updatingCard, setUpdatingCard] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
+  const [cancelModalMode, setCancelModalMode] = useState<
+    "card_cancel" | "exit_feedback" | null
+  >(null);
   const [cardMessage, setCardMessage] = useState<string | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
 
@@ -182,36 +185,28 @@ export function SubscriptionPlanModal({
     }
   };
 
-  const handleCancelAutoRenew = async () => {
-    setCancelling(true);
+  const handleCancelModalCompleted = (message: string) => {
+    const wasCardCancel = cancelModalMode === "card_cancel";
+    setCancelModalMode(null);
     setCardError(null);
-    setCardMessage(null);
-    try {
-      const res = await fetch("/api/saas/subscription/cancel", {
-        method: "POST",
-      });
-      const body = (await res.json().catch(() => null)) as {
-        message?: string;
-        error?: string;
-      } | null;
-      if (!res.ok) {
-        throw new Error(
-          body?.error || "No se pudo cancelar la renovación automática."
-        );
-      }
-      setConfirmCancel(false);
-      setCardMessage(
-        body?.message ||
-          "Renovación automática cancelada. Conservas tus días ya pagados."
-      );
+    setCardMessage(message);
+    if (wasCardCancel) {
       onSessionChanged?.();
-    } catch (err) {
-      setCardError(
-        err instanceof Error ? err.message : "Error cancelando renovación."
-      );
-    } finally {
-      setCancelling(false);
     }
+  };
+
+  const handleOpenGuidedSetupFromCancel = () => {
+    setCancelModalMode(null);
+    onClose();
+    window.requestAnimationFrame(() =>
+      openColibriForFinance({
+        voice: false,
+        guidedOnboarding: {
+          startStep: "liquid",
+          userName: session.userName,
+        },
+      })
+    );
   };
   const support = getColibriSupportLinks(
     `Hola, tengo una consulta sobre mi plan en Colibrí Finanzas (${session.userEmail}).`
@@ -348,58 +343,30 @@ export function SubscriptionPlanModal({
                 <span>Renovación mensual automática activa con tarjeta (Recurrente).</span>
               </p>
 
-              {confirmCancel ? (
-                <div className="rounded-lg border border-danger-line bg-danger-soft/50 p-2.5 space-y-2 text-xs">
-                  <p className="text-danger-text leading-relaxed">
-                    ¿Detener la renovación automática? Conservarás tu acceso completo hasta el
-                    final de tu período ya pagado y tus registros manuales seguirán siempre
-                    disponibles.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={cancelling}
-                      onClick={() => setConfirmCancel(false)}
-                      className="btn-secondary min-h-9 px-3 text-xs cursor-pointer"
-                    >
-                      Mantener renovación
-                    </button>
-                    <button
-                      type="button"
-                      disabled={cancelling}
-                      onClick={() => void handleCancelAutoRenew()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-semibold text-danger-text cursor-pointer disabled:opacity-50"
-                    >
-                      {cancelling ? "Cancelando…" : "Sí, cancelar renovación"}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {cardEnabled && (
-                    <button
-                      type="button"
-                      disabled={updatingCard}
-                      onClick={() => void handleUpdateCard()}
-                      className="btn-secondary min-h-9 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                    >
-                      {updatingCard ? (
-                        <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <CreditCard size={12} aria-hidden="true" />
-                      )}
-                      <span>{updatingCard ? "Abriendo…" : "Actualizar tarjeta"}</span>
-                    </button>
-                  )}
+              <div className="flex flex-wrap items-center gap-2">
+                {cardEnabled && (
                   <button
                     type="button"
-                    onClick={() => setConfirmCancel(true)}
-                    className="inline-flex min-h-9 items-center px-2.5 text-xs font-medium text-muted hover:text-danger-text transition cursor-pointer"
+                    disabled={updatingCard}
+                    onClick={() => void handleUpdateCard()}
+                    className="btn-secondary min-h-9 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
-                    Cancelar renovación automática
+                    {updatingCard ? (
+                      <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CreditCard size={12} aria-hidden="true" />
+                    )}
+                    <span>{updatingCard ? "Abriendo…" : "Actualizar tarjeta"}</span>
                   </button>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCancelModalMode("card_cancel")}
+                  className="inline-flex min-h-9 items-center px-2.5 text-xs font-medium text-muted hover:text-danger-text transition cursor-pointer"
+                >
+                  Cancelar renovación automática
+                </button>
+              </div>
             </div>
           )}
 
@@ -615,9 +582,20 @@ export function SubscriptionPlanModal({
             </div>
           </div>
         )}
-        {/* Terms & Privacy Policy Link */}
+        {/* Terms & Privacy Policy Link + Optional Non-Renewal Exit Feedback */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-subtle pt-1">
-          <span>Sin contratos forzosos · Cancelas cuando quieras.</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Sin contratos forzosos · Cancelas cuando quieras.</span>
+            {!isAutoRenewCard && (
+              <button
+                type="button"
+                onClick={() => setCancelModalMode("exit_feedback")}
+                className="font-medium text-muted hover:text-ink underline cursor-pointer"
+              >
+                ¿No planeas continuar? Cuéntanos por qué
+              </button>
+            )}
+          </div>
           <Link
             href="/terminos"
             target="_blank"
@@ -628,6 +606,17 @@ export function SubscriptionPlanModal({
             <span>Términos, reembolsos y privacidad</span>
           </Link>
         </div>
+
+        {cancelModalMode && (
+          <CancelSubscriptionModal
+            mode={cancelModalMode}
+            customerEmail={session.userEmail}
+            accessUntil={access?.accessUntil ?? null}
+            onClose={() => setCancelModalMode(null)}
+            onCompleted={handleCancelModalCompleted}
+            onOpenGuidedSetup={handleOpenGuidedSetupFromCancel}
+          />
+        )}
       </div>
     </FinanceModalFrame>
   );

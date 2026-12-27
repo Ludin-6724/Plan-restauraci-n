@@ -1,8 +1,13 @@
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
+  SAAS_CANCEL_REASON_LABELS,
+  type FinanceCancellationFeedback,
   type FinancePaymentProof,
   type FinanceSubscription,
   type SaasBillingEventAdminView,
+  type SaasCancelReasonCode,
+  type SaasChurnReasonBucket,
+  type SaasChurnSummary,
   type SaasDashboardSummary,
   type SaasSubscriberAdminView,
   type SaasSubscriberMonthlyUsage,
@@ -21,6 +26,82 @@ export function isPaymentAmountShort(
 }
 
 /**
+ * Pure computation of churn learning insights from exit/cancellation feedback records.
+ * Separates early onboarding drop-off (< 5 transactions or 0 accounts) from retention churn.
+ */
+export function computeSaasChurnInsights(
+  feedback: ReadonlyArray<Pick<
+    FinanceCancellationFeedback,
+    | "reason_code"
+    | "tenure_days"
+    | "accounts_count"
+    | "transactions_count"
+    | "would_return"
+    | "owner_followup_status"
+    | "created_at"
+  >>,
+  now: Date = new Date()
+): SaasChurnSummary {
+  const totalResponses = feedback.length;
+  const thirtyDaysAgoMs = now.getTime() - 30 * 86_400_000;
+
+  let cancellationsLast30d = 0;
+  let unreviewedCount = 0;
+  let tenureSum = 0;
+  let onboardingChurnCount = 0;
+  let winBackCandidatesCount = 0;
+
+  const reasonCounts = new Map<SaasCancelReasonCode, number>();
+
+  for (const row of feedback) {
+    if (Date.parse(row.created_at) >= thirtyDaysAgoMs) {
+      cancellationsLast30d += 1;
+    }
+    if (row.owner_followup_status === "new") {
+      unreviewedCount += 1;
+    }
+    tenureSum += Math.max(0, Number(row.tenure_days ?? 0));
+    if (
+      Number(row.transactions_count ?? 0) < 5 ||
+      Number(row.accounts_count ?? 0) === 0
+    ) {
+      onboardingChurnCount += 1;
+    }
+    if (row.would_return === "yes" || row.would_return === "maybe") {
+      winBackCandidatesCount += 1;
+    }
+
+    const code = (row.reason_code || "skipped") as SaasCancelReasonCode;
+    reasonCounts.set(code, (reasonCounts.get(code) ?? 0) + 1);
+  }
+
+  const reasonBreakdown: SaasChurnReasonBucket[] = [...reasonCounts.entries()]
+    .map(([reasonCode, count]) => ({
+      reasonCode,
+      label: SAAS_CANCEL_REASON_LABELS[reasonCode] ?? reasonCode,
+      count,
+      percentage:
+        totalResponses > 0 ? Math.round((count / totalResponses) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
+  return {
+    totalResponses,
+    cancellationsLast30d,
+    unreviewedCount,
+    avgTenureDays:
+      totalResponses > 0 ? Math.round(tenureSum / totalResponses) : 0,
+    onboardingChurnCount,
+    onboardingChurnPct:
+      totalResponses > 0
+        ? Math.round((onboardingChurnCount / totalResponses) * 100)
+        : 0,
+    winBackCandidatesCount,
+    reasonBreakdown,
+  };
+}
+
+/**
  * Pure computation of real-time SaaS subscriber health and MRR metrics.
  * Always evaluates access against `now` (never trusts stale `status = 'active'` rows).
  */
@@ -28,15 +109,19 @@ export function computeSaasSubscriberMetrics(params: {
   subscribers: FinanceSubscription[];
   proofs: FinancePaymentProof[];
   billingEvents?: SaasBillingEventAdminView[];
+  cancellationFeedback?: FinanceCancellationFeedback[];
   usageByUser?: Map<string, SaasSubscriberMonthlyUsage>;
   now?: Date;
 }): {
   subscriberViews: SaasSubscriberAdminView[];
   summary: SaasDashboardSummary;
+  churnSummary: SaasChurnSummary;
 } {
   const now = params.now ?? new Date();
   const usageMap = params.usageByUser ?? new Map<string, SaasSubscriberMonthlyUsage>();
   const billingEvents = params.billingEvents ?? [];
+  const cancellationFeedback = params.cancellationFeedback ?? [];
+  const churnSummary = computeSaasChurnInsights(cancellationFeedback, now);
 
   const currentMonthKey = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Guatemala",
@@ -90,6 +175,7 @@ export function computeSaasSubscriberMetrics(params: {
 
   let activePaidCount = 0;
   let autoRenewCardCount = 0;
+  let cancellingAtPeriodEndCount = 0;
   let trialingCount = 0;
   let provisionalCount = 0;
   let expiringSoonCount = 0;
@@ -107,6 +193,9 @@ export function computeSaasSubscriberMetrics(params: {
       activePaidCount += 1;
       activeMrrGtq += Number(sub.price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ);
       if (sub.auto_renew) autoRenewCardCount += 1;
+      if (!sub.auto_renew && sub.cancel_at_period_end) {
+        cancellingAtPeriodEndCount += 1;
+      }
     } else if (evalAccess.effectiveTier === "provisional") {
       provisionalCount += 1;
     } else if (evalAccess.effectiveTier === "trial") {
@@ -155,10 +244,12 @@ export function computeSaasSubscriberMetrics(params: {
 
   return {
     subscriberViews,
+    churnSummary,
     summary: {
       totalSubscribers: subscriberViews.length,
       activePaidCount,
       autoRenewCardCount,
+      cancellingAtPeriodEndCount,
       trialingCount,
       provisionalCount,
       expiringSoonCount,
@@ -166,6 +257,8 @@ export function computeSaasSubscriberMetrics(params: {
       pendingProofsCount: totalPendingProofs,
       unclaimedPaymentsCount,
       failedPaymentsCount30d,
+      cancellationsLast30dCount: churnSummary.cancellationsLast30d,
+      unreviewedFeedbackCount: churnSummary.unreviewedCount,
       activeMrrGtq: Math.round(activeMrrGtq * 100) / 100,
       collectedThisMonthGtq: Math.round(collectedThisMonthGtq * 100) / 100,
     },
@@ -202,6 +295,41 @@ export function buildWhatsAppRenewalUrl(params: {
   } else {
     const whenText = datePart ? ` el ${datePart}` : ` en ${params.daysRemaining} días`;
     text = `Hola ${firstName}, gracias por usar Colibrí Finanzas. Tu mensualidad (Q${price}/mes) se renueva${whenText}. Puedes subir tu transferencia o activar cobro automático con tarjeta desde "Mi Plan".${urlHint}`;
+  }
+
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Builds an empathetic, non-pushy founder WhatsApp follow-up link tailored to the
+ * customer's chosen cancellation / exit reason.
+ */
+export function buildWhatsAppCancellationFollowupUrl(params: {
+  customerName: string;
+  reasonCode: SaasCancelReasonCode;
+}): string {
+  const firstName = (params.customerName || "hola").trim().split(/\s+/)[0] || "hola";
+
+  let text: string;
+  switch (params.reasonCode) {
+    case "technical_issue":
+      text = `Hola ${firstName}, soy el creador de Colibrí Finanzas. Vi que nos reportaste un fallo técnico al cancelar — lamento mucho esa experiencia. ¿Me cuentas qué pasó para corregirlo cuanto antes?`;
+      break;
+    case "hard_to_use":
+      text = `Hola ${firstName}, soy el creador de Colibrí Finanzas. Muchas gracias por tu comentario sobre la configuración. Si en algún momento te sirve, con gusto te ayudo en 5 minutos a dejar tus cuentas y tarjetas listas, sin compromiso.`;
+      break;
+    case "missing_feature":
+      text = `Hola ${firstName}, gracias por compartirnos qué función te faltó en Colibrí Finanzas. Lo estoy anotando directo en nuestra hoja de ruta — si quieres contarme un poco más de cómo la usarías, me ayudaría muchísimo.`;
+      break;
+    case "too_expensive":
+      text = `Hola ${firstName}, gracias por probar Colibrí Finanzas y por tu sinceridad con el presupuesto. Recuerda que tus datos y el registro manual siguen siendo tuyos sin costo. ¡Gracias por tu tiempo!`;
+      break;
+    case "temporary_pause":
+      text = `Hola ${firstName}, gracias por avisarnos que pausas Colibrí Finanzas por un tiempo. Todo tu historial queda intacto para cuando decidas regresar. ¡Mucho éxito!`;
+      break;
+    default:
+      text = `Hola ${firstName}, soy el creador de Colibrí Finanzas. Muchas gracias por haber probado la app y por tu comentario al salir — me ayuda muchísimo a mejorarla. Tus datos siguen seguros cuando los necesites.`;
+      break;
   }
 
   return `https://wa.me/?text=${encodeURIComponent(text)}`;

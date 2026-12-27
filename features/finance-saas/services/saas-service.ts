@@ -22,6 +22,7 @@ import {
   PROVISIONAL_PASS_HOURS,
   TRIAL_DURATION_DAYS,
   type AiQuotaUsageSnapshot,
+  type FinanceCancellationFeedback,
   type FinancePaymentProof,
   type FinancePaymentProofWithCustomer,
   type FinanceSaasBillingProvider,
@@ -33,12 +34,18 @@ import {
   type SaasBankTransferDetails,
   type SaasBillingEventAdminView,
   type SaasBillingEventStatus,
+  type SaasCancelEventKind,
+  type SaasCancelReasonCode,
+  type SaasCancellationFeedbackAdminView,
+  type SaasChurnSummary,
   type SaasCustomerBillingRecord,
   type SaasDashboardSummary,
+  type SaasFollowupStatus,
   type SaasSessionPayload,
   type SaasSubscriberAdminView,
   type SaasSubscriberMonthlyUsage,
   type SaasSystemHealthStatus,
+  type SaasWouldReturn,
 } from "../types";
 import { evaluateSubscriptionAccess } from "../utils/access-rules";
 import { computeTransferReferenceHash } from "../utils/receipt-hash";
@@ -58,6 +65,7 @@ import {
   notifyOwnerCardPayment,
   notifyOwnerNewProof,
   notifyOwnerNewSignup,
+  notifyOwnerSubscriptionCancelled,
   notifyOwnerUnclaimedCardPayment,
 } from "./saas-notifications";
 import {
@@ -119,6 +127,9 @@ function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
     provider_subscription_id: String(row.provider_subscription_id ?? ""),
     auto_renew: Boolean(row.auto_renew ?? false),
     cancel_at_period_end: Boolean(row.cancel_at_period_end ?? false),
+    cancelled_at:
+      typeof row.cancelled_at === "string" ? row.cancelled_at : null,
+    last_cancel_reason: String(row.last_cancel_reason ?? ""),
     last_payment_at:
       typeof row.last_payment_at === "string" ? row.last_payment_at : null,
     last_payment_method: String(row.last_payment_method ?? ""),
@@ -147,6 +158,50 @@ function mapProof(row: Record<string, unknown>): FinancePaymentProof {
     status: String(row.status ?? "pending") as PaymentProofStatus,
     reviewed_at: typeof row.reviewed_at === "string" ? row.reviewed_at : null,
     notes: String(row.notes ?? ""),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function mapCancellationFeedback(
+  row: Record<string, unknown>
+): FinanceCancellationFeedback {
+  const rawBilling = String(row.billing_method ?? "trial");
+  const billingMethod: FinanceCancellationFeedback["billing_method"] =
+    rawBilling === "card" ||
+    rawBilling === "transfer" ||
+    rawBilling === "courtesy" ||
+    rawBilling === "other"
+      ? rawBilling
+      : "trial";
+
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    event_kind: String(row.event_kind ?? "card_cancel") as SaasCancelEventKind,
+    reason_code: String(row.reason_code ?? "skipped") as SaasCancelReasonCode,
+    reason_detail: String(row.reason_detail ?? ""),
+    would_return: String(row.would_return ?? "") as SaasWouldReturn,
+    plan_code: String(row.plan_code ?? "trial"),
+    effective_tier: String(row.effective_tier ?? "trial"),
+    billing_method: billingMethod,
+    price_gtq: Number(row.price_gtq ?? 0),
+    tenure_days: Number(row.tenure_days ?? 0),
+    accounts_count: Number(row.accounts_count ?? 0),
+    transactions_count: Number(row.transactions_count ?? 0),
+    monthly_chat_used: Number(row.monthly_chat_used ?? 0),
+    monthly_ocr_used: Number(row.monthly_ocr_used ?? 0),
+    monthly_coach_used: Number(row.monthly_coach_used ?? 0),
+    access_until:
+      typeof row.access_until === "string" ? row.access_until : null,
+    owner_followup_status: String(
+      row.owner_followup_status ?? "new"
+    ) as SaasFollowupStatus,
+    owner_followup_note: String(row.owner_followup_note ?? ""),
+    owner_followed_up_at:
+      typeof row.owner_followed_up_at === "string"
+        ? row.owner_followed_up_at
+        : null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -917,6 +972,8 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   proofs: FinancePaymentProofWithCustomer[];
   subscribers: SaasSubscriberAdminView[];
   billingEvents: SaasBillingEventAdminView[];
+  cancellationFeedback: SaasCancellationFeedbackAdminView[];
+  churnSummary: SaasChurnSummary;
   summary: SaasDashboardSummary;
   bankDetails: SaasBankTransferDetails;
   health: SaasSystemHealthStatus;
@@ -925,7 +982,7 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   const now = new Date();
   const { monthStartIso } = getMonthBoundariesUtc(now);
 
-  const [proofsRes, subsRes, eventsRes, bankDetails] = await Promise.all([
+  const [proofsRes, subsRes, eventsRes, feedbackRes, bankDetails] = await Promise.all([
     admin
       .from("finance_payment_proofs")
       .select("*")
@@ -941,6 +998,11 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       .select("*")
       .order("created_at", { ascending: false })
       .limit(100),
+    admin
+      .from("finance_cancellation_feedback")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(120),
     getSaasBankTransferDetails(ownerUserId),
   ]);
 
@@ -953,6 +1015,11 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   if (eventsRes.error) {
     throw new Error(`No se pudieron cargar eventos de cobro: ${eventsRes.error.message}`);
   }
+  if (feedbackRes.error && feedbackRes.error.code !== "42P01") {
+    throw new Error(
+      `No se pudo cargar feedback de cancelaciones: ${feedbackRes.error.message}`
+    );
+  }
 
   const rawSubscribers = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapSubscription
@@ -960,6 +1027,9 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   const rawProofs = ((proofsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapProof
   );
+  const rawFeedback = (
+    (feedbackRes.data ?? []) as Array<Record<string, unknown>>
+  ).map(mapCancellationFeedback);
 
   const subIds = rawSubscribers.map((s) => s.user_id);
   const receiptPaths = [
@@ -1062,10 +1132,22 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     };
   });
 
-  const { subscriberViews, summary } = computeSaasSubscriberMetrics({
+  const cancellationFeedback: SaasCancellationFeedbackAdminView[] = rawFeedback.map(
+    (fb) => {
+      const sub = subByUser.get(fb.user_id);
+      return {
+        ...fb,
+        customer_name: sub?.customer_name || sub?.customer_email || "Cliente",
+        customer_email: sub?.customer_email || "",
+      };
+    }
+  );
+
+  const { subscriberViews, summary, churnSummary } = computeSaasSubscriberMetrics({
     subscribers: rawSubscribers,
     proofs: rawProofs,
     billingEvents,
+    cancellationFeedback: rawFeedback,
     usageByUser,
     now,
   });
@@ -1083,6 +1165,8 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     proofs,
     subscribers: subscriberViews,
     billingEvents,
+    cancellationFeedback,
+    churnSummary,
     summary,
     bankDetails,
     health,
@@ -1423,7 +1507,10 @@ export async function manageSubscriberAsOwner(params: {
   }
 
   if (params.action === "cancel_auto_renew") {
-    const res = await cancelCustomerAutoRenew(sub.user_id);
+    const res = await cancelCustomerAutoRenew(sub.user_id, undefined, {
+      eventKind: "admin_cancel",
+      notifyOwner: false,
+    });
     return {
       subscription: res.subscription,
       recordedIncomeAmountGtq: null,
@@ -1910,13 +1997,39 @@ export async function processRecurrenteWebhookEvent(
         eventId: event.eventId,
       });
     } else if (event.normalizedKind === "subscription_cancelled") {
+      const nowIso = new Date().toISOString();
       await admin
         .from("finance_subscriptions")
         .update({
           auto_renew: false,
           cancel_at_period_end: true,
+          cancelled_at: sub.cancelled_at ?? nowIso,
         })
         .eq("user_id", sub.user_id);
+
+      // If this cancellation did not come from our in-app cancel modal in the last 10 min,
+      // log a `webhook_cancel` feedback record and alert the founder so external churn is visible.
+      try {
+        const tenMinAgoIso = new Date(Date.now() - 10 * 60_000).toISOString();
+        const { count } = await admin
+          .from("finance_cancellation_feedback")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", sub.user_id)
+          .in("event_kind", ["card_cancel", "admin_cancel", "webhook_cancel"])
+          .gte("created_at", tenMinAgoIso);
+        if (!count || count === 0) {
+          await recordCancellationFeedback({
+            sub,
+            eventKind: "webhook_cancel",
+            reasonCode: "skipped",
+            reasonDetail: "",
+            wouldReturn: "",
+            notifyOwner: true,
+          });
+        }
+      } catch {
+        // Never fail Recurrente webhook processing because of feedback logging
+      }
     }
 
     await admin
@@ -1939,12 +2052,215 @@ export async function processRecurrenteWebhookEvent(
   }
 }
 
+async function captureSubscriberBehaviorSnapshot(
+  userId: string,
+  sub: FinanceSubscription,
+  now: Date = new Date()
+): Promise<{
+  effectiveTier: string;
+  billingMethod: FinanceCancellationFeedback["billing_method"];
+  tenureDays: number;
+  accountsCount: number;
+  transactionsCount: number;
+  monthlyChatUsed: number;
+  monthlyOcrUsed: number;
+  monthlyCoachUsed: number;
+  accessUntil: string | null;
+}> {
+  const admin = createAdminClient();
+  const { monthStartIso } = getMonthBoundariesUtc(now);
+  const evalAccess = evaluateSubscriptionAccess(sub, now);
+
+  const createdMs = Date.parse(sub.created_at);
+  const tenureDays = Number.isFinite(createdMs)
+    ? Math.max(0, Math.floor((now.getTime() - createdMs) / 86_400_000))
+    : 0;
+
+  let billingMethod: FinanceCancellationFeedback["billing_method"] = "trial";
+  if (sub.auto_renew || sub.billing_provider === "recurrente" || sub.billing_provider === "stripe") {
+    billingMethod = "card";
+  } else if (sub.last_payment_method === "courtesy" || Number(sub.price_gtq) === 0) {
+    billingMethod = "courtesy";
+  } else if (sub.plan_code !== "trial" || sub.last_payment_at) {
+    billingMethod = "transfer";
+  }
+
+  const [accRes, txRes, usageRes] = await Promise.all([
+    admin
+      .from("finance_accounts")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .eq("is_archived", false),
+    admin
+      .from("finance_transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId),
+    admin
+      .from("ai_usage_logs")
+      .select("feature_source")
+      .eq("user_id", userId)
+      .eq("status", "ok")
+      .gte("created_at", monthStartIso)
+      .limit(1000),
+  ]);
+
+  let monthlyChatUsed = 0;
+  let monthlyOcrUsed = 0;
+  let monthlyCoachUsed = 0;
+  for (const row of (usageRes.data ?? []) as Array<{ feature_source?: string }>) {
+    const src = row.feature_source ?? "colibri_chat";
+    if (src === "colibri_chat") monthlyChatUsed += 1;
+    else if (src === "finance_statement_ocr") monthlyOcrUsed += 1;
+    else if (src === "finance_stewardship_coach") monthlyCoachUsed += 1;
+  }
+
+  return {
+    effectiveTier: evalAccess.effectiveTier,
+    billingMethod,
+    tenureDays,
+    accountsCount: accRes.count ?? 0,
+    transactionsCount: txRes.count ?? 0,
+    monthlyChatUsed,
+    monthlyOcrUsed,
+    monthlyCoachUsed,
+    accessUntil: evalAccess.accessUntil,
+  };
+}
+
+async function recordCancellationFeedback(params: {
+  sub: FinanceSubscription;
+  eventKind: SaasCancelEventKind;
+  reasonCode: SaasCancelReasonCode;
+  reasonDetail: string;
+  wouldReturn: SaasWouldReturn;
+  notifyOwner: boolean;
+  dedupeWindowHours?: number;
+}): Promise<FinanceCancellationFeedback | null> {
+  const admin = createAdminClient();
+  const now = new Date();
+  const snapshot = await captureSubscriberBehaviorSnapshot(
+    params.sub.user_id,
+    params.sub,
+    now
+  );
+
+  const cleanDetail = params.reasonDetail.trim().slice(0, 1000);
+  const payload = {
+    user_id: params.sub.user_id,
+    event_kind: params.eventKind,
+    reason_code: params.reasonCode,
+    reason_detail: cleanDetail,
+    would_return: params.wouldReturn,
+    plan_code: params.sub.plan_code,
+    effective_tier: snapshot.effectiveTier,
+    billing_method: snapshot.billingMethod,
+    price_gtq: Number(params.sub.price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ),
+    tenure_days: snapshot.tenureDays,
+    accounts_count: snapshot.accountsCount,
+    transactions_count: snapshot.transactionsCount,
+    monthly_chat_used: snapshot.monthlyChatUsed,
+    monthly_ocr_used: snapshot.monthlyOcrUsed,
+    monthly_coach_used: snapshot.monthlyCoachUsed,
+    access_until: snapshot.accessUntil,
+  };
+
+  let savedRow: Record<string, unknown> | null = null;
+
+  if (params.dedupeWindowHours && params.dedupeWindowHours > 0) {
+    const windowIso = new Date(
+      now.getTime() - params.dedupeWindowHours * 3_600_000
+    ).toISOString();
+    const { data: existing } = await admin
+      .from("finance_cancellation_feedback")
+      .select("id")
+      .eq("user_id", params.sub.user_id)
+      .eq("event_kind", params.eventKind)
+      .gte("created_at", windowIso)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existing?.id) {
+      const { data: updatedRow, error: updateErr } = await admin
+        .from("finance_cancellation_feedback")
+        .update({
+          reason_code: payload.reason_code,
+          reason_detail: payload.reason_detail,
+          would_return: payload.would_return,
+          owner_followup_status: "new",
+        })
+        .eq("id", existing.id)
+        .select("*")
+        .single();
+      if (!updateErr && updatedRow) {
+        savedRow = updatedRow as Record<string, unknown>;
+      }
+    }
+  }
+
+  if (!savedRow) {
+    const { data: insertedRow, error: insertErr } = await admin
+      .from("finance_cancellation_feedback")
+      .insert(payload)
+      .select("*")
+      .single();
+    if (insertErr || !insertedRow) {
+      return null;
+    }
+    savedRow = insertedRow as Record<string, unknown>;
+  }
+
+  const mapped = mapCancellationFeedback(savedRow);
+
+  if (params.notifyOwner) {
+    const ownerId = await resolveOwnerUserId();
+    const ownerEmail = getConfiguredOwnerEmail();
+    const accessUntilYmd = snapshot.accessUntil
+      ? snapshot.accessUntil.slice(0, 10)
+      : null;
+
+    await notifyOwnerSubscriptionCancelled({
+      ownerId,
+      ownerEmail,
+      feedbackId: mapped.id,
+      eventKind: mapped.event_kind,
+      customerName: params.sub.customer_name,
+      customerEmail: params.sub.customer_email,
+      reasonCode: mapped.reason_code,
+      reasonDetail: mapped.reason_detail,
+      wouldReturn: mapped.would_return,
+      priceGtq: mapped.price_gtq,
+      tenureDays: mapped.tenure_days,
+      accountsCount: mapped.accounts_count,
+      transactionsCount: mapped.transactions_count,
+      monthlyChatUsed: mapped.monthly_chat_used,
+      monthlyOcrUsed: mapped.monthly_ocr_used,
+      accessUntilYmd,
+    }).catch(() => undefined);
+  }
+
+  return mapped;
+}
+
 /**
- * Self-service cancellation of automatic card renewal (keeps already-paid days intact).
+ * Self-service cancellation of automatic card renewal (keeps already-paid days intact),
+ * capturing optional exit feedback and alerting both customer and founder.
  */
-export async function cancelCustomerAutoRenew(userId: string): Promise<{
+export async function cancelCustomerAutoRenew(
+  userId: string,
+  feedback?: {
+    reasonCode?: SaasCancelReasonCode;
+    reasonDetail?: string;
+    wouldReturn?: SaasWouldReturn;
+  },
+  options?: {
+    eventKind?: SaasCancelEventKind;
+    notifyOwner?: boolean;
+  }
+): Promise<{
   subscription: FinanceSubscription;
   accessUntilYmd: string | null;
+  feedbackId: string | null;
 }> {
   const sub = await getFinanceSubscriptionByUserId(userId);
   if (!sub) {
@@ -1955,12 +2271,19 @@ export async function cancelCustomerAutoRenew(userId: string): Promise<{
     await cancelRecurrenteSubscriptionAtPeriodEnd(sub.provider_subscription_id);
   }
 
+  const nowIso = new Date().toISOString();
+  const reasonCode: SaasCancelReasonCode = feedback?.reasonCode ?? "skipped";
+  const reasonDetail = (feedback?.reasonDetail ?? "").trim().slice(0, 1000);
+  const wouldReturn: SaasWouldReturn = feedback?.wouldReturn ?? "";
+
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("finance_subscriptions")
     .update({
       auto_renew: false,
       cancel_at_period_end: true,
+      cancelled_at: nowIso,
+      last_cancel_reason: reasonCode === "skipped" ? "" : reasonCode,
     })
     .eq("user_id", sub.user_id)
     .select("*")
@@ -1977,14 +2300,110 @@ export async function cancelCustomerAutoRenew(userId: string): Promise<{
     ? updated.current_period_end.slice(0, 10)
     : null;
 
-  await notifyCustomerAutoRenewCancelled({
-    userId: updated.user_id,
-    customerEmail: updated.customer_email,
-    customerName: updated.customer_name,
+  const [feedbackResult] = await Promise.allSettled([
+    recordCancellationFeedback({
+      sub,
+      eventKind: options?.eventKind ?? "card_cancel",
+      reasonCode,
+      reasonDetail,
+      wouldReturn,
+      notifyOwner: options?.notifyOwner ?? true,
+    }),
+    notifyCustomerAutoRenewCancelled({
+      userId: updated.user_id,
+      customerEmail: updated.customer_email,
+      customerName: updated.customer_name,
+      accessUntilYmd,
+    }),
+  ]);
+
+  const savedFeedback =
+    feedbackResult.status === "fulfilled" ? feedbackResult.value : null;
+
+  return {
+    subscription: updated,
     accessUntilYmd,
+    feedbackId: savedFeedback?.id ?? null,
+  };
+}
+
+/**
+ * Optional exit-survey feedback for non-auto-renew users (trial, bank transfer, or expired)
+ * so the founder also learns from silent churn without touching Recurrente.
+ */
+export async function submitCustomerExitFeedback(params: {
+  userId: string;
+  reasonCode: Exclude<SaasCancelReasonCode, "skipped">;
+  reasonDetail: string;
+  wouldReturn: SaasWouldReturn;
+}): Promise<{ feedback: FinanceCancellationFeedback }> {
+  const sub = await getFinanceSubscriptionByUserId(params.userId);
+  if (!sub) {
+    throw new Error("No se encontró una suscripción asociada a tu cuenta.");
+  }
+
+  const evalAccess = evaluateSubscriptionAccess(sub);
+  const eventKind: SaasCancelEventKind =
+    evalAccess.effectiveTier === "trial" || sub.plan_code === "trial"
+      ? "trial_exit"
+      : "transfer_non_renewal";
+
+  const admin = createAdminClient();
+  await admin
+    .from("finance_subscriptions")
+    .update({
+      last_cancel_reason: params.reasonCode,
+    })
+    .eq("user_id", sub.user_id);
+
+  const saved = await recordCancellationFeedback({
+    sub,
+    eventKind,
+    reasonCode: params.reasonCode,
+    reasonDetail: params.reasonDetail,
+    wouldReturn: params.wouldReturn,
+    notifyOwner: true,
+    dedupeWindowHours: 24,
   });
 
-  return { subscription: updated, accessUntilYmd };
+  if (!saved) {
+    throw new Error("No se pudo guardar tu comentario. Intenta nuevamente.");
+  }
+
+  return { feedback: saved };
+}
+
+/**
+ * Owner action: updates founder follow-up status and private learning note on a feedback item.
+ */
+export async function updateCancellationFollowupAsOwner(params: {
+  feedbackId: string;
+  status: SaasFollowupStatus;
+  note: string;
+}): Promise<{ feedback: FinanceCancellationFeedback }> {
+  const admin = createAdminClient();
+  const cleanNote = params.note.trim().slice(0, 500);
+  const followedUpAt =
+    params.status === "new" ? null : new Date().toISOString();
+
+  const { data, error } = await admin
+    .from("finance_cancellation_feedback")
+    .update({
+      owner_followup_status: params.status,
+      owner_followup_note: cleanNote,
+      owner_followed_up_at: followedUpAt,
+    })
+    .eq("id", params.feedbackId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `No se pudo actualizar el seguimiento: ${error?.message ?? "registro no encontrado"}`
+    );
+  }
+
+  return { feedback: mapCancellationFeedback(data as Record<string, unknown>) };
 }
 
 /**
