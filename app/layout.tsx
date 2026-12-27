@@ -109,10 +109,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export async function generateViewport(): Promise<Viewport> {
-  const host = await getRequestHost();
-  const financeHost = isFinanceHost(host);
   return {
-    themeColor: financeHost ? "#f6f7f8" : "#071a12",
+    themeColor: "#0c0e11",
     width: "device-width",
     initialScale: 1,
     interactiveWidget: "resizes-content",
@@ -124,15 +122,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const host = await getRequestHost();
-  const financeHost = isFinanceHost(host);
-
   return (
     <html
       lang="es"
-      data-theme={financeHost ? "blanco" : "bosque"}
-      data-theme-mode={financeHost ? "light" : "dark"}
-      data-theme-style={financeHost ? "flat" : "immersive"}
+      data-theme="grafito"
+      data-theme-mode="dark"
+      data-theme-style="flat"
       suppressHydrationWarning
     >
       <head>

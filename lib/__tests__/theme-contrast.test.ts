@@ -70,8 +70,8 @@ describe("auto theme", () => {
     expect(resolveThemeId("auto", true)).toBe("grafito");
   });
 
-  it("falls back to bosque for unknown ids", () => {
-    expect(resolveThemeId("nope" as never, false)).toBe("bosque");
-    expect(resolveThemeId(undefined, true)).toBe("bosque");
+  it("falls back to grafito for unknown ids", () => {
+    expect(resolveThemeId("nope" as never, false)).toBe("grafito");
+    expect(resolveThemeId(undefined, true)).toBe("grafito");
   });
 });

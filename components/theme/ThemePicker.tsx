@@ -95,7 +95,7 @@ function ThemeCard({
 export function ThemePicker() {
   const { data, updateSettings } = useData();
   const resolvedTheme = useResolvedTheme();
-  const saved = data.profile.settings.theme ?? "bosque";
+  const saved = data.profile.settings.theme ?? "grafito";
   const active: ThemeId =
     saved === "auto" ? "auto" : saved === "bosque" && resolvedTheme.id !== "bosque" ? resolvedTheme.id : saved;
   const pick = (theme: ThemeId) => updateSettings({ theme });
@@ -170,7 +170,7 @@ export function ThemePickerCompact({
   const { session: saasSession } = useSaasSession();
   const resolvedTheme = useResolvedTheme();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
-  const saved = data.profile.settings.theme ?? "bosque";
+  const saved = data.profile.settings.theme ?? "grafito";
   const active: ThemeId =
     saved === "auto" ? "auto" : saved === "bosque" && resolvedTheme.id !== "bosque" ? resolvedTheme.id : saved;
 

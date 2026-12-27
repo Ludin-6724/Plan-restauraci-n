@@ -490,7 +490,7 @@ export const AUTO_THEME = { light: "blanco", dark: "grafito" } as const satisfie
 
 export function resolveThemeId(id: ThemeId | undefined, prefersDark: boolean): ConcreteThemeId {
   if (id === "auto") return prefersDark ? AUTO_THEME.dark : AUTO_THEME.light;
-  return id && THEMES.some((t) => t.id === id) ? id : "bosque";
+  return id && THEMES.some((t) => t.id === id) ? id : "grafito";
 }
 
 export function getTheme(id: ThemeId | undefined, prefersDark = false): ThemeDef {

@@ -32,12 +32,12 @@ export function applyThemePayload(p: ThemePayload, root: HTMLElement = document.
 }
 
 export function readFinanceLandingTheme(): FinanceLandingThemeId {
-  if (typeof window === "undefined") return "blanco";
+  if (typeof window === "undefined") return "grafito";
   try {
     const raw = window.localStorage.getItem(FINANCE_LANDING_THEME_KEY);
-    return raw === "grafito" ? "grafito" : "blanco";
+    return raw === "blanco" ? "blanco" : "grafito";
   } catch {
-    return "blanco";
+    return "grafito";
   }
 }
 
@@ -64,8 +64,10 @@ export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostnam
   THEME_STORAGE_KEY
 )})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id==="bosque"||p.style==="immersive")){p=null;}}if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
   FINANCE_LANDING_THEME_KEY
-)});p=fp==="grafito"?${JSON.stringify(GRAFITO_PAYLOAD)}:${JSON.stringify(
-  PAPEL_PAYLOAD
+)});p=fp==="blanco"?${JSON.stringify(PAPEL_PAYLOAD)}:${JSON.stringify(
+  GRAFITO_PAYLOAD
+)};}if(!p){p=${JSON.stringify(
+  GRAFITO_PAYLOAD
 )};}if(!p||!p.vars)return;var r=document.documentElement;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}var m=document.querySelector('meta[name="theme-color"]');if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
 
 export function writeThemeMirror(mirror: ThemeMirror) {

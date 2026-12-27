@@ -32,7 +32,7 @@ function subscribeFinanceTheme(onChange: () => void) {
   };
 }
 
-const getFinanceThemeServer = (): FinanceLandingThemeId => "blanco";
+const getFinanceThemeServer = (): FinanceLandingThemeId => "grafito";
 
 const noopSubscribe = () => () => {};
 const getIsFinanceHostClient = () =>

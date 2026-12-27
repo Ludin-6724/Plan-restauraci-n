@@ -8,7 +8,7 @@ const CSS_PATH = new URL("../app/globals.css", import.meta.url);
 const START = "/* @generated theme-tokens:start */";
 const END = "/* @generated theme-tokens:end */";
 
-const vars = getThemeVars(getTheme("bosque"));
+const vars = getThemeVars(getTheme("grafito"));
 
 /** Tailwind color utilities → CSS variable (only semantic roles, never raw palette). */
 const COLORS = {
@@ -79,7 +79,7 @@ for (const [name, ref] of Object.entries(COLORS)) {
 }
 
 const block = `${START}
-/* Defaults = "bosque". ThemeEffect + the inline boot script override these per theme
+/* Defaults = "grafito". ThemeEffect + the inline boot script override these per theme
    (lib/themes.ts::getThemeVars). Do not edit by hand: run scripts/generate-theme-css.mjs.
    NO color-mix() with var()s here: Lightning CSS resolves it at build time. */
 :root {

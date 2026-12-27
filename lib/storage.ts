@@ -45,7 +45,7 @@ export function defaultProfile(): Profile {
       audio_muted: true,
       audio_volume: 0.25,
       audio_scene: "bosque",
-      theme: "bosque",
+      theme: "grafito",
       software_route: "",
       trust_contact_name: "",
       trust_contact_note: "",
