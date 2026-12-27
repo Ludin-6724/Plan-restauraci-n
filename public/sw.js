@@ -1,17 +1,57 @@
 /* Service Worker for Bosque de Restauración — Web Push Notifications & Android Share Target */
 
 const COLIBRI_SHARE_CACHE = "colibri-share-v1";
+const PWA_STATIC_CACHE = "colibri-pwa-static-v1";
 const SHARED_IMAGE_KEY = "/__colibri_shared_image";
 const SHARED_META_KEY = "/__colibri_shared_meta";
 const MAX_SHARED_IMAGE_BYTES = 15 * 1024 * 1024;
+const PRECACHE_ICON_URLS = [
+  "/icons/colibri-96.png?v=3",
+  "/icons/colibri-apple-touch-180.png?v=4",
+  "/icons/colibri-192.png?v=3",
+  "/icons/colibri-512.png?v=3",
+];
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(PWA_STATIC_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_ICON_URLS))
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (k) => k.startsWith("colibri-pwa-static-") && k !== PWA_STATIC_CACHE
+            )
+            .map((k) => caches.delete(k))
+        )
+      )
+      .catch(() => {})
+      .then(() => self.clients.claim())
+  );
 });
+
+function buildOfflineHtmlResponse() {
+  const title = isFinanceOriginHost()
+    ? "Colibrí Finanzas"
+    : isColibriOriginHost()
+      ? "Colibrí"
+      : "Bosque de Restauración";
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><title>${title} · Sin conexión</title><style>body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;background:#0c0e11;color:#f3f4f6;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center}.card{max-width:340px;border:1px solid #262b33;border-radius:20px;padding:24px;background:#14181f}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#9ca3af;line-height:1.5;margin:0 0 18px}button{background:#10b981;color:#052e16;border:0;border-radius:12px;padding:11px 18px;font-weight:600;font-size:13px;cursor:pointer;width:100%}</style></head><body><div class="card"><h1>Sin conexión a internet</h1><p>${title} necesita conexión para sincronizar tus datos. Verifica tu señal e intenta de nuevo.</p><button onclick="location.reload()">Reintentar</button></div></body></html>`;
+  return new Response(html, {
+    status: 503,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
 
 async function handleColibriSharePost(request) {
   try {
@@ -71,6 +111,19 @@ self.addEventListener("fetch", (event) => {
     event.request.method === "POST"
   ) {
     event.respondWith(handleColibriSharePost(event.request));
+    return;
+  }
+
+  // Never intercept API or auth redirects; only provide clean offline fallback for page navigations
+  if (
+    event.request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    !url.pathname.startsWith("/api/") &&
+    !url.pathname.startsWith("/auth/")
+  ) {
+    event.respondWith(
+      fetch(event.request).catch(() => buildOfflineHtmlResponse())
+    );
   }
 });
 

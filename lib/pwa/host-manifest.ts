@@ -21,7 +21,9 @@ export interface WebAppManifest {
   start_url: string;
   scope: string;
   display: "standalone";
+  display_override?: Array<"standalone" | "minimal-ui" | "window-controls-overlay">;
   orientation?: "portrait-primary";
+  categories?: string[];
   background_color: string;
   theme_color: string;
   lang: string;
@@ -149,20 +151,28 @@ export function buildWebManifestForHost(
     return {
       id: "/?app=finanzas",
       name: "Colibrí Finanzas",
-      short_name: "Colibrí Finanzas",
+      short_name: "Finanzas",
       description:
         "Finanzas personales inteligentes en Guatemala: tarjetas bimoneda, deudas, cuentas por cobrar y registro por voz.",
-      start_url: "/finanzas",
+      start_url: "/finanzas?source=pwa",
       scope: "/",
       display: "standalone",
+      display_override: ["standalone", "minimal-ui"],
       orientation: "portrait-primary",
-      background_color: "#ffffff",
-      theme_color: "#ffffff",
+      categories: ["finance", "productivity"],
+      background_color: "#0c0e11",
+      theme_color: "#0c0e11",
       lang: "es",
       icons: [
         {
           src: "/icons/colibri-96.png?v=3",
           sizes: "96x96",
+          type: "image/png",
+          purpose: "any",
+        },
+        {
+          src: "/icons/colibri-apple-touch-180.png?v=4",
+          sizes: "180x180",
           type: "image/png",
           purpose: "any",
         },

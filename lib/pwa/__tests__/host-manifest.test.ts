@@ -54,9 +54,19 @@ describe("host-manifest", () => {
     const manifest = buildWebManifestForHost("finanzas-colibri.vercel.app");
     expect(manifest.id).toBe("/?app=finanzas");
     expect(manifest.name).toBe("Colibrí Finanzas");
-    expect(manifest.start_url).toBe("/finanzas");
+    expect(manifest.short_name).toBe("Finanzas");
+    expect(manifest.start_url).toBe("/finanzas?source=pwa");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#ffffff");
-    expect(manifest.background_color).toBe("#ffffff");
+    expect(manifest.theme_color).toBe("#0c0e11");
+    expect(manifest.background_color).toBe("#0c0e11");
+    expect(manifest.icons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          src: "/icons/colibri-apple-touch-180.png?v=4",
+          sizes: "180x180",
+          type: "image/png",
+        }),
+      ])
+    );
   });
 });

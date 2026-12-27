@@ -100,6 +100,8 @@ import {
 } from "../utils/daily-safe-to-spend";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
+import { InstallFinanceAppButton } from "@/features/finance-saas/components/InstallFinanceAppButton";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import {
   FINANCE_SHELL_ACTION_EVENT,
   formatShortDateEs,
@@ -1233,6 +1235,9 @@ export function FinanceWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {typeof window !== "undefined" && isFinanceHost(window.location.host) && (
+              <InstallFinanceAppButton variant="topbar" />
+            )}
             <button
               type="button"
               onClick={() => setWeeklyCloseOpen(true)}

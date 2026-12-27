@@ -43,13 +43,17 @@ export async function generateMetadata(): Promise<Metadata> {
           { url: "/icons/colibri-512.png?v=3", sizes: "512x512", type: "image/png" },
         ],
         apple: [
-          { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
+          {
+            url: "/icons/colibri-apple-touch-180.png?v=4",
+            sizes: "180x180",
+            type: "image/png",
+          },
         ],
       },
       appleWebApp: {
         capable: true,
-        title: "Colibrí Finanzas",
-        statusBarStyle: "default",
+        title: "Finanzas",
+        statusBarStyle: "black-translucent",
       },
       openGraph: {
         title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
@@ -71,7 +75,11 @@ export async function generateMetadata(): Promise<Metadata> {
           { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
         ],
         apple: [
-          { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
+          {
+            url: "/icons/colibri-apple-touch-180.png?v=4",
+            sizes: "180x180",
+            type: "image/png",
+          },
         ],
       },
       appleWebApp: {
@@ -113,6 +121,7 @@ export async function generateViewport(): Promise<Viewport> {
     themeColor: "#0c0e11",
     width: "device-width",
     initialScale: 1,
+    viewportFit: "cover",
     interactiveWidget: "resizes-content",
   };
 }

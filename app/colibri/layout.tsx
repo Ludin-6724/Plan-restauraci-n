@@ -23,12 +23,18 @@ export async function generateMetadata(): Promise<Metadata> {
         { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
         { url: "/icons/colibri-512.png?v=3", sizes: "512x512", type: "image/png" },
       ],
-      apple: [{ url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" }],
+      apple: [
+        {
+          url: "/icons/colibri-apple-touch-180.png?v=4",
+          sizes: "180x180",
+          type: "image/png",
+        },
+      ],
     },
     appleWebApp: {
       capable: true,
-      title: financeHost ? "Colibrí Finanzas" : "Colibrí",
-      statusBarStyle: financeHost ? "default" : "black-translucent",
+      title: financeHost ? "Finanzas" : "Colibrí",
+      statusBarStyle: "black-translucent",
     },
   };
 }
@@ -38,9 +44,10 @@ export async function generateViewport(): Promise<Viewport> {
   const host = h.get("x-forwarded-host") || h.get("host");
   const financeHost = isFinanceHost(host);
   return {
-    themeColor: financeHost ? "#ffffff" : "#071a12",
+    themeColor: financeHost ? "#0c0e11" : "#071a12",
     width: "device-width",
     initialScale: 1,
+    viewportFit: "cover",
     interactiveWidget: "resizes-content",
   };
 }

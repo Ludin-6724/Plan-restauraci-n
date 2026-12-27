@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   ChevronDown,
   ChevronRight,
-  Download,
   FileText,
   HelpCircle,
   Layers,
@@ -14,13 +13,11 @@ import {
   Monitor,
   Moon,
   Settings2,
-  Smartphone,
   Sun,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { saveColibriThemeMetadata, signOut } from "@/lib/supabase/auth";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
-import { usePwaInstallState } from "@/features/ai-agent/utils/pwa-install-store";
 import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import type { ThemeId } from "@/lib/types";
@@ -31,6 +28,7 @@ import {
 } from "../navigation";
 import type { SaasSessionPayload } from "../types";
 import { ColibriMark } from "./ColibriMark";
+import { InstallFinanceAppButton } from "./InstallFinanceAppButton";
 
 const IN_APP_FAQS = [
   {
@@ -73,14 +71,11 @@ export function ColibriAccountSheet({
 }) {
   const { data, updateSettings } = useData();
   const resolvedTheme = useResolvedTheme();
-  const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
-    usePwaInstallState();
 
   const [moreThemesOpen, setMoreThemesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [installFeedback, setInstallFeedback] = useState<string | null>(null);
 
   const savedTheme = data.profile.settings.theme;
   const activeThemeId: ThemeId =
@@ -93,17 +88,6 @@ export function ColibriAccountSheet({
   const pickTheme = (theme: ThemeId) => {
     updateSettings({ theme });
     void saveColibriThemeMetadata(theme);
-  };
-
-  const handleInstall = async () => {
-    const outcome = await triggerNativeInstallPrompt();
-    if (outcome === "accepted") {
-      setInstallFeedback("Colibrí Finanzas se está agregando a tu pantalla de inicio.");
-    } else if (outcome === "unavailable") {
-      setInstallFeedback(
-        "Usa el menú de tu navegador: en Android ⋮ → «Instalar aplicación»; en iPhone Safari Compartir → «Agregar a inicio»."
-      );
-    }
   };
 
   const handleConfirmSignOut = async () => {
@@ -352,41 +336,8 @@ export function ColibriAccountSheet({
           )}
         </section>
 
-        {/* Install PWA App (Android native prompt + iOS Safari guide) */}
-        <section className="rounded-2xl border border-line bg-surface-soft/45 p-3.5 space-y-2.5">
-          <div className="flex items-start gap-2.5">
-            <Smartphone size={16} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <h3 className="text-xs font-semibold text-ink">
-                {isStandalone || isInstalled
-                  ? "App instalada en este dispositivo"
-                  : "Instala Colibrí Finanzas en tu teléfono"}
-              </h3>
-              <p className="text-[11px] text-muted leading-relaxed">
-                {isStandalone || isInstalled
-                  ? "Ya estás usando Colibrí Finanzas como aplicación independiente."
-                  : canPromptNative
-                    ? "Ábrela en 1 toque desde tu pantalla de inicio y comparte capturas bancarias directo."
-                    : "En iPhone (Safari): toca Compartir → «Agregar a inicio». En Android (Chrome): menú ⋮ → «Instalar aplicación»."}
-              </p>
-            </div>
-          </div>
-          {!isStandalone && !isInstalled && canPromptNative && (
-            <button
-              type="button"
-              onClick={() => void handleInstall()}
-              className="btn-primary w-full min-h-11 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download size={14} aria-hidden="true" />
-              <span>Instalar en pantalla de inicio</span>
-            </button>
-          )}
-          {installFeedback && (
-            <p role="status" aria-live="polite" className="text-[11px] text-primary-bright">
-              {installFeedback}
-            </p>
-          )}
-        </section>
+        {/* Install PWA App (Android 1-tap + iPhone Safari/Chrome visual guide) */}
+        <InstallFinanceAppButton variant="card" />
 
         {/* Help, FAQ & Support */}
         <section className="rounded-2xl border border-line bg-surface-raised overflow-hidden">

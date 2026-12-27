@@ -8,7 +8,6 @@ import {
   BarChart3,
   CalendarCheck2,
   Compass,
-  Download,
   Menu,
   Mic,
   PanelLeftClose,
@@ -17,10 +16,8 @@ import {
   Repeat,
   Wallet,
   WifiOff,
-  X,
 } from "lucide-react";
 import { AiAgentShellLauncher } from "@/features/ai-agent/components/ai-agent-shell-launcher";
-import { usePwaInstallState } from "@/features/ai-agent/utils/pwa-install-store";
 import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import {
@@ -37,6 +34,11 @@ import { ColibriAccountSheet } from "./ColibriAccountSheet";
 import { ColibriMark } from "./ColibriMark";
 import { ColibriQuickCaptureSheet } from "./ColibriQuickCaptureSheet";
 import { FinanceNotificationBell } from "./FinanceNotificationBell";
+import {
+  InstallFinanceAppButton,
+  useFinanceInstallGuidance,
+} from "./InstallFinanceAppButton";
+import { InstallFinanceAppModal } from "./InstallFinanceAppModal";
 
 const SIDEBAR_STORAGE_KEY = "colibri-finanzas-sidebar-open";
 const sidebarListeners = new Set<() => void>();
@@ -102,8 +104,7 @@ export function ColibriSaasShell({
     getOnlineClient,
     getOnlineServer
   );
-  const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
-    usePwaInstallState();
+  const installGuidance = useFinanceInstallGuidance();
 
   const sidebarOpen = useSyncExternalStore(
     subscribeSidebar,
@@ -114,7 +115,7 @@ export function ColibriSaasShell({
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [lastPatrimonioTab, setLastPatrimonioTab] = useState<FinanceTabId>("tarjetas");
 
   const isFinanceRoute = pathname === "/finanzas" || pathname?.startsWith("/finanzas/");
@@ -191,16 +192,6 @@ export function ColibriSaasShell({
     .trim()
     .slice(0, 2)
     .toUpperCase();
-
-  const showMobileInstallNudge =
-    !isStandalone && !isInstalled && canPromptNative && !installBannerDismissed;
-
-  const handleInstallPrompt = async () => {
-    const outcome = await triggerNativeInstallPrompt();
-    if (outcome === "accepted") {
-      setInstallBannerDismissed(true);
-    }
-  };
 
   return (
     <div className="min-h-[100dvh] bg-canvas text-ink">
@@ -352,16 +343,7 @@ export function ColibriSaasShell({
             )}
           </button>
 
-          {!isStandalone && !isInstalled && canPromptNative && (
-            <button
-              type="button"
-              onClick={() => void handleInstallPrompt()}
-              className="w-full min-h-9 rounded-xl border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download size={13} aria-hidden="true" />
-              <span>Instalar app</span>
-            </button>
-          )}
+          <InstallFinanceAppButton variant="sidebar" />
 
           <button
             type="button"
@@ -392,8 +374,8 @@ export function ColibriSaasShell({
           sidebarOpen ? "lg:pl-56" : "lg:pl-0"
         }`}
       >
-        {/* SLIM TOPBAR (52px, zero horizontal overflow on 375px) */}
-        <header className="colibri-topbar sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur-sm">
+        {/* SLIM TOPBAR (52px + iOS safe-top, zero horizontal overflow on 375px) */}
+        <header className="colibri-topbar sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur-sm safe-top">
           <div
             className={`mx-auto flex h-13 w-full max-w-6xl items-center justify-between gap-2 px-3.5 sm:px-6 ${
               !sidebarOpen ? "lg:pl-24" : ""
@@ -506,31 +488,8 @@ export function ColibriSaasShell({
           )}
         </header>
 
-        {/* Optional unobtrusive Android Install Banner */}
-        {showMobileInstallNudge && (
-          <div className="lg:hidden border-b border-primary/30 bg-primary/8 px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-            <span className="text-ink font-medium truncate">
-              Instala Colibrí en tu pantalla de inicio
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleInstallPrompt()}
-                className="btn-primary min-h-11 !py-1.5 !px-3 text-xs cursor-pointer"
-              >
-                Instalar
-              </button>
-              <button
-                type="button"
-                onClick={() => setInstallBannerDismissed(true)}
-                aria-label="Ocultar aviso de instalación"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Universal Mobile Install Banner (Android 1-tap + iPhone guided) */}
+        <InstallFinanceAppButton variant="banner" />
 
         {/* AI Assistant Dialog Host (no floating desktop mascot dock for SaaS) */}
         <AiAgentShellLauncher hideFloatingDock />
@@ -683,6 +642,13 @@ export function ColibriSaasShell({
             </div>
 
             <div className="rounded-2xl border border-line bg-surface-soft/45 divide-y divide-line overflow-hidden">
+              <InstallFinanceAppButton
+                variant="menu-row"
+                onOpenExternalGuide={() => {
+                  setMobileMenuOpen(false);
+                  window.requestAnimationFrame(() => setInstallGuideOpen(true));
+                }}
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -725,6 +691,19 @@ export function ColibriSaasShell({
           session={session}
           onClose={() => setAccountOpen(false)}
           onOpenPlan={onOpenPlanModal}
+        />
+      )}
+
+      {/* PLATFORM-AWARE PWA INSTALL GUIDE MODAL */}
+      {installGuideOpen && (
+        <InstallFinanceAppModal
+          mode={installGuidance.mode}
+          canPromptNative={installGuidance.canPromptNative}
+          onTriggerNative={async () => {
+            const res = await installGuidance.triggerNativeInstallPrompt();
+            if (res === "accepted") setInstallGuideOpen(false);
+          }}
+          onClose={() => setInstallGuideOpen(false)}
         />
       )}
     </div>

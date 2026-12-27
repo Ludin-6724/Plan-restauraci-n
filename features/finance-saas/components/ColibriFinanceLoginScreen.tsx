@@ -15,6 +15,7 @@ import {
   Sun,
 } from "lucide-react";
 import { signInWithEmail, signInWithGoogle } from "@/lib/supabase/auth";
+import { InstallFinanceAppButton } from "./InstallFinanceAppButton";
 import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import { useFinanceLandingTheme } from "@/components/theme/use-resolved-theme";
 import {
@@ -151,8 +152,8 @@ export function ColibriFinanceLoginScreen({
         Saltar al contenido principal
       </a>
 
-      {/* Minimal Sticky Topbar */}
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-sm">
+      {/* Minimal Sticky Topbar (with iOS safe-top) */}
+      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-sm safe-top">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5 sm:py-3">
           <a
             href="#inicio"
@@ -207,6 +208,8 @@ export function ColibriFinanceLoginScreen({
                 <span className="hidden sm:inline">Grafito</span>
               </button>
             </div>
+
+            <InstallFinanceAppButton variant="topbar" />
 
             <button
               type="button"

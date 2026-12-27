@@ -851,8 +851,20 @@ select.input-field option {
   background: var(--warning-soft);
 }
 
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 /* ——— Landing público (editorial, sobre video, sin cajas blancas) ——— */
