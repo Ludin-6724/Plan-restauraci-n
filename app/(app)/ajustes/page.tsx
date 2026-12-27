@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useData } from "@/lib/data-context";
+import { useCloudStatus, useData } from "@/lib/data-context";
 import { GlassCard, PageHeader, PrimaryButton, SecondaryButton, TextInput } from "@/components/ui/Glass";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
@@ -31,8 +31,9 @@ function clampPanicThreshold(value: number): number {
 }
 
 export default function AjustesPage() {
-  const { data, user, cloudStatus, updateProfile, updateSettings, exportJson, importJson, resetAll, forceSync } =
+  const { data, user, updateProfile, updateSettings, exportJson, importJson, resetAll, forceSync } =
     useData();
+  const cloudStatus = useCloudStatus();
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
   const [syncing, setSyncing] = useState(false);

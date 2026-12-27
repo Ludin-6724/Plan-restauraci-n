@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const SRC_DESKTOP = "/forest/bosque.mp4";
 const SRC_MOBILE = "/forest/bosque-sm.mp4";
@@ -11,9 +11,27 @@ function pickSrc(): string {
   return window.matchMedia("(min-width: 768px)").matches ? SRC_DESKTOP : SRC_MOBILE;
 }
 
+interface NetworkInformationLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+export function isConstrainedNetwork(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as Navigator & { connection?: NetworkInformationLike })
+    .connection;
+  if (!conn) return false;
+  return Boolean(
+    conn.saveData ||
+      conn.effectiveType === "slow-2g" ||
+      conn.effectiveType === "2g"
+  );
+}
+
 /**
  * Video real de bosque.
  * iOS/Safari: muted + playsInline + autoPlay + src único (sin media en source).
+ * Respeta saveData / 2G para no saturar conexiones lentas con 14 MB de video.
  * No captura clics.
  */
 export function ForestVideo({
@@ -26,12 +44,17 @@ export function ForestVideo({
   onFailed?: () => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
-  const [src, setSrc] = useState(SRC_MOBILE);
+  const [failed, setFailed] = useState(() => isConstrainedNetwork());
+  const [src, setSrc] = useState<string>(() => pickSrc());
   const readySent = useRef(false);
 
   useEffect(() => {
-    setSrc(pickSrc());
+    if (failed) {
+      onFailed?.();
+    }
+  }, [failed, onFailed]);
+
+  useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
     const onChange = () => {
       const next = pickSrc();
@@ -41,7 +64,7 @@ export function ForestVideo({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
-  const tryPlay = () => {
+  const tryPlay = useCallback(() => {
     const el = ref.current;
     if (!el || failed || !play) return;
     // Requisitos iOS para autoplay
@@ -56,7 +79,7 @@ export function ForestVideo({
         /* se reintenta en canplay / primer toque */
       });
     }
-  };
+  }, [failed, play]);
 
   useEffect(() => {
     const el = ref.current;
@@ -67,7 +90,7 @@ export function ForestVideo({
     } else {
       el.pause();
     }
-  }, [play, failed, src]);
+  }, [play, failed, src, tryPlay]);
 
   // Reintento tras gesto del usuario (si el navegador bloqueó autoplay)
   useEffect(() => {
@@ -79,7 +102,7 @@ export function ForestVideo({
       document.removeEventListener("touchstart", resume);
       document.removeEventListener("click", resume);
     };
-  }, [play, failed, src]);
+  }, [play, failed, src, tryPlay]);
 
   if (failed) return null;
 

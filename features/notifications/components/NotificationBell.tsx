@@ -308,82 +308,103 @@ export function NotificationBell({
   useEffect(() => {
     if (!user) return;
     let active = true;
-    const load = async () => {
+    let cleanupChannel: (() => void) | null = null;
+
+    const startNotifications = () => {
       if (!active) return;
       setReadIds(loadReadIds(user.id));
-      await fetchNotifications();
-    };
-    void load();
+      void fetchNotifications();
 
-    const sb = tryCreateClient();
-    if (!sb) return;
-    const channel = sb
-      .channel(`bell:${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "routine_interactions",
-          filter: `target_user_id=eq.${user.id}`,
-        },
-        () => {
-          if (active) void fetchNotifications();
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "routine_invitations",
-          filter: `owner_id=eq.${user.id}`,
-        },
-        () => {
-          if (active) void fetchNotifications();
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "options_alerts",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          if (active) void fetchNotifications();
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "calendar_events",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          if (active) void fetchNotifications();
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "finance_reminder_log",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          if (active) void fetchNotifications();
-        }
-      )
-      .subscribe();
+      const sb = tryCreateClient();
+      if (!sb) return;
+      const channel = sb
+        .channel(`bell:${user.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "routine_interactions",
+            filter: `target_user_id=eq.${user.id}`,
+          },
+          () => {
+            if (active) void fetchNotifications();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "routine_invitations",
+            filter: `owner_id=eq.${user.id}`,
+          },
+          () => {
+            if (active) void fetchNotifications();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "options_alerts",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            if (active) void fetchNotifications();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "calendar_events",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            if (active) void fetchNotifications();
+          }
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "finance_reminder_log",
+            filter: `user_id=eq.${user.id}`,
+          },
+          () => {
+            if (active) void fetchNotifications();
+          }
+        )
+        .subscribe();
+
+      cleanupChannel = () => {
+        void sb.removeChannel(channel);
+      };
+    };
+
+    // Defer the 5 notification queries + Realtime WebSocket until browser idle
+    // so they never contend with Dashboard first paint.
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let cancelIdle: (() => void) | null = null;
+    if (w.requestIdleCallback) {
+      const idleId = w.requestIdleCallback(startNotifications, { timeout: 1400 });
+      cancelIdle = () => w.cancelIdleCallback?.(idleId);
+    } else {
+      const timerId = window.setTimeout(startNotifications, 800);
+      cancelIdle = () => window.clearTimeout(timerId);
+    }
 
     return () => {
       active = false;
-      void sb.removeChannel(channel);
+      cancelIdle?.();
+      cleanupChannel?.();
     };
   }, [user, fetchNotifications]);
 

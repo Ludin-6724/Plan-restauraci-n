@@ -28,7 +28,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useData } from "@/lib/data-context";
+import { useCloudStatus, useData } from "@/lib/data-context";
 import {
   META_SECTIONS,
   REGISTER_SECTIONS,
@@ -716,7 +716,8 @@ function MoreMenu({
   onGo: (href: string) => (e: MouseEvent) => void;
   onCloseSheet: () => void;
 }) {
-  const { user, cloudStatus, forceSync } = useData();
+  const { user, forceSync } = useData();
+  const cloudStatus = useCloudStatus();
   const [syncMsg, setSyncMsg] = useState("");
   const [syncError, setSyncError] = useState(false);
   const [syncing, setSyncing] = useState(false);

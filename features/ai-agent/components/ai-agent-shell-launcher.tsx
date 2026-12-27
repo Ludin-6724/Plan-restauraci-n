@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Gauge, Mic, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
@@ -9,13 +10,35 @@ import type {
   GuidedOnboardingStep,
 } from "@/features/finance/hooks/use-finance-overview";
 import type { AiRequestUsageMeta } from "../types/envelope";
-import { AgentModalHost } from "./agent-modal-host";
-import {
-  BosqueAiAssistant,
-  type BosqueAiAssistantHandle,
-} from "./bosque-ai-assistant";
-import { ColibriSpendPill } from "./colibri-spend-pill";
+import type { BosqueAiAssistantHandle } from "./bosque-ai-assistant";
 import { HummingbirdMascot } from "./hummingbird-mascot";
+
+const loadAgentModalHost = () =>
+  import("./agent-modal-host").then((m) => m.AgentModalHost);
+const loadBosqueAiAssistant = () =>
+  import("./bosque-ai-assistant").then((m) => m.BosqueAiAssistant);
+const loadColibriSpendPill = () =>
+  import("./colibri-spend-pill").then((m) => m.ColibriSpendPill);
+
+const AgentModalHost = dynamic(loadAgentModalHost, { ssr: false });
+const BosqueAiAssistant = dynamic(loadBosqueAiAssistant, {
+  ssr: false,
+  loading: () => (
+    <div className="flex flex-1 items-center justify-center p-6 text-xs text-subtle">
+      Abriendo Colibrí…
+    </div>
+  ),
+});
+const ColibriSpendPill = dynamic(loadColibriSpendPill, { ssr: false });
+
+let colibriPreloaded = false;
+function preloadColibriModal() {
+  if (colibriPreloaded) return;
+  colibriPreloaded = true;
+  void loadAgentModalHost();
+  void loadBosqueAiAssistant();
+  void loadColibriSpendPill();
+}
 
 const POSITION_STORAGE_KEY = "bosque:ai-mascot-pos:v1";
 const MASCOT_SIZE = 60;
@@ -493,6 +516,8 @@ export function AiAgentShellLauncher({
         {/* Primary Draggable & Clickable Hummingbird Button */}
         <button
           type="button"
+          onPointerEnter={preloadColibriModal}
+          onFocus={preloadColibriModal}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
@@ -513,6 +538,8 @@ export function AiAgentShellLauncher({
         <button
           type="button"
           data-mascot-voice
+          onPointerEnter={preloadColibriModal}
+          onFocus={preloadColibriModal}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -529,7 +556,8 @@ export function AiAgentShellLauncher({
       </div>
       )}
 
-      {/* Lazy-Mounted Native 60fps <dialog> Host */}
+      {/* Lazy-Mounted Native 60fps <dialog> Host (chunks download only on hover/focus or first open) */}
+      {hasOpened && (
       <AgentModalHost
         isOpen={isOpen}
         hasOpened={hasOpened}
@@ -616,6 +644,7 @@ export function AiAgentShellLauncher({
           />
         )}
       </AgentModalHost>
+      )}
     </>
   );
 }

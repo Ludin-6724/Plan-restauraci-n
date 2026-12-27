@@ -10,11 +10,12 @@ import {
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { HeartPulse, RefreshCw } from "lucide-react";
-import { useData } from "@/lib/data-context";
+import { useCloudStatus, useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
+import { AppNav } from "@/components/nav/AppNav";
 
 const ColibriSaasShell = dynamic(
   () =>
@@ -39,11 +40,6 @@ const LoginScreen = dynamic(
 
 const Onboarding = dynamic(
   () => import("@/components/onboarding/Onboarding").then((m) => m.Onboarding),
-  { ssr: false }
-);
-
-const AppNav = dynamic(
-  () => import("@/components/nav/AppNav").then((m) => m.AppNav),
   { ssr: false }
 );
 
@@ -125,8 +121,50 @@ function ColibriBootSkeleton() {
   );
 }
 
+function CloudStatusIndicator({
+  retrying,
+  onRetrySync,
+}: {
+  retrying: boolean;
+  onRetrySync: () => void;
+}) {
+  const cloudStatus = useCloudStatus();
+  return (
+    <div className="inline-flex items-center gap-1.5 text-xs text-subtle min-w-0">
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+          cloudStatus === "saved"
+            ? "bg-success"
+            : cloudStatus === "syncing"
+              ? "bg-warning animate-pulse"
+              : cloudStatus === "error"
+                ? "bg-danger-text"
+                : "bg-subtle/60"
+        }`}
+      />
+      <span className="truncate">
+        {cloudStatus === "syncing" && "Guardando…"}
+        {cloudStatus === "saved" && "Guardado"}
+        {cloudStatus === "error" && "No se pudo guardar"}
+        {cloudStatus === "offline" && "Sin conexión · guardado local"}
+      </span>
+      {cloudStatus === "error" && (
+        <button
+          type="button"
+          onClick={onRetrySync}
+          disabled={retrying}
+          className="ml-1 shrink-0 rounded-md border border-danger-line bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger-text hover:brightness-105 disabled:opacity-50"
+        >
+          {retrying ? "Reintentando…" : "Reintentar"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { data, ready, user, cloudStatus, forceSync } = useData();
+  const { data, ready, user, forceSync } = useData();
   const {
     session: saasSession,
     loading: saasLoading,
@@ -306,36 +344,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }`}
         >
           <header className="app-topbar relative z-[45] flex items-center justify-between gap-2 mb-3">
-            <div className="inline-flex items-center gap-1.5 text-xs text-subtle min-w-0">
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                  cloudStatus === "saved"
-                    ? "bg-success"
-                    : cloudStatus === "syncing"
-                      ? "bg-warning animate-pulse"
-                      : cloudStatus === "error"
-                        ? "bg-danger-text"
-                        : "bg-subtle/60"
-                }`}
-              />
-              <span className="truncate">
-                {cloudStatus === "syncing" && "Guardando…"}
-                {cloudStatus === "saved" && "Guardado"}
-                {cloudStatus === "error" && "No se pudo guardar"}
-                {cloudStatus === "offline" && "Sin conexión · guardado local"}
-              </span>
-              {cloudStatus === "error" && (
-                <button
-                  type="button"
-                  onClick={handleRetrySync}
-                  disabled={retrying}
-                  className="ml-1 shrink-0 rounded-md border border-danger-line bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger-text hover:brightness-105 disabled:opacity-50"
-                >
-                  {retrying ? "Reintentando…" : "Reintentar"}
-                </button>
-              )}
-            </div>
+            <CloudStatusIndicator
+              retrying={retrying}
+              onRetrySync={handleRetrySync}
+            />
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Link
                 href="/panico"

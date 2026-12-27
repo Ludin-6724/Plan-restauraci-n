@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useData } from "@/lib/data-context";
+import { useCloudStatus, useData } from "@/lib/data-context";
 import type { BibleVerse, BibleVersion } from "@/lib/seeds/bible-chapters";
 import { BIBLE_VERSION_LABELS } from "@/lib/seeds/bible-chapters";
 import { getNTBook, NT_BOOKS } from "@/lib/seeds/nt-books";
@@ -43,7 +43,8 @@ type Props = {
 };
 
 export function StudyWorkspace({ focusMode, onToggleFocus, onNewIdea }: Props) {
-  const { data, saveStudyNote, saveVerseMark, markScriptureStudied, cloudStatus } = useData();
+  const { data, saveStudyNote, saveVerseMark, markScriptureStudied } = useData();
+  const cloudStatus = useCloudStatus();
   const { showToast } = useUndoToast();
   const reader = useReaderStorage();
   const { view, prefs } = reader;

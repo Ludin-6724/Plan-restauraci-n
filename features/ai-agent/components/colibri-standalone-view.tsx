@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Gauge, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
-import { useData } from "@/lib/data-context";
+import { useCloudStatus, useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
@@ -41,7 +41,8 @@ const ColibriFinanceLoginScreen = dynamic(
  *   (e.g., Chrome Custom Tab), and auto-hides on `appinstalled` or `standalone` display mode.
  */
 export function ColibriStandaloneView() {
-  const { ready, user, cloudStatus, refreshFromCloud } = useData();
+  const { ready, user, refreshFromCloud } = useData();
+  const cloudStatus = useCloudStatus();
   const { session: saasSession, loading: saasLoading, openPlanModal } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const isFinanceHostClient = useSyncExternalStore(

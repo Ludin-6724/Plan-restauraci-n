@@ -6,7 +6,7 @@ import { useData } from "@/lib/data-context";
 import { getForest3D, getTheme, themeMode, themeStyle } from "@/lib/themes";
 import type { ConcreteThemeId } from "@/lib/types";
 import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
-import { ForestVideo } from "./ForestVideo";
+import { ForestVideo, isConstrainedNetwork } from "./ForestVideo";
 
 const Forest3D = dynamic(() => import("./Forest3D").then((m) => m.Forest3D), {
   ssr: false,
@@ -69,10 +69,11 @@ export function ForestBackground() {
   // Wait for real settings before mounting heavy media (14 MB video / WebGL).
   if (!ready || themeStyle(themeDef) === "flat") return null;
 
-  const wantVideo = !reduceMotion;
+  const constrainedNet = isConstrainedNetwork();
+  const wantVideo = !reduceMotion && !constrainedNet;
   const videoActive = wantVideo && videoOk !== false;
-  // Fallback 3D solo si no hay video (o falló) y no es tema claro
-  const use3D = !videoActive && webgl === true && !reduceMotion && !isLight;
+  // Fallback 3D solo si no hay video (o falló), no hay red limitada y no es tema claro
+  const use3D = !videoActive && webgl === true && !reduceMotion && !constrainedNet && !isLight;
   const useSvg = !videoActive && !use3D;
 
   return (
