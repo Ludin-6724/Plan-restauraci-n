@@ -6,13 +6,13 @@ import {
   ChevronRight,
   Download,
   HelpCircle,
+  Layers,
   LogOut,
   MessageCircle,
   Monitor,
   Moon,
   Settings2,
   Smartphone,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
@@ -169,7 +169,7 @@ export function ColibriAccountSheet({
           >
             <span className="inline-flex items-center gap-3 min-w-0">
               <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary-bright">
-                <Sparkles size={16} aria-hidden="true" />
+                <Layers size={16} aria-hidden="true" />
               </span>
               <span className="min-w-0">
                 <span className="block text-xs font-semibold text-ink">

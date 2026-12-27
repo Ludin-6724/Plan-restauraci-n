@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Mic, RotateCcw, Smartphone, Sparkles, Wallet, X } from "lucide-react";
+import { Download, Gauge, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
@@ -270,7 +270,7 @@ export function ColibriStandaloneView() {
                   aria-label={`Cuota IA: ${saasSession.quota.chatUsed} de ${saasSession.quota.chatLimit} mensajes usados`}
                   className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
                 >
-                  <Sparkles size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <Gauge size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
                   <span>
                     {saasSession.quota.chatUsed}/{saasSession.quota.chatLimit}
                   </span>

@@ -85,8 +85,8 @@ export function buildWeeklyRecurringDigest(params: {
   const count = dueThisWeek.length;
   const title =
     count === 1
-      ? "📅 1 cobro programado esta semana"
-      : `📅 ${count} cobros programados esta semana`;
+      ? "1 cobro programado esta semana"
+      : `${count} cobros programados esta semana`;
 
   const visibleItems = summaryParts.slice(0, 4);
   const overflowCount = summaryParts.length - visibleItems.length;

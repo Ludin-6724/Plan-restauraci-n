@@ -19,6 +19,7 @@ import {
   BarChart3,
   Bell,
   Briefcase,
+  CalendarCheck2,
   CalendarClock,
   Camera,
   Check,
@@ -26,6 +27,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Compass,
   CreditCard,
   Download,
   ExternalLink,
@@ -41,7 +43,6 @@ import {
   Repeat,
   Search,
   Settings2,
-  Sparkles,
   TrendingUp,
   Wallet,
   X,
@@ -186,7 +187,7 @@ const TABS: Array<{ id: FinanceTab; label: string; icon: TabIcon }> = [
   { id: "deudas", label: "Deudas", icon: HandCoins },
   { id: "suscripciones", label: "Recurrentes", icon: Repeat },
   { id: "inversiones", label: "Inversiones", icon: TrendingUp },
-  { id: "estrategia", label: "Plan IA", icon: Sparkles },
+  { id: "estrategia", label: "Plan IA", icon: Compass },
 ];
 
 const COLIBRI_VOICE_EXAMPLES = [
@@ -1162,7 +1163,7 @@ export function FinanceWorkspace() {
               title="Inicia tu cierre financiero semanal rápido (sin consumir cuota IA)"
               className="relative inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition cursor-pointer"
             >
-              <Sparkles size={13} className="text-primary-bright" aria-hidden="true" />
+              <CalendarCheck2 size={13} className="text-primary-bright" aria-hidden="true" />
               <span>Cierre semanal</span>
               {hasWeeklyCloseAttention && (
                 <span
@@ -1936,7 +1937,7 @@ export function FinanceWorkspace() {
             <div className="rounded-2xl border border-primary/35 bg-primary/8 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                  <Sparkles size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <CalendarCheck2 size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
                   <span>Cierre semanal sugerido</span>
                 </p>
                 <p className="text-[11px] text-muted">
@@ -1964,7 +1965,7 @@ export function FinanceWorkspace() {
                 </div>
                 {overview?.bestCardToday && (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-medium text-primary-bright">
-                    <Sparkles size={12} aria-hidden="true" />
+                    <CreditCard size={12} aria-hidden="true" />
                     Mejor tarjeta hoy:{" "}
                     <strong className="text-ink">
                       {overview.bestCardToday.name}

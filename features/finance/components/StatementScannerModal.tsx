@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  Calculator,
   Camera,
   Check,
   ChevronDown,
@@ -13,7 +14,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Sparkles,
+  ScanLine,
   Upload,
   X,
 } from "lucide-react";
@@ -683,7 +684,7 @@ export function StatementScannerModal({
                     onClick={() => void runAnalysis()}
                     className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Sparkles size={13} />
+                    <ScanLine size={13} aria-hidden="true" />
                     {stagedImages.length === 1
                       ? "Analizar captura"
                       : `Analizar ${stagedImages.length} capturas juntas`}
@@ -1350,7 +1351,7 @@ export function StatementScannerModal({
 
                           {row.hasSecondary && (
                             <p className="text-[11px] text-subtle tabular-nums flex items-center gap-1.5">
-                              <Sparkles size={11} className="text-primary-bright" />
+                              <Calculator size={11} className="text-primary-bright" aria-hidden="true" />
                               Deuda total combinada ≈{" "}
                               <strong className="text-ink">
                                 {formatMoney(combinedInBase, baseCurrency)}

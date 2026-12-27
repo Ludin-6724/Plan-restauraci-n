@@ -3,10 +3,10 @@ import {
   ArrowLeftRight,
   BarChart3,
   Briefcase,
+  Compass,
   CreditCard,
   HandCoins,
   Repeat,
-  Sparkles,
   TrendingUp,
 } from "lucide-react";
 
@@ -93,7 +93,7 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
     label: "Plan IA",
     shortLabel: "Plan IA",
     description: "Ruta financiera, reparto y deudas",
-    icon: Sparkles,
+    icon: Compass,
     group: "estrategia",
   },
 ] as const;

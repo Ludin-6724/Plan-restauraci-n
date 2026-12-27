@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Sparkles, SquarePen, X } from "lucide-react";
+import { Gauge, Mic, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
@@ -532,7 +532,7 @@ export function AiAgentShellLauncher({
                 title="Ver tu plan y cuotas IA"
                 className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
               >
-                <Sparkles size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <Gauge size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
                 <span>
                   {saasSession.quota.chatUsed}/{saasSession.quota.chatLimit}
                 </span>

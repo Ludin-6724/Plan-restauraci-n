@@ -12,7 +12,6 @@ import {
   Mic,
   RotateCcw,
   Send,
-  Sparkles,
   Undo2,
 } from "lucide-react";
 import {
@@ -277,7 +276,7 @@ export function ColibriLiveSimulator({
                   onClick={() => executeCommand(chip.text)}
                   className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-line bg-surface-soft px-3 py-1 text-[11px] font-medium text-ink hover:border-primary hover:text-primary-bright transition cursor-pointer disabled:opacity-60"
                 >
-                  <Sparkles size={11} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <ArrowUpRight size={11} className="text-primary-bright shrink-0" aria-hidden="true" />
                   <span>{chip.label}</span>
                 </button>
               ))}

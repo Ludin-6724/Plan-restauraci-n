@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   CalendarCheck2,
+  Compass,
   Download,
   Menu,
   Mic,
@@ -14,7 +15,6 @@ import {
   PanelLeftOpen,
   Plus,
   Repeat,
-  Sparkles,
   Wallet,
   WifiOff,
   X,
@@ -34,6 +34,7 @@ import {
 } from "../navigation";
 import type { SaasSessionPayload } from "../types";
 import { ColibriAccountSheet } from "./ColibriAccountSheet";
+import { ColibriMark } from "./ColibriMark";
 import { ColibriQuickCaptureSheet } from "./ColibriQuickCaptureSheet";
 import { FinanceNotificationBell } from "./FinanceNotificationBell";
 
@@ -448,7 +449,7 @@ export function ColibriSaasShell({
                 aria-label="Abrir asistente Colibrí (Cmd+K)"
                 className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
               >
-                <Sparkles size={13} aria-hidden="true" />
+                <ColibriMark size={14} />
                 <span>Colibrí</span>
                 <kbd className="rounded border border-primary/25 bg-canvas/60 px-1 text-[10px] font-mono">
                   ⌘K
@@ -639,7 +640,7 @@ export function ColibriSaasShell({
                     : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
                 }`}
               >
-                <Sparkles size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
+                <Compass size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold">Plan IA</span>
                   <span className="block text-[10px] text-subtle truncate">

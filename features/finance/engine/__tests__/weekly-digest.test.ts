@@ -95,7 +95,7 @@ describe("weekly recurring digest builder", () => {
     });
 
     expect(digest).not.toBeNull();
-    expect(digest!.title).toBe("📅 3 cobros programados esta semana");
+    expect(digest!.title).toBe("3 cobros programados esta semana");
     expect(digest!.itemCount).toBe(3);
     expect(digest!.fixedCount).toBe(2);
     expect(digest!.variableCount).toBe(1);

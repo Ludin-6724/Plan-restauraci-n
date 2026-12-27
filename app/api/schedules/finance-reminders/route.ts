@@ -396,10 +396,10 @@ export const POST = handleSchedule(async (metadata) => {
           const days = cycle.daysUntilDue;
           const title =
             days === 0
-              ? `🚨 Hoy vence pago: ${cardLabel}`
+              ? `Hoy vence pago: ${cardLabel}`
               : days === 1
-                ? `⏰ Mañana vence pago: ${cardLabel}`
-                : `💳 Pago en ${days} días: ${cardLabel}`;
+                ? `Mañana vence pago: ${cardLabel}`
+                : `Pago en ${days} días: ${cardLabel}`;
           const contadoParts = [formatMoney(cycle.amountDueEstimate, card.currency)];
           if (card.secondary_currency && cycle.secondaryAmountDueEstimate > 0) {
             contadoParts.push(
@@ -417,10 +417,10 @@ export const POST = handleSchedule(async (metadata) => {
           }
           const minText = minParts.length > 0 ? ` · Mínimo: ${minParts.join(" + ")}` : "";
           const statusPrefix = cycle.isMinimumPaidThisCycle
-            ? "✓ Mínimo cubierto · Resta Contado "
+            ? "Mínimo cubierto · Resta Contado "
             : "Contado: ";
           const captureHint = cycle.needsFreshStatementCapture
-            ? " · ⚠️ Sube captura actualizada tras tu último corte."
+            ? " · Sube captura actualizada tras tu último corte."
             : " · Toca para marcar Contado o Mínimo en 1 clic.";
           const body = `${statusPrefix}${contadoParts.join(" + ")}${cycle.isMinimumPaidThisCycle ? "" : minText} (vence ${cycle.nextDueDate})${captureHint}`;
           const actionUrl = cycle.needsFreshStatementCapture
@@ -472,8 +472,8 @@ export const POST = handleSchedule(async (metadata) => {
           const daysTag = cycle.daysUntilCutOff === 0 ? 0 : 1;
           const title =
             cycle.daysUntilCutOff === 0
-              ? `✂️ Hoy corta ${cardLabel} — Sube tu captura`
-              : `📸 Actualiza tu estado: ${cardLabel}`;
+              ? `Hoy corta ${cardLabel} — Sube tu captura`
+              : `Actualiza tu estado: ${cardLabel}`;
           const body = `Sube una captura del portal bancario para actualizar tu Pago Contado y Pago Mínimo de este ciclo (vence día ${card.payment_due_day ?? "—"}).`;
           const actionUrl = `/finanzas?tab=tarjetas&scanCard=${card.id}`;
 
@@ -540,8 +540,8 @@ export const POST = handleSchedule(async (metadata) => {
           }
           const title =
             daysToCut === 1
-              ? `⚠️ Mañana corta ${cardLabel} en sobregiro`
-              : `⚠️ En 2 días corta ${cardLabel} en sobregiro`;
+              ? `Mañana corta ${cardLabel} en sobregiro`
+              : `En 2 días corta ${cardLabel} en sobregiro`;
           const body =
             overlimitParts.length > 0
               ? `Sobregiro estimado: ${overlimitParts.join(" + ")}. Abona antes del corte (${cycle.nextCutOffDate}) para evitar penalidad bancaria.`
@@ -608,21 +608,21 @@ export const POST = handleSchedule(async (metadata) => {
         if (rec.reminder_days_before.includes(daysUntil)) {
           const title = isIncomeRec
             ? daysUntil === 0
-              ? `💼 Hoy toca cobrar: ${rec.name}`
+              ? `Hoy toca cobrar: ${rec.name}`
               : daysUntil === 1
-                ? `💼 Mañana toca cobrar: ${rec.name}`
-                : `💼 En ${daysUntil} días cobras: ${rec.name}`
+                ? `Mañana toca cobrar: ${rec.name}`
+                : `En ${daysUntil} días cobras: ${rec.name}`
             : isVariable
               ? daysUntil === 0
-                ? `🔔 Hoy toca pagar: ${rec.name}`
+                ? `Hoy toca pagar: ${rec.name}`
                 : daysUntil === 1
-                  ? `🔔 Mañana vence: ${rec.name}`
-                  : `🔔 En ${daysUntil} días vence: ${rec.name}`
+                  ? `Mañana vence: ${rec.name}`
+                  : `En ${daysUntil} días vence: ${rec.name}`
               : daysUntil === 0
-                ? `🔁 Hoy se cobra: ${rec.name}`
+                ? `Hoy se cobra: ${rec.name}`
                 : daysUntil === 1
-                  ? `🔁 Mañana se cobra: ${rec.name}`
-                  : `🔁 En ${daysUntil} días: ${rec.name}`;
+                  ? `Mañana se cobra: ${rec.name}`
+                  : `En ${daysUntil} días: ${rec.name}`;
 
           const variableRef = rec.last_paid_amount
             ? ` (último: ${formatMoney(rec.last_paid_amount, rec.currency)})`
@@ -683,10 +683,10 @@ export const POST = handleSchedule(async (metadata) => {
         if (debt.reminder_days_before.includes(daysUntil)) {
           const title =
             daysUntil === 0
-              ? `🤝 Hoy vence deuda: ${debt.creditor}`
+              ? `Hoy vence deuda: ${debt.creditor}`
               : daysUntil === 1
-                ? `🤝 Mañana vence deuda: ${debt.creditor}`
-                : `🤝 En ${daysUntil} días vence deuda: ${debt.creditor}`;
+                ? `Mañana vence deuda: ${debt.creditor}`
+                : `En ${daysUntil} días vence deuda: ${debt.creditor}`;
           const body = `${debt.title} · Saldo pendiente ${formatMoney(debt.remaining_balance, debt.currency)} (fecha ${debt.due_date}).`;
           const actionUrl = "/finanzas?tab=deudas";
 
@@ -728,12 +728,12 @@ export const POST = handleSchedule(async (metadata) => {
 
         const title =
           daysUntil < 0
-            ? `💼 Seguimiento de cobro atrasado: ${rec.client_name}`
+            ? `Seguimiento de cobro atrasado: ${rec.client_name}`
             : daysUntil === 0
-              ? `💼 Hoy esperas cobro: ${rec.client_name}`
+              ? `Hoy esperas cobro: ${rec.client_name}`
               : daysUntil === 1
-                ? `💼 Mañana esperas cobro: ${rec.client_name}`
-                : `💼 En ${daysUntil} días cobro: ${rec.client_name}`;
+                ? `Mañana esperas cobro: ${rec.client_name}`
+                : `En ${daysUntil} días cobro: ${rec.client_name}`;
         const body = `${rec.project_title} · Pendiente ${formatMoney(rec.remaining_amount, rec.currency)} (esperado ${rec.expected_date}).`;
         const actionUrl = "/finanzas?tab=cobrar";
 

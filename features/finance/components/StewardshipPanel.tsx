@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   CalendarClock,
@@ -11,14 +12,15 @@ import {
   ChevronUp,
   Compass,
   ExternalLink,
+  ListChecks,
   Loader2,
   Lock,
   Mic,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Unlock,
 } from "lucide-react";
+import { ColibriMark } from "@/features/finance-saas/components/ColibriMark";
 import { GlassCard } from "@/components/ui/Glass";
 import {
   computeStewardshipSnapshot,
@@ -351,7 +353,7 @@ export function StewardshipPanel({
                 </>
               ) : (
                 <>
-                  <Sparkles size={13} />
+                  <ColibriMark size={14} />
                   Analizar ahora con IA
                 </>
               )}
@@ -411,7 +413,7 @@ export function StewardshipPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
-              <Sparkles size={14} className="text-primary-bright" aria-hidden="true" />
+              <Activity size={14} className="text-primary-bright" aria-hidden="true" />
               Último diagnóstico del Coach IA
             </h3>
             <p className="text-[11px] text-subtle">
@@ -751,7 +753,7 @@ export function StewardshipPanel({
                 onClick={() => onOpenAutopilot(simAmountInBase)}
                 className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Sparkles size={13} aria-hidden="true" />
+                <ListChecks size={13} aria-hidden="true" />
                 Aplicar este reparto en 1 toque
               </button>
             </div>

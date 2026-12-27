@@ -113,7 +113,7 @@ export const POST = handleSchedule(async (metadata) => {
           ? `${coachRes.briefing.headline} · Prioridad #1: ${topAction.title} (${topAction.amountLabel}).`
           : coachRes.briefing.headline;
         await sendPushToUser(userId, {
-          title: `🧭 Plan financiero · ${coachRes.snapshot.stage.shortTitle}`,
+          title: `Plan financiero · ${coachRes.snapshot.stage.shortTitle}`,
           body: pushBody.slice(0, 220),
           url: "/finanzas?tab=estrategia",
           tag: `finance-stewardship-${today}`,

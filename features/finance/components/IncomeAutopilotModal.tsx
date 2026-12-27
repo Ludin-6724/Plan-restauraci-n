@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, Loader2, ShieldCheck, Sparkles, Wallet } from "lucide-react";
+import { Check, Loader2, ShieldCheck, SlidersHorizontal, Wallet } from "lucide-react";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import {
   formatAccountDisplayName,
@@ -303,7 +303,7 @@ export function IncomeAutopilotModal({
       title={
         <span className="block">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
-            <Sparkles size={12} aria-hidden="true" />
+            <SlidersHorizontal size={12} aria-hidden="true" />
             Autopilot de Ingresos
           </span>
           <span className="block text-base font-bold text-ink mt-0.5 tabular-nums">

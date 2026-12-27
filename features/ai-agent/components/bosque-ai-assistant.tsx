@@ -18,10 +18,14 @@ import {
 } from "@/lib/pwa/host-manifest";
 import {
   ArrowDown,
+  ArrowDownLeft,
+  ArrowUpRight,
   CheckCircle2,
+  CreditCard,
   ExternalLink,
   Image as ImageIcon,
   Layers,
+  PieChart,
   RotateCcw,
   Square,
   Undo2,
@@ -105,28 +109,33 @@ interface StarterPromptItem {
   label: string;
   text: string;
   mode: "send" | "prefill";
+  icon?: "card" | "chart" | "expense" | "income";
 }
 
 const FINANCE_SAAS_STARTER_PROMPTS: StarterPromptItem[] = [
   {
-    label: "💳 ¿Qué tarjeta o pago vence pronto?",
-    text: "💳 ¿Qué tarjeta o pago vence pronto?",
+    label: "¿Qué tarjeta o pago vence pronto?",
+    text: "¿Qué tarjeta o pago vence pronto?",
     mode: "send",
+    icon: "card",
   },
   {
-    label: "📊 ¿Cuánto llevo gastado este mes?",
-    text: "📊 ¿Cuánto llevo gastado este mes por categoría?",
+    label: "¿Cuánto llevo gastado este mes?",
+    text: "¿Cuánto llevo gastado este mes por categoría?",
     mode: "send",
+    icon: "chart",
   },
   {
-    label: "💸 Registrar gasto…",
+    label: "Registrar gasto…",
     text: "Gasté Q",
     mode: "prefill",
+    icon: "expense",
   },
   {
-    label: "💰 Registrar ingreso…",
+    label: "Registrar ingreso…",
     text: "Me entraron Q por ",
     mode: "prefill",
+    icon: "income",
   },
 ];
 
@@ -1710,9 +1719,21 @@ export function BosqueAiAssistant({
                   key={prompt.label}
                   type="button"
                   onClick={() => handleSelectStarterPrompt(prompt)}
-                  className="min-h-11 sm:min-h-9 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
                 >
-                  {prompt.label}
+                  {prompt.icon === "card" && (
+                    <CreditCard size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  )}
+                  {prompt.icon === "chart" && (
+                    <PieChart size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  )}
+                  {prompt.icon === "expense" && (
+                    <ArrowUpRight size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  )}
+                  {prompt.icon === "income" && (
+                    <ArrowDownLeft size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{prompt.label}</span>
                 </button>
               ))}
             </div>

@@ -9,7 +9,7 @@ import {
   Clock,
   MessageCircle,
   RotateCcw,
-  Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
@@ -178,7 +178,6 @@ export function SubscriptionPlanModal({
               tierInfo.isPrimaryCta ? "btn-primary" : "btn-secondary"
             } min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
           >
-            {tierInfo.isPrimaryCta && <Sparkles size={14} aria-hidden="true" />}
             <span>{tierInfo.ctaLabel}</span>
             <ArrowRight size={14} aria-hidden="true" />
           </button>
@@ -199,7 +198,7 @@ export function SubscriptionPlanModal({
               ) : access?.effectiveTier === "expired" ? (
                 <AlertCircle size={13} aria-hidden="true" />
               ) : (
-                <Sparkles size={13} aria-hidden="true" />
+                <ShieldCheck size={13} aria-hidden="true" />
               )}
               {tierInfo.badge}
             </span>

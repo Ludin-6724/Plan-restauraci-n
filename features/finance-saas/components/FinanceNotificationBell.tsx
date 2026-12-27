@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck, CreditCard, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Bell,
+  Briefcase,
+  CalendarClock,
+  CheckCheck,
+  Compass,
+  CreditCard,
+  X,
+} from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { tryCreateClient } from "@/lib/supabase/client";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
@@ -38,6 +47,53 @@ function persistReadIds(userId: string, set: Set<string>) {
   } catch {
     /* ignore */
   }
+}
+
+function stripDecorativeEmojis(text: string): string {
+  return text
+    .replace(/[\p{Extended_Pictographic}\u{2600}-\u{27BF}]\uFE0F?\s*/gu, "")
+    .trim();
+}
+
+function renderNotificationIcon(item: FinanceReminderNotification) {
+  const lower = item.title.toLowerCase();
+  if (lower.includes("sobregiro") || lower.includes("atrasado") || lower.includes("hoy vence")) {
+    return (
+      <span className="mt-0.5 shrink-0 text-danger-text">
+        <AlertTriangle size={15} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (item.href.includes("tab=cobrar") || lower.includes("cobro")) {
+    return (
+      <span className="mt-0.5 shrink-0 text-success">
+        <Briefcase size={15} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (item.href.includes("tab=estrategia") || lower.includes("plan financiero")) {
+    return (
+      <span className="mt-0.5 shrink-0 text-primary-bright">
+        <Compass size={15} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (
+    item.href.includes("cierre-semanal") ||
+    lower.includes("corta ") ||
+    lower.includes("semana")
+  ) {
+    return (
+      <span className="mt-0.5 shrink-0 text-primary-bright">
+        <CalendarClock size={15} aria-hidden="true" />
+      </span>
+    );
+  }
+  return (
+    <span className="mt-0.5 shrink-0 text-warning">
+      <CreditCard size={15} aria-hidden="true" />
+    </span>
+  );
 }
 
 function formatShortTime(iso: string, nowMs: number): string {
@@ -107,8 +163,8 @@ export function FinanceNotificationBell() {
 
     const mapped: FinanceReminderNotification[] = (data ?? []).map((row) => ({
       id: `fin:${String(row.id)}`,
-      title: String(row.title ?? "Aviso financiero"),
-      body: String(row.body ?? ""),
+      title: stripDecorativeEmojis(String(row.title ?? "Aviso financiero")) || "Aviso financiero",
+      body: stripDecorativeEmojis(String(row.body ?? "")),
       href:
         typeof row.action_url === "string" && row.action_url.startsWith("/finanzas")
           ? row.action_url
@@ -234,9 +290,7 @@ export function FinanceNotificationBell() {
                 unread ? "bg-primary/8" : ""
               }`}
             >
-              <span className="mt-0.5 shrink-0 text-warning">
-                <CreditCard size={15} aria-hidden="true" />
-              </span>
+              {renderNotificationIcon(item)}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-ink truncate">{item.title}</p>

@@ -348,7 +348,7 @@ export async function ensureCustomerSubscriptionAndLead(user: {
 
       if (isWebPushConfigured()) {
         await sendPushToUser(ownerId, {
-          title: "🌱 Nuevo registro en Colibrí Finanzas",
+          title: "Nuevo registro en Colibrí Finanzas",
           body: `${derivedName} (${cleanEmail || "sin correo"}) inició prueba 14d · Por cobrar ${formatMoney(founderPrice, "GTQ")} el ${expectedDate}.`,
           url: "/finanzas?tab=cobrar",
           tag: `saas-signup-${user.id}`,
@@ -535,7 +535,7 @@ export async function submitTransferProofForUser(params: {
   if (ownerId && ownerId !== params.user.id && isWebPushConfigured()) {
     const label = updatedSub.customer_name || updatedSub.customer_email || "Cliente";
     await sendPushToUser(ownerId, {
-      title: "💳 Pago SaaS por confirmar",
+      title: "Pago SaaS por confirmar",
       body: `${label} envió comprobante ${proof.bank_name} por ${formatMoney(proof.amount_gtq, "GTQ")} (Boleta #${proof.reference_number}).`,
       url: "/finanzas?tab=cobrar",
       tag: `saas-proof-${proof.id}`,
@@ -692,7 +692,7 @@ export async function reviewPaymentProofAsOwner(params: {
 
     if (isWebPushConfigured()) {
       await sendPushToUser(sub.user_id, {
-        title: "⚠️ Revisa tu comprobante de pago",
+        title: "Revisa tu comprobante de pago",
         body:
           reviewNote ||
           `No pudimos confirmar la boleta #${existingProof.reference_number}. Sube una captura más clara o verifica el depósito.`,
@@ -809,7 +809,7 @@ export async function reviewPaymentProofAsOwner(params: {
 
   if (isWebPushConfigured()) {
     await sendPushToUser(sub.user_id, {
-      title: "✅ Pago confirmado · Colibrí Finanzas",
+      title: "Pago confirmado · Colibrí Finanzas",
       body: `Tu plan está activo hasta el ${nextDueYmd} con cuota completa de Colibrí IA.`,
       url: "/finanzas",
       tag: `saas-proof-approved-${existingProof.id}`,

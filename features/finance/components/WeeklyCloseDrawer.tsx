@@ -7,9 +7,9 @@ import {
   Check,
   CheckCircle2,
   Repeat,
-  Sparkles,
   Wallet,
 } from "lucide-react";
+import { ColibriMark } from "@/features/finance-saas/components/ColibriMark";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import { buildWeeklyCloseBrief } from "../engine/weekly-close-brief";
 import {
@@ -89,7 +89,7 @@ export function WeeklyCloseDrawer({
             }}
             className="btn-primary min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Sparkles size={14} aria-hidden="true" />
+            <ColibriMark size={14} />
             <span>Revisar estrategia con Colibrí</span>
           </button>
         </div>
