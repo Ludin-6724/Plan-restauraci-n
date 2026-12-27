@@ -45,6 +45,7 @@ import {
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
+  SAT_TAX_REGIME_LABELS,
 } from "@/features/finance/types";
 import type { HydratedFinanceCatalog } from "../types/bosque-operations";
 
@@ -867,6 +868,29 @@ export async function hydrateAgentContext(params: {
         return `- [${tx.id.slice(0, 8)}|${tx.tx_type}] ${tx.tx_date} ${formatMoney(tx.amount, tx.currency)} · ${cat} · ${label}${acc ? ` (${acc})` : ""}`;
       });
       summaryLines.push(`FINANCE_RECENT_TX:\n${recentTxLines.join("\n")}`);
+    }
+
+    const sat = financeOverview.satOverview;
+    if (
+      sat &&
+      (sat.enabled ||
+        sat.currentMonth.totalInvoicedGtq > 0 ||
+        sat.previousMonth.totalInvoicedGtq > 0 ||
+        sat.recurrentePendingWithdrawalGtq > 0)
+    ) {
+      const cur = sat.currentMonth;
+      const prev = sat.previousMonth;
+      const regimeLabel = SAT_TAX_REGIME_LABELS[sat.regime] ?? sat.regime;
+      const recPart = sat.recurrenteAccountName
+        ? ` | ${sat.recurrenteAccountName}_por_retirar=${formatMoney(sat.recurrentePendingWithdrawalGtq, "GTQ")}`
+        : "";
+      const prevPart =
+        prev.status === "pending" && (sat.enabled || prev.totalInvoicedGtq > 0)
+          ? ` | mes_anterior(${prev.periodMonth})=${formatMoney(prev.totalInvoicedGtq, "GTQ")} est=${formatMoney(prev.estimatedTaxGtq, "GTQ")} status=pending`
+          : "";
+      summaryLines.push(
+        `FINANCE_SAT_TAX (${cur.periodMonth}, ${regimeLabel}, rate=${sat.taxRatePct}%): facturado_total=${formatMoney(cur.totalInvoicedGtq, "GTQ")} (desarrollos=${formatMoney(cur.invoicedDevelopmentsGtq, "GTQ")}, suscripciones=${formatMoney(cur.invoicedSubscriptionsGtq, "GTQ")}, otros=${formatMoney(cur.invoicedOtherGtq, "GTQ")}) | impuesto_estimado=${formatMoney(cur.estimatedTaxGtq, "GTQ")} | status=${cur.status} | ingresos_sin_factura=${formatMoney(cur.uninvoicedIncomeGtq, "GTQ")}${recPart}${prevPart}`
+      );
     }
 
     financeCatalog = {

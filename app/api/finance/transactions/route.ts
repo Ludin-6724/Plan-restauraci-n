@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { FINANCE_TX_TYPES } from "@/features/finance/types";
+import {
+  FINANCE_INVOICE_SOURCES,
+  FINANCE_TX_TYPES,
+} from "@/features/finance/types";
 import { createFinanceTransaction } from "@/features/finance/services/finance-repository";
 
 export const runtime = "nodejs";
@@ -22,6 +25,9 @@ const createTxSchema = z.object({
   merchant: z.string().max(140).optional().default(""),
   description: z.string().max(500).optional().default(""),
   tags: z.array(z.string().trim().max(32)).max(8).optional().default([]),
+  is_invoiced: z.boolean().optional().default(false),
+  invoice_source: z.enum(FINANCE_INVOICE_SOURCES).optional().default(""),
+  invoice_reference: z.string().max(240).optional().default(""),
 });
 
 export async function POST(request: Request) {

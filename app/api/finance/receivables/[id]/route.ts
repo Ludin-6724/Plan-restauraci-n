@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  FINANCE_INVOICE_SOURCES,
   FINANCE_RECEIVABLE_CATEGORIES,
   FINANCE_RECEIVABLE_STATUSES,
 } from "@/features/finance/types";
@@ -34,6 +35,9 @@ const patchReceivableSchema = z.object({
   reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   status: z.enum(FINANCE_RECEIVABLE_STATUSES).optional(),
   notes: z.string().max(1000).optional(),
+  is_invoiced: z.boolean().optional(),
+  invoice_source: z.enum(FINANCE_INVOICE_SOURCES).optional(),
+  invoice_reference: z.string().max(240).optional(),
   // Optional fields for `action: "collect"`
   collected_amount: z.number().positive().optional(),
   to_account_id: z.string().uuid().nullable().optional(),
@@ -90,6 +94,9 @@ export async function PATCH(
         tx_date: txDate,
         to_account_id: d.to_account_id ?? null,
         notes: d.notes,
+        is_invoiced: d.is_invoiced,
+        invoice_source: d.invoice_source,
+        invoice_reference: d.invoice_reference,
         source: "MANUAL",
       });
       outcome = "success";
@@ -106,6 +113,7 @@ export async function PATCH(
       to_account_id: _to,
       tx_date: _d,
       today: _t,
+      invoice_reference: _ir,
       ...patch
     } = d;
     void _a;
@@ -113,6 +121,7 @@ export async function PATCH(
     void _to;
     void _d;
     void _t;
+    void _ir;
 
     const { receivable } = await updateFinanceReceivable(user.id, id, patch);
     outcome = "success";

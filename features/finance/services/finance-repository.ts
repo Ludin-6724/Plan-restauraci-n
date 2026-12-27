@@ -3,6 +3,7 @@ import { resolveOwnerUserId } from "@/lib/auth/owner";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
 import {
   DEFAULT_FINANCE_CATEGORIES,
+  FINANCE_INVOICE_SOURCES,
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
@@ -19,6 +20,7 @@ import {
   type FinanceDebtCategory,
   type FinanceDebtStatus,
   type FinanceDebtWithMetrics,
+  type FinanceInvoiceSource,
   type FinanceReceivable,
   type FinanceReceivableCategory,
   type FinanceReceivableStatus,
@@ -34,6 +36,8 @@ import {
   type FinanceRecurringKind,
   type FinanceRecurringStatus,
   type FinanceRecurringWithMetrics,
+  type FinanceSatDeclaration,
+  type FinanceSatOverview,
   type FinanceSavingsGoal,
   type FinanceSavingsGoalStatus,
   type FinanceSavingsGoalWithMetrics,
@@ -41,10 +45,19 @@ import {
   type FinanceTxSource,
   type FinanceTxType,
   type FinanceUpcomingObligation,
+  type RecurrenteInvoiceMode,
+  type SatDeclarationStatus,
+  type SatTaxRegime,
   type StewardshipSnapshot,
   type StewardshipStageCode,
   type TradingBridgeSummary,
 } from "../types";
+import {
+  computeSatMonthlySummary,
+  formatPeriodMonthLabelEs,
+  getPreviousPeriodMonth,
+  resolveRecurrenteHoldingAccount,
+} from "../engine/sat-tax-summary";
 import {
   advanceRecurringDueDate,
   computeCreditCardCycle,
@@ -86,6 +99,21 @@ function numArray(v: unknown, fallback: number[]): number[] {
   return cleaned.length > 0 ? [...new Set(cleaned)].sort((a, b) => b - a) : fallback;
 }
 
+function normalizeInvoiceSource(raw: unknown): FinanceInvoiceSource {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return (FINANCE_INVOICE_SOURCES as readonly string[]).includes(s)
+    ? (s as FinanceInvoiceSource)
+    : "";
+}
+
+function dayOfMonthArray(v: unknown, fallback: number[]): number[] {
+  if (!Array.isArray(v)) return fallback;
+  const cleaned = v
+    .map((x) => Math.round(Number(x)))
+    .filter((x) => Number.isFinite(x) && x >= 1 && x <= 31);
+  return cleaned.length > 0 ? [...new Set(cleaned)].sort((a, b) => a - b) : fallback;
+}
+
 function mapPreferences(userId: string, row: Record<string, unknown> | null): FinancePreferences {
   const rawRates = (row?.fx_rates ?? { USD: 7.75 }) as Record<string, unknown>;
   const fxRates: Record<string, number> = {};
@@ -96,6 +124,17 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
     }
   }
   if (!fxRates.USD) fxRates.USD = 7.75;
+
+  const rawRegime = String(row?.sat_tax_regime ?? "pequeno_contribuyente");
+  const satTaxRegime: SatTaxRegime =
+    rawRegime === "regimen_general" ||
+    rawRegime === "opcional_simplificado" ||
+    rawRegime === "custom"
+      ? rawRegime
+      : "pequeno_contribuyente";
+  const rawInvoiceMode = String(row?.recurrente_invoice_mode ?? "all_card_charges");
+  const recurrenteInvoiceMode: RecurrenteInvoiceMode =
+    rawInvoiceMode === "only_with_fel" ? "only_with_fel" : "all_card_charges";
 
   return {
     user_id: userId,
@@ -128,6 +167,16 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
       row?.stewardship_enabled !== undefined
         ? Boolean(row.stewardship_enabled)
         : true,
+    sat_tax_enabled: Boolean(row?.sat_tax_enabled ?? false),
+    sat_tax_regime: satTaxRegime,
+    sat_tax_rate_pct: round2(
+      Math.max(0, Math.min(50, num(row?.sat_tax_rate_pct, 5)))
+    ),
+    sat_reminder_days: dayOfMonthArray(row?.sat_reminder_days, [25, 28, 31]),
+    recurrente_holding_account_id: row?.recurrente_holding_account_id
+      ? String(row.recurrente_holding_account_id)
+      : null,
+    recurrente_invoice_mode: recurrenteInvoiceMode,
     created_at: row?.created_at ? String(row.created_at) : undefined,
     updated_at: row?.updated_at ? String(row.updated_at) : undefined,
   };
@@ -276,6 +325,8 @@ function mapReceivable(row: Record<string, unknown>): FinanceReceivable {
     status: (row.status as FinanceReceivableStatus) ?? "pending",
     reminder_days_before: numArray(row.reminder_days_before, [2, 0]),
     notes: String(row.notes ?? ""),
+    is_invoiced: Boolean(row.is_invoiced ?? false),
+    invoice_source: normalizeInvoiceSource(row.invoice_source),
     collected_at: row.collected_at ? String(row.collected_at) : null,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
@@ -304,6 +355,9 @@ function mapTransaction(row: Record<string, unknown>): FinanceTransaction {
     merchant: String(row.merchant ?? ""),
     description: String(row.description ?? ""),
     tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+    is_invoiced: Boolean(row.is_invoiced ?? false),
+    invoice_source: normalizeInvoiceSource(row.invoice_source),
+    invoice_reference: String(row.invoice_reference ?? ""),
     metadata:
       row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
         ? (row.metadata as Record<string, unknown>)
@@ -392,6 +446,12 @@ export async function updateFinancePreferences(
     emergency_fund_months: number;
     giving_pct: number;
     stewardship_enabled: boolean;
+    sat_tax_enabled: boolean;
+    sat_tax_regime: SatTaxRegime;
+    sat_tax_rate_pct: number;
+    sat_reminder_days: number[];
+    recurrente_holding_account_id: string | null;
+    recurrente_invoice_mode: RecurrenteInvoiceMode;
   }>
 ): Promise<FinancePreferences> {
   const current = await getOrInitFinancePreferences(userId);
@@ -449,6 +509,28 @@ export async function updateFinancePreferences(
           patch.stewardship_enabled !== undefined
             ? Boolean(patch.stewardship_enabled)
             : current.stewardship_enabled ?? true,
+        sat_tax_enabled:
+          patch.sat_tax_enabled !== undefined
+            ? Boolean(patch.sat_tax_enabled)
+            : (current.sat_tax_enabled ?? false),
+        sat_tax_regime:
+          patch.sat_tax_regime ?? current.sat_tax_regime ?? "pequeno_contribuyente",
+        sat_tax_rate_pct:
+          patch.sat_tax_rate_pct !== undefined
+            ? round2(Math.max(0, Math.min(50, patch.sat_tax_rate_pct)))
+            : (current.sat_tax_rate_pct ?? 5),
+        sat_reminder_days:
+          patch.sat_reminder_days !== undefined
+            ? dayOfMonthArray(patch.sat_reminder_days, [25, 28, 31])
+            : (current.sat_reminder_days ?? [25, 28, 31]),
+        recurrente_holding_account_id:
+          patch.recurrente_holding_account_id !== undefined
+            ? patch.recurrente_holding_account_id
+            : (current.recurrente_holding_account_id ?? null),
+        recurrente_invoice_mode:
+          patch.recurrente_invoice_mode ??
+          current.recurrente_invoice_mode ??
+          "all_card_charges",
       },
       { onConflict: "user_id" }
     )
@@ -887,6 +969,9 @@ export interface CreateFinanceTransactionInput {
   merchant?: string;
   description?: string;
   tags?: string[];
+  is_invoiced?: boolean;
+  invoice_source?: FinanceInvoiceSource;
+  invoice_reference?: string;
   source?: FinanceTxSource;
 }
 
@@ -1650,6 +1735,15 @@ export async function createFinanceTransaction(
       merchant: (input.merchant ?? "").trim().slice(0, 140),
       description: (input.description ?? "").trim().slice(0, 500),
       tags: (input.tags ?? []).slice(0, 8),
+      is_invoiced: input.tx_type === "income" ? Boolean(input.is_invoiced) : false,
+      invoice_source:
+        input.tx_type === "income" && input.is_invoiced
+          ? normalizeInvoiceSource(input.invoice_source) || "other"
+          : "",
+      invoice_reference:
+        input.tx_type === "income" && input.is_invoiced
+          ? (input.invoice_reference ?? "").trim().slice(0, 240)
+          : "",
       source: input.source ?? "MANUAL",
     })
     .select("*")
@@ -1761,6 +1855,36 @@ export async function updateFinanceTransaction(
       merchant: nextMerchant,
       description: nextDescription,
       tags: patch.tags !== undefined ? patch.tags.slice(0, 8) : previous.tags,
+      is_invoiced:
+        nextType === "income"
+          ? patch.is_invoiced !== undefined
+            ? Boolean(patch.is_invoiced)
+            : Boolean(previous.is_invoiced)
+          : false,
+      invoice_source:
+        nextType === "income" &&
+        (patch.is_invoiced !== undefined
+          ? Boolean(patch.is_invoiced)
+          : Boolean(previous.is_invoiced))
+          ? normalizeInvoiceSource(
+              patch.invoice_source !== undefined
+                ? patch.invoice_source
+                : previous.invoice_source
+            ) || "other"
+          : "",
+      invoice_reference:
+        nextType === "income" &&
+        (patch.is_invoiced !== undefined
+          ? Boolean(patch.is_invoiced)
+          : Boolean(previous.is_invoiced))
+          ? (
+              patch.invoice_reference !== undefined
+                ? patch.invoice_reference
+                : (previous.invoice_reference ?? "")
+            )
+              .trim()
+              .slice(0, 240)
+          : "",
     })
     .eq("id", txId)
     .eq("user_id", userId)
@@ -2718,6 +2842,8 @@ export async function createFinanceReceivable(
     expected_date?: string | null;
     reminder_days_before?: number[];
     notes?: string;
+    is_invoiced?: boolean;
+    invoice_source?: FinanceInvoiceSource;
   }
 ): Promise<FinanceReceivable> {
   const prefs = await getOrInitFinancePreferences(userId);
@@ -2760,6 +2886,11 @@ export async function createFinanceReceivable(
       status,
       reminder_days_before: numArray(input.reminder_days_before, [2, 0]),
       notes: (input.notes ?? "").trim().slice(0, 1000),
+      is_invoiced: Boolean(input.is_invoiced ?? false),
+      invoice_source: input.is_invoiced
+        ? normalizeInvoiceSource(input.invoice_source) ||
+          (input.category === "project" ? "development" : "other")
+        : "",
       collected_at: status === "collected" ? new Date().toISOString() : null,
     })
     .select("*")
@@ -2798,6 +2929,8 @@ export async function updateFinanceReceivable(
     reminder_days_before: number[];
     status: FinanceReceivableStatus;
     notes: string;
+    is_invoiced: boolean;
+    invoice_source: FinanceInvoiceSource;
   }>
 ): Promise<{ receivable: FinanceReceivable; previous: FinanceReceivable }> {
   const previous = await getFinanceReceivableById(userId, receivableId);
@@ -2866,6 +2999,18 @@ export async function updateFinanceReceivable(
       ...(patch.notes !== undefined
         ? { notes: patch.notes.trim().slice(0, 1000) }
         : {}),
+      ...(patch.is_invoiced !== undefined
+        ? {
+            is_invoiced: Boolean(patch.is_invoiced),
+            invoice_source: patch.is_invoiced
+              ? normalizeInvoiceSource(
+                  patch.invoice_source ?? previous.invoice_source
+                ) || (previous.category === "project" ? "development" : "other")
+              : "",
+          }
+        : patch.invoice_source !== undefined
+          ? { invoice_source: normalizeInvoiceSource(patch.invoice_source) }
+          : {}),
     })
     .eq("id", receivableId)
     .eq("user_id", userId)
@@ -2925,6 +3070,9 @@ export async function recordFinanceReceivableCollection(
     tx_date: string;
     to_account_id?: string | null;
     notes?: string;
+    is_invoiced?: boolean;
+    invoice_source?: FinanceInvoiceSource;
+    invoice_reference?: string;
     source?: FinanceTxSource;
   }
 ): Promise<{
@@ -2945,6 +3093,15 @@ export async function recordFinanceReceivableCollection(
     throw new Error("Esta cuenta por cobrar ya fue cobrada por completo.");
   }
 
+  const resolvedInvoiced =
+    input.is_invoiced !== undefined
+      ? Boolean(input.is_invoiced)
+      : Boolean(previous.is_invoiced);
+  const resolvedInvoiceSource: FinanceInvoiceSource = resolvedInvoiced
+    ? normalizeInvoiceSource(input.invoice_source || previous.invoice_source) ||
+      (previous.category === "project" ? "development" : "other")
+    : "";
+
   const txRes = await createFinanceTransaction(userId, {
     tx_type: "income",
     amount,
@@ -2955,6 +3112,9 @@ export async function recordFinanceReceivableCollection(
     category_slug: receivableIncomeCategorySlug(previous.category),
     merchant: previous.client_name,
     description: input.notes?.trim() || `Cobro: ${previous.project_title}`,
+    is_invoiced: resolvedInvoiced,
+    invoice_source: resolvedInvoiceSource,
+    invoice_reference: input.invoice_reference ?? "",
     source: input.source ?? "MANUAL",
   });
 
@@ -3228,7 +3388,9 @@ export async function getFinanceOverview(params: {
       .limit(500),
     admin
       .from("finance_transactions")
-      .select("tx_date, tx_type, amount_in_base, account_id, category_slug")
+      .select(
+        "tx_date, tx_type, amount, currency, amount_in_base, account_id, category_slug, is_invoiced, invoice_source"
+      )
       .eq("user_id", userId)
       .gte("tx_date", trendFromDate)
       .lte("tx_date", toDate)
@@ -3280,16 +3442,24 @@ export async function getFinanceOverview(params: {
     (trendTxRes.data ?? []) as Array<{
       tx_date: string;
       tx_type: string;
+      amount?: number;
+      currency?: string;
       amount_in_base: number;
       account_id: string | null;
       category_slug?: string | null;
+      is_invoiced?: boolean;
+      invoice_source?: string | null;
     }>
   ).map((row) => ({
     tx_date: String(row.tx_date ?? ""),
     tx_type: String(row.tx_type ?? ""),
+    amount: num(row.amount, num(row.amount_in_base)),
+    currency: normalizeCurrencyCode(String(row.currency ?? prefs.base_currency), prefs.base_currency),
     amount_in_base: num(row.amount_in_base),
     account_id: row.account_id ? String(row.account_id) : null,
     category_slug: row.category_slug ? String(row.category_slug) : "otros_gastos",
+    is_invoiced: Boolean(row.is_invoiced ?? false),
+    invoice_source: normalizeInvoiceSource(row.invoice_source),
   }));
 
   const [curYearNum, curMonthNum] = month.split("-").map(Number);
@@ -3998,6 +4168,343 @@ export async function getFinanceOverview(params: {
     },
     expensesByCategory,
     incomeByCategory,
+    satOverview: await buildFinanceSatOverview({
+      userId,
+      periodMonth: month,
+      prefs,
+      accounts: rawAccounts,
+      trendRows,
+    }),
+  };
+}
+
+function mapSatDeclaration(row: Record<string, unknown>): FinanceSatDeclaration {
+  const rawStatus = String(row.status ?? "pending");
+  const status: SatDeclarationStatus =
+    rawStatus === "declared" || rawStatus === "paid" ? rawStatus : "pending";
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    period_month: String(row.period_month),
+    invoiced_subscriptions_gtq: round2(num(row.invoiced_subscriptions_gtq)),
+    invoiced_developments_gtq: round2(num(row.invoiced_developments_gtq)),
+    invoiced_other_gtq: round2(num(row.invoiced_other_gtq)),
+    total_invoiced_gtq: round2(num(row.total_invoiced_gtq)),
+    tax_rate_pct: round2(num(row.tax_rate_pct, 5)),
+    estimated_tax_gtq: round2(num(row.estimated_tax_gtq)),
+    paid_tax_gtq: nullableNum(row.paid_tax_gtq),
+    status,
+    sat_form_reference: String(row.sat_form_reference ?? ""),
+    declared_at: row.declared_at ? String(row.declared_at) : null,
+    tax_tx_id: row.tax_tx_id ? String(row.tax_tx_id) : null,
+    notes: String(row.notes ?? ""),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export async function listFinanceSatDeclarations(
+  userId: string,
+  limit = 12
+): Promise<FinanceSatDeclaration[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_sat_declarations")
+    .select("*")
+    .eq("user_id", userId)
+    .order("period_month", { ascending: false })
+    .limit(Math.max(1, Math.min(24, limit)));
+
+  if (error) {
+    if (error.code === "42P01") return [];
+    throw new Error(`No se pudieron cargar declaraciones SAT: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapSatDeclaration);
+}
+
+async function buildFinanceSatOverview(params: {
+  userId: string;
+  periodMonth: string;
+  prefs: FinancePreferences;
+  accounts: FinanceAccount[];
+  trendRows: Array<{
+    tx_date: string;
+    tx_type: string;
+    amount: number;
+    currency: string;
+    amount_in_base: number;
+    is_invoiced: boolean;
+    invoice_source: FinanceInvoiceSource;
+  }>;
+}): Promise<FinanceSatOverview> {
+  const prevPeriod = getPreviousPeriodMonth(params.periodMonth);
+  const declarations = await listFinanceSatDeclarations(params.userId, 12);
+  const declByMonth = new Map(declarations.map((d) => [d.period_month, d]));
+  const taxRatePct = params.prefs.sat_tax_rate_pct ?? 5;
+
+  const currentMonth = computeSatMonthlySummary({
+    periodMonth: params.periodMonth,
+    transactions: params.trendRows as Array<
+      Pick<
+        FinanceTransaction,
+        | "tx_type"
+        | "tx_date"
+        | "amount"
+        | "currency"
+        | "amount_in_base"
+        | "is_invoiced"
+        | "invoice_source"
+      >
+    >,
+    taxRatePct,
+    baseCurrency: params.prefs.base_currency,
+    fxRates: params.prefs.fx_rates,
+    declaration: declByMonth.get(params.periodMonth) ?? null,
+  });
+
+  const previousMonth = computeSatMonthlySummary({
+    periodMonth: prevPeriod,
+    transactions: params.trendRows as Array<
+      Pick<
+        FinanceTransaction,
+        | "tx_type"
+        | "tx_date"
+        | "amount"
+        | "currency"
+        | "amount_in_base"
+        | "is_invoiced"
+        | "invoice_source"
+      >
+    >,
+    taxRatePct,
+    baseCurrency: params.prefs.base_currency,
+    fxRates: params.prefs.fx_rates,
+    declaration: declByMonth.get(prevPeriod) ?? null,
+  });
+
+  const recurrenteAcc = resolveRecurrenteHoldingAccount(
+    params.accounts,
+    params.prefs.recurrente_holding_account_id
+  );
+  const recurrentePendingWithdrawalGtq = recurrenteAcc
+    ? recurrenteAcc.currency === "GTQ"
+      ? round2(Math.max(0, recurrenteAcc.current_balance))
+      : convertAmountBetweenCurrencies(
+          Math.max(0, recurrenteAcc.current_balance),
+          recurrenteAcc.currency,
+          "GTQ",
+          params.prefs.base_currency,
+          params.prefs.fx_rates
+        )
+    : 0;
+
+  return {
+    enabled: Boolean(params.prefs.sat_tax_enabled),
+    regime: params.prefs.sat_tax_regime ?? "pequeno_contribuyente",
+    taxRatePct,
+    reminderDays: params.prefs.sat_reminder_days ?? [25, 28, 31],
+    recurrenteInvoiceMode:
+      params.prefs.recurrente_invoice_mode ?? "all_card_charges",
+    recurrenteAccountId: recurrenteAcc?.id ?? null,
+    recurrenteAccountName: recurrenteAcc?.name ?? null,
+    recurrentePendingWithdrawalGtq,
+    currentMonth,
+    previousMonth,
+    recentDeclarations: declarations,
+  };
+}
+
+/**
+ * Ensures the user has a dedicated "Cuenta Recurrente" holding account in GTQ
+ * (so card subscription payouts don't inflate bank balances before withdrawal)
+ * and links it in `finance_preferences.recurrente_holding_account_id`.
+ */
+export async function getOrCreateRecurrenteHoldingAccount(
+  userId: string
+): Promise<{ account: FinanceAccount; created: boolean }> {
+  const [prefs, accounts] = await Promise.all([
+    getOrInitFinancePreferences(userId),
+    listFinanceAccounts(userId),
+  ]);
+
+  const existing = resolveRecurrenteHoldingAccount(
+    accounts,
+    prefs.recurrente_holding_account_id
+  );
+  if (existing) {
+    if (prefs.recurrente_holding_account_id !== existing.id) {
+      await updateFinancePreferences(userId, {
+        recurrente_holding_account_id: existing.id,
+      });
+    }
+    const full = accounts.find((a) => a.id === existing.id)!;
+    return { account: full, created: false };
+  }
+
+  const created = await createFinanceAccount(userId, {
+    name: "Cuenta Recurrente",
+    account_type: "checking",
+    institution: "Recurrente",
+    currency: "GTQ",
+    current_balance: 0,
+    is_default: false,
+    notes:
+      "Saldo temporal de membresías cobradas con tarjeta vía Recurrente hasta retirar a tu cuenta bancaria.",
+  });
+
+  await updateFinancePreferences(userId, {
+    recurrente_holding_account_id: created.id,
+  });
+
+  return { account: created, created: true };
+}
+
+/**
+ * Upserts a monthly Guatemala SAT declaration record (`pending` | `declared` | `paid`).
+ * When `status === "paid"` and `logExpenseFromAccountId` is provided with `paidTaxGtq > 0`,
+ * records the corresponding SAT tax expense transaction automatically.
+ */
+export async function upsertFinanceSatDeclaration(
+  userId: string,
+  input: {
+    periodMonth: string; // YYYY-MM
+    status: SatDeclarationStatus;
+    paidTaxGtq?: number | null;
+    satFormReference?: string;
+    notes?: string;
+    txDate?: string;
+    logExpenseFromAccountId?: string | null;
+  }
+): Promise<{
+  declaration: FinanceSatDeclaration;
+  taxTransaction: FinanceTransaction | null;
+}> {
+  if (!/^\d{4}-\d{2}$/.test(input.periodMonth)) {
+    throw new Error("Período inválido. Usa formato YYYY-MM.");
+  }
+  const prefs = await getOrInitFinancePreferences(userId);
+  const admin = createAdminClient();
+  const [y, m] = input.periodMonth.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y || 2026, m || 1, 0)).getUTCDate();
+  const fromDate = `${input.periodMonth}-01`;
+  const toDate = `${input.periodMonth}-${String(lastDay).padStart(2, "0")}`;
+
+  const { data: txData } = await admin
+    .from("finance_transactions")
+    .select(
+      "tx_date, tx_type, amount, currency, amount_in_base, is_invoiced, invoice_source"
+    )
+    .eq("user_id", userId)
+    .eq("tx_type", "income")
+    .gte("tx_date", fromDate)
+    .lte("tx_date", toDate)
+    .limit(500);
+
+  const mappedTx = ((txData ?? []) as Array<Record<string, unknown>>).map((row) => ({
+    tx_date: String(row.tx_date ?? ""),
+    tx_type: "income" as const,
+    amount: num(row.amount),
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+    amount_in_base: num(row.amount_in_base),
+    is_invoiced: Boolean(row.is_invoiced ?? false),
+    invoice_source: normalizeInvoiceSource(row.invoice_source),
+  }));
+
+  const taxRatePct = prefs.sat_tax_rate_pct ?? 5;
+  const computed = computeSatMonthlySummary({
+    periodMonth: input.periodMonth,
+    transactions: mappedTx,
+    taxRatePct,
+    baseCurrency: prefs.base_currency,
+    fxRates: prefs.fx_rates,
+  });
+
+  const { data: existingRow } = await admin
+    .from("finance_sat_declarations")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("period_month", input.periodMonth)
+    .maybeSingle();
+
+  let taxTransaction: FinanceTransaction | null = null;
+  let taxTxId: string | null =
+    existingRow && typeof existingRow.tax_tx_id === "string"
+      ? existingRow.tax_tx_id
+      : null;
+
+  const paidAmount =
+    input.paidTaxGtq !== undefined && input.paidTaxGtq !== null
+      ? round2(Math.max(0, input.paidTaxGtq))
+      : input.status === "paid"
+        ? computed.estimatedTaxGtq
+        : input.status === "declared"
+          ? 0
+          : null;
+
+  if (
+    input.status === "paid" &&
+    paidAmount !== null &&
+    paidAmount > 0 &&
+    input.logExpenseFromAccountId &&
+    !taxTxId
+  ) {
+    const label = formatPeriodMonthLabelEs(input.periodMonth);
+    const txRes = await createFinanceTransaction(userId, {
+      tx_type: "expense",
+      amount: paidAmount,
+      currency: "GTQ",
+      tx_date:
+        input.txDate && /^\d{4}-\d{2}-\d{2}$/.test(input.txDate)
+          ? input.txDate
+          : new Date().toISOString().slice(0, 10),
+      account_id: input.logExpenseFromAccountId,
+      category_slug: "impuestos_comisiones",
+      merchant: "SAT Guatemala",
+      description: `Pago declaración impuestos SAT · ${label}${
+        input.satFormReference?.trim()
+          ? ` (Form. ${input.satFormReference.trim()})`
+          : ""
+      }`,
+      source: "MANUAL",
+    });
+    taxTransaction = txRes.transaction;
+    taxTxId = txRes.transaction.id;
+  }
+
+  const { data: saved, error } = await admin
+    .from("finance_sat_declarations")
+    .upsert(
+      {
+        user_id: userId,
+        period_month: input.periodMonth,
+        invoiced_subscriptions_gtq: computed.invoicedSubscriptionsGtq,
+        invoiced_developments_gtq: computed.invoicedDevelopmentsGtq,
+        invoiced_other_gtq: computed.invoicedOtherGtq,
+        total_invoiced_gtq: computed.totalInvoicedGtq,
+        tax_rate_pct: taxRatePct,
+        estimated_tax_gtq: computed.estimatedTaxGtq,
+        paid_tax_gtq: paidAmount,
+        status: input.status,
+        sat_form_reference: (input.satFormReference ?? "").trim().slice(0, 120),
+        declared_at:
+          input.status === "pending" ? null : new Date().toISOString(),
+        tax_tx_id: taxTxId,
+        notes: (input.notes ?? "").trim().slice(0, 500),
+      },
+      { onConflict: "user_id,period_month" }
+    )
+    .select("*")
+    .single();
+
+  if (error || !saved) {
+    throw new Error(
+      `No se pudo guardar la declaración SAT: ${error?.message ?? "error"}`
+    );
+  }
+
+  return {
+    declaration: mapSatDeclaration(saved as Record<string, unknown>),
+    taxTransaction,
   };
 }
 

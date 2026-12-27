@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { FINANCE_TX_TYPES } from "@/features/finance/types";
+import {
+  FINANCE_INVOICE_SOURCES,
+  FINANCE_TX_TYPES,
+} from "@/features/finance/types";
 import {
   deleteFinanceTransaction,
   updateFinanceTransaction,
@@ -26,6 +29,9 @@ const patchTxSchema = z.object({
   merchant: z.string().max(140).optional(),
   description: z.string().max(500).optional(),
   tags: z.array(z.string().trim().max(32)).max(8).optional(),
+  is_invoiced: z.boolean().optional(),
+  invoice_source: z.enum(FINANCE_INVOICE_SOURCES).optional(),
+  invoice_reference: z.string().max(240).optional(),
 });
 
 export async function PATCH(

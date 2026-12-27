@@ -3,6 +3,10 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  RECURRENTE_INVOICE_MODES,
+  SAT_TAX_REGIMES,
+} from "@/features/finance/types";
+import {
   getOrInitFinancePreferences,
   updateFinancePreferences,
 } from "@/features/finance/services/finance-repository";
@@ -27,6 +31,12 @@ const patchPrefsSchema = z.object({
   emergency_fund_months: z.number().int().min(1).max(24).optional(),
   giving_pct: z.number().finite().min(0).max(50).optional(),
   stewardship_enabled: z.boolean().optional(),
+  sat_tax_enabled: z.boolean().optional(),
+  sat_tax_regime: z.enum(SAT_TAX_REGIMES).optional(),
+  sat_tax_rate_pct: z.number().finite().min(0).max(50).optional(),
+  sat_reminder_days: z.array(z.number().int().min(1).max(31)).max(6).optional(),
+  recurrente_holding_account_id: z.string().uuid().nullable().optional(),
+  recurrente_invoice_mode: z.enum(RECURRENTE_INVOICE_MODES).optional(),
 });
 
 export async function GET() {

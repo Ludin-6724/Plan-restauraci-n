@@ -170,10 +170,11 @@ const FINANCE_AGENT_RULES = `
   * REGLA DE PAGO REAL VS PENDIENTE: usa FINANCE_TX SOLO para dinero YA gastado, pagado, recibido o transferido ("gasté", "pagué", "compré", "me depositaron"). NUNCA uses FINANCE_TX para pagos futuros o saldos atrasados que aún NO has pagado ("debo de pagar", "tengo que pagar", "voy atrasado", "antes del 7 debo pagar"): eso va en FINANCE_DEBT (category="service_bill").
   * sub_action="CREATE" (fecha por defecto = TODAY salvo que diga "ayer" o una fecha):
     - Gasto ("gasté 85 en almuerzo en efectivo", "pagué 120 de gasolina"): tx_type="expense", amount=85, merchant="Almuerzo", account_ref="Efectivo" (o null si no dijo de dónde salió), category_slug en comida|supermercado|cafe_antojos|transporte|vivienda|suscripciones|salud|familia|generosidad|educacion|entretenimiento|personal|trabajo_negocio|impuestos_comisiones|cuotas_deudas|otros_gastos.
-    - Ingreso / Depósito ("agrega 77.15 a mi cuenta de ahorro banrural", "me entraron 3,500 a ahorros Banrural por un trabajo de software"): tx_type="income", amount=77.15, account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos.
+    - Ingreso / Depósito ("agrega 77.15 a mi cuenta de ahorro banrural", "me entraron 3,500 a ahorros Banrural por un trabajo de software"): tx_type="income", amount=77.15, account_ref="Ahorros Banrural" (o null si no dijo a qué cuenta entró), category_slug en trabajo_proyecto|salario|ganancia_inversion|dividendos_intereses|negocio_ventas|reembolso|otros_ingresos. Si el usuario menciona que fue FACTURADO / con factura / FEL ("facturé Q4,000 de desarrollo", "cobré Q2,500 con factura"), pon invoice_source="development" (si es desarrollo/proyecto/servicio), "subscription" (si es suscripción/membresía) o "other"; si NO fue facturado déjalo en null.
     - Ganancia o dividendo de inversión ("me llegaron 200 dólares de ganancia de inversiones"): tx_type="investment_yield", currency="USD", category_slug="ganancia_inversion"|"dividendos_intereses", investment_ref opcional.
     - Pago de tarjeta ("pagué 4,200 de la tarjeta 4532 desde mi cuenta BI"): tx_type="card_payment", account_ref="BI" (cuenta líquida origen, o null si no la indicó), counterparty_account_ref="4532" (tarjeta destino). NUNCA registres un pago de tarjeta como "expense" para evitar doble conteo.
-    - Transferencia entre cuentas propias: tx_type="transfer", account_ref (origen), counterparty_account_ref (destino).
+    - Transferencia entre cuentas propias (incluyendo RETIROS DE RECURRENTE a banco: "retiré Q1,200 de Recurrente a BI"): tx_type="transfer", account_ref="Cuenta Recurrente" (origen), counterparty_account_ref="BI" (destino). NUNCA registres un retiro de Recurrente como "income" para no duplicar ingresos ni impuestos SAT.
+    - IMPUESTOS SAT (Guatemala): si pregunta cuánto lleva facturado, cuánto debe declarar/pagar a la SAT o cuánto tiene pendiente de retirar en Recurrente, responde directo desde FINANCE_SAT_TAX en CONVERSATION (solo cuenta ingresos facturados, nunca sin factura ni transferencias). En resúmenes de cierre de mes (días >= 25) si FINANCE_SAT_TAX muestra status="pending", recuérdale brevemente declarar impuestos ante la SAT.
   * sub_action="UPDATE"|"DELETE": corregir o borrar un movimiento reciente de FINANCE_RECENT_TX (tx_ref por ID corto o comercio/monto).
 - "FINANCE_ACCOUNT": Crear o actualizar tu CAPITAL ACTUAL (cuentas bancarias checking/savings y efectivo cash), hacer ARQUEO DE CAJA, o gestionar tarjetas de crédito (credit_card) en finance_account_data (SIEMPRE rellena account_ref o name, account_type, currency y current_balance — NUNCA devuelvas todos en null):
   * sub_action="CREATE": alta de cuenta bancaria o efectivo ("registra que tengo Q77.15 en cuenta de ahorros Banrural" -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=77.15; "apertura una cuenta llamada Ahorros Banrural" sin saldo -> account_type="savings", name="Ahorros Banrural", institution="Banrural", currency="GTQ", current_balance=0; "mi capital actual es Q15,000 en cuenta BI" -> account_type="checking", name="Cuenta BI", institution="Banco Industrial", current_balance=15000; "tengo Q200 en efectivo" -> account_type="cash", name="Efectivo", current_balance=200). En cuentas bancarias y efectivo deja en null los campos exclusivos de tarjeta (cut_off_day, payment_due_day, credit_limit, statement_balance, minimum_payment, paid_amount, available_credit).
@@ -663,6 +664,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         counterparty_account_ref: { type: Type.STRING, nullable: true },
         investment_ref: { type: Type.STRING, nullable: true },
         skip_account_balance: { type: Type.BOOLEAN, nullable: true },
+        invoice_source: { type: Type.STRING, nullable: true },
       },
     },
   },
@@ -1888,6 +1890,15 @@ export function normalizeBosqueOperation(
         counterparty_account_ref: raw.counterparty_account_ref?.trim() || null,
         investment_ref: raw.investment_ref?.trim() || null,
         skip_account_balance: Boolean(raw.skip_account_balance),
+        ...(txType === "income" && (raw.is_invoiced || raw.invoice_source)
+          ? {
+              is_invoiced: true,
+              invoice_source: raw.invoice_source ?? "development",
+              ...(raw.invoice_reference
+                ? { invoice_reference: raw.invoice_reference.trim() }
+                : {}),
+            }
+          : {}),
       };
       break;
     }

@@ -1833,6 +1833,8 @@ export async function executeBosqueOperation(params: {
         mapped.resolvedFinanceCounterpartyAccount?.currency ||
         mapped.resolvedFinanceAccount?.currency ||
         baseCur;
+      const resolvedInvoiced =
+        txType === "income" && Boolean(d.is_invoiced || d.invoice_source);
       const res = await createFinanceTransaction(userId, {
         tx_type: txType,
         amount: d.amount!,
@@ -1844,13 +1846,18 @@ export async function executeBosqueOperation(params: {
         category_slug: d.category_slug ?? undefined,
         merchant: d.merchant ?? "",
         description: d.description ?? "",
+        is_invoiced: resolvedInvoiced,
+        invoice_source: resolvedInvoiced
+          ? (d.invoice_source ?? "development")
+          : "",
+        invoice_reference: resolvedInvoiced ? (d.invoice_reference ?? "") : "",
         source: "AGENT",
       });
 
       const tx = res.transaction;
       const catLabel = getFinanceCategoryLabel(tx.category_slug);
       const detailLines: string[] = [
-        `${catLabel} · ${tx.tx_date}${tx.currency !== baseCur ? ` (≈ ${formatMoney(tx.amount_in_base, baseCur)})` : ""}`,
+        `${catLabel} · ${tx.tx_date}${tx.currency !== baseCur ? ` (≈ ${formatMoney(tx.amount_in_base, baseCur)})` : ""}${tx.is_invoiced ? " · Facturado SAT" : ""}`,
       ];
 
       if (mapped.resolvedFinanceAccount) {
@@ -2907,6 +2914,8 @@ export async function executeBosqueOperation(params: {
           tx_date: operation.date || catalogs.today,
           to_account_id: mapped.resolvedFinanceAccount?.id ?? null,
           notes: d.notes ?? undefined,
+          is_invoiced: d.is_invoiced ?? undefined,
+          invoice_source: d.invoice_source ?? undefined,
           source: "AGENT",
         });
 

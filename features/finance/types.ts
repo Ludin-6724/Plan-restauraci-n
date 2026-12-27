@@ -183,6 +183,51 @@ export const FINANCE_TX_SOURCES = [
 ] as const;
 export type FinanceTxSource = (typeof FINANCE_TX_SOURCES)[number];
 
+export const FINANCE_INVOICE_SOURCES = [
+  "",
+  "subscription",
+  "development",
+  "other",
+] as const;
+export type FinanceInvoiceSource = (typeof FINANCE_INVOICE_SOURCES)[number];
+
+export const FINANCE_INVOICE_SOURCE_LABELS: Record<
+  Exclude<FinanceInvoiceSource, "">,
+  string
+> = {
+  development: "Desarrollo / servicio",
+  subscription: "Suscripción",
+  other: "Otro facturado",
+};
+
+export const SAT_TAX_REGIMES = [
+  "pequeno_contribuyente",
+  "regimen_general",
+  "opcional_simplificado",
+  "custom",
+] as const;
+export type SatTaxRegime = (typeof SAT_TAX_REGIMES)[number];
+
+export const SAT_TAX_REGIME_LABELS: Record<SatTaxRegime, string> = {
+  pequeno_contribuyente: "Pequeño Contribuyente (5%)",
+  regimen_general: "Régimen General (IVA + ISR)",
+  opcional_simplificado: "Opcional Simplificado ISR",
+  custom: "Personalizado",
+};
+
+export const SAT_DECLARATION_STATUSES = [
+  "pending",
+  "declared",
+  "paid",
+] as const;
+export type SatDeclarationStatus = (typeof SAT_DECLARATION_STATUSES)[number];
+
+export const RECURRENTE_INVOICE_MODES = [
+  "all_card_charges",
+  "only_with_fel",
+] as const;
+export type RecurrenteInvoiceMode = (typeof RECURRENTE_INVOICE_MODES)[number];
+
 export const COMMON_CURRENCIES = ["GTQ", "USD", "MXN", "EUR"] as const;
 
 export interface FinanceCategoryDef {
@@ -550,6 +595,12 @@ export interface FinancePreferences {
   emergency_fund_months?: number;
   giving_pct?: number;
   stewardship_enabled?: boolean;
+  sat_tax_enabled?: boolean;
+  sat_tax_regime?: SatTaxRegime;
+  sat_tax_rate_pct?: number;
+  sat_reminder_days?: number[];
+  recurrente_holding_account_id?: string | null;
+  recurrente_invoice_mode?: RecurrenteInvoiceMode;
   created_at?: string;
   updated_at?: string;
 }
@@ -776,6 +827,8 @@ export interface FinanceReceivable {
   status: FinanceReceivableStatus;
   reminder_days_before: number[];
   notes: string;
+  is_invoiced?: boolean;
+  invoice_source?: FinanceInvoiceSource;
   collected_at: string | null;
   created_at: string;
   updated_at: string;
@@ -808,10 +861,65 @@ export interface FinanceTransaction {
   merchant: string;
   description: string;
   tags: string[];
+  is_invoiced?: boolean;
+  invoice_source?: FinanceInvoiceSource;
+  invoice_reference?: string;
   metadata?: Record<string, unknown>;
   source: FinanceTxSource;
   created_at: string;
   updated_at: string;
+}
+
+export interface FinanceSatDeclaration {
+  id: string;
+  user_id: string;
+  period_month: string; // YYYY-MM
+  invoiced_subscriptions_gtq: number;
+  invoiced_developments_gtq: number;
+  invoiced_other_gtq: number;
+  total_invoiced_gtq: number;
+  tax_rate_pct: number;
+  estimated_tax_gtq: number;
+  paid_tax_gtq: number | null;
+  status: SatDeclarationStatus;
+  sat_form_reference: string;
+  declared_at: string | null;
+  tax_tx_id: string | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceSatMonthlySummary {
+  periodMonth: string; // YYYY-MM
+  periodLabel: string; // e.g. "Diciembre 2026"
+  invoicedSubscriptionsGtq: number;
+  invoicedDevelopmentsGtq: number;
+  invoicedOtherGtq: number;
+  totalInvoicedGtq: number;
+  uninvoicedIncomeGtq: number;
+  invoicedTxCount: number;
+  taxRatePct: number;
+  estimatedTaxGtq: number;
+  status: SatDeclarationStatus;
+  paidTaxGtq: number | null;
+  satFormReference: string;
+  declaredAt: string | null;
+  declaration: FinanceSatDeclaration | null;
+}
+
+export interface FinanceSatOverview {
+  enabled: boolean;
+  regime: SatTaxRegime;
+  taxRatePct: number;
+  reminderDays: number[];
+  recurrenteInvoiceMode: RecurrenteInvoiceMode;
+  recurrenteAccountId: string | null;
+  recurrenteAccountName: string | null;
+  recurrentePendingWithdrawalGtq: number;
+  currentMonth: FinanceSatMonthlySummary;
+  previousMonth: FinanceSatMonthlySummary;
+  recentDeclarations: FinanceSatDeclaration[];
 }
 
 export interface FinanceCategoryAggregate {
@@ -1077,6 +1185,7 @@ export interface FinanceOverviewPayload {
   };
   expensesByCategory: FinanceCategoryAggregate[];
   incomeByCategory: FinanceCategoryAggregate[];
+  satOverview?: FinanceSatOverview;
 }
 
 export function normalizeCurrencyCode(raw?: string | null, fallback = "GTQ"): string {

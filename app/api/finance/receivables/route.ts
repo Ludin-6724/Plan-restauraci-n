@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { FINANCE_RECEIVABLE_CATEGORIES } from "@/features/finance/types";
+import {
+  FINANCE_INVOICE_SOURCES,
+  FINANCE_RECEIVABLE_CATEGORIES,
+} from "@/features/finance/types";
 import {
   createFinanceReceivable,
   listFinanceReceivables,
@@ -25,6 +28,8 @@ const createReceivableSchema = z.object({
     .optional(),
   reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   notes: z.string().max(1000).optional().default(""),
+  is_invoiced: z.boolean().optional().default(false),
+  invoice_source: z.enum(FINANCE_INVOICE_SOURCES).optional().default(""),
 });
 
 export async function GET() {

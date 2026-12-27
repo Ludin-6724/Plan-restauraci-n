@@ -9,10 +9,12 @@ import {
 import {
   createFinanceReceivable,
   getFinanceReceivableById,
+  getOrCreateRecurrenteHoldingAccount,
   getOrInitFinancePreferences,
   listFinanceAccounts,
   recordFinanceReceivableCollection,
 } from "@/features/finance/services/finance-repository";
+import { resolveRecurrenteHoldingAccount } from "@/features/finance/engine/sat-tax-summary";
 import { isSmtpConfigured } from "@/lib/email/mailer";
 import { isWebPushConfigured } from "@/lib/push/web-push";
 import {
@@ -537,27 +539,33 @@ async function recordOwnerCardIncomeSafe(params: {
   paidGtq: number;
   eventId: string;
   todayGt: string;
+  invoiceUrl?: string;
 }): Promise<string | null> {
   const ownerId = await resolveOwnerUserId();
   if (!ownerId || ownerId === params.sub.user_id) return ownerId;
 
   try {
-    const ownerAccounts = await listFinanceAccounts(ownerId);
-    const defaultLiquid =
-      ownerAccounts.find(
-        (a) =>
-          a.is_active &&
-          (a.account_type === "checking" || a.account_type === "savings") &&
-          a.is_default
-      ) ??
-      ownerAccounts.find(
-        (a) =>
-          a.is_active &&
-          (a.account_type === "checking" ||
-            a.account_type === "savings" ||
-            a.account_type === "cash")
-      ) ??
-      null;
+    const [ownerPrefs, ownerAccounts] = await Promise.all([
+      getOrInitFinancePreferences(ownerId),
+      listFinanceAccounts(ownerId),
+    ]);
+
+    // Route card subscription income to dedicated Cuenta Recurrente holding account
+    // so bank account balances are not inflated before the user withdraws funds.
+    let targetHolding = resolveRecurrenteHoldingAccount(
+      ownerAccounts,
+      ownerPrefs.recurrente_holding_account_id
+    );
+    if (!targetHolding) {
+      const ensured = await getOrCreateRecurrenteHoldingAccount(ownerId);
+      targetHolding = ensured.account;
+    }
+
+    const invoiceRef = (params.invoiceUrl ?? "").trim();
+    const isInvoiced =
+      ownerPrefs.recurrente_invoice_mode === "only_with_fel"
+        ? Boolean(invoiceRef)
+        : true;
 
     const customerLabel =
       params.sub.customer_name || params.sub.customer_email || "Cliente SaaS";
@@ -575,6 +583,8 @@ async function recordOwnerCardIncomeSafe(params: {
         currency: "GTQ",
         original_amount: params.paidGtq,
         expected_date: params.todayGt,
+        is_invoiced: isInvoiced,
+        invoice_source: "subscription",
         notes,
       });
       targetRecId = rec.id;
@@ -584,7 +594,10 @@ async function recordOwnerCardIncomeSafe(params: {
         amount: params.paidGtq,
         currency: "GTQ",
         tx_date: params.todayGt,
-        to_account_id: defaultLiquid?.id ?? null,
+        to_account_id: targetHolding?.id ?? null,
+        is_invoiced: isInvoiced,
+        invoice_source: "subscription",
+        invoice_reference: invoiceRef,
         notes,
         source: "RECURRING",
       });
@@ -659,6 +672,7 @@ async function claimUnclaimedCardPaymentsForSubscriber(
       paidGtq,
       eventId: providerEventId,
       todayGt,
+      invoiceUrl: String(raw.tax_invoice_url ?? ""),
     });
 
     const { data: updated } = await admin
@@ -1914,11 +1928,25 @@ export async function processRecurrenteWebhookEvent(
       const nextDueYmd = todayInGuatemala(nextPeriodEnd);
       const paidGtq = event.amountGtq && event.amountGtq > 0 ? event.amountGtq : sub.price_gtq;
 
+      let resolvedInvoiceUrl = initialInvoiceUrl;
+      if (!resolvedInvoiceUrl && event.providerIntentId) {
+        const fetchedUrl = await fetchRecurrenteIntentInvoiceUrl(event.providerIntentId);
+        if (fetchedUrl) {
+          resolvedInvoiceUrl = fetchedUrl;
+          await admin
+            .from("finance_billing_events")
+            .update({ tax_invoice_url: resolvedInvoiceUrl })
+            .eq("provider", "recurrente")
+            .eq("provider_event_id", event.eventId);
+        }
+      }
+
       const ownerId = await recordOwnerCardIncomeSafe({
         sub,
         paidGtq,
         eventId: event.eventId,
         todayGt,
+        invoiceUrl: resolvedInvoiceUrl,
       });
 
       await admin
@@ -1942,19 +1970,6 @@ export async function processRecurrenteWebhookEvent(
           owner_receivable_id: null,
         })
         .eq("user_id", sub.user_id);
-
-      let resolvedInvoiceUrl = initialInvoiceUrl;
-      if (!resolvedInvoiceUrl && event.providerIntentId) {
-        const fetchedUrl = await fetchRecurrenteIntentInvoiceUrl(event.providerIntentId);
-        if (fetchedUrl) {
-          resolvedInvoiceUrl = fetchedUrl;
-          await admin
-            .from("finance_billing_events")
-            .update({ tax_invoice_url: resolvedInvoiceUrl })
-            .eq("provider", "recurrente")
-            .eq("provider_event_id", event.eventId);
-        }
-      }
 
       await Promise.all([
         notifyCustomerPaymentApproved({
@@ -2528,6 +2543,14 @@ export async function claimUnclaimedEventAsOwner(params: {
   const nextDueYmd = todayInGuatemala(nextPeriodEnd);
 
   try {
+    const ownerPrefs = await getOrInitFinancePreferences(params.ownerUserId);
+    const holdingAccountId =
+      params.toAccountId ??
+      (await getOrCreateRecurrenteHoldingAccount(params.ownerUserId)).account.id;
+    const isInvoiced =
+      ownerPrefs.recurrente_invoice_mode === "only_with_fel"
+        ? Boolean(taxInvoiceUrl)
+        : true;
     const customerLabel = sub.customer_name || sub.customer_email || "Cliente SaaS";
     const notes = `Cobro tarjeta Recurrente vinculado manualmente · Evento ${provEventId} (${sub.customer_email})`;
     const rec = await createFinanceReceivable(params.ownerUserId, {
@@ -2537,13 +2560,18 @@ export async function claimUnclaimedEventAsOwner(params: {
       currency: "GTQ",
       original_amount: paidGtq,
       expected_date: todayGt,
+      is_invoiced: isInvoiced,
+      invoice_source: "subscription",
       notes,
     });
     await recordFinanceReceivableCollection(params.ownerUserId, rec.id, {
       amount: paidGtq,
       currency: "GTQ",
       tx_date: todayGt,
-      to_account_id: params.toAccountId ?? null,
+      to_account_id: holdingAccountId,
+      is_invoiced: isInvoiced,
+      invoice_source: "subscription",
+      invoice_reference: taxInvoiceUrl,
       notes,
       source: "MANUAL",
     });

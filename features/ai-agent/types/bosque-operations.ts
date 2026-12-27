@@ -577,6 +577,30 @@ const coercePaymentTier = z.preprocess((v) => {
   return null;
 }, z.enum(FINANCE_CARD_PAYMENT_TIERS).nullable().optional().default(null));
 
+const coerceInvoiceSource = z.preprocess((v) => {
+  if (typeof v !== "string") return undefined;
+  const norm = v
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (!norm) return undefined;
+  if (norm.includes("suscrip") || norm.includes("membres") || norm === "subscription") {
+    return "subscription";
+  }
+  if (
+    norm.includes("desarroll") ||
+    norm.includes("software") ||
+    norm.includes("proyect") ||
+    norm.includes("servic") ||
+    norm === "development"
+  ) {
+    return "development";
+  }
+  if (norm === "other" || norm === "otro") return "other";
+  return undefined;
+}, z.enum(["subscription", "development", "other"]).nullable().optional());
+
 export const financeTxDataSchema = z.object({
   sub_action: z.enum(FINANCE_TX_SUB_ACTIONS).optional().default("CREATE"),
   tx_ref: z.string().nullable().optional().default(null),
@@ -590,6 +614,9 @@ export const financeTxDataSchema = z.object({
   counterparty_account_ref: z.string().nullable().optional().default(null),
   investment_ref: z.string().nullable().optional().default(null),
   skip_account_balance: z.boolean().nullable().optional().default(false),
+  is_invoiced: z.boolean().nullable().optional(),
+  invoice_source: coerceInvoiceSource,
+  invoice_reference: z.string().nullable().optional(),
 });
 
 export const financeAccountDataSchema = z.object({
@@ -696,6 +723,8 @@ export const financeReceivableDataSchema = z.object({
   expected_date: z.string().nullable().optional().default(null),
   to_account_ref: z.string().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
+  is_invoiced: z.boolean().nullable().optional(),
+  invoice_source: coerceInvoiceSource,
 });
 
 export const bosqueOperationSchema = z

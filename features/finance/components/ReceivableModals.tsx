@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { CurrencyToggle } from "./CurrencyToggle";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import {
+  FINANCE_INVOICE_SOURCE_LABELS,
   FINANCE_RECEIVABLE_CATEGORIES,
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCIES,
@@ -11,6 +12,7 @@ import {
   formatAccountDisplayName,
   formatMoney,
   type FinanceAccountWithCycle,
+  type FinanceInvoiceSource,
   type FinanceReceivableCategory,
   type FinanceReceivableWithMetrics,
   type FinanceRecurringFrequency,
@@ -464,6 +466,9 @@ export function ReceivableCollectionModal({
     currency: string;
     to_account_id: string | null;
     notes: string;
+    is_invoiced?: boolean;
+    invoice_source?: FinanceInvoiceSource;
+    invoice_reference?: string;
   }) => Promise<void>;
 }) {
   const liquidAccounts = accounts.filter(
@@ -479,6 +484,18 @@ export function ReceivableCollectionModal({
   const [currency, setCurrency] = useState(receivable.currency);
   const [toAccountId, setToAccountId] = useState(defaultLiquidId);
   const [notes, setNotes] = useState("");
+  const [isInvoiced, setIsInvoiced] = useState(Boolean(receivable.is_invoiced));
+  const [invoiceSource, setInvoiceSource] = useState<
+    Exclude<FinanceInvoiceSource, "">
+  >(
+    receivable.invoice_source === "subscription" ||
+      receivable.invoice_source === "other"
+      ? receivable.invoice_source
+      : receivable.category === "retainer"
+        ? "subscription"
+        : "development"
+  );
+  const [invoiceReference, setInvoiceReference] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
   const selectedAcc = liquidAccounts.find((a) => a.id === toAccountId) ?? null;
@@ -522,6 +539,9 @@ export function ReceivableCollectionModal({
         currency,
         to_account_id: toAccountId || null,
         notes: notes.trim(),
+        is_invoiced: isInvoiced,
+        invoice_source: isInvoiced ? invoiceSource : "",
+        invoice_reference: isInvoiced ? invoiceReference.trim() : "",
       });
       onClose();
     } catch (submitErr) {
@@ -670,6 +690,55 @@ export function ReceivableCollectionModal({
             className="input-field text-xs"
           />
         </label>
+
+        <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2">
+          <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isInvoiced}
+              onChange={(e) => setIsInvoiced(e.target.checked)}
+              className="rounded border-line"
+            />
+            <span>Cobro facturado (incluir en declaración SAT / FEL)</span>
+          </label>
+          {isInvoiced && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+              <label className="space-y-1">
+                <span className="text-[11px] text-muted">Tipo</span>
+                <select
+                  value={invoiceSource}
+                  onChange={(e) =>
+                    setInvoiceSource(
+                      e.target.value as Exclude<FinanceInvoiceSource, "">
+                    )
+                  }
+                  className="input-field text-xs"
+                >
+                  {(["development", "subscription", "other"] as const).map(
+                    (src) => (
+                      <option key={src} value={src}>
+                        {FINANCE_INVOICE_SOURCE_LABELS[src]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-muted">
+                  No. DTE / FEL (opcional)
+                </span>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={invoiceReference}
+                  onChange={(e) => setInvoiceReference(e.target.value)}
+                  placeholder="Serie/Número o URL FEL"
+                  className="input-field text-xs"
+                />
+              </label>
+            </div>
+          )}
+        </div>
 
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
       </form>

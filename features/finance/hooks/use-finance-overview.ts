@@ -5,12 +5,14 @@ import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/ro
 import { useData } from "@/lib/data-context";
 import { shiftYearMonth } from "../engine/billing-cycle";
 import type {
+  FinanceAccount,
   FinanceAccountType,
   FinanceCoachBriefing,
   FinanceCoachReport,
   FinanceDebtCategory,
   FinanceDebtStatus,
   FinanceInvestmentAssetType,
+  FinanceInvoiceSource,
   FinanceOverviewPayload,
   FinanceReceivableCategory,
   FinanceReceivableStatus,
@@ -20,6 +22,7 @@ import type {
   FinanceRecurringStatus,
   FinanceTransaction,
   FinanceTxType,
+  SatDeclarationStatus,
   StewardshipSnapshot,
 } from "../types";
 
@@ -343,6 +346,9 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       category_slug?: string | null;
       merchant?: string;
       description?: string;
+      is_invoiced?: boolean;
+      invoice_source?: FinanceInvoiceSource;
+      invoice_reference?: string;
     }) => mutate("/api/finance/transactions", { method: "POST", body: JSON.stringify(payload) }),
     [mutate]
   );
@@ -362,6 +368,9 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         category_slug: string | null;
         merchant: string;
         description: string;
+        is_invoiced: boolean;
+        invoice_source: FinanceInvoiceSource;
+        invoice_reference: string;
       }>
     ) =>
       mutate(`/api/finance/transactions/${id}`, {
@@ -736,6 +745,9 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         to_account_id?: string | null;
         tx_date?: string;
         notes?: string;
+        is_invoiced?: boolean;
+        invoice_source?: FinanceInvoiceSource;
+        invoice_reference?: string;
       }
     ) =>
       mutate(`/api/finance/receivables/${id}`, {
@@ -747,6 +759,13 @@ export function useFinanceOverview(params: { month: string; today: string }) {
           to_account_id: opts?.to_account_id ?? null,
           tx_date: opts?.tx_date ?? today,
           notes: opts?.notes,
+          ...(opts?.is_invoiced !== undefined ? { is_invoiced: opts.is_invoiced } : {}),
+          ...(opts?.invoice_source !== undefined
+            ? { invoice_source: opts.invoice_source }
+            : {}),
+          ...(opts?.invoice_reference !== undefined
+            ? { invoice_reference: opts.invoice_reference }
+            : {}),
           today,
         }),
       }) as Promise<{
@@ -923,6 +942,31 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate]
   );
 
+  const saveSatDeclaration = useCallback(
+    (payload: {
+      periodMonth: string;
+      status: SatDeclarationStatus;
+      paidTaxGtq?: number | null;
+      satFormReference?: string;
+      notes?: string;
+      txDate?: string;
+      logExpenseFromAccountId?: string | null;
+    }) =>
+      mutate("/api/finance/sat-declarations", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const ensureRecurrenteHoldingAccount = useCallback(
+    () =>
+      mutate("/api/finance/accounts/recurrente-holding", {
+        method: "POST",
+      }) as Promise<{ account?: FinanceAccount; created?: boolean }>,
+    [mutate]
+  );
+
   return {
     overview,
     loading,
@@ -960,6 +1004,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     contributeSavingsGoal,
     deleteSavingsGoal,
     updatePreferences,
+    saveSatDeclaration,
+    ensureRecurrenteHoldingAccount,
     fetchStewardshipReports,
     runStewardshipCoach,
     executeAutopilotPlan,

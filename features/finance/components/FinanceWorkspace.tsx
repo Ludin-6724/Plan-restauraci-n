@@ -172,6 +172,10 @@ const ReceivableCollectionModal = dynamic(
   () => import("./ReceivableModals").then((m) => m.ReceivableCollectionModal),
   { ssr: false }
 );
+const SatTaxCard = dynamic(
+  () => import("./SatTaxCard").then((m) => m.SatTaxCard),
+  { ssr: false }
+);
 const StewardshipPanel = dynamic(
   () => import("./StewardshipPanel").then((m) => m.StewardshipPanel),
   {
@@ -485,7 +489,16 @@ export function FinanceWorkspace() {
   const [txModal, setTxModal] = useState<{
     open: boolean;
     editing: FinanceTransaction | null;
-  }>({ open: false, editing: null });
+    preset?: {
+      tx_type?: FinanceTxType;
+      amount?: number;
+      currency?: string;
+      account_id?: string | null;
+      counterparty_account_id?: string | null;
+      merchant?: string;
+      description?: string;
+    } | null;
+  }>({ open: false, editing: null, preset: null });
   const [accountModal, setAccountModal] = useState<{
     open: boolean;
     editing: FinanceAccountWithCycle | null;
@@ -674,6 +687,8 @@ export function FinanceWorkspace() {
     contributeSavingsGoal,
     deleteSavingsGoal,
     updatePreferences,
+    saveSatDeclaration,
+    ensureRecurrenteHoldingAccount,
     fetchStewardshipReports,
     runStewardshipCoach,
     executeAutopilotPlan,
@@ -2581,6 +2596,60 @@ export function FinanceWorkspace() {
               )}
             </GlassCard>
           )}
+
+          {/* Guatemala SAT Tax Closing & Recurrente Holding Account Card */}
+          {!loading &&
+            overview?.satOverview &&
+            (overview.satOverview.enabled ||
+              overview.satOverview.currentMonth.totalInvoicedGtq > 0 ||
+              overview.satOverview.previousMonth.totalInvoicedGtq > 0 ||
+              overview.satOverview.recurrentePendingWithdrawalGtq > 0) && (
+              <SatTaxCard
+                satOverview={overview.satOverview}
+                liquidAccounts={liquidAccounts}
+                today={today}
+                saving={saving}
+                onSaveDeclaration={async (payload) => {
+                  await saveSatDeclaration(payload);
+                  showToast(
+                    payload.status === "paid"
+                      ? "Declaración y pago SAT registrados."
+                      : "Declaración SAT guardada."
+                  );
+                }}
+                onWithdrawFromRecurrente={({ recurrenteAccountId, amountGtq }) => {
+                  const defaultBank =
+                    liquidAccounts.find(
+                      (a) => a.id !== recurrenteAccountId && a.is_default
+                    ) ??
+                    liquidAccounts.find((a) => a.id !== recurrenteAccountId) ??
+                    null;
+                  setTxModal({
+                    open: true,
+                    editing: null,
+                    preset: {
+                      tx_type: "transfer",
+                      amount: amountGtq,
+                      currency: "GTQ",
+                      account_id: recurrenteAccountId,
+                      counterparty_account_id: defaultBank?.id ?? null,
+                      merchant: "Retiro Recurrente a banco",
+                      description:
+                        "Transferencia de saldo de membresías Recurrente hacia cuenta bancaria",
+                    },
+                  });
+                }}
+                onEnsureRecurrenteAccount={async () => {
+                  const res = await ensureRecurrenteHoldingAccount();
+                  showToast(
+                    res?.created
+                      ? "Cuenta Recurrente creada y vinculada."
+                      : "Cuenta Recurrente vinculada."
+                  );
+                }}
+                onOpenPreferences={() => setPrefsModalOpen(true)}
+              />
+            )}
 
           {/* Visual Savings Goals ("Metas de ahorro / Apartados") */}
           {!loading && overview && (
@@ -4941,6 +5010,7 @@ export function FinanceWorkspace() {
       {txModal.open && (
         <TransactionFormModal
           initial={txModal.editing}
+          preset={txModal.preset ?? null}
           defaultDate={today}
           baseCurrency={baseCur}
           fxRates={fxRates}
@@ -4948,7 +5018,7 @@ export function FinanceWorkspace() {
           investments={overview?.investments ?? []}
           debts={debts}
           saving={saving}
-          onClose={() => setTxModal({ open: false, editing: null })}
+          onClose={() => setTxModal({ open: false, editing: null, preset: null })}
           onSubmit={async (payload) => {
             if (txModal.editing) {
               await updateTransaction(txModal.editing.id, payload);
@@ -5275,12 +5345,22 @@ export function FinanceWorkspace() {
       {prefsModalOpen && overview && (
         <FinancePrefsModal
           preferences={overview.preferences}
+          accounts={accounts}
           saving={saving}
           isSaasCustomer={isSaasCustomer}
           onClose={() => setPrefsModalOpen(false)}
           onSubmit={async (payload) => {
             await updatePreferences(payload);
             showToast("Preferencias financieras guardadas.");
+          }}
+          onEnsureRecurrenteAccount={async () => {
+            const res = await ensureRecurrenteHoldingAccount();
+            showToast(
+              res?.created
+                ? "Cuenta Recurrente creada y vinculada."
+                : "Cuenta Recurrente vinculada."
+            );
+            return res?.account?.id ?? null;
           }}
         />
       )}

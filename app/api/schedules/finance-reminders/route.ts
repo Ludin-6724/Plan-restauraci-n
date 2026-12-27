@@ -5,15 +5,27 @@ import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import {
   formatAccountDisplayName,
   formatMoney,
+  normalizeCurrencyCode,
   type FinanceAccount,
   type FinanceDebt,
+  type FinanceInvoiceSource,
+  type FinancePreferences,
   type FinanceReceivable,
   type FinanceRecurringItem,
+  type FinanceSatDeclaration,
+  type FinanceTransaction,
 } from "@/features/finance/types";
 import {
   computeCreditCardCycle,
   diffDaysYmd,
 } from "@/features/finance/engine/billing-cycle";
+import {
+  computeSatMonthlySummary,
+  evaluateSatReminderTriggersForDate,
+  formatPeriodMonthLabelEs,
+  getPreviousPeriodMonth,
+  resolveRecurrenteHoldingAccount,
+} from "@/features/finance/engine/sat-tax-summary";
 import {
   buildWeeklyRecurringDigest,
   getWeekdayFromYmd,
@@ -92,7 +104,8 @@ async function claimFinanceReminderSlot(params: {
     | "weekly_recurring_digest"
     | "saas_renewal_reminder"
     | "saas_pending_proof_sla"
-    | "saas_auto_renew_notice";
+    | "saas_auto_renew_notice"
+    | "sat_tax_declaration";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -145,36 +158,48 @@ export const POST = handleSchedule(async (metadata) => {
   let weeklyDigestsSent = 0;
   let debtAlertsSent = 0;
   let receivableAlertsSent = 0;
+  let satTaxAlertsSent = 0;
   let autoLoggedCount = 0;
 
   try {
     const admin = createAdminClient();
-    const [cardsRes, recurringRes, debtsRes, receivablesRes] = await Promise.all([
-      admin
-        .from("finance_accounts")
-        .select("*")
-        .in("account_type", ["credit_card", "loan"])
-        .eq("is_active", true),
-      admin
-        .from("finance_recurring_items")
-        .select("*")
-        .eq("status", "active"),
-      admin
-        .from("finance_debts")
-        .select("*")
-        .eq("status", "active")
-        .not("due_date", "is", null),
-      admin
-        .from("finance_receivables")
-        .select("*")
-        .in("status", ["pending", "partial"])
-        .not("expected_date", "is", null),
-    ]);
+    const [cardsRes, recurringRes, debtsRes, receivablesRes, satPrefsRes] =
+      await Promise.all([
+        admin
+          .from("finance_accounts")
+          .select("*")
+          .in("account_type", ["credit_card", "loan"])
+          .eq("is_active", true),
+        admin
+          .from("finance_recurring_items")
+          .select("*")
+          .eq("status", "active"),
+        admin
+          .from("finance_debts")
+          .select("*")
+          .eq("status", "active")
+          .not("due_date", "is", null),
+        admin
+          .from("finance_receivables")
+          .select("*")
+          .in("status", ["pending", "partial"])
+          .not("expected_date", "is", null),
+        admin
+          .from("finance_preferences")
+          .select(
+            "user_id, base_currency, fx_rates, reminder_hour_local, sat_tax_enabled, sat_tax_regime, sat_tax_rate_pct, sat_reminder_days, recurrente_holding_account_id"
+          )
+          .eq("sat_tax_enabled", true),
+      ]);
 
     const cards = (cardsRes.data ?? []) as unknown as FinanceAccount[];
     const recurringItems = (recurringRes.data ?? []) as unknown as FinanceRecurringItem[];
     const debts = (debtsRes.data ?? []) as unknown as FinanceDebt[];
     const receivables = (receivablesRes.data ?? []) as unknown as FinanceReceivable[];
+    const satPrefsRows = (
+      satPrefsRes.error ? [] : (satPrefsRes.data ?? [])
+    ) as Array<Partial<FinancePreferences> & { user_id: string }>;
+    const satPrefsByUser = new Map(satPrefsRows.map((p) => [String(p.user_id), p]));
 
     const candidateUserIds = [
       ...new Set([
@@ -182,6 +207,7 @@ export const POST = handleSchedule(async (metadata) => {
         ...recurringItems.map((r) => String(r.user_id)),
         ...debts.map((d) => String(d.user_id)),
         ...receivables.map((r) => String(r.user_id)),
+        ...satPrefsRows.map((p) => String(p.user_id)),
       ]),
     ];
     const eligibleSet = await getEligibleFinanceCronUserIds(candidateUserIds);
@@ -928,9 +954,178 @@ export const POST = handleSchedule(async (metadata) => {
           receivableAlertsSent += 1;
         }
       }
+
+      // 5) Guatemala SAT monthly tax declaration reminders (end-of-month + pending previous month)
+      const satPref = satPrefsByUser.get(userId);
+      if (satPref && satPref.sat_tax_enabled) {
+        const currentMonth = clock.localDate.slice(0, 7);
+        const prevMonth = getPreviousPeriodMonth(currentMonth);
+        const [declRes, txRes, accRes] = await Promise.all([
+          admin
+            .from("finance_sat_declarations")
+            .select("*")
+            .eq("user_id", userId)
+            .in("period_month", [currentMonth, prevMonth]),
+          admin
+            .from("finance_transactions")
+            .select(
+              "tx_date, tx_type, amount, currency, amount_in_base, is_invoiced, invoice_source"
+            )
+            .eq("user_id", userId)
+            .eq("tx_type", "income")
+            .gte("tx_date", `${prevMonth}-01`)
+            .lte("tx_date", clock.localDate)
+            .limit(500),
+          admin
+            .from("finance_accounts")
+            .select("id, name, institution, account_type, currency, current_balance, is_active")
+            .eq("user_id", userId)
+            .eq("is_active", true),
+        ]);
+
+        const declMap = new Map(
+          ((declRes.data ?? []) as unknown as FinanceSatDeclaration[]).map((d) => [
+            d.period_month,
+            d,
+          ])
+        );
+        const baseCur = normalizeCurrencyCode(satPref.base_currency ?? "GTQ", "GTQ");
+        const fxRates = (satPref.fx_rates ?? { USD: 7.75 }) as Record<string, number>;
+        const ratePct = Number(satPref.sat_tax_rate_pct ?? 5);
+        const incomeRows = ((txRes.data ?? []) as Array<Record<string, unknown>>).map(
+          (row) => ({
+            tx_date: String(row.tx_date ?? ""),
+            tx_type: "income" as const,
+            amount: Number(row.amount ?? 0),
+            currency: normalizeCurrencyCode(String(row.currency ?? "GTQ"), "GTQ"),
+            amount_in_base: Number(row.amount_in_base ?? 0),
+            is_invoiced: Boolean(row.is_invoiced ?? false),
+            invoice_source: String(row.invoice_source ?? "") as FinanceInvoiceSource,
+          })
+        ) as Array<
+          Pick<
+            FinanceTransaction,
+            | "tx_type"
+            | "tx_date"
+            | "amount"
+            | "currency"
+            | "amount_in_base"
+            | "is_invoiced"
+            | "invoice_source"
+          >
+        >;
+
+        const curSummary = computeSatMonthlySummary({
+          periodMonth: currentMonth,
+          transactions: incomeRows,
+          taxRatePct: ratePct,
+          baseCurrency: baseCur,
+          fxRates,
+          declaration: declMap.get(currentMonth) ?? null,
+        });
+        const prevSummary = computeSatMonthlySummary({
+          periodMonth: prevMonth,
+          transactions: incomeRows,
+          taxRatePct: ratePct,
+          baseCurrency: baseCur,
+          fxRates,
+          declaration: declMap.get(prevMonth) ?? null,
+        });
+
+        const triggers = evaluateSatReminderTriggersForDate({
+          localDate: clock.localDate,
+          configuredDays: Array.isArray(satPref.sat_reminder_days)
+            ? satPref.sat_reminder_days
+            : [25, 28, 31],
+          currentMonthStatus: curSummary.status,
+          previousMonthStatus: prevSummary.status,
+          previousMonthHasInvoicedOrEnabled: true,
+        });
+
+        const recurrenteAcc = resolveRecurrenteHoldingAccount(
+          (accRes.data ?? []) as unknown as FinanceAccount[],
+          satPref.recurrente_holding_account_id ?? null
+        );
+        const recBalance = recurrenteAcc
+          ? Math.max(0, Number(recurrenteAcc.current_balance ?? 0))
+          : 0;
+        const recHint =
+          recBalance > 0
+            ? ` · En Recurrente por retirar: ${formatMoney(recBalance, recurrenteAcc?.currency || "GTQ")}`
+            : "";
+
+        for (const trigger of triggers) {
+          const targetSummary =
+            trigger.kind === "previous_month_pending" ? prevSummary : curSummary;
+          const periodLabel = formatPeriodMonthLabelEs(trigger.periodMonth);
+          const title =
+            trigger.kind === "previous_month_pending"
+              ? `Pendiente declarar SAT · ${periodLabel}`
+              : trigger.daysLeftInMonth === 0
+                ? `Cierre de mes SAT · ${periodLabel}`
+                : `Recordatorio SAT · ${periodLabel}`;
+
+          const breakdownParts: string[] = [];
+          if (targetSummary.invoicedDevelopmentsGtq > 0) {
+            breakdownParts.push(
+              `Desarrollos ${formatMoney(targetSummary.invoicedDevelopmentsGtq, "GTQ")}`
+            );
+          }
+          if (targetSummary.invoicedSubscriptionsGtq > 0) {
+            breakdownParts.push(
+              `Suscripciones ${formatMoney(targetSummary.invoicedSubscriptionsGtq, "GTQ")}`
+            );
+          }
+          if (targetSummary.invoicedOtherGtq > 0) {
+            breakdownParts.push(
+              `Otros ${formatMoney(targetSummary.invoicedOtherGtq, "GTQ")}`
+            );
+          }
+          const body =
+            targetSummary.totalInvoicedGtq > 0
+              ? `Facturado: ${formatMoney(targetSummary.totalInvoicedGtq, "GTQ")} (${breakdownParts.join(" + ")}) → Impuesto est. (${ratePct}%): ${formatMoney(targetSummary.estimatedTaxGtq, "GTQ")}${recHint}.`
+              : `Sin facturas registradas en ${periodLabel}. Recuerda presentar declaración a cero en Declaraguate si corresponde${recHint}.`;
+
+          const actionUrl = "/finanzas?tab=resumen&sat=1";
+          const claimed = await claimFinanceReminderSlot({
+            userId,
+            targetKind: "sat_tax_declaration",
+            targetId: userId,
+            cycleKey: trigger.periodMonth,
+            daysBefore: trigger.triggerDay,
+            title,
+            body,
+            actionUrl,
+            executionId: metadata.executionId,
+          });
+
+          if (claimed) {
+            if (pushConfigured) {
+              await sendPushToUser(userId, {
+                title,
+                body,
+                url: actionUrl,
+                tag: `fin-sat-${trigger.periodMonth}-${trigger.triggerDay}`,
+                urgency:
+                  trigger.kind === "previous_month_pending" ||
+                  trigger.daysLeftInMonth === 0
+                    ? "high"
+                    : "normal",
+                actionLabel: "Revisar SAT",
+              }).catch(() => undefined);
+            }
+            satTaxAlertsSent += 1;
+          }
+        }
+      }
     }
 
     metric("finance.reminders.swept", userIds.length, { outcome: "success" });
+    if (satTaxAlertsSent > 0) {
+      metric("finance.reminders.sent", satTaxAlertsSent, {
+        kind: "sat_tax_declaration",
+      });
+    }
     if (cardAlertsSent > 0) {
       metric("finance.reminders.sent", cardAlertsSent, { kind: "card_payment" });
     }

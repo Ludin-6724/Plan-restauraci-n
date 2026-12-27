@@ -13,6 +13,7 @@ import {
   FINANCE_DEBT_CATEGORIES,
   FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_INVESTMENT_ASSET_TYPES,
+  FINANCE_INVOICE_SOURCE_LABELS,
   FINANCE_RECURRING_AMOUNT_MODE_LABELS,
   FINANCE_RECURRING_AMOUNT_MODES,
   FINANCE_RECURRING_FREQUENCIES,
@@ -20,6 +21,8 @@ import {
   FINANCE_RECURRING_KIND_LABELS,
   FINANCE_RECURRING_KINDS,
   FINANCE_TX_TYPE_LABELS,
+  SAT_TAX_REGIME_LABELS,
+  SAT_TAX_REGIMES,
   formatAccountDisplayName,
   formatMoney,
   isProductiveAssetType,
@@ -29,6 +32,7 @@ import {
   type FinanceDebtWithMetrics,
   type FinanceInvestmentAssetType,
   type FinanceInvestmentWithMetrics,
+  type FinanceInvoiceSource,
   type FinancePreferences,
   type FinanceRecurringAmountMode,
   type FinanceRecurringFrequency,
@@ -36,6 +40,8 @@ import {
   type FinanceRecurringWithMetrics,
   type FinanceTransaction,
   type FinanceTxType,
+  type RecurrenteInvoiceMode,
+  type SatTaxRegime,
 } from "../types";
 
 function ModalFrame({
@@ -110,6 +116,7 @@ function defaultCategoryForTxType(next: FinanceTxType): string {
 
 export function TransactionFormModal({
   initial,
+  preset = null,
   defaultDate,
   baseCurrency,
   fxRates = { USD: 7.75 },
@@ -121,6 +128,15 @@ export function TransactionFormModal({
   onSubmit,
 }: {
   initial?: FinanceTransaction | null;
+  preset?: {
+    tx_type?: FinanceTxType;
+    amount?: number;
+    currency?: string;
+    account_id?: string | null;
+    counterparty_account_id?: string | null;
+    merchant?: string;
+    description?: string;
+  } | null;
   defaultDate: string;
   baseCurrency: string;
   fxRates?: Record<string, number>;
@@ -141,6 +157,9 @@ export function TransactionFormModal({
     category_slug: string;
     merchant: string;
     description: string;
+    is_invoiced?: boolean;
+    invoice_source?: FinanceInvoiceSource;
+    invoice_reference?: string;
   }) => Promise<void>;
 }) {
   const defaultAccountId =
@@ -153,23 +172,54 @@ export function TransactionFormModal({
     )?.id ??
     "";
 
-  const [txType, setTxType] = useState<FinanceTxType>(initial?.tx_type ?? "expense");
-  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
-  const [currency, setCurrency] = useState(initial?.currency ?? baseCurrency);
+  const [txType, setTxType] = useState<FinanceTxType>(
+    initial?.tx_type ?? preset?.tx_type ?? "expense"
+  );
+  const [amount, setAmount] = useState(
+    initial
+      ? String(initial.amount)
+      : preset?.amount
+        ? String(preset.amount)
+        : ""
+  );
+  const [currency, setCurrency] = useState(
+    initial?.currency ?? preset?.currency ?? baseCurrency
+  );
   const [txDate, setTxDate] = useState(initial?.tx_date ?? defaultDate);
   const [accountId, setAccountId] = useState(
-    initial ? (initial.account_id ?? "") : defaultAccountId
+    initial
+      ? (initial.account_id ?? "")
+      : preset?.account_id !== undefined
+        ? (preset.account_id ?? "")
+        : defaultAccountId
   );
   const [counterpartyId, setCounterpartyId] = useState(
-    initial?.counterparty_account_id ?? ""
+    initial?.counterparty_account_id ?? preset?.counterparty_account_id ?? ""
   );
   const [investmentId, setInvestmentId] = useState(initial?.investment_id ?? "");
   const [debtId, setDebtId] = useState(initial?.debt_id ?? "");
   const [categorySlug, setCategorySlug] = useState(
-    initial?.category_slug ?? "comida"
+    initial?.category_slug ??
+      defaultCategoryForTxType(preset?.tx_type ?? "expense")
   );
-  const [merchant, setMerchant] = useState(initial?.merchant ?? "");
-  const [description, setDescription] = useState(initial?.description ?? "");
+  const [merchant, setMerchant] = useState(
+    initial?.merchant ?? preset?.merchant ?? ""
+  );
+  const [description, setDescription] = useState(
+    initial?.description ?? preset?.description ?? ""
+  );
+  const [isInvoiced, setIsInvoiced] = useState(Boolean(initial?.is_invoiced));
+  const [invoiceSource, setInvoiceSource] = useState<
+    Exclude<FinanceInvoiceSource, "">
+  >(
+    initial?.invoice_source === "subscription" ||
+      initial?.invoice_source === "other"
+      ? initial.invoice_source
+      : "development"
+  );
+  const [invoiceReference, setInvoiceReference] = useState(
+    initial?.invoice_reference ?? ""
+  );
   const [showMoreTypes, setShowMoreTypes] = useState(
     Boolean(initial && EXTRA_TX_TYPES.includes(initial.tx_type))
   );
@@ -210,11 +260,16 @@ export function TransactionFormModal({
         category_slug: categorySlug,
         merchant: merchant.trim(),
         description: description.trim(),
+        is_invoiced: txType === "income" ? isInvoiced : false,
+        invoice_source: txType === "income" && isInvoiced ? invoiceSource : "",
+        invoice_reference:
+          txType === "income" && isInvoiced ? invoiceReference.trim() : "",
       });
       if (keepOpen && !initial) {
         setAmount("");
         setMerchant("");
         setDescription("");
+        setInvoiceReference("");
         setSavedAnotherBanner("Guardado. Puedes registrar el siguiente ahora.");
       } else {
         onClose();
@@ -491,6 +546,57 @@ export function TransactionFormModal({
             className="input-field text-xs"
           />
         </label>
+
+        {txType === "income" && (
+          <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2">
+            <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isInvoiced}
+                onChange={(e) => setIsInvoiced(e.target.checked)}
+                className="rounded border-line"
+              />
+              <span>Ingreso facturado (incluir en declaración SAT / FEL)</span>
+            </label>
+            {isInvoiced && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted">Origen de facturación</span>
+                  <select
+                    value={invoiceSource}
+                    onChange={(e) =>
+                      setInvoiceSource(
+                        e.target.value as Exclude<FinanceInvoiceSource, "">
+                      )
+                    }
+                    className="input-field text-xs"
+                  >
+                    {(["development", "subscription", "other"] as const).map(
+                      (src) => (
+                        <option key={src} value={src}>
+                          {FINANCE_INVOICE_SOURCE_LABELS[src]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted">
+                    No. DTE / FEL (opcional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={invoiceReference}
+                    onChange={(e) => setInvoiceReference(e.target.value)}
+                    placeholder="Ej. Serie/Número o enlace FEL"
+                    className="input-field text-xs"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
 
         {savedAnotherBanner && (
           <p role="status" aria-live="polite" className="text-xs font-medium text-success">
@@ -1878,16 +1984,20 @@ export function InvestmentFormModal({
 
 export function FinancePrefsModal({
   preferences,
+  accounts = [],
   saving,
   isSaasCustomer = false,
   onClose,
   onSubmit,
+  onEnsureRecurrenteAccount,
 }: {
   preferences: FinancePreferences;
+  accounts?: FinanceAccountWithCycle[];
   saving: boolean;
   isSaasCustomer?: boolean;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+  onEnsureRecurrenteAccount?: () => Promise<string | null>;
 }) {
   const [baseCurrency, setBaseCurrency] = useState(preferences.base_currency);
   const [usdRate, setUsdRate] = useState(String(preferences.fx_rates.USD ?? 7.75));
@@ -1899,13 +2009,42 @@ export function FinancePrefsModal({
   const [weeklyDigestDay, setWeeklyDigestDay] = useState<0 | 1>(
     preferences.weekly_digest_day === 0 ? 0 : 1
   );
+  const [satTaxEnabled, setSatTaxEnabled] = useState(
+    Boolean(preferences.sat_tax_enabled)
+  );
+  const [satTaxRegime, setSatTaxRegime] = useState<SatTaxRegime>(
+    preferences.sat_tax_regime ?? "pequeno_contribuyente"
+  );
+  const [satTaxRatePct, setSatTaxRatePct] = useState(
+    String(preferences.sat_tax_rate_pct ?? 5)
+  );
+  const [recurrenteAccountId, setRecurrenteAccountId] = useState(
+    preferences.recurrente_holding_account_id ?? ""
+  );
+  const [recurrenteInvoiceMode, setRecurrenteInvoiceMode] =
+    useState<RecurrenteInvoiceMode>(
+      preferences.recurrente_invoice_mode ?? "all_card_charges"
+    );
+  const [creatingRecurrente, setCreatingRecurrente] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const liquidAccounts = accounts.filter(
+    (a) =>
+      a.account_type === "checking" ||
+      a.account_type === "savings" ||
+      a.account_type === "cash"
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const rate = Number(usdRate);
     if (!Number.isFinite(rate) || rate <= 0) {
       setErr("Ingresa una tasa de cambio USD válida.");
+      return;
+    }
+    const taxRate = Number(satTaxRatePct);
+    if (satTaxEnabled && (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 50)) {
+      setErr("Ingresa un porcentaje SAT válido (0% a 50%).");
       return;
     }
     setErr(null);
@@ -1917,6 +2056,11 @@ export function FinancePrefsModal({
         sync_due_dates_to_calendar: syncCalendar,
         weekly_digest_enabled: weeklyDigestEnabled,
         weekly_digest_day: weeklyDigestDay,
+        sat_tax_enabled: satTaxEnabled,
+        sat_tax_regime: satTaxRegime,
+        sat_tax_rate_pct: Number.isFinite(taxRate) ? taxRate : 5,
+        recurrente_holding_account_id: recurrenteAccountId || null,
+        recurrente_invoice_mode: recurrenteInvoiceMode,
       });
       onClose();
     } catch (submitErr) {
@@ -2012,6 +2156,127 @@ export function FinancePrefsModal({
           <p className="text-[11px] text-subtle">
             Cada gasto recurrente además te avisa 1 día antes y el mismo día del cobro.
           </p>
+        </div>
+
+        {/* Guatemala SAT Tax Reminders & Dedicated Recurrente Holding Account */}
+        <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/50 p-3">
+          <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={satTaxEnabled}
+              onChange={(e) => setSatTaxEnabled(e.target.checked)}
+              className="rounded border-line"
+            />
+            <span>Recordarme declarar impuestos SAT a fin de mes</span>
+          </label>
+
+          {satTaxEnabled && (
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted">Régimen SAT</span>
+                  <select
+                    value={satTaxRegime}
+                    onChange={(e) => {
+                      const next = e.target.value as SatTaxRegime;
+                      setSatTaxRegime(next);
+                      if (next === "pequeno_contribuyente") setSatTaxRatePct("5");
+                      else if (next === "regimen_general") setSatTaxRatePct("12");
+                    }}
+                    className="input-field text-xs"
+                  >
+                    {SAT_TAX_REGIMES.map((r) => (
+                      <option key={r} value={r}>
+                        {SAT_TAX_REGIME_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-muted">Tasa estimada (%)</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    min="0"
+                    max="50"
+                    value={satTaxRatePct}
+                    onChange={(e) => setSatTaxRatePct(e.target.value)}
+                    className="input-field text-xs tabular-nums"
+                  />
+                </label>
+              </div>
+
+              {!isSaasCustomer && (
+                <>
+                  <div className="space-y-1">
+                    <span className="block text-[11px] text-muted">
+                      Cuenta temporal de Recurrente (cobros con tarjeta antes de retirar)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={recurrenteAccountId}
+                        onChange={(e) => setRecurrenteAccountId(e.target.value)}
+                        className="input-field flex-1 min-w-[160px] text-xs"
+                      >
+                        <option value="">Automático (buscar o crear Recurrente)</option>
+                        {liquidAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {formatAccountDisplayName(acc)} ({acc.currency})
+                          </option>
+                        ))}
+                      </select>
+                      {onEnsureRecurrenteAccount && (
+                        <button
+                          type="button"
+                          disabled={creatingRecurrente || saving}
+                          onClick={async () => {
+                            setCreatingRecurrente(true);
+                            try {
+                              const id = await onEnsureRecurrenteAccount();
+                              if (id) setRecurrenteAccountId(id);
+                            } finally {
+                              setCreatingRecurrente(false);
+                            }
+                          }}
+                          className="btn-secondary min-h-9 px-3 text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {creatingRecurrente ? "Creando…" : "Abrir Cuenta Recurrente"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-muted">
+                      Facturación automática en suscripciones Recurrente
+                    </span>
+                    <select
+                      value={recurrenteInvoiceMode}
+                      onChange={(e) =>
+                        setRecurrenteInvoiceMode(
+                          e.target.value as RecurrenteInvoiceMode
+                        )
+                      }
+                      className="input-field text-xs"
+                    >
+                      <option value="all_card_charges">
+                        Marcar siempre como facturado (FEL automático en Recurrente)
+                      </option>
+                      <option value="only_with_fel">
+                        Marcar solo cuando exista enlace FEL adjunto
+                      </option>
+                    </select>
+                  </label>
+                </>
+              )}
+
+              <p className="text-[11px] text-subtle">
+                Te avisa los días 25, 28 y cierre de mes (y los primeros días del mes
+                siguiente si quedó pendiente). Solo suma ingresos facturados.
+              </p>
+            </div>
+          )}
         </div>
 
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
