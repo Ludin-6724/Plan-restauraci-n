@@ -26,11 +26,12 @@ import {
 } from "@/features/finance/types";
 import { formatShortDateEs } from "../navigation";
 import { buildWhatsAppRenewalUrl } from "../utils/saas-admin-metrics";
-import type {
-  FinancePaymentProofWithCustomer,
-  SaasBankTransferDetails,
-  SaasDashboardSummary,
-  SaasSubscriberAdminView,
+import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
+  type FinancePaymentProofWithCustomer,
+  type SaasBankTransferDetails,
+  type SaasDashboardSummary,
+  type SaasSubscriberAdminView,
 } from "../types";
 
 type ConsoleTab = "proofs" | "subscribers";
@@ -78,7 +79,9 @@ export function SaasOwnerInboxPanel({
   const [accountType, setAccountType] = useState("Monetaria");
   const [accountNumber, setAccountNumber] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
-  const [founderPrice, setFounderPrice] = useState("49");
+  const [founderPrice, setFounderPrice] = useState(
+    String(DEFAULT_FOUNDER_PRICE_GTQ)
+  );
   const [cardPrice, setCardPrice] = useState("");
   const [savingBank, setSavingBank] = useState(false);
 
@@ -102,7 +105,9 @@ export function SaasOwnerInboxPanel({
         setAccountType(body.bankDetails.accountType || "Monetaria");
         setAccountNumber(body.bankDetails.accountNumber);
         setAccountHolder(body.bankDetails.accountHolder);
-        setFounderPrice(String(body.bankDetails.founderPriceGtq || 49));
+        setFounderPrice(
+          String(body.bankDetails.founderPriceGtq || DEFAULT_FOUNDER_PRICE_GTQ)
+        );
         setCardPrice(
           body.bankDetails.cardPriceGtq &&
             body.bankDetails.cardPriceGtq !== body.bankDetails.founderPriceGtq
@@ -239,7 +244,10 @@ export function SaasOwnerInboxPanel({
           accountType: accountType.trim() || "Monetaria",
           accountNumber: accountNumber.trim(),
           accountHolder: accountHolder.trim(),
-          founderPriceGtq: Math.max(1, Number(founderPrice) || 49),
+          founderPriceGtq: Math.max(
+            1,
+            Number(founderPrice) || DEFAULT_FOUNDER_PRICE_GTQ
+          ),
           cardPriceGtq: parsedCardPrice,
         }),
       });
@@ -583,7 +591,10 @@ export function SaasOwnerInboxPanel({
                             <p className="inline-flex items-center gap-1 rounded-md border border-danger-line bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger-text">
                               <AlertTriangle size={11} aria-hidden="true" />
                               Monto menor al plan esperado (
-                              {formatMoney(proof.expected_price_gtq ?? 49, "GTQ")})
+                              {formatMoney(
+                                proof.expected_price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ,
+                                "GTQ"
+                              )})
                             </p>
                           )}
                         </div>

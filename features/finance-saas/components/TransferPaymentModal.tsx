@@ -20,10 +20,11 @@ import {
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { getColibriSupportLinks } from "../navigation";
-import type {
-  AiQuotaUsageSnapshot,
-  SaasBankTransferDetails,
-  SubscriptionAccessEvaluation,
+import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
+  type AiQuotaUsageSnapshot,
+  type SaasBankTransferDetails,
+  type SubscriptionAccessEvaluation,
 } from "../types";
 
 export function TransferPaymentModal({
@@ -44,7 +45,7 @@ export function TransferPaymentModal({
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [bankName, setBankName] = useState("");
   const [amountGtq, setAmountGtq] = useState(
-    String(bankDetails.founderPriceGtq || 49)
+    String(bankDetails.founderPriceGtq || DEFAULT_FOUNDER_PRICE_GTQ)
   );
   const [referenceNumber, setReferenceNumber] = useState("");
   const [transferDate, setTransferDate] = useState("");
@@ -57,7 +58,10 @@ export function TransferPaymentModal({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const cardEnabled = Boolean(bankDetails.cardCheckoutEnabled);
-  const cardPriceGtq = bankDetails.cardPriceGtq || bankDetails.founderPriceGtq || 49;
+  const cardPriceGtq =
+    bankDetails.cardPriceGtq ||
+    bankDetails.founderPriceGtq ||
+    DEFAULT_FOUNDER_PRICE_GTQ;
 
   const handleCardCheckout = async () => {
     setStartingCard(true);
@@ -475,7 +479,7 @@ export function TransferPaymentModal({
                       min="1"
                       value={amountGtq}
                       onChange={(e) => setAmountGtq(e.target.value)}
-                      placeholder="49.00…"
+                      placeholder={`${DEFAULT_FOUNDER_PRICE_GTQ}.00…`}
                       className="input-field text-xs tabular-nums"
                     />
                   </label>

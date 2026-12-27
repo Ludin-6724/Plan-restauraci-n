@@ -1,4 +1,5 @@
 import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
   PLAN_AI_LIMITS,
   type FinanceSubscription,
   type SubscriptionAccessEvaluation,
@@ -128,7 +129,7 @@ export function evaluateSubscriptionAccess(
     accessUntil: sub.current_period_end || sub.trial_ends_at || null,
     limits: { chat: 0, ocr: 0, coach: 0 },
     reason:
-      "Tu período de prueba o mensualidad venció. Sube tu comprobante de transferencia (Q49/mes) para reactivar Colibrí IA al instante.",
+      `Tu período de prueba o mensualidad venció. Activa tu Plan Fundador (Q${DEFAULT_FOUNDER_PRICE_GTQ}/mes) con tarjeta o transferencia para reactivar Colibrí IA al instante.`,
   };
 }
 
@@ -206,7 +207,7 @@ export function evaluateQuotaDecision(params: {
   if (featureMeta.used >= featureMeta.limit) {
     const tierHint =
       params.access.effectiveTier === "trial"
-        ? " Activa el plan Fundador (Q49/mes) para ampliar tu cuota mensual."
+        ? ` Activa el plan Fundador (Q${DEFAULT_FOUNDER_PRICE_GTQ}/mes) para ampliar tu cuota mensual.`
         : ` Tu cuota se reinicia el ${params.resetsAt.slice(0, 10)}.`;
     return {
       allowed: false,

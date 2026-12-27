@@ -33,7 +33,7 @@ export type PaymentProofConfidence = (typeof PAYMENT_PROOF_CONFIDENCES)[number];
 export const TRIAL_DURATION_DAYS = 14;
 export const PROVISIONAL_PASS_HOURS = 48;
 export const PAID_PERIOD_DAYS = 30;
-export const DEFAULT_FOUNDER_PRICE_GTQ = 49;
+export const DEFAULT_FOUNDER_PRICE_GTQ = 100;
 
 export const PLAN_AI_LIMITS = {
   trial: { chat: 30, ocr: 5, coach: 4 },

@@ -25,7 +25,10 @@ import {
   notifyCustomerAutoRenewUpcoming,
   notifyCustomerRenewalReminder,
 } from "@/features/finance-saas/services/saas-notifications";
-import type { FinanceSubscription } from "@/features/finance-saas/types";
+import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
+  type FinanceSubscription,
+} from "@/features/finance-saas/types";
 import { resolveOwnerUserId } from "@/lib/auth/owner";
 
 export const runtime = "nodejs";
@@ -222,7 +225,7 @@ export const POST = handleSchedule(async (metadata) => {
         if (sub.auto_renew && !sub.cancel_at_period_end) {
           if (evalRes.effectiveTier === "paid" && daysUntil === 3) {
             const title = `Tu Plan Fundador se renueva en 3 días (${accessUntilYmd})`;
-            const body = `Se cobrará automáticamente Q${Number(sub.price_gtq || 49).toFixed(0)} a tu tarjeta registrada.`;
+            const body = `Se cobrará automáticamente Q${Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ).toFixed(0)} a tu tarjeta registrada.`;
             const claimed = await claimFinanceReminderSlot({
               userId: sub.user_id,
               targetKind: "saas_auto_renew_notice",
@@ -240,7 +243,7 @@ export const POST = handleSchedule(async (metadata) => {
                 customerEmail: sub.customer_email,
                 customerName: sub.customer_name,
                 renewDateYmd: accessUntilYmd,
-                priceGtq: Number(sub.price_gtq || 49),
+                priceGtq: Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ),
                 tagKey: `${sub.user_id}-${accessUntilYmd}`,
               });
               saasRenewalAlertsSent += 1;
@@ -259,7 +262,7 @@ export const POST = handleSchedule(async (metadata) => {
             : evalRes.effectiveTier === "trial"
               ? "Tu prueba gratis vence en 3 días"
               : "Tu Plan Fundador vence en 3 días";
-        const body = `Renueva o activa por Q${Number(sub.price_gtq || 49).toFixed(0)}/mes desde Mi Plan.`;
+        const body = `Renueva o activa por Q${Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ).toFixed(0)}/mes desde Mi Plan.`;
 
         const claimed = await claimFinanceReminderSlot({
           userId: sub.user_id,
@@ -281,7 +284,7 @@ export const POST = handleSchedule(async (metadata) => {
             effectiveTier: evalRes.effectiveTier,
             daysRemaining: daysUntil,
             accessUntilYmd,
-            priceGtq: Number(sub.price_gtq || 49),
+            priceGtq: Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ),
             tagKey: `${sub.user_id}-${accessUntilYmd}-${daysUntil}`,
           });
           saasRenewalAlertsSent += 1;

@@ -56,7 +56,7 @@ Eres un extractor contable estricto para comprobantes de transferencia bancaria 
 Devuelve SIEMPRE JSON estricto siguiendo el esquema. NUNCA inventes montos ni números de boleta/referencia si no son legibles.
 REGLAS:
 1. bank_name: nombre corto del banco emisor o plataforma visible (ej. "Banco Industrial", "Banrural", "BAC Credomatic", "G&T Continental", "ACH Guatemala").
-2. amount_gtq: monto numérico transferido en Quetzales (convierte comas correctamente, ej. "Q 49.00" -> 49, "Q129.00" -> 129). Si está en dólares, coloca null y explícalo en summary.
+2. amount_gtq: monto numérico transferido en Quetzales (convierte comas correctamente, ej. "Q 100.00" -> 100, "Q129.00" -> 129). Si está en dólares, coloca null y explícalo en summary.
 3. transfer_date: fecha de la transferencia en formato YYYY-MM-DD. Recuerda que en Guatemala las fechas vienen en DD/MM/YYYY (el primer número es el DÍA).
 4. reference_number: número exacto de autorización, boleta, referencia, comprobante u operación (sin inventar).
 5. destination_hint: titular o últimos dígitos visibles de la cuenta destino si aparecen.
