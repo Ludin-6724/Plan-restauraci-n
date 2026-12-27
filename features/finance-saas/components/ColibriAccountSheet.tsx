@@ -220,7 +220,7 @@ export function ColibriAccountSheet({
                 openColibriForFinance({
                   voice: false,
                   guidedOnboarding: {
-                    startStep: "card",
+                    startStep: "liquid",
                     userName: session.userName,
                   },
                 })
@@ -237,7 +237,39 @@ export function ColibriAccountSheet({
                   Asistente de configuración guiada
                 </span>
                 <span className="block text-[11px] text-subtle truncate">
-                  Agrega cuentas, tarjetas y fijos conversando con Colibrí
+                  Registra capital, tarjetas y deudas paso a paso
+                </span>
+              </span>
+            </span>
+            <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              window.requestAnimationFrame(() =>
+                openColibriForFinance({
+                  voice: false,
+                  guidedOnboarding: {
+                    startStep: "guide",
+                    userName: session.userName,
+                  },
+                })
+              );
+            }}
+            className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-3 min-w-0">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-muted">
+                <HelpCircle size={16} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-ink">
+                  Guía rápida: cómo usar Colibrí
+                </span>
+                <span className="block text-[11px] text-subtle truncate">
+                  Patrimonio, día a día, deudas, inversiones y plan IA
                 </span>
               </span>
             </span>
@@ -264,8 +296,8 @@ export function ColibriAccountSheet({
           >
             {(
               [
-                { id: "blanco", label: "Papel", icon: Sun },
                 { id: "grafito", label: "Grafito", icon: Moon },
+                { id: "blanco", label: "Papel", icon: Sun },
                 { id: "auto", label: "Auto", icon: Monitor },
               ] as const
             ).map((opt) => {

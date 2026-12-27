@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  BookOpen,
   Camera,
   Check,
   CreditCard,
@@ -185,6 +186,14 @@ export function ColibriFinanceOnboardingCard({
           >
             <Mic size={13} aria-hidden="true" />
             <span>Por voz</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onStartGuidedOnboarding("guide", false)}
+            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <BookOpen size={13} aria-hidden="true" />
+            <span>Cómo usar Colibrí</span>
           </button>
         </div>
       </div>

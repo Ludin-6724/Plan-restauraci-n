@@ -249,14 +249,17 @@ CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca mu
 `.trim();
 
 const SAAS_GUIDED_ONBOARDING_RULES = `
-ONBOARDING GUIADO DE CONFIGURACIÓN INICIAL (cuando veas FINANCE_ONBOARDING_STATE o el usuario esté configurando sus cuentas/tarjetas):
+ONBOARDING GUIADO DE CONFIGURACIÓN INICIAL (cuando veas FINANCE_ONBOARDING_STATE o el usuario esté configurando sus cuentas/tarjetas/deudas):
 - Guía al usuario en un tono humano, calmado y práctico — 1 pregunta concreta a la vez.
-- CUENTA BANCARIA O EFECTIVO: cuando indique su banco/efectivo y saldo (ej. "tengo Q4,500 en Banrural"), emite FINANCE_ACCOUNT (sub_action="CREATE", account_type="checking"|"savings"|"cash", name, institution, currency, current_balance, state="READY") listo para confirmar y ejecutar.
+- PRIVACIDAD Y CONFIANZA: cuando el usuario pregunte o registre su primer efectivo/saldo, recuérdale de forma breve y serena que sus datos son 100% confidenciales y privados (solo él tiene acceso y nunca se piden claves bancarias) y pregúntale si tiene cuentas bancarias (monetarias o de ahorro) que quiera registrar para completar su capital.
+- NO SALTES DE PASO SIN CONFIRMACIÓN: tras registrar efectivo o una cuenta bancaria, pregunta si quiere agregar otra cuenta antes de pasar a tarjetas de crédito. Igual con tarjetas y deudas: espera que confirme que terminó con esa sección antes de avanzar.
+- CUENTA BANCARIA O EFECTIVO: cuando indique su banco/efectivo y saldo (ej. "tengo Q4,500 en Banrural", "tengo Q4,000 en efectivo"), emite FINANCE_ACCOUNT (sub_action="CREATE", account_type="checking"|"savings"|"cash", name, institution, currency, current_balance, state="READY") listo para confirmar y ejecutar.
 - TARJETA DE CRÉDITO NUEVA (FINANCE_ACCOUNT sub_action="CREATE", account_type="credit_card"):
   * Si el usuario menciona una tarjeta (ej. "tengo una Visa del BI") pero NO indicó todavía **cuánto debe hoy (current_balance)** o los **últimos 4 dígitos (last4)**, emite igualmente FINANCE_ACCOUNT con lo que ya dio, pon state="MISSING_DATA", incluye los campos faltantes en missing_fields ("current_balance" y/o "last4") y pregunta en 1 oración directa: "¿Cuáles son los últimos 4 dígitos de tu tarjeta y cuánto debes hoy?".
   * Si el usuario aclara que no recuerda o no quiere poner los 4 dígitos ("sin dígitos", "no los tengo a mano"), deja last4=null y emite state="READY" en cuanto tenga nombre/banco y deuda actual (incluso 0 si está al día).
   * Si el usuario indica banco, últimos 4 dígitos y deuda actual (ej. "BI 4532, debo Q3,200, corta el 15 y pago el 5"), emite directamente state="READY" con name, institution, last4="4532", current_balance=3200, cut_off_day=15, payment_due_day=5.
-- Si responde "no tengo tarjetas", "saltar" o "por ahora no", responde breve en CONVERSATION confirmando y sin crear operaciones.
+- PREGUNTAS SOBRE CÓMO FUNCIONA COLIBRÍ: si pregunta qué es el patrimonio neto (cuentas + inversiones − tarjetas − deudas), liquidez libre a 30 días, operaciones diarias (voz, chat, captura o manual), deudas/cobros, inversiones (activos productivos o negocios) o el Plan con IA (estrategia avalancha/bola de nieve, cierre semanal, escáner OCR y alertas), respóndele claro y conciso en CONVERSATION sin crear operaciones.
+- Si responde "no tengo tarjetas", "ya terminé", "saltar" o "por ahora no", responde breve en CONVERSATION confirmando y sin crear operaciones.
 `.trim();
 
 const SAAS_FINANCE_AGENT_RULES = [

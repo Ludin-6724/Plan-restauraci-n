@@ -33,6 +33,15 @@ import {
   X,
 } from "lucide-react";
 import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
+import {
+  buildGuidedPostSaveFollowUp,
+  buildGuidedStepIntro,
+  classifySavedGuidedItem,
+  COLIBRI_GUIDE_TOPICS,
+  getColibriGuideTopic,
+  matchGuidedStepTransitionIntent,
+  type ColibriGuideTopicId,
+} from "@/features/finance-saas/utils/colibri-guided-tour";
 import { todayISO } from "@/lib/plan-calendar";
 import type {
   AiRequestUsageMeta,
@@ -329,24 +338,6 @@ function applyLocalPatchToOperation(
   return op;
 }
 
-function buildGuidedOnboardingPrompt(
-  step: GuidedOnboardingStep | "done",
-  userName?: string
-): string {
-  const firstName = userName?.trim().split(/\s+/)[0];
-  const greeting = firstName ? `¡Hola, ${firstName}!` : "¡Hola!";
-  if (step === "liquid") {
-    return `${greeting} Vamos a dejar tu panel listo en 3 pasos rápidos.\n\n**Paso 1 de 3 · Dinero disponible:** ¿En qué banco o efectivo manejas tu dinero principal y cuánto saldo tienes hoy?\n*(Por ejemplo: «Tengo Q4,500 en Banrural» o «Tengo Q600 en efectivo»)*`;
-  }
-  if (step === "card") {
-    return `**Paso 2 de 3 · Tarjetas de crédito:** ¿Usas tarjeta de crédito? Dime el **banco**, los **últimos 4 dígitos** y **cuánto debes hoy** (y si quieres, tu día de corte y pago) — o pega una captura de tu banca en línea.`;
-  }
-  if (step === "obligations") {
-    return `**Paso 3 de 3 · Compromisos del mes:** ¿Tienes algún gasto fijo importante (como alquiler, luz o internet) o alguna deuda personal que quieras llevar aquí? Dímelo o toca **Ver mi panel completo**.`;
-  }
-  return "¡Listo! Tu punto de partida ya está configurado en **Colibrí Finanzas**. Toca **Ver mi panel completo** para revisar tu liquidez libre a 30 días.";
-}
-
 const EMPTY_CATALOGS: AgentContextCatalogs = {
   today: "",
   trades: [],
@@ -412,6 +403,7 @@ export function BosqueAiAssistant({
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
   const [guidedStep, setGuidedStep] = useState<GuidedOnboardingStep | "done" | null>(null);
   const [guidedCardAdded, setGuidedCardAdded] = useState(false);
+  const [seenGuideTopics, setSeenGuideTopics] = useState<ColibriGuideTopicId[]>([]);
 
   // Hydrate cross-device thread from Supabase when user session is ready
   useEffect(() => {
@@ -627,34 +619,26 @@ export function BosqueAiAssistant({
         }
 
         const nextGuidedMessages: PersistedChatMessage[] = [];
-        if (guidedStep === "liquid" && op.operation_type === "FINANCE_ACCOUNT") {
-          const savedIsCard =
-            op.finance_account_data?.account_type === "credit_card" ||
-            Boolean(op.finance_account_data?.last4);
-          if (!savedIsCard) {
-            setGuidedStep("card");
+        if (guidedStep) {
+          const savedItem = classifySavedGuidedItem({
+            operationType: op.operation_type,
+            accountType:
+              op.operation_type === "FINANCE_ACCOUNT"
+                ? op.finance_account_data?.account_type ??
+                  (op.finance_account_data?.last4 ? "credit_card" : null)
+                : null,
+            receiptTitle: payload.receiptTitle,
+            undoKind: payload.undoTarget?.kind,
+          });
+          const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+          if (followUp) {
+            if (followUp.markCardAdded) setGuidedCardAdded(true);
             nextGuidedMessages.push({
               id: makeId(),
               kind: "assistant",
-              text: `Cuenta guardada.\n\n${buildGuidedOnboardingPrompt("card")}`,
+              text: followUp.message,
             });
           }
-        } else if (guidedStep === "card" && op.operation_type === "FINANCE_ACCOUNT") {
-          setGuidedCardAdded(true);
-          nextGuidedMessages.push({
-            id: makeId(),
-            kind: "assistant",
-            text: "Tarjeta registrada en tu panel. ¿Quieres agregar **otra tarjeta de crédito** (dime banco, últimos 4 dígitos y deuda actual) o pasamos al **Paso 3 · Compromisos del mes**?",
-          });
-        } else if (
-          guidedStep === "obligations" &&
-          (op.operation_type === "FINANCE_RECURRING" || op.operation_type === "FINANCE_DEBT")
-        ) {
-          nextGuidedMessages.push({
-            id: makeId(),
-            kind: "assistant",
-            text: "Compromiso guardado. ¿Agregamos otro gasto fijo/deuda o vemos tu panel ya actualizado?",
-          });
         }
 
         setMessages((prev) => [
@@ -877,6 +861,25 @@ export function BosqueAiAssistant({
       setInputText("");
       setPendingImages([]);
 
+      // 0) Zero-quota local step transition when user confirms finishing the current guided step
+      if (guidedStep && !resolvedActiveDraftId && !hasImagesToSend) {
+        const nextStep = matchGuidedStepTransitionIntent(guidedStep, effectiveMessage);
+        if (nextStep) {
+          localEditedRef.current = true;
+          setGuidedStep(nextStep);
+          setMessages((prev) => [
+            ...prev,
+            { id: makeId(), kind: "user", text: effectiveMessage },
+            {
+              id: makeId(),
+              kind: "assistant",
+              text: buildGuidedStepIntro(nextStep),
+            },
+          ]);
+          return;
+        }
+      }
+
       // 1) Local <5ms fast-path ONLY when an active draft exists and NO image is attached
       if (resolvedActiveDraftId && !hasImagesToSend) {
         const activeDraftMsg = openDraftMessages.find(
@@ -1071,6 +1074,23 @@ export function BosqueAiAssistant({
             undoTarget: r.undoTarget,
             domainHref: r.domainHref,
           }));
+          const autoGuidedFollowUps: PersistedChatMessage[] = [];
+          if (guidedStep && autoReceipts.length > 0) {
+            const lastReceipt = autoReceipts[autoReceipts.length - 1]!;
+            const savedItem = classifySavedGuidedItem({
+              receiptTitle: lastReceipt.receiptTitle,
+              undoKind: lastReceipt.undoTarget?.kind,
+            });
+            const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+            if (followUp) {
+              if (followUp.markCardAdded) setGuidedCardAdded(true);
+              autoGuidedFollowUps.push({
+                id: makeId(),
+                kind: "assistant",
+                text: followUp.message,
+              });
+            }
+          }
           setMessages((prev) => [
             ...prev.map((m) =>
               m.id === targetDraft.id && m.kind === "draft"
@@ -1078,6 +1098,7 @@ export function BosqueAiAssistant({
                 : m
             ),
             ...receiptMsgs,
+            ...autoGuidedFollowUps,
           ]);
           const refreshed = new Set(autoReceipts.map((r) => r.domainRefresh));
           for (const d of refreshed) {
@@ -1133,6 +1154,27 @@ export function BosqueAiAssistant({
             createdDraftMsgs.length > 0
               ? createdDraftMsgs[createdDraftMsgs.length - 1]!.id
               : null;
+          const autoGuidedFollowUps: PersistedChatMessage[] = [];
+          if (
+            guidedStep &&
+            autoReceipts.length > 0 &&
+            createdDraftMsgs.length === 0
+          ) {
+            const lastReceipt = autoReceipts[autoReceipts.length - 1]!;
+            const savedItem = classifySavedGuidedItem({
+              receiptTitle: lastReceipt.receiptTitle,
+              undoKind: lastReceipt.undoTarget?.kind,
+            });
+            const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+            if (followUp) {
+              if (followUp.markCardAdded) setGuidedCardAdded(true);
+              autoGuidedFollowUps.push({
+                id: makeId(),
+                kind: "assistant",
+                text: followUp.message,
+              });
+            }
+          }
           setMessages((prev) => [
             ...prev,
             ...(env.assistant_reply &&
@@ -1148,6 +1190,7 @@ export function BosqueAiAssistant({
               : []),
             ...receiptMsgs,
             ...createdDraftMsgs,
+            ...autoGuidedFollowUps,
           ]);
           if (lastCreatedId) {
             setActiveDraftMsgId(lastCreatedId);
@@ -1210,6 +1253,7 @@ export function BosqueAiAssistant({
     [
       buildTrimmedHistory,
       catalogs,
+      guidedStep,
       handleConfirmDraft,
       handleDiscardDraft,
       handleOpenManual,
@@ -1266,12 +1310,13 @@ export function BosqueAiAssistant({
       localEditedRef.current = true;
       setGuidedStep(startStep);
       setGuidedCardAdded(false);
+      setSeenGuideTopics([]);
       setMessages((prev) => [
         ...prev,
         {
           id: makeId(),
           kind: "assistant",
-          text: buildGuidedOnboardingPrompt(startStep, userName),
+          text: buildGuidedStepIntro(startStep, userName),
         },
       ]);
     }, 60);
@@ -1287,12 +1332,28 @@ export function BosqueAiAssistant({
         {
           id: makeId(),
           kind: "assistant",
-          text: buildGuidedOnboardingPrompt(nextStep),
+          text: buildGuidedStepIntro(nextStep),
         },
       ]);
     },
     []
   );
+
+  const handleShowGuideTopic = useCallback((topicId: ColibriGuideTopicId) => {
+    const topic = getColibriGuideTopic(topicId);
+    localEditedRef.current = true;
+    setSeenGuideTopics((prev) =>
+      prev.includes(topicId) ? prev : [...prev, topicId]
+    );
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: makeId(),
+        kind: "assistant",
+        text: topic.body,
+      },
+    ]);
+  }, []);
 
   const handlePrefillComposer = useCallback((text: string) => {
     setInputText(text);
@@ -1336,6 +1397,7 @@ export function BosqueAiAssistant({
     setLastUsage(null);
     setGuidedStep(null);
     setGuidedCardAdded(false);
+    setSeenGuideTopics([]);
   }, [speech, userId]);
 
   useImperativeHandle(
@@ -1727,6 +1789,7 @@ export function BosqueAiAssistant({
         ? [...FINANCE_SAAS_IMAGE_CONTEXT_CHIPS]
         : [...IMAGE_CONTEXT_CHIPS];
     }
+    if (guidedStep !== null) return [];
     if (messages.length === 0 || openDraftMessages.length > 0) return [];
     const lastMsg = messages[messages.length - 1];
     if (lastMsg?.kind === "receipt" && !lastMsg.undone) {
@@ -1750,6 +1813,7 @@ export function BosqueAiAssistant({
     }
     return [];
   }, [
+    guidedStep,
     isAnalyzing,
     isSaasCustomer,
     messages,
@@ -1799,35 +1863,48 @@ export function BosqueAiAssistant({
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
-      {/* Compact Guided Onboarding Step Progress Strip */}
+      {/* Compact Guided Onboarding Step Progress Strip (4 clickable steps) */}
       {guidedStep && (
         <div className="shrink-0 border-b border-line bg-surface-soft/55 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {(
               [
-                { id: "liquid", label: "1. Saldo" },
+                { id: "liquid", label: "1. Capital" },
                 { id: "card", label: "2. Tarjetas" },
-                { id: "obligations", label: "3. Compromisos" },
+                { id: "obligations", label: "3. Deudas" },
+                { id: "guide", label: "4. Guía" },
               ] as const
             ).map((item, idx) => {
-              const order = { liquid: 0, card: 1, obligations: 2, done: 3 } as const;
+              const order = {
+                liquid: 0,
+                card: 1,
+                obligations: 2,
+                guide: 3,
+                done: 4,
+              } as const;
               const currentIdx = order[guidedStep];
               const isDone = idx < currentIdx;
               const isActive = idx === currentIdx;
               return (
-                <span
+                <button
                   key={item.id}
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                  type="button"
+                  onClick={() => {
+                    if (guidedStep !== item.id) {
+                      handleAdvanceGuidedStep(item.id);
+                    }
+                  }}
+                  className={`inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded-full px-2.5 py-0.5 font-medium transition cursor-pointer ${
                     isActive
                       ? "bg-primary text-on-primary"
                       : isDone
-                        ? "bg-success-soft text-success"
-                        : "bg-surface-raised text-subtle border border-line"
+                        ? "bg-success-soft text-success hover:opacity-90"
+                        : "bg-surface-raised text-subtle border border-line hover:text-ink"
                   }`}
                 >
                   {isDone && <Check size={10} aria-hidden="true" />}
                   <span>{item.label}</span>
-                </span>
+                </button>
               );
             })}
           </div>
@@ -2054,9 +2131,9 @@ export function BosqueAiAssistant({
                 <button
                   type="button"
                   onClick={() => handleAdvanceGuidedStep("card")}
-                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-soft px-3 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line-strong bg-surface-soft px-3 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
                 >
-                  Pasar a tarjetas →
+                  Listo con cuentas → Tarjetas
                 </button>
               </>
             )}
@@ -2070,20 +2147,41 @@ export function BosqueAiAssistant({
                   }
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
-                  {guidedCardAdded ? "Agregar otra tarjeta…" : "Escribir tarjeta y deuda…"}
+                  {guidedCardAdded ? "Otra tarjeta…" : "Escribir tarjeta…"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = document.querySelector<HTMLInputElement>(
+                      'input[type="file"][accept*="image/png"]'
+                    );
+                    input?.click();
+                  }}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Subir captura
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAdvanceGuidedStep("obligations")}
-                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-soft px-3 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line-strong bg-surface-soft px-3 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
                 >
-                  {guidedCardAdded ? "Pasar a compromisos →" : "No tengo tarjetas →"}
+                  {guidedCardAdded
+                    ? "Listo con tarjetas → Deudas"
+                    : "No tengo tarjetas →"}
                 </button>
               </>
             )}
 
             {guidedStep === "obligations" && (
               <>
+                <button
+                  type="button"
+                  onClick={() => handlePrefillComposer("Le debo Q a ")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Registrar deuda…
+                </button>
                 <button
                   type="button"
                   onClick={() => handlePrefillComposer("Pago Q de  cada día ")}
@@ -2093,11 +2191,34 @@ export function BosqueAiAssistant({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrefillComposer("Le debo Q a ")}
-                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                  onClick={() => handleAdvanceGuidedStep("guide")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line-strong bg-surface-soft px-3 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
                 >
-                  Deuda personal…
+                  Listo → Ver guía rápida
                 </button>
+              </>
+            )}
+
+            {guidedStep === "guide" && (
+              <>
+                {COLIBRI_GUIDE_TOPICS.map((topic) => {
+                  const seen = seenGuideTopics.includes(topic.id);
+                  return (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      onClick={() => handleShowGuideTopic(topic.id)}
+                      className={`inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium transition cursor-pointer ${
+                        seen
+                          ? "border-success-line bg-success-soft text-success"
+                          : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
+                      }`}
+                    >
+                      {seen && <Check size={11} aria-hidden="true" />}
+                      <span>{topic.shortLabel}</span>
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => {
@@ -2106,7 +2227,7 @@ export function BosqueAiAssistant({
                   }}
                   className="btn-primary min-h-11 sm:min-h-8 !py-1 !px-3.5 text-xs font-semibold cursor-pointer"
                 >
-                  Ver mi panel completo
+                  Ir a mi panel
                 </button>
               </>
             )}

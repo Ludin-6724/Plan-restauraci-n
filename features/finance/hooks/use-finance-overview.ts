@@ -190,7 +190,7 @@ export function notifyFinanceUpdated() {
   window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
 }
 
-export type GuidedOnboardingStep = "liquid" | "card" | "obligations";
+export type GuidedOnboardingStep = "liquid" | "card" | "obligations" | "guide";
 
 export interface GuidedOnboardingLaunch {
   startStep: GuidedOnboardingStep;
