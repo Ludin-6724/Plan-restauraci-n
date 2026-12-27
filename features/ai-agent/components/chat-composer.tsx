@@ -117,9 +117,9 @@ export function ChatComposer({
                   type="button"
                   onClick={() => onRemovePendingImage(img.id)}
                   aria-label={`Quitar captura ${idx + 1}`}
-                  className="absolute right-0.5 top-0.5 inline-flex h-5 w-5 items-center justify-center rounded bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
+                  className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
                 >
-                  <X size={11} />
+                  <X size={13} aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -180,6 +180,7 @@ export function ChatComposer({
         <textarea
           ref={textareaRef}
           data-chat-composer
+          aria-label="Mensaje para Colibrí"
           rows={1}
           value={value}
           onChange={(e) => onChange(e.target.value)}

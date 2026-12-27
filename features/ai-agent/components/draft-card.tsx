@@ -1699,6 +1699,7 @@ export function DraftCard({
             </div>
             <input
               type="number"
+              aria-label={`Monto en ${op.finance_tx_data.currency || "GTQ"}`}
               inputMode="decimal"
               step="0.01"
               min="0.01"
@@ -1772,7 +1773,7 @@ export function DraftCard({
             </label>
             <label className="block space-y-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                Nota de arqueo (opcional)
+                Nota de ajuste (opcional)
               </span>
               <input
                 type="text"
@@ -1792,6 +1793,113 @@ export function DraftCard({
             </label>
           </div>
         )}
+
+      {op.operation_type === "FINANCE_ACCOUNT" &&
+        op.finance_account_data &&
+        op.finance_account_data.sub_action === "MARK_CARD_PAID" && (() => {
+          const accData = op.finance_account_data!;
+          const effectiveCur =
+            accData.currency || draft.resolvedFinanceAccount?.currency || "GTQ";
+          return (
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                    Monto pagado ({effectiveCur})
+                  </span>
+                  <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                    {(["GTQ", "USD"] as const).map((cur) => {
+                      const active = effectiveCur === cur;
+                      return (
+                        <button
+                          key={cur}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            onPatchDraft({
+                              ...op,
+                              finance_account_data: { ...accData, currency: cur },
+                            })
+                          }
+                          className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                            active
+                              ? "bg-primary text-on-primary"
+                              : "text-muted hover:text-ink"
+                          }`}
+                        >
+                          {cur === "GTQ" ? "Q" : "$"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  aria-label={`Monto pagado de tarjeta en ${effectiveCur}`}
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  value={accData.paid_amount ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw !== "" ? Number(raw) : null;
+                    onPatchDraft({
+                      ...op,
+                      finance_account_data: {
+                        ...accData,
+                        paid_amount:
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0
+                            ? parsed
+                            : null,
+                      },
+                    });
+                  }}
+                  placeholder="Monto del pago"
+                  className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  Tipo de pago
+                </span>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                  {(
+                    [
+                      { id: "full", label: "Contado" },
+                      { id: "minimum", label: "Mínimo" },
+                      { id: "custom", label: "Abono" },
+                    ] as const
+                  ).map((tier) => {
+                    const active = (accData.payment_tier ?? "full") === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              payment_tier: tier.id,
+                            },
+                          })
+                        }
+                        className={`min-h-8 rounded-md px-1.5 transition cursor-pointer ${
+                          active
+                            ? "bg-primary text-on-primary"
+                            : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {tier.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {op.operation_type === "FINANCE_ACCOUNT" &&
         op.finance_account_data &&
@@ -1844,6 +1952,7 @@ export function DraftCard({
                   </div>
                   <input
                     type="number"
+                    aria-label={`Nuevo saldo en ${effectiveCur}`}
                     inputMode="decimal"
                     step="0.01"
                     value={accData.current_balance ?? ""}
@@ -2021,6 +2130,7 @@ export function DraftCard({
                   </div>
                   <input
                     type="text"
+                    aria-label="Nombre de cuenta o banco"
                     value={accData.name ?? ""}
                     onChange={(e) =>
                       onPatchDraft({
@@ -2224,6 +2334,7 @@ export function DraftCard({
                 </div>
                 <input
                   type="number"
+                  aria-label={`Monto de gasto recurrente en ${rec.currency || "GTQ"}`}
                   inputMode="decimal"
                   step="0.01"
                   min="0.01"
@@ -2327,6 +2438,7 @@ export function DraftCard({
             </div>
             <input
               type="number"
+              aria-label={`Monto de inversión en ${op.finance_investment_data.currency || "USD"}`}
               inputMode="decimal"
               step="0.01"
               min="0"
@@ -2401,6 +2513,7 @@ export function DraftCard({
             </div>
             <input
               type="number"
+              aria-label={`Monto de deuda en ${op.finance_debt_data.currency || "GTQ"}`}
               inputMode="decimal"
               step="0.01"
               min="0"
@@ -2420,6 +2533,107 @@ export function DraftCard({
               className="input-field min-h-10 !py-2 text-xs tabular-nums"
             />
           </div>
+        </div>
+      )}
+
+      {op.operation_type === "FINANCE_RECEIVABLE" && op.finance_receivable_data && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+              Cliente / persona *
+            </span>
+            <input
+              type="text"
+              value={op.finance_receivable_data.client_name ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_receivable_data: {
+                    ...op.finance_receivable_data!,
+                    client_name: e.target.value || null,
+                  },
+                })
+              }
+              placeholder="Ej. Cliente X"
+              className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                Monto ({op.finance_receivable_data.currency || "GTQ"}) *
+              </span>
+              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                {(["GTQ", "USD"] as const).map((cur) => {
+                  const active = (op.finance_receivable_data?.currency || "GTQ") === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        onPatchDraft({
+                          ...op,
+                          finance_receivable_data: {
+                            ...op.finance_receivable_data!,
+                            currency: cur,
+                          },
+                        })
+                      }
+                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                        active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {cur === "GTQ" ? "Q" : "$"}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <input
+              type="number"
+              aria-label={`Monto por cobrar en ${op.finance_receivable_data.currency || "GTQ"}`}
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={op.finance_receivable_data.amount ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Number(raw) : null;
+                onPatchDraft({
+                  ...op,
+                  finance_receivable_data: {
+                    ...op.finance_receivable_data!,
+                    amount:
+                      parsed !== null && Number.isFinite(parsed) && parsed >= 0
+                        ? parsed
+                        : null,
+                  },
+                });
+              }}
+              placeholder="Ej. 1500.00"
+              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+            />
+          </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Fecha estimada
+            </span>
+            <input
+              type="date"
+              value={op.finance_receivable_data.expected_date ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_receivable_data: {
+                    ...op.finance_receivable_data!,
+                    expected_date: e.target.value || null,
+                  },
+                })
+              }
+              className="input-field min-h-10 !py-2 text-xs font-mono"
+            />
+          </label>
         </div>
       )}
 

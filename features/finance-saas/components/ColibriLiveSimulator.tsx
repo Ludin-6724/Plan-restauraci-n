@@ -63,6 +63,7 @@ export function ColibriLiveSimulator({
   const [extraMonthlyGtq, setExtraMonthlyGtq] = useState<number>(500);
 
   const counterRef = useRef(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const metrics = useMemo(() => computeSimulatorMetrics(simState), [simState]);
   const snowball = useMemo(
     () => computeDebtSnowballPreview(metrics.totalCardDebtGtq, extraMonthlyGtq),
@@ -156,16 +157,35 @@ export function ColibriLiveSimulator({
           aria-label="Modos de simulación de Colibrí Finanzas"
           className="inline-flex items-center rounded-xl border border-line bg-canvas p-0.5 gap-0.5"
         >
-          {TABS.map((t) => {
+          {TABS.map((t, idx) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
             return (
               <button
                 key={t.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`sim-tab-${t.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={`sim-panel-${t.id}`}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setActiveTab(t.id)}
+                onKeyDown={(e) => {
+                  let nextIdx: number | null = null;
+                  if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
+                  else if (e.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = TABS.length - 1;
+                  if (nextIdx !== null) {
+                    e.preventDefault();
+                    setActiveTab(TABS[nextIdx]!.id);
+                    tabRefs.current[nextIdx]?.focus();
+                  }
+                }}
                 className={`inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition cursor-pointer ${
                   active
                     ? "bg-primary text-on-primary"
@@ -214,7 +234,12 @@ export function ColibriLiveSimulator({
 
       {/* TAB 1: VOICE / CHAT LIVE PARSER */}
       {activeTab === "voice" && (
-        <div className="p-3.5 sm:p-4 space-y-3.5">
+        <div
+          id="sim-panel-voice"
+          role="tabpanel"
+          aria-labelledby="sim-tab-voice"
+          className="p-3.5 sm:p-4 space-y-3.5"
+        >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-ink">
@@ -385,7 +410,12 @@ export function ColibriLiveSimulator({
 
       {/* TAB 2: BANK STATEMENT OCR SIMULATION */}
       {activeTab === "ocr" && (
-        <div className="p-3.5 sm:p-4 space-y-3.5">
+        <div
+          id="sim-panel-ocr"
+          role="tabpanel"
+          aria-labelledby="sim-tab-ocr"
+          className="p-3.5 sm:p-4 space-y-3.5"
+        >
           <div className="rounded-xl border border-line bg-surface-soft p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
               <div>
@@ -493,7 +523,12 @@ export function ColibriLiveSimulator({
 
       {/* TAB 3: 30-DAY REAL LIQUIDITY RADAR & SNOWBALL */}
       {activeTab === "radar" && (
-        <div className="p-3.5 sm:p-4 space-y-3.5">
+        <div
+          id="sim-panel-radar"
+          role="tabpanel"
+          aria-labelledby="sim-tab-radar"
+          className="p-3.5 sm:p-4 space-y-3.5"
+        >
           <div className="rounded-xl border border-line bg-canvas p-3 space-y-1.5 text-xs">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle pb-1">
               Tu liquidez real a 30 días (sin engañarte)

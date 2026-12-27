@@ -26,8 +26,8 @@ export function AgentModalHost({
   isOpen,
   hasOpened,
   onClose,
-  title = "Asistente Bosque",
-  subtitle = "Rutinas, recordatorios y tickets de trading",
+  title = "Colibrí",
+  subtitle = "Asistente de voz y capturas",
   headerActions,
   children,
 }: AgentModalHostProps) {
@@ -89,7 +89,10 @@ export function AgentModalHost({
 
   const animateDismiss = useCallback(() => {
     const dialog = dialogRef.current;
-    if (!dialog || !dialog.open) {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!dialog || !dialog.open || prefersReducedMotion) {
       closeImmediately();
       return;
     }
@@ -200,11 +203,23 @@ export function AgentModalHost({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onBlur = () => {
+      if (headerDragRef.current.active || bodyPullRef.current.active) {
+        headerDragRef.current.active = false;
+        headerDragRef.current.pointerId = null;
+        bodyPullRef.current.armed = false;
+        bodyPullRef.current.active = false;
+        snapBack();
+      }
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (ignoreCancelTimerRef.current) clearTimeout(ignoreCancelTimerRef.current);
     };
-  }, []);
+  }, [isOpen, snapBack]);
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -345,7 +360,7 @@ export function AgentModalHost({
       onTouchMove={handleDialogTouchMove}
       onTouchEnd={finishBodyPull}
       onTouchCancel={finishBodyPull}
-      className="fixed inset-0 m-auto h-[min(85dvh,45rem)] max-h-[92dvh] w-[min(calc(100%-1.25rem),36rem)] max-w-none flex-col overflow-hidden rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain will-change-transform backdrop:bg-scrim backdrop:backdrop-blur-[2px] open:flex [&:not([open])]:hidden"
+      className="fixed inset-0 m-auto h-[min(85dvh,45rem)] max-h-[92dvh] w-[min(calc(100%-1.25rem),36rem)] max-w-none flex-col overflow-hidden rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain backdrop:bg-scrim open:flex [&:not([open])]:hidden"
     >
       <div
         data-sheet-header
@@ -353,7 +368,8 @@ export function AgentModalHost({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={finishHeaderDrag}
         onPointerCancel={finishHeaderDrag}
-        className="sticky top-0 z-10 touch-none select-none border-b border-line bg-surface-raised/95 px-4 pt-2 pb-2.5"
+        onLostPointerCapture={finishHeaderDrag}
+        className="sticky top-0 z-10 touch-none select-none border-b border-line bg-surface-raised/95 px-4 pt-1.5 pb-2.5"
       >
         <button
           type="button"
@@ -366,7 +382,7 @@ export function AgentModalHost({
             animateDismiss();
           }}
           aria-label="Desliza hacia abajo o toca para minimizar"
-          className="mx-auto mb-1 flex w-24 cursor-grab items-center justify-center py-1 active:cursor-grabbing"
+          className="mx-auto mb-0.5 flex min-h-6 w-24 cursor-grab items-center justify-center py-2 active:cursor-grabbing"
         >
           <span className="h-1.5 w-11 rounded-full bg-subtle/40" />
         </button>
@@ -393,9 +409,9 @@ export function AgentModalHost({
               type="button"
               onClick={closeImmediately}
               aria-label="Cerrar asistente"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:text-ink"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:text-ink"
             >
-              <X size={15} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         </div>

@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useRef, useState } from "react";
 import { Camera, Mic, Play, Wallet } from "lucide-react";
+import { ColibriLiveSimulator } from "./ColibriLiveSimulator";
 
 export interface DemoVideoConfig {
   /** Local file in `public/videos/` (e.g. "/videos/colibri-demo.mp4") or external MP4/WebM URL. */
@@ -68,10 +68,13 @@ const DEMO_CHAPTERS: readonly DemoChapter[] = [
 
 export function ColibriDemoVideoStage({
   config = COLIBRI_DEMO_VIDEO,
+  onStartTrial,
 }: {
   config?: DemoVideoConfig;
+  onStartTrial?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [hasStarted, setHasStarted] = useState(false);
   const [activeChapterId, setActiveChapterId] = useState<string>(DEMO_CHAPTERS[0].id);
 
@@ -80,6 +83,18 @@ export function ColibriDemoVideoStage({
   const isVertical = config.aspect === "9:16";
   const hasDirectVideo = Boolean(config.src);
   const hasEmbedVideo = !hasDirectVideo && Boolean(config.embedUrl);
+
+  // When no edited demo video is configured yet, render the live interactive simulator
+  // so prospective customers can test voice entry, OCR, and 30d liquidity immediately.
+  if (!hasDirectVideo && !hasEmbedVideo) {
+    return (
+      <ColibriLiveSimulator
+        onStartTrial={() => {
+          onStartTrial?.();
+        }}
+      />
+    );
+  }
 
   const handleStartVideo = () => {
     setHasStarted(true);
@@ -130,67 +145,54 @@ export function ColibriDemoVideoStage({
               </button>
             )}
           </>
-        ) : hasEmbedVideo && config.embedUrl ? (
+        ) : (
           <iframe
-            src={config.embedUrl}
+            src={config.embedUrl!}
             title={config.title}
             loading="lazy"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             className="h-full w-full border-0"
           />
-        ) : (
-          /* Intentional Preview Stage while the edited demo video is being prepared */
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 py-8 text-center">
-            <div className="relative flex items-center justify-center">
-              <Image
-                src="/icons/colibri-mascot.png"
-                alt="Colibrí Finanzas"
-                width={112}
-                height={112}
-                priority
-                className="h-24 w-24 sm:h-28 sm:w-28 object-contain select-none"
-              />
-            </div>
-
-            <div className="mt-4 max-w-sm space-y-1.5">
-              <p className="font-serif text-lg sm:text-xl font-medium tracking-[-0.02em] text-ink text-balance">
-                Mira cómo funciona Colibrí en acción
-              </p>
-              <p className="text-xs sm:text-sm text-muted leading-relaxed text-pretty">
-                {activeChapter.caption}
-              </p>
-            </div>
-
-            <p className="mt-4 max-w-md rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs text-ink">
-              {activeChapter.example}
-            </p>
-
-            <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-3 py-1 text-[11px] font-medium text-subtle">
-              <Play size={11} className="text-primary-bright" aria-hidden="true" />
-              <span>Espacio listo para video demo · {config.durationLabel}</span>
-            </span>
-          </div>
         )}
       </div>
 
       {/* Chapter Strip: concise preview of what the video demonstrates */}
-      <figcaption className="border-t border-line bg-surface-soft px-3.5 py-3 sm:px-4">
+      <figcaption className="border-t border-line bg-surface-soft px-3.5 py-3 sm:px-4 space-y-2">
         <div
           role="tablist"
           aria-label="Qué muestra Colibrí Finanzas"
           className="grid grid-cols-3 gap-1.5"
         >
-          {DEMO_CHAPTERS.map((chapter) => {
+          {DEMO_CHAPTERS.map((chapter, idx) => {
             const Icon = chapter.icon;
             const isSelected = chapter.id === activeChapter.id;
             return (
               <button
                 key={chapter.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`demo-chapter-tab-${chapter.id}`}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
+                aria-controls="demo-chapter-panel"
+                tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveChapterId(chapter.id)}
+                onKeyDown={(e) => {
+                  let nextIdx: number | null = null;
+                  if (e.key === "ArrowRight") nextIdx = (idx + 1) % DEMO_CHAPTERS.length;
+                  else if (e.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + DEMO_CHAPTERS.length) % DEMO_CHAPTERS.length;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = DEMO_CHAPTERS.length - 1;
+                  if (nextIdx !== null) {
+                    e.preventDefault();
+                    setActiveChapterId(DEMO_CHAPTERS[nextIdx]!.id);
+                    tabRefs.current[nextIdx]?.focus();
+                  }
+                }}
                 className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                   isSelected
                     ? "border-line-strong bg-canvas text-ink"
@@ -207,6 +209,14 @@ export function ColibriDemoVideoStage({
             );
           })}
         </div>
+        <p
+          id="demo-chapter-panel"
+          role="tabpanel"
+          aria-labelledby={`demo-chapter-tab-${activeChapter.id}`}
+          className="text-xs text-muted text-center"
+        >
+          {activeChapter.caption}
+        </p>
       </figcaption>
     </figure>
   );

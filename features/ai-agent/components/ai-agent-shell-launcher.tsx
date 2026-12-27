@@ -118,7 +118,12 @@ function pixelsToNormalized(x: number, y: number): NormalizedPos {
  * - Turns toward flight direction while dragged and perches facing inward toward screen content.
  * - Preserves 1-tap voice dictation satellite button + global Cmd/Ctrl+K shortcut.
  */
-export function AiAgentShellLauncher() {
+export function AiAgentShellLauncher({
+  hideFloatingDock = false,
+}: {
+  /** When true (Colibrí Finanzas SaaS shell), suppresses the desktop floating mascot because navigation owns the canonical AI trigger. */
+  hideFloatingDock?: boolean;
+} = {}) {
   const { refreshFromCloud } = useData();
   const { session: saasSession } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
@@ -169,7 +174,10 @@ export function AiAgentShellLauncher() {
         clearTimeout(snapTransitionTimerRef.current);
         snapTransitionTimerRef.current = null;
       }
-      if (animate) {
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (animate && !prefersReducedMotion) {
         el.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
         snapTransitionTimerRef.current = setTimeout(() => {
           if (mascotRef.current) mascotRef.current.style.transition = "";
@@ -434,12 +442,13 @@ export function AiAgentShellLauncher() {
 
   return (
     <>
-      {/* Draggable Floating Hummingbird Mascot (Desktop only — mobile uses the dedicated bottom-nav Colibrí tab) */}
+      {/* Draggable Floating Hummingbird Mascot (Bosque Desktop only — SaaS & mobile use dedicated nav triggers) */}
+      {!hideFloatingDock && (
       <div
         ref={mascotRef}
         data-facing="left"
         data-hidden={isOpen ? "true" : undefined}
-        className="hummingbird-mascot-dock group hidden lg:block fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none will-change-transform"
+        className="hummingbird-mascot-dock group hidden lg:block fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none"
       >
         {/* Subtle floating label tooltip on desktop hover */}
         <div
@@ -497,6 +506,7 @@ export function AiAgentShellLauncher() {
           </span>
         </button>
       </div>
+      )}
 
       {/* Lazy-Mounted Native 60fps <dialog> Host */}
       <AgentModalHost
@@ -527,7 +537,7 @@ export function AiAgentShellLauncher() {
                     type="button"
                     onClick={handleConfirmReset}
                     aria-label="Confirmar nueva conversación"
-                    className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-warning transition hover:bg-surface-raised"
+                    className="cursor-pointer min-h-9 sm:min-h-7 rounded-lg px-2 py-1 text-xs font-semibold text-warning transition hover:bg-surface-raised"
                   >
                     ¿Limpiar?
                   </button>
@@ -535,7 +545,7 @@ export function AiAgentShellLauncher() {
                     type="button"
                     onClick={() => setConfirmReset(false)}
                     aria-label="Cancelar nueva conversación"
-                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:text-ink"
+                    className="inline-flex min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:text-ink"
                   >
                     <X size={13} aria-hidden="true" />
                   </button>
@@ -546,7 +556,7 @@ export function AiAgentShellLauncher() {
                   onClick={handleRequestReset}
                   aria-label="Nueva conversación"
                   title="Nueva conversación"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+                  className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
                 >
                   <SquarePen size={14} aria-hidden="true" />
                 </button>

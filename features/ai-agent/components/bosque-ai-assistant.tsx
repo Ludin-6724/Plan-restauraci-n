@@ -101,11 +101,33 @@ function isColibriDebugEnabled(): boolean {
   }
 }
 
-const FINANCE_SAAS_STARTER_PROMPTS = [
-  "🚀 Guíame en 2 minutos a estructurar mis cuentas",
-  "💳 ¿Qué tarjeta o pago vence pronto?",
-  "💸 Gasté Q45 en café y desayuno",
-  "📊 ¿Cuánto llevo gastado este mes por categoría?",
+interface StarterPromptItem {
+  label: string;
+  text: string;
+  mode: "send" | "prefill";
+}
+
+const FINANCE_SAAS_STARTER_PROMPTS: StarterPromptItem[] = [
+  {
+    label: "💳 ¿Qué tarjeta o pago vence pronto?",
+    text: "💳 ¿Qué tarjeta o pago vence pronto?",
+    mode: "send",
+  },
+  {
+    label: "📊 ¿Cuánto llevo gastado este mes?",
+    text: "📊 ¿Cuánto llevo gastado este mes por categoría?",
+    mode: "send",
+  },
+  {
+    label: "💸 Registrar gasto…",
+    text: "Gasté Q",
+    mode: "prefill",
+  },
+  {
+    label: "💰 Registrar ingreso…",
+    text: "Me entraron Q por ",
+    mode: "prefill",
+  },
 ];
 
 const FINANCE_SAAS_IMAGE_CONTEXT_CHIPS = [
@@ -316,7 +338,11 @@ export function BosqueAiAssistant({
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const { user } = useData();
-  const { session: saasSession, refreshSession: refreshSaasSession } = useSaasSession();
+  const {
+    session: saasSession,
+    refreshSession: refreshSaasSession,
+    openPlanModal,
+  } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const userId = user?.id ?? null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -462,7 +488,10 @@ export function BosqueAiAssistant({
     requestAnimationFrame(() => {
       const el = scrollRef.current;
       if (!el) return;
-      if (smooth) {
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (smooth && !prefersReduced) {
         el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
       } else {
         el.scrollTop = el.scrollHeight;
@@ -892,15 +921,28 @@ export function BosqueAiAssistant({
         };
 
         if (!res.ok || !payload.envelope) {
-          throw new Error(
+          const isQuotaOrPlanError =
+            res.status === 402 ||
+            res.status === 429 ||
+            /cuota|prueba|venci|plan|l[ií]mite/i.test(payload.error || "");
+          if (isSaasCustomer && isQuotaOrPlanError) {
+            void refreshSaasSession();
+          }
+          const err = new Error(
             payload.error || `Error del asistente (HTTP ${res.status}).`
-          );
+          ) as Error & { isQuotaOrPlanError?: boolean };
+          err.isQuotaOrPlanError = isQuotaOrPlanError;
+          throw err;
         }
 
         if (payload.catalogs) setCatalogs(payload.catalogs);
         if (payload.usage) {
           setLastUsage(payload.usage);
           onUsageReported?.(payload.usage);
+        }
+        // Keep SaaS quota badge synchronized after every successful AI interaction
+        if (isSaasCustomer) {
+          void refreshSaasSession();
         }
 
         const env = payload.envelope;
@@ -1039,9 +1081,6 @@ export function BosqueAiAssistant({
         }
 
         // CONVERSATION
-        if (isSaasCustomer) {
-          void refreshSaasSession();
-        }
         setMessages((prev) => [
           ...prev,
           {
@@ -1058,6 +1097,12 @@ export function BosqueAiAssistant({
         const isAbort = err instanceof DOMException && err.name === "AbortError";
         const stoppedByUser = isAbort && userAbortedRef.current;
         userAbortedRef.current = false;
+        const isQuotaOrPlanError = Boolean(
+          err &&
+            typeof err === "object" &&
+            "isQuotaOrPlanError" in err &&
+            (err as { isQuotaOrPlanError?: boolean }).isQuotaOrPlanError
+        );
         setMessages((prev) => [
           ...prev,
           {
@@ -1073,6 +1118,7 @@ export function BosqueAiAssistant({
             retryText: effectiveMessage,
             retryImageDataUrl: imagesToSend[0] ?? null,
             retryImageDataUrls: imagesToSend.length > 0 ? imagesToSend : undefined,
+            isQuotaOrPlanError,
           },
         ]);
       } finally {
@@ -1098,7 +1144,7 @@ export function BosqueAiAssistant({
   );
 
   const speech = useSpeechDictation({
-    lang: "es-MX",
+    lang: isSaasCustomer ? "es-GT" : "es-MX",
     isOpen,
     autoListenToken,
     onTranscriptChange: (t) => setInputText(t),
@@ -1470,7 +1516,7 @@ export function BosqueAiAssistant({
         );
       }
 
-      // Error bubble with 1-tap retry
+      // Error bubble with 1-tap retry and SaaS quota/plan recovery CTA
       return (
         <div key={msg.id} className="colibri-msg-in pl-7">
           <div
@@ -1478,21 +1524,35 @@ export function BosqueAiAssistant({
             className="rounded-2xl border border-danger-line bg-danger-soft p-3 text-xs text-danger-text space-y-2"
           >
             <p>{msg.text}</p>
-            {msg.retryText && (
-              <button
-                type="button"
-                onClick={() =>
-                  void sendMessage(
-                    msg.retryText!,
-                    msg.retryImageDataUrls ??
-                      (msg.retryImageDataUrl ? [msg.retryImageDataUrl] : [])
-                  )
-                }
-                className="inline-flex items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary"
-              >
-                <RotateCcw size={11} /> Reintentar
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isSaasCustomer && msg.isQuotaOrPlanError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseModal();
+                    openPlanModal();
+                  }}
+                  className="btn-primary min-h-9 !py-1 !px-3 text-[11px] font-semibold cursor-pointer"
+                >
+                  Activar plan / Ver cuotas
+                </button>
+              )}
+              {msg.retryText && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void sendMessage(
+                      msg.retryText!,
+                      msg.retryImageDataUrls ??
+                        (msg.retryImageDataUrl ? [msg.retryImageDataUrl] : [])
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary cursor-pointer"
+                >
+                  <RotateCcw size={11} aria-hidden="true" /> Reintentar
+                </button>
+              )}
+            </div>
           </div>
         </div>
       );
@@ -1507,7 +1567,10 @@ export function BosqueAiAssistant({
     handlePatchDraft,
     handleRestoreDraft,
     handleUndoReceipt,
+    isSaasCustomer,
     messages,
+    onCloseModal,
+    openPlanModal,
     resolvedActiveDraftId,
     sendMessage,
     undoingId,
@@ -1571,13 +1634,34 @@ export function BosqueAiAssistant({
         : "Consultando tu Bosque (agenda, rutinas, metas)…"
       : "Preparando respuesta…";
 
-  const starterPrompts = useMemo(
+  const starterPrompts = useMemo<StarterPromptItem[]>(
     () =>
       isSaasCustomer
         ? FINANCE_SAAS_STARTER_PROMPTS
-        : getTimeAwareStarterPrompts(),
+        : getTimeAwareStarterPrompts().map((text) => ({
+            label: text,
+            text,
+            mode: "send" as const,
+          })),
     [isSaasCustomer]
   );
+
+  const handleSelectStarterPrompt = (item: StarterPromptItem) => {
+    if (item.mode === "prefill") {
+      setInputText(item.text);
+      window.requestAnimationFrame(() => {
+        const textarea = document.querySelector<HTMLTextAreaElement>(
+          "textarea[data-chat-composer]"
+        );
+        if (textarea) {
+          textarea.focus();
+          textarea.setSelectionRange(item.text.length, item.text.length);
+        }
+      });
+      return;
+    }
+    void sendMessage(item.text);
+  };
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
@@ -1611,12 +1695,12 @@ export function BosqueAiAssistant({
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
               {starterPrompts.map((prompt) => (
                 <button
-                  key={prompt}
+                  key={prompt.label}
                   type="button"
-                  onClick={() => void sendMessage(prompt)}
-                  className="rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left"
+                  onClick={() => handleSelectStarterPrompt(prompt)}
+                  className="min-h-10 sm:min-h-9 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
                 >
-                  {prompt}
+                  {prompt.label}
                 </button>
               ))}
             </div>

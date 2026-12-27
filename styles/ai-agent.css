@@ -119,6 +119,7 @@ dialog::backdrop {
 
 .hummingbird-mascot-dock[data-dragging="true"] {
   transition: none;
+  will-change: transform;
 }
 
 .hummingbird-mascot-dock[data-dragging="true"] [data-mascot-tooltip] {

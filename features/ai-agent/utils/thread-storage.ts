@@ -39,6 +39,7 @@ export type PersistedChatMessage =
       retryText?: string;
       retryImageDataUrl?: string | null;
       retryImageDataUrls?: string[];
+      isQuotaOrPlanError?: boolean;
     };
 
 const LEGACY_STORAGE_KEY = "bosque:colibri-thread:v1";
@@ -73,6 +74,7 @@ export function sanitizeColibriMessages(
         kind: "error",
         text: msg.text,
         retryText: msg.retryText,
+        isQuotaOrPlanError: msg.isQuotaOrPlanError,
       };
     }
     return msg;

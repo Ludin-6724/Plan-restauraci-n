@@ -73,14 +73,20 @@ export function ColibriFinanceLoginScreen({
   const busy = busyMode !== null;
 
   const focusEnrollment = (focusEmail = false) => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     enrollBoxRef.current?.scrollIntoView({
-      behavior: "smooth",
+      behavior: prefersReduced ? "auto" : "smooth",
       block: "center",
     });
     if (focusEmail) {
-      window.setTimeout(() => {
-        emailInputRef.current?.focus({ preventScroll: true });
-      }, 320);
+      window.setTimeout(
+        () => {
+          emailInputRef.current?.focus({ preventScroll: true });
+        },
+        prefersReduced ? 0 : 320
+      );
     }
   };
 
@@ -126,9 +132,16 @@ export function ColibriFinanceLoginScreen({
 
   return (
     <div className="min-h-[100dvh] bg-canvas text-ink relative z-10 selection:bg-primary/20 selection:text-ink">
+      <a
+        href="#inicio"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:border focus:border-primary focus:bg-canvas focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-ink"
+      >
+        Saltar al contenido principal
+      </a>
+
       {/* Minimal Sticky Topbar */}
       <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 py-3">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5 sm:py-3">
           <a
             href="#inicio"
             className="inline-flex items-center gap-2.5 min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -146,7 +159,7 @@ export function ColibriFinanceLoginScreen({
             </span>
           </a>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div
               role="group"
               aria-label="Cambiar apariencia entre Papel y Grafito"
@@ -154,38 +167,48 @@ export function ColibriFinanceLoginScreen({
             >
               <button
                 type="button"
+                aria-label="Tema Papel (claro)"
                 aria-pressed={activeLandingTheme === "blanco"}
                 onClick={() => writeFinanceLandingTheme("blanco")}
-                className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "blanco"
                     ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
                 }`}
               >
-                <Sun size={12} aria-hidden="true" />
-                <span>Papel</span>
+                <Sun size={13} aria-hidden="true" />
+                <span className="hidden sm:inline">Papel</span>
               </button>
               <button
                 type="button"
+                aria-label="Tema Grafito (oscuro)"
                 aria-pressed={activeLandingTheme === "grafito"}
                 onClick={() => writeFinanceLandingTheme("grafito")}
-                className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "grafito"
                     ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
                 }`}
               >
-                <Moon size={12} aria-hidden="true" />
-                <span>Grafito</span>
+                <Moon size={13} aria-hidden="true" />
+                <span className="hidden sm:inline">Grafito</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => focusEnrollment(false)}
-              className="btn-primary min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="hidden sm:inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
             >
-              <span>Inscribirme</span>
+              Iniciar sesión
+            </button>
+
+            <button
+              type="button"
+              onClick={() => focusEnrollment(false)}
+              className="btn-primary min-h-10 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>Empezar</span>
               <ArrowRight size={13} aria-hidden="true" />
             </button>
           </div>
@@ -282,19 +305,24 @@ export function ColibriFinanceLoginScreen({
                 </p>
               )}
 
-              <p className="text-[11px] text-subtle leading-relaxed">
-                Sin tarjeta al iniciar · Sin contraseñas bancarias · Luego{" "}
-                <span className="font-mono font-medium text-ink tabular-nums">
-                  Q{DEFAULT_FOUNDER_PRICE_GTQ}/mes
-                </span>{" "}
-                si decides quedarte.
-              </p>
+              <div className="space-y-1 text-[11px] text-subtle leading-relaxed">
+                <p>
+                  Sin tarjeta al iniciar · Sin contraseñas bancarias · Luego{" "}
+                  <span className="font-mono font-medium text-ink tabular-nums">
+                    Q{DEFAULT_FOUNDER_PRICE_GTQ}/mes
+                  </span>{" "}
+                  si decides quedarte.
+                </p>
+                <p className="text-muted">
+                  ¿Ya tienes cuenta? Entra directo con el mismo Google o correo electrónico.
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Right: Dedicated Video Showcase Stage */}
+          {/* Right: Dedicated Video Showcase / Interactive Live Simulator */}
           <div className="lg:col-span-7">
-            <ColibriDemoVideoStage />
+            <ColibriDemoVideoStage onStartTrial={() => focusEnrollment(false)} />
           </div>
         </section>
 
@@ -434,7 +462,7 @@ export function ColibriFinanceLoginScreen({
           <button
             type="button"
             onClick={() => focusEnrollment(false)}
-            className="font-medium text-primary-bright hover:underline cursor-pointer"
+            className="inline-flex min-h-10 items-center font-medium text-primary-bright hover:underline cursor-pointer"
           >
             Empezar {TRIAL_DURATION_DAYS} días gratis →
           </button>
