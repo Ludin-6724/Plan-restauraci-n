@@ -1,6 +1,7 @@
 import { handleSchedule } from "@vercel/schedules";
 import { metric } from "@vercel/functions";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveOwnerUserId } from "@/lib/auth/owner";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { getEligibleFinanceCronUserIds } from "@/features/finance-saas/services/saas-service";
@@ -62,7 +63,10 @@ export const POST = handleSchedule(async (metadata) => {
   let skippedDuplicate = 0;
   let failed = 0;
   const pushReady = isWebPushConfigured();
-  const eligibleUserIds = await getEligibleFinanceCronUserIds(userIds);
+  const [eligibleUserIds, ownerUserId] = await Promise.all([
+    getEligibleFinanceCronUserIds(userIds),
+    resolveOwnerUserId(),
+  ]);
 
   for (const userId of eligibleUserIds) {
     try {
@@ -73,7 +77,11 @@ export const POST = handleSchedule(async (metadata) => {
         overview.recurring.length > 0;
       if (!hasAnyData) continue;
 
-      const coachRes = await generateStewardshipBriefing({ overview });
+      const isSaasCustomer = userId !== ownerUserId;
+      const coachRes = await generateStewardshipBriefing({
+        overview,
+        isSaasCustomer,
+      });
       const saved = await saveFinanceCoachReport({
         userId,
         triggerKind: "scheduled",

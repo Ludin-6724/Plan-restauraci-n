@@ -46,7 +46,7 @@ export async function POST(
     if (!parsed.success) {
       outcome = "bad_request";
       return NextResponse.json(
-        { error: "Datos de arqueo inválidos.", issues: parsed.error.issues },
+        { error: "Datos de ajuste de saldo inválidos.", issues: parsed.error.issues },
         { status: 400 }
       );
     }
@@ -78,7 +78,7 @@ export async function POST(
         error:
           err instanceof Error
             ? err.message
-            : "No se pudo completar el arqueo de caja.",
+            : "No se pudo completar el ajuste de saldo.",
       },
       { status: 500 }
     );

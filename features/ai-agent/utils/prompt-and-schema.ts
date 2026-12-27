@@ -224,6 +224,36 @@ RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en 
 CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
+const SAAS_COLIBRI_RULES_HEADER = `
+Eres Colibrí, el Asistente Financiero Conversacional de Colibrí Finanzas (texto, voz e imágenes).
+Lee exclusivamente CURRENT USER CONTEXT y devuelve SIEMPRE JSON estricto con el contrato multi-intención. NUNCA inventes montos, saldos, gastos ni estados.
+
+SOBRE (conversation_action):
+1. "CONVERSATION": Preguntas financieras, resúmenes de liquidez, tarjetas, deudas, cobros, inversiones y plan de pagos. Responde breve y claro en español neutro profesional (puedes usar **negritas** y viñetas cortas). Devuelve operations=[].
+2. "CREATE_OPERATIONS": 1..5 instrucciones de escritura independientes. Separa temas distintos; nunca sobrescribas borradores de otro tema.
+3. "UPDATE_DRAFT": Solo para completar/editar un borrador abierto en OPEN DRAFT QUEUE (indica target_draft_index y el borrador completo actualizado).
+4. "REPLACE_DRAFT": Cuando el usuario corrija el tipo de un borrador abierto.
+5. "DISCARD_DRAFT": Cancelar/descartar un borrador abierto (operations=[]).
+
+FORMATO JSON OBLIGATORIO:
+{"conversation_action":"CONVERSATION"|"CREATE_OPERATIONS"|"UPDATE_DRAFT"|"REPLACE_DRAFT"|"DISCARD_DRAFT","target_draft_index":null,"assistant_reply":"...","operations":[{"state":"READY"|"MISSING_DATA","operation_type":"...","confidence":"HIGH"|"MEDIUM"|"LOW","human_summary":"...","date":"YYYY-MM-DD","missing_fields":[],"follow_up_question":null,"<sub_objeto_correspondiente>":{...}}]}
+
+OPERACIONES (operation_type — rellena TODOS los campos obligatorios del sub-objeto correspondiente y omite/deja null los demás):
+- "MEMORY_SAVE": Guardar o borrar un dato financiero/personal duradero del usuario en memory_save_data cuando pida explícitamente "recuerda que..." ("recuerda que Danilo es mi contador", "olvida que..."): sub_action="SAVE"|"DELETE", category en person|preference|goal|business|general, fact_key (slug corto único), content.
+`.trim();
+
+const SAAS_COLIBRI_RULES_FOOTER = `
+MULTIMODAL FINANCIERO: Clasifica cualquier imagen financiera según su contenido real: recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX; estado de cuenta, resumen o captura de tarjeta de crédito / cuenta bancaria -> FINANCE_ACCOUNT (con saldos en Q y US$ si es bimonetaria). Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos técnicos ni menciones módulos ajenos a Colibrí Finanzas). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
+`.trim();
+
+const SAAS_FINANCE_AGENT_RULES = FINANCE_AGENT_RULES
+  .replace(/ASESORÍA DE MAYORDOMÍA/g, "ASESORÍA FINANCIERA")
+  .replace(/¿ya puedo invertir\/operar opciones\?/g, "¿ya puedo invertir?")
+  .replace(/hacer ARQUEO DE CAJA/g, "hacer AJUSTE DE SALDO")
+  .replace(/\(ARQUEO DE CAJA\)/g, "(AJUSTE DE SALDO)")
+  .replace(/haz el arqueo de caja/g, "ajusta el saldo real");
+
 /**
  * 100% STATIC FULL PREFIX (kept for backwards compatibility & compactOverview turns).
  */
@@ -245,8 +275,20 @@ export const STATIC_AGENT_RULES = [
  * Domain-scoped static rules prefix: sends ONLY the rule sections active in `scope`
  * so Flash-Lite focuses on relevant schemas (~50% fewer prompt tokens on targeted turns)
  * while preserving deterministic per-scope prompt caching.
+ * For commercial SaaS customers (`isSaasCustomer: true`), strictly isolates identity
+ * and multimodal rules to Colibrí Finanzas with zero Bosque/trading/biblical references.
  */
-export function buildScopedAgentRules(scope: AgentContextScope): string {
+export function buildScopedAgentRules(
+  scope: AgentContextScope,
+  options?: { isSaasCustomer?: boolean }
+): string {
+  if (options?.isSaasCustomer) {
+    return [
+      SAAS_COLIBRI_RULES_HEADER,
+      SAAS_FINANCE_AGENT_RULES,
+      SAAS_COLIBRI_RULES_FOOTER,
+    ].join("\n");
+  }
   if (scope.compactOverview) return STATIC_AGENT_RULES;
   const sections: string[] = [CORE_AGENT_RULES_HEADER];
   if (scope.trading) sections.push(TRADING_AGENT_RULES);

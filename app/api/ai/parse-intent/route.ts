@@ -214,6 +214,7 @@ export async function POST(request: Request) {
       nowIso: now.toISOString(),
       clientTimezoneOffsetMin,
       scope,
+      isSaasCustomer: !isOwner,
     });
 
     const scopedSchema = buildAgentResponseSchema(scope);
@@ -222,7 +223,9 @@ export async function POST(request: Request) {
     const result = await runAgentIntentRouter({
       message,
       images: parsedImages,
-      staticRulesPrefix: buildScopedAgentRules(scope),
+      staticRulesPrefix: buildScopedAgentRules(scope, {
+        isSaasCustomer: !isOwner,
+      }),
       dynamicContextLines: hydrated.dynamicContextLines,
       responseSchema: scopedSchema.schema,
       operationSchema: bosqueOperationSchema,

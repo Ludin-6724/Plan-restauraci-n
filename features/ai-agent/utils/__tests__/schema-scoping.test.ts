@@ -442,4 +442,31 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
       MAX_CONSTRAINED_SCHEMA_PROPERTIES
     );
   });
+
+  it("isolates Colibrí Finanzas SaaS static prompt rules from Bosque, IBKR, biblical, and owner jargon", () => {
+    const financeOnlyScope: AgentContextScope = {
+      trading: false,
+      routines: false,
+      activity: false,
+      reflection: false,
+      calendar: false,
+      palabra: false,
+      partner: false,
+      settings: false,
+      progress: false,
+      spend: false,
+      finance: true,
+      compactOverview: false,
+    };
+    const saasRules = buildScopedAgentRules(financeOnlyScope, {
+      isSaasCustomer: true,
+    });
+    expect(saasRules).toContain("Colibrí Finanzas");
+    expect(saasRules).toContain("FINANCE_TX");
+    expect(saasRules).toContain("FINANCE_ACCOUNT");
+    expect(saasRules).not.toMatch(/Bosque de Restauración/i);
+    expect(saasRules).not.toMatch(/IBKR|TRADING_EXPOSURE|operar opciones/i);
+    expect(saasRules).not.toMatch(/WORD_CAPTURE|pasaje bíblico|santuario_nocturno|mayordomía/i);
+    expect(saasRules).not.toMatch(/arqueo de caja/i);
+  });
 });
