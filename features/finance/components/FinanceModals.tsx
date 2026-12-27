@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { CurrencyToggle } from "./CurrencyToggle";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
+import { computeMonthlyYieldFromAnnualRate } from "../engine/investment-cashflow";
 import {
   COMMON_CURRENCIES,
   DEFAULT_FINANCE_CATEGORIES,
@@ -1700,6 +1701,8 @@ export function InvestmentFormModal({
     realized_gains: number;
     dividends_received: number;
     operating_expenses: number;
+    expected_monthly_yield: number | null;
+    yield_payout_day: number | null;
     notes: string;
   }) => Promise<void>;
 }) {
@@ -1727,6 +1730,15 @@ export function InvestmentFormModal({
   const [operatingExpenses, setOperatingExpenses] = useState(
     initial ? String(initial.operating_expenses ?? 0) : "0"
   );
+  const [expectedMonthlyYield, setExpectedMonthlyYield] = useState(
+    initial?.expected_monthly_yield != null
+      ? String(initial.expected_monthly_yield)
+      : ""
+  );
+  const [yieldPayoutDay, setYieldPayoutDay] = useState(
+    initial?.yield_payout_day != null ? String(initial.yield_payout_day) : ""
+  );
+  const [annualRateHelper, setAnnualRateHelper] = useState("");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
 
@@ -1761,6 +1773,17 @@ export function InvestmentFormModal({
         realized_gains: Number(realizedGains) || 0,
         dividends_received: Math.max(0, Number(dividends) || 0),
         operating_expenses: Math.max(0, Number(operatingExpenses) || 0),
+        expected_monthly_yield:
+          expectedMonthlyYield.trim() !== "" &&
+          Number.isFinite(Number(expectedMonthlyYield)) &&
+          Number(expectedMonthlyYield) >= 0
+            ? Math.round(Number(expectedMonthlyYield) * 100) / 100
+            : null,
+        yield_payout_day:
+          yieldPayoutDay.trim() !== "" &&
+          Number.isFinite(Number(yieldPayoutDay))
+            ? Math.min(31, Math.max(1, Math.round(Number(yieldPayoutDay))))
+            : null,
         notes: notes.trim(),
       });
       onClose();
@@ -1955,6 +1978,77 @@ export function InvestmentFormModal({
             </label>
           </div>
         )}
+
+        <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">
+              Flujo mensual esperado (opcional)
+            </span>
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="0"
+                max="300"
+                value={annualRateHelper}
+                onChange={(e) => setAnnualRateHelper(e.target.value)}
+                placeholder="% anual"
+                aria-label="Calcular flujo mensual desde porcentaje anual"
+                className="input-field !w-20 !py-1 text-[11px] tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const baseCap = Number(invested || currentValue) || 0;
+                  const pct = Number(annualRateHelper) || 0;
+                  const calc = computeMonthlyYieldFromAnnualRate(baseCap, pct);
+                  if (calc > 0) setExpectedMonthlyYield(String(calc));
+                }}
+                className="rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-medium text-primary-bright hover:border-primary/50 cursor-pointer"
+              >
+                Calcular/mes
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-[11px] font-medium text-muted">
+                Retorno esperado / mes ({currency})
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                value={expectedMonthlyYield}
+                onChange={(e) => setExpectedMonthlyYield(e.target.value)}
+                placeholder="Ej. 1500"
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[11px] font-medium text-muted">
+                Día habitual de cobro (1–31)
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="31"
+                value={yieldPayoutDay}
+                onChange={(e) => setYieldPayoutDay(e.target.value)}
+                placeholder="Ej. 28"
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+          </div>
+          <p className="text-[11px] text-subtle">
+            Te ayuda a comparar cuánto produce realmente cada mes y estimar en cuántos
+            meses recuperas tu capital.
+          </p>
+        </div>
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-muted">Notas</span>

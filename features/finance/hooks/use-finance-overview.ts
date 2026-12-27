@@ -597,6 +597,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       realized_gains?: number;
       dividends_received?: number;
       operating_expenses?: number;
+      expected_monthly_yield?: number | null;
+      yield_payout_day?: number | null;
       quantity?: number;
       notes?: string;
     }) =>

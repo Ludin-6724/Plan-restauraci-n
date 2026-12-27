@@ -28,6 +28,8 @@ const createInvestmentSchema = z.object({
   realized_gains: z.number().finite().optional().default(0),
   dividends_received: z.number().nonnegative().optional().default(0),
   operating_expenses: z.number().nonnegative().optional().default(0),
+  expected_monthly_yield: z.number().nonnegative().nullable().optional(),
+  yield_payout_day: z.number().int().min(1).max(31).nullable().optional(),
   target_allocation_pct: z.number().min(0).max(100).nullable().optional(),
   notes: z.string().max(1000).optional().default(""),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

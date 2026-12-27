@@ -33,6 +33,8 @@ const patchInvestmentSchema = z.object({
   realized_gains: z.number().finite().optional(),
   dividends_received: z.number().nonnegative().optional(),
   operating_expenses: z.number().nonnegative().optional(),
+  expected_monthly_yield: z.number().nonnegative().nullable().optional(),
+  yield_payout_day: z.number().int().min(1).max(31).nullable().optional(),
   target_allocation_pct: z.number().min(0).max(100).nullable().optional(),
   notes: z.string().max(1000).optional(),
   is_active: z.boolean().optional(),

@@ -559,9 +559,54 @@ export function computeInvestmentMetrics(
     fxRates
   );
 
+  const expectedMonthly =
+    typeof inv.expected_monthly_yield === "number" &&
+    Number.isFinite(inv.expected_monthly_yield) &&
+    inv.expected_monthly_yield >= 0
+      ? round2(inv.expected_monthly_yield)
+      : null;
+  const expectedMonthlyYieldInBase =
+    expectedMonthly !== null
+      ? convertToBaseCurrency(
+          expectedMonthly,
+          inv.currency,
+          baseCurrency,
+          fxRates
+        ).amountInBase
+      : null;
+  const remainingToPayback = round2(
+    Math.max(0, invested - Math.max(0, operatingCashflowNet))
+  );
+  const { amountInBase: remainingToPaybackInBase } = convertToBaseCurrency(
+    remainingToPayback,
+    inv.currency,
+    baseCurrency,
+    fxRates
+  );
+  const defaultEstimatedPaybackMonths =
+    invested <= 0
+      ? null
+      : remainingToPayback <= 0
+        ? 0
+        : expectedMonthly !== null && expectedMonthly > 0
+          ? Math.round((remainingToPayback / expectedMonthly) * 10) / 10
+          : null;
+  const defaultMonthlyYieldOnCostPct =
+    invested > 0 && expectedMonthly !== null && expectedMonthly > 0
+      ? Math.round((expectedMonthly / invested) * 1000) / 10
+      : null;
+
   return {
     ...inv,
     operating_expenses: operatingExpenses,
+    expected_monthly_yield: expectedMonthly,
+    yield_payout_day:
+      typeof inv.yield_payout_day === "number" &&
+      Number.isInteger(inv.yield_payout_day) &&
+      inv.yield_payout_day >= 1 &&
+      inv.yield_payout_day <= 31
+        ? inv.yield_payout_day
+        : null,
     isProductive: isProductiveAssetType(inv.asset_type),
     unrealizedGain,
     operatingCashflowNet,
@@ -573,6 +618,22 @@ export function computeInvestmentMetrics(
     operatingExpensesInBase,
     operatingCashflowNetInBase,
     totalReturnInBase,
+    monthGrossYield: 0,
+    monthExpensesAndLosses: 0,
+    monthNetCashflow: 0,
+    monthPaidToAccounts: 0,
+    monthGrossYieldInBase: 0,
+    monthNetCashflowInBase: 0,
+    monthPaidToAccountsInBase: 0,
+    avgMonthlyNet: 0,
+    avgMonthlyNetInBase: 0,
+    activeMonthsCount: 0,
+    expectedMonthlyYieldInBase,
+    remainingToPayback,
+    remainingToPaybackInBase,
+    estimatedPaybackMonths: defaultEstimatedPaybackMonths,
+    monthlyYieldOnCostPct: defaultMonthlyYieldOnCostPct,
+    monthlyHistory: [],
   };
 }
 

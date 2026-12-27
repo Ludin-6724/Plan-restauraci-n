@@ -844,20 +844,36 @@ export async function hydrateAgentContext(params: {
             i.currency !== baseCur
               ? ` / ≈ ${formatMoney(i.totalReturnInBase, baseCur, { signed: true })}`
               : "";
+          const monthPart = ` este_mes=${formatMoney(i.monthNetCashflow, i.currency, { signed: i.monthNetCashflow !== 0 })}`;
+          const avgPart =
+            i.activeMonthsCount > 0
+              ? ` prom_mensual=${formatMoney(i.avgMonthlyNet, i.currency, { signed: i.avgMonthlyNet < 0 })}/mes(${i.activeMonthsCount}m)`
+              : "";
+          const expectedPart =
+            typeof i.expected_monthly_yield === "number" && i.expected_monthly_yield > 0
+              ? ` esperado_mes=${formatMoney(i.expected_monthly_yield, i.currency)}/mes`
+              : "";
+          const paybackEtaPart =
+            i.estimatedPaybackMonths !== null && i.estimatedPaybackMonths > 0
+              ? ` faltan=${formatMoney(i.remainingToPayback, i.currency)}(~${i.estimatedPaybackMonths}m)`
+              : i.paybackPct !== null && i.paybackPct >= 100
+                ? " capital_recuperado=100%"
+                : "";
           const productiveDetail = i.isProductive
-            ? ` ingresos=${formatMoney(i.realized_gains + i.dividends_received, i.currency)} gastos=${formatMoney(i.operating_expenses, i.currency)} utilidad_flujo=${formatMoney(i.operatingCashflowNet, i.currency, { signed: true })}${i.paybackPct !== null ? ` recuperado=${i.paybackPct}%` : ""}`
-            : "";
-          return `- [${i.id.slice(0, 8)}|${i.asset_type}] ${i.name}${i.ticker ? ` (${i.ticker})` : ""}: valor=${formatMoney(i.current_value, i.currency)}${baseValPart} invertido=${formatMoney(i.invested_capital, i.currency)}${productiveDetail} retorno=${formatMoney(i.totalReturn, i.currency, { signed: true })}${baseRetPart}${i.roiPct !== null ? ` ROI=${i.roiPct >= 0 ? "+" : ""}${i.roiPct}%` : ""}`;
+            ? ` ingresos=${formatMoney(i.realized_gains + i.dividends_received, i.currency)} gastos=${formatMoney(i.operating_expenses, i.currency)} flujo_acumulado=${formatMoney(i.operatingCashflowNet, i.currency, { signed: true })}${i.paybackPct !== null ? ` recuperado=${i.paybackPct}%` : ""}`
+            : ` flujo_acumulado=${formatMoney(i.operatingCashflowNet, i.currency, { signed: true })}`;
+          return `- [${i.id.slice(0, 8)}|${i.asset_type}] ${i.name}${i.ticker ? ` (${i.ticker})` : ""}: valor=${formatMoney(i.current_value, i.currency)}${baseValPart} invertido=${formatMoney(i.invested_capital, i.currency)}${monthPart}${avgPart}${expectedPart}${productiveDetail}${paybackEtaPart} retorno_total=${formatMoney(i.totalReturn, i.currency, { signed: true })}${baseRetPart}${i.roiPct !== null ? ` ROI=${i.roiPct >= 0 ? "+" : ""}${i.roiPct}%` : ""}`;
         });
       summaryLines.push(`FINANCE_INVESTMENTS:\n${invLines.join("\n")}`);
       const mGains = financeOverview.summary.monthInvestmentGainsInBase ?? 0;
       const mLosses = financeOverview.summary.monthInvestmentLossesInBase ?? 0;
       const mNet = financeOverview.summary.monthInvestmentNetPnlInBase ?? 0;
-      if (mGains > 0 || mLosses > 0) {
-        summaryLines.push(
-          `FINANCE_INVESTMENTS_MONTH_PNL: ganancias=${formatMoney(mGains, baseCur)} perdidas=${formatMoney(mLosses, baseCur)} neto=${formatMoney(mNet, baseCur, { signed: true })}`
-        );
-      }
+      const pAvg = financeOverview.summary.portfolioAvgMonthlyCashflowInBase ?? 0;
+      const pExp = financeOverview.summary.portfolioExpectedMonthlyCashflowInBase ?? 0;
+      const pCum = financeOverview.summary.portfolioCumulativeCashflowNetInBase ?? 0;
+      summaryLines.push(
+        `FINANCE_INVESTMENTS_CASHFLOW: este_mes_neto=${formatMoney(mNet, baseCur, { signed: mNet !== 0 })} (ingresos=${formatMoney(mGains, baseCur)}, gastos_o_perdidas=${formatMoney(mLosses, baseCur)}) | prom_mensual=${formatMoney(pAvg, baseCur)}/mes${pExp > 0 ? ` | esperado_mensual=${formatMoney(pExp, baseCur)}/mes` : ""} | flujo_acumulado_total=${formatMoney(pCum, baseCur, { signed: pCum !== 0 })}`
+      );
     }
 
     if (financeOverview.transactions.length > 0 && !scope.compactOverview) {

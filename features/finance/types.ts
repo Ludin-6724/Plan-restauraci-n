@@ -729,12 +729,25 @@ export interface FinanceInvestment {
   realized_gains: number;
   dividends_received: number;
   operating_expenses: number;
+  expected_monthly_yield?: number | null;
+  yield_payout_day?: number | null;
   target_allocation_pct: number | null;
   last_valued_at: string;
   notes: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface FinanceInvestmentMonthlyPoint {
+  month: string; // YYYY-MM
+  label: string; // Short localized month label (e.g. "Dic")
+  grossYield: number;
+  expensesAndLosses: number;
+  netCashflow: number;
+  paidToAccounts: number;
+  contributions: number;
+  withdrawals: number;
 }
 
 export interface FinanceInvestmentWithMetrics extends FinanceInvestment {
@@ -749,6 +762,23 @@ export interface FinanceInvestmentWithMetrics extends FinanceInvestment {
   operatingExpensesInBase: number;
   operatingCashflowNetInBase: number;
   totalReturnInBase: number;
+  // Monthly cashflow & payback intelligence (independent of personal spending)
+  monthGrossYield: number;
+  monthExpensesAndLosses: number;
+  monthNetCashflow: number;
+  monthPaidToAccounts: number;
+  monthGrossYieldInBase: number;
+  monthNetCashflowInBase: number;
+  monthPaidToAccountsInBase: number;
+  avgMonthlyNet: number;
+  avgMonthlyNetInBase: number;
+  activeMonthsCount: number;
+  expectedMonthlyYieldInBase: number | null;
+  remainingToPayback: number;
+  remainingToPaybackInBase: number;
+  estimatedPaybackMonths: number | null;
+  monthlyYieldOnCostPct: number | null;
+  monthlyHistory: FinanceInvestmentMonthlyPoint[];
 }
 
 export interface FinanceRecurringItem {
@@ -1181,6 +1211,10 @@ export interface FinanceOverviewPayload {
     monthInvestmentLossesInBase?: number;
     monthInvestmentExpensesInBase?: number;
     monthInvestmentNetPnlInBase?: number;
+    portfolioAvgMonthlyCashflowInBase?: number;
+    portfolioExpectedMonthlyCashflowInBase?: number;
+    portfolioCumulativeCashflowNetInBase?: number;
+    portfolioMonthPaidToAccountsInBase?: number;
     netWorthInBase: number;
   };
   expensesByCategory: FinanceCategoryAggregate[];

@@ -30,11 +30,9 @@ import {
   Compass,
   CreditCard,
   Download,
-  ExternalLink,
   HandCoins,
   Info,
   Landmark,
-  LineChart,
   Mic,
   Pause,
   Pencil,
@@ -52,7 +50,6 @@ import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
 import {
   FINANCE_ACCOUNT_TYPE_LABELS,
-  FINANCE_ASSET_TYPE_LABELS,
   FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCY_LABELS,
   FINANCE_RECURRING_KIND_LABELS,
@@ -94,6 +91,7 @@ import {
 } from "./LiquidAccountCard";
 import { DailyPulseAndBudgetsCard } from "./DailyPulseAndBudgetsCard";
 import { SavingsGoalsPanel } from "./SavingsGoalsPanel";
+import { InvestmentsTab } from "./investments/InvestmentsTab";
 import { computeAccountMonthlyActivity } from "../utils/account-monthly-activity";
 import {
   computeCategoryBudgetProgress,
@@ -568,22 +566,6 @@ export function FinanceWorkspace() {
       category: null,
     });
   };
-
-  // Quick inline action form for an investment (contribute / record_yield / record_loss / record_expense / withdraw / update_value)
-  const [quickInvAction, setQuickInvAction] = useState<{
-    investment: FinanceInvestmentWithMetrics;
-    mode:
-      | "contribute"
-      | "record_yield"
-      | "record_loss"
-      | "record_expense"
-      | "withdraw"
-      | "update_value";
-  } | null>(null);
-  const [quickInvAmount, setQuickInvAmount] = useState("");
-  const [quickInvIsDividend, setQuickInvIsDividend] = useState(false);
-  const [quickInvAccountId, setQuickInvAccountId] = useState("");
-  const [quickInvNote, setQuickInvNote] = useState("");
 
   // Movement filters derived reactively from URL query params (Back/Forward & drilldown safe)
   const txSearch = searchParams.get("q") ?? "";
@@ -1088,47 +1070,6 @@ export function FinanceWorkspace() {
     const [y, m] = month.split("-").map(Number);
     const next = shiftYearMonth(y!, m!, delta);
     selectMonth(`${next.year}-${String(next.month).padStart(2, "0")}`);
-  };
-
-  const handleQuickInvSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickInvAction) return;
-    const amt = Number(quickInvAmount);
-    if (!Number.isFinite(amt) || amt < 0 || (quickInvAction.mode !== "update_value" && amt <= 0)) {
-      return;
-    }
-    const { investment, mode } = quickInvAction;
-    if (mode === "update_value") {
-      await updateInvestment(investment.id, { action: "update", current_value: amt });
-      showToast(`Valor de ${investment.name} actualizado.`);
-    } else {
-      await updateInvestment(investment.id, {
-        action: mode,
-        amount: amt,
-        currency: investment.currency,
-        source_account_id: mode === "record_loss" ? null : quickInvAccountId || null,
-        is_dividend: mode === "record_yield" ? quickInvIsDividend : false,
-        notes: quickInvNote.trim() || undefined,
-      });
-      const toastMsg =
-        mode === "contribute"
-          ? `Aporte registrado en ${investment.name}.`
-          : mode === "withdraw"
-            ? `Retiro registrado de ${investment.name}.`
-            : mode === "record_loss"
-              ? `Pérdida registrada en ${investment.name}.`
-              : mode === "record_expense"
-                ? `Gasto operativo registrado en ${investment.name}.`
-                : investment.isProductive
-                  ? `Ingreso registrado en ${investment.name}.`
-                  : `Ganancia registrada en ${investment.name}.`;
-      showToast(toastMsg);
-    }
-    setQuickInvAction(null);
-    setQuickInvAmount("");
-    setQuickInvIsDividend(false);
-    setQuickInvAccountId("");
-    setQuickInvNote("");
   };
 
   const summary = overview?.summary;
@@ -4425,587 +4366,81 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 5: INVERSIONES */}
-      {tab === "inversiones" && Boolean(overview) && (
+      {tab === "inversiones" && overview && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-inversiones"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-inversiones"}
-          className="space-y-4"
         >
-          {/* Live Bridge Card to /trading (IBKR Options — owner only) */}
-          {overview && !isSaasCustomer && (
-            <GlassCard className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-xs text-muted font-semibold flex items-center gap-1.5">
-                  <LineChart size={13} aria-hidden="true" /> Puente en vivo · Opciones IBKR (/trading)
-                </p>
-                <div className="flex flex-wrap items-baseline gap-4 text-xs tabular-nums">
-                  <span>
-                    Posiciones abiertas:{" "}
-                    <strong className="text-ink">
-                      {overview.tradingBridge.openTradesCount} (
-                      {formatMoney(overview.tradingBridge.openPremiumUsd, "USD")})
-                    </strong>
-                  </span>
-                  <span>
-                    PnL del mes:{" "}
-                    <strong
-                      className={
-                        overview.tradingBridge.monthRealizedPnlUsd >= 0
-                          ? "text-success"
-                          : "text-danger-text"
-                      }
-                    >
-                      {formatMoney(overview.tradingBridge.monthRealizedPnlUsd, "USD", {
-                        signed: true,
-                      })}
-                    </strong>
-                  </span>
-                  <span>
-                    PnL acumulado:{" "}
-                    <strong
-                      className={
-                        overview.tradingBridge.allTimeRealizedPnlUsd >= 0
-                          ? "text-success"
-                          : "text-danger-text"
-                      }
-                    >
-                      {formatMoney(overview.tradingBridge.allTimeRealizedPnlUsd, "USD", {
-                        signed: true,
-                      })}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-              <Link
-                href="/trading"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-2 text-xs font-medium text-ink hover:border-primary/50"
-              >
-                <span>Abrir /trading</span>
-                <ExternalLink size={12} />
-              </Link>
-            </GlassCard>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-ink">Portafolio de inversiones</h2>
-              {summary && (() => {
-                const mGains = summary.monthInvestmentGainsInBase ?? 0;
-                const mLosses = summary.monthInvestmentLossesInBase ?? 0;
-                const mNet = summary.monthInvestmentNetPnlInBase ?? 0;
-                return (
-                  <div className="space-y-0.5 text-xs text-subtle tabular-nums">
-                    <p>
-                      Valor total:{" "}
-                      <strong className="text-ink">
-                        {fmtDisplay(summary.totalInvestmentsValueInBase)}
-                      </strong>{" "}
-                      · Invertido:{" "}
-                      <span className="text-ink">
-                        {fmtDisplay(summary.totalInvestmentsCostInBase)}
-                      </span>
-                    </p>
-                    <p>
-                      Retorno acumulado:{" "}
-                      <strong
-                        className={
-                          summary.totalInvestmentsReturnInBase >= 0
-                            ? "text-success"
-                            : "text-danger-text"
-                        }
-                      >
-                        {fmtDisplay(summary.totalInvestmentsReturnInBase, { signed: true })}
-                      </strong>
-                      {(mGains > 0 || mLosses > 0) && (
-                        <>
-                          {" · "}Mes:{" "}
-                          <span className="text-success">
-                            +{fmtDisplay(mGains)}
-                          </span>{" "}
-                          /{" "}
-                          <span className="text-danger-text">
-                            −{fmtDisplay(mLosses)}
-                          </span>{" "}
-                          ={" "}
-                          <strong className={mNet >= 0 ? "text-success" : "text-danger-text"}>
-                            {fmtDisplay(mNet, { signed: true })}
-                          </strong>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                );
-              })()}
-            </div>
-            <button
-              type="button"
-              onClick={() => setInvestmentModal({ open: true, editing: null })}
-              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={14} />
-              Nueva inversión
-            </button>
-          </div>
-
-          {quickInvAction && (() => {
-            const parsedAmt = Number(quickInvAmount);
-            const hasAmt = quickInvAmount.trim() !== "" && Number.isFinite(parsedAmt) && parsedAmt >= 0;
-            const eqBase =
-              hasAmt && quickInvAction.investment.currency !== baseCur
-                ? convertAmountBetweenCurrencies(
-                    parsedAmt,
-                    quickInvAction.investment.currency,
-                    baseCur,
-                    baseCur,
-                    fxRates
-                  )
-                : null;
-            const showAccountSelect =
-              quickInvAction.mode === "contribute" ||
-              quickInvAction.mode === "withdraw" ||
-              quickInvAction.mode === "record_yield" ||
-              quickInvAction.mode === "record_expense";
-            const selectableAccounts =
-              quickInvAction.mode === "record_expense" ? accounts : liquidAccounts;
-            const isNegativeMode =
-              quickInvAction.mode === "record_loss" || quickInvAction.mode === "record_expense";
-            return (
-              <GlassCard className="border-line-strong space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-ink">
-                    {quickInvAction.mode === "contribute"
-                      ? `Registrar aporte en ${quickInvAction.investment.name}`
-                      : quickInvAction.mode === "withdraw"
-                        ? quickInvAction.investment.isProductive
-                          ? `Registrar retiro / venta de ${quickInvAction.investment.name}`
-                          : `Registrar retiro de ${quickInvAction.investment.name}`
-                        : quickInvAction.mode === "record_loss"
-                          ? `Registrar pérdida de mercado en ${quickInvAction.investment.name}`
-                          : quickInvAction.mode === "record_expense"
-                            ? `Registrar gasto operativo de ${quickInvAction.investment.name}`
-                            : quickInvAction.mode === "record_yield"
-                              ? quickInvAction.investment.isProductive
-                                ? `Registrar ingreso generado por ${quickInvAction.investment.name}`
-                                : `Registrar ganancia / dividendo en ${quickInvAction.investment.name}`
-                              : `Actualizar valor actual de ${quickInvAction.investment.name}`}
-                  </p>
-                  {eqBase !== null && (
-                    <span className="text-[11px] text-primary-bright font-mono tabular-nums">
-                      ≈{" "}
-                      {formatMoney(isNegativeMode ? -eqBase : eqBase, baseCur, {
-                        signed: quickInvAction.mode === "record_yield" || isNegativeMode,
-                      })}
-                    </span>
-                  )}
-                </div>
-                <form
-                  onSubmit={(e) => void handleQuickInvSubmit(e)}
-                  className="flex flex-wrap items-center gap-2"
-                >
-                  <input
-                    type="number"
-                    name="quick-inv-amount"
-                    autoComplete="off"
-                    aria-label={`Monto en ${quickInvAction.investment.currency}`}
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    value={quickInvAmount}
-                    onChange={(e) => setQuickInvAmount(e.target.value)}
-                    placeholder={`Monto (${quickInvAction.investment.currency})…`}
-                    className="input-field !w-40 !py-2 text-xs tabular-nums"
-                    required
-                  />
-                  {showAccountSelect && (
-                    <select
-                      value={quickInvAccountId}
-                      onChange={(e) => setQuickInvAccountId(e.target.value)}
-                      aria-label="Cuenta bancaria asociada"
-                      className="input-field !w-auto !py-2 text-xs"
-                    >
-                      <option value="">
-                        {quickInvAction.mode === "record_yield"
-                          ? quickInvAction.investment.isProductive
-                            ? "Sin mover cuenta (solo registrar en utilidad)"
-                            : "Se queda invertido (suma al valor)"
-                          : "Sin mover cuenta"}
-                      </option>
-                      {selectableAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {quickInvAction.mode === "contribute" ||
-                          quickInvAction.mode === "record_expense"
-                            ? acc.account_type === "credit_card"
-                              ? "Cargar a "
-                              : "Descontar de "
-                            : "Sumar a "}
-                          {formatAccountDisplayName(acc)} ({formatMoney(acc.current_balance, acc.currency)})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <input
-                    type="text"
-                    name="quick-inv-note"
-                    autoComplete="off"
-                    aria-label="Concepto o nota del movimiento de inversión"
-                    value={quickInvNote}
-                    onChange={(e) => setQuickInvNote(e.target.value)}
-                    placeholder={
-                      quickInvAction.mode === "record_expense"
-                        ? "Concepto (ej. Repuestos, insumos)…"
-                        : "Nota (ej. Venta del día / Semana 4)…"
-                    }
-                    className="input-field !w-52 !py-2 text-xs"
-                  />
-                  {quickInvAction.mode === "record_yield" && !quickInvAction.investment.isProductive && (
-                    <label className="flex items-center gap-1.5 text-xs text-muted">
-                      <input
-                        type="checkbox"
-                        checked={quickInvIsDividend}
-                        onChange={(e) => setQuickInvIsDividend(e.target.checked)}
-                      />
-                      Es dividendo / interés
-                    </label>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs cursor-pointer"
-                  >
-                    Guardar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickInvAction(null);
-                      setQuickInvAccountId("");
-                      setQuickInvNote("");
-                    }}
-                    className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                </form>
-              </GlassCard>
-            );
-          })()}
-
-          {(overview?.investments ?? []).length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-3">
-              <TrendingUp size={24} className="mx-auto text-subtle" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-ink">Sin posiciones registradas aún</p>
-                <p className="text-xs text-subtle max-w-md mx-auto">
-                  Registra tus ahorros productivos, fondos, ETFs o negocios en Q o US$ para seguir su rendimiento y retorno acumulado.
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setInvestmentModal({ open: true, editing: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  Agregar inversión
-                </button>
-              </div>
-            </GlassCard>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {overview!.investments.map((inv) => {
-                const showDisplayEq = inv.currency.toUpperCase() !== displayCur.toUpperCase();
-                return (
-                  <GlassCard key={inv.id} className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="text-sm font-semibold text-ink truncate">{inv.name}</h3>
-                          {inv.ticker && (
-                            <span className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-bright">
-                              {inv.ticker}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-subtle">
-                          {FINANCE_ASSET_TYPE_LABELS[inv.asset_type]}
-                          {inv.platform ? ` · ${inv.platform}` : ""} · {inv.currency}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setInvestmentModal({ open: true, editing: inv })}
-                          aria-label="Editar inversión"
-                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                        </button>
-                        <ConfirmDeleteButton
-                          disabled={saving}
-                          ariaLabel="Eliminar inversión"
-                          onConfirm={async () => {
-                            await deleteInvestment(inv.id);
-                            showToast("Inversión eliminada.");
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] text-subtle">
-                          {inv.isProductive ? "Valor del activo" : "Valor actual"}
-                        </p>
-                        <p className="font-bold text-ink mt-0.5">
-                          {formatMoney(inv.current_value, inv.currency)}
-                        </p>
-                        {showDisplayEq && (
-                          <p className="text-[10px] text-subtle mt-0.5">
-                            ≈ {fmtDisplay(inv.currentValueInBase)}
-                          </p>
-                        )}
-                      </div>
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] text-subtle">Invertido</p>
-                        <p className="font-semibold text-muted mt-0.5">
-                          {formatMoney(inv.invested_capital, inv.currency)}
-                        </p>
-                        {showDisplayEq && (
-                          <p className="text-[10px] text-subtle mt-0.5">
-                            ≈ {fmtDisplay(inv.investedCapitalInBase)}
-                          </p>
-                        )}
-                      </div>
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] text-subtle">
-                          {inv.isProductive ? "Utilidad neta" : "Retorno total"}
-                        </p>
-                        <p
-                          className={`font-bold mt-0.5 ${
-                            (inv.isProductive ? inv.operatingCashflowNet : inv.totalReturn) >= 0
-                              ? "text-success"
-                              : "text-danger-text"
-                          }`}
-                        >
-                          {formatMoney(
-                            inv.isProductive ? inv.operatingCashflowNet : inv.totalReturn,
-                            inv.currency,
-                            { signed: true }
-                          )}
-                          {!inv.isProductive && inv.roiPct !== null
-                            ? ` (${inv.roiPct >= 0 ? "+" : ""}${inv.roiPct}%)`
-                            : ""}
-                        </p>
-                        {showDisplayEq && (
-                          <p className="text-[10px] text-subtle mt-0.5">
-                            ≈{" "}
-                            {fmtDisplay(
-                              inv.isProductive
-                                ? inv.operatingCashflowNetInBase
-                                : inv.totalReturnInBase,
-                              { signed: true }
-                            )}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {inv.isProductive && (
-                      <div className="rounded-xl border border-line bg-surface-soft/35 px-3 py-2 space-y-1.5 text-[11px] tabular-nums">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-muted">
-                            Ingresos:{" "}
-                            <strong className="text-success">
-                              +{formatMoney(inv.realized_gains + inv.dividends_received, inv.currency)}
-                            </strong>{" "}
-                            · Gastos:{" "}
-                            <strong className="text-danger-text">
-                              −{formatMoney(inv.operating_expenses, inv.currency)}
-                            </strong>
-                          </span>
-                          {inv.paybackPct !== null && (
-                            <span className="font-semibold text-primary-bright">
-                              {inv.paybackPct >= 100
-                                ? `¡Recuperado (${inv.paybackPct}%)!`
-                                : `Recuperado: ${Math.max(0, inv.paybackPct)}%`}
-                            </span>
-                          )}
-                        </div>
-                        {inv.paybackPct !== null && (
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
-                            <div
-                              className="h-full rounded-full bg-primary transition-[width]"
-                              style={{
-                                width: `${Math.max(0, Math.min(100, inv.paybackPct))}%`,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-line">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "record_yield" });
-                          setQuickInvAmount("");
-                          setQuickInvAccountId(
-                            inv.isProductive ? (inv.account_id ?? liquidAccounts[0]?.id ?? "") : ""
-                          );
-                          setQuickInvNote("");
-                        }}
-                        className="min-h-11 sm:min-h-9 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success cursor-pointer"
-                      >
-                        {inv.isProductive ? "+ Ingreso" : "+ Ganancia"}
-                      </button>
-                      {inv.isProductive ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickInvAction({ investment: inv, mode: "record_expense" });
-                            setQuickInvAmount("");
-                            setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
-                            setQuickInvNote("");
-                          }}
-                          className="min-h-11 sm:min-h-9 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
-                        >
-                          − Gasto
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickInvAction({ investment: inv, mode: "record_loss" });
-                            setQuickInvAmount("");
-                            setQuickInvAccountId("");
-                            setQuickInvNote("");
-                          }}
-                          className="min-h-11 sm:min-h-9 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
-                        >
-                          − Pérdida
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "contribute" });
-                          setQuickInvAmount("");
-                          setQuickInvAccountId(inv.account_id ?? "");
-                          setQuickInvNote("");
-                        }}
-                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
-                      >
-                        + Aporte
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "withdraw" });
-                          setQuickInvAmount("");
-                          setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
-                          setQuickInvNote("");
-                        }}
-                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
-                      >
-                        {inv.isProductive ? "− Retiro / Venta" : "− Retiro"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickInvAction({ investment: inv, mode: "update_value" });
-                          setQuickInvAmount(String(inv.current_value));
-                          setQuickInvAccountId("");
-                          setQuickInvNote("");
-                        }}
-                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink cursor-pointer"
-                      >
-                        Valor actual
-                      </button>
-                    </div>
-                  </GlassCard>
-                );
-              })}
-            </div>
-          )}
-
-          {(() => {
-            const invTxs = (overview?.transactions ?? []).filter(
-              (tx) =>
-                tx.tx_type === "investment_buy" ||
-                tx.tx_type === "investment_sell" ||
-                tx.tx_type === "investment_yield" ||
-                tx.tx_type === "investment_loss" ||
-                tx.tx_type === "investment_expense"
-            );
-            if (invTxs.length === 0) return null;
-            return (
-              <GlassCard className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                    Flujo de inversiones en {formatMonthLabelEs(month)}
-                  </h3>
-                  <span className="text-[11px] text-subtle">{invTxs.length} registros</span>
-                </div>
-                <div className="divide-y divide-line">
-                  {invTxs.map((tx) => {
-                    const tone = txDirectionTone(tx.tx_type, tx.tags);
-                    const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
-                    return (
-                      <div
-                        key={tx.id}
-                        className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone.badgeClass}`}
-                            >
-                              {FINANCE_TX_TYPE_LABELS[tx.tx_type]}
-                            </span>
-                            <span className="font-semibold text-ink truncate">
-                              {tx.merchant || "Inversión"}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-subtle mt-0.5 truncate">
-                            {tx.tx_date}
-                            {acc ? ` · ${formatAccountDisplayName(acc)}` : " · Dentro de inversión"}
-                            {tx.description ? ` · ${tx.description}` : ""}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                          <div className="text-right">
-                            <p className={`font-bold ${tone.colorClass}`}>
-                              {tone.sign}
-                              {formatMoney(tx.amount, tx.currency)}
-                            </p>
-                            {tx.currency.toUpperCase() !== displayCur.toUpperCase() && (
-                              <p className="text-[10px] text-subtle">
-                                ≈ {tone.sign}
-                                {fmtDisplay(tx.amount_in_base)}
-                              </p>
-                            )}
-                          </div>
-                          <ConfirmDeleteButton
-                            disabled={saving}
-                            ariaLabel="Eliminar movimiento de inversión"
-                            onConfirm={async () => {
-                              await deleteTransaction(tx.id);
-                              showToast("Movimiento de inversión revertido.");
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </GlassCard>
-            );
-          })()}
+          <InvestmentsTab
+            overview={overview}
+            showTradingBridge={!isSaasCustomer}
+            month={month}
+            monthLabel={formatMonthLabelEs(month)}
+            baseCur={baseCur}
+            displayCur={displayCur}
+            fxRates={fxRates}
+            accounts={accounts}
+            liquidAccounts={liquidAccounts}
+            accountMap={accountMap}
+            saving={saving}
+            fmtDisplay={fmtDisplay}
+            txDirectionTone={txDirectionTone}
+            onOpenNewInvestment={() =>
+              setInvestmentModal({ open: true, editing: null })
+            }
+            onEditInvestment={(inv) =>
+              setInvestmentModal({ open: true, editing: inv })
+            }
+            onDeleteInvestment={async (inv) => {
+              await deleteInvestment(inv.id);
+              showToast("Inversión eliminada.");
+            }}
+            onDeleteTransaction={async (txId) => {
+              await deleteTransaction(txId);
+              showToast("Movimiento de inversión revertido.");
+            }}
+            onSubmitQuickAction={async ({
+              investment,
+              mode,
+              amount,
+              accountId,
+              isDividend,
+              note,
+            }) => {
+              if (mode === "update_value") {
+                await updateInvestment(investment.id, {
+                  action: "update",
+                  current_value: amount,
+                });
+                showToast(`Valor de ${investment.name} actualizado.`);
+              } else {
+                await updateInvestment(investment.id, {
+                  action: mode,
+                  amount,
+                  currency: investment.currency,
+                  source_account_id: mode === "record_loss" ? null : accountId,
+                  is_dividend: mode === "record_yield" ? isDividend : false,
+                  notes: note || undefined,
+                });
+                const toastMsg =
+                  mode === "contribute"
+                    ? `Aporte registrado en ${investment.name}.`
+                    : mode === "withdraw"
+                      ? `Retiro registrado de ${investment.name}.`
+                      : mode === "record_loss"
+                        ? `Pérdida registrada en ${investment.name}.`
+                        : mode === "record_expense"
+                          ? `Gasto operativo registrado en ${investment.name}.`
+                          : investment.isProductive
+                            ? `Ingreso registrado en ${investment.name}.`
+                            : `Ganancia registrada en ${investment.name}.`;
+                showToast(toastMsg);
+              }
+            }}
+          />
         </div>
       )}
-
       {/* Modals */}
       {txModal.open && (
         <TransactionFormModal
