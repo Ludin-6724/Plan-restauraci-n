@@ -141,7 +141,7 @@ export function DraftCard({
     <div
       className={`rounded-2xl border p-3.5 space-y-2.5 transition ${
         isActive
-          ? "border-primary/60 bg-surface-raised shadow-md"
+          ? "border-line-strong bg-surface-raised shadow-md"
           : "border-line bg-surface-raised/70 opacity-90"
       }`}
     >
@@ -149,7 +149,7 @@ export function DraftCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full border border-primary/40 bg-primary/14 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-primary-bright">
+            <span className="rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-xs font-semibold tracking-wide text-ink">
               {draft.badgeLabel}
             </span>
             <span
@@ -246,7 +246,7 @@ export function DraftCard({
         ];
 
         return (
-          <div className="space-y-2.5 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+          <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/55 p-2.5">
             {!tradeCreateNeedsCoreFields && (
               <button
                 type="button"
@@ -579,7 +579,7 @@ export function DraftCard({
       {op.operation_type === "TRADE_UPDATE" && op.trade_update_data && (
         <>
           {op.trade_update_data.sub_action === "CONFIRM_FILL" && (
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-3">
               <label className="block space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
                   Precio compra ($) *
@@ -670,7 +670,7 @@ export function DraftCard({
           )}
 
           {op.trade_update_data.sub_action === "CLOSE" && (
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
               <label className="block space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
                   Precio salida opción ($)
@@ -725,7 +725,7 @@ export function DraftCard({
           )}
 
           {op.trade_update_data.sub_action === "UPDATE_PLANNED" && (
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
               <label className="block space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
                   Nuevo stop técnico ($)
@@ -896,7 +896,7 @@ export function DraftCard({
       )}
 
       {op.operation_type === "TRADE_HEALTH_CHECK" && op.trade_health_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               Precio actual opción ($) *
@@ -1028,7 +1028,7 @@ export function DraftCard({
 
       {/* 1-Tap Direct Hour Picker when user ALREADY gave the date (e.g. "lunes 22 de diciembre") */}
       {isCalendarMissingOnlyTime && op.calendar_event_data?.local_date && (
-        <div className="space-y-2 rounded-xl border border-primary/40 bg-surface-soft/55 p-2.5">
+        <div className="space-y-2 rounded-xl border border-line bg-surface-soft/55 p-2.5">
           <p className="text-xs font-medium text-ink">
             Toca una hora para agendar al instante (o dímela por voz/chat):
           </p>
@@ -1116,7 +1116,7 @@ export function DraftCard({
               <span>{showCalendarDetails ? "Ocultar ajustes" : "Ajustar fecha, categoría o aviso"}</span>
             </button>
             {(showCalendarDetails || !draft.isReadyToConfirm) && (
-          <div className="space-y-2.5 rounded-xl border border-primary/30 bg-surface-soft/50 p-2.5">
+          <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/50 p-2.5">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="block space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
@@ -1669,7 +1669,7 @@ export function DraftCard({
 
       {/* Inline quick-edit inputs for Finance drafts missing fields */}
       {op.operation_type === "FINANCE_TX" && op.finance_tx_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
@@ -1977,7 +1977,7 @@ export function DraftCard({
       {op.operation_type === "FINANCE_ACCOUNT" &&
         op.finance_account_data &&
         op.finance_account_data.sub_action === "RECONCILE_BALANCE" && (
-          <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
             <label className="block space-y-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
                 Saldo real contado ({op.finance_account_data.currency || "GTQ"}) *
@@ -2033,7 +2033,7 @@ export function DraftCard({
           const effectiveCur =
             accData.currency || draft.resolvedFinanceAccount?.currency || "GTQ";
           return (
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
@@ -2150,7 +2150,7 @@ export function DraftCard({
 
           if (isUpdatingExisting) {
             return (
-              <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
@@ -2292,7 +2292,7 @@ export function DraftCard({
             { value: "credit_card" as const, label: "Tarjeta" },
           ];
           return (
-            <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+            <div className="space-y-2 rounded-xl border border-line bg-surface-soft/55 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
                   Tipo de cuenta
@@ -2470,7 +2470,7 @@ export function DraftCard({
         const isMarkPaid = rec.sub_action === "MARK_PAID";
         const isVariable = rec.amount_mode === "variable";
         return (
-          <div className="space-y-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5">
+          <div className="space-y-2 rounded-xl border border-line bg-surface-soft/55 p-2.5">
             {!isMarkPaid && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -2619,7 +2619,7 @@ export function DraftCard({
       })()}
 
       {op.operation_type === "FINANCE_INVESTMENT" && op.finance_investment_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               Inversión / Activo *
@@ -2694,7 +2694,7 @@ export function DraftCard({
       )}
 
       {op.operation_type === "FINANCE_DEBT" && op.finance_debt_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               A quién le debes *
@@ -2769,7 +2769,7 @@ export function DraftCard({
       )}
 
       {op.operation_type === "FINANCE_RECEIVABLE" && op.finance_receivable_data && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-primary/35 bg-surface-soft/55 p-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-3">
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
               Cliente / persona *

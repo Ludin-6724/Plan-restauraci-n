@@ -89,7 +89,7 @@ export function ChatComposer({
       )}
 
       {pendingImages.length > 0 && (
-        <div className="rounded-xl border border-primary/40 bg-surface-soft/75 px-2.5 py-2 space-y-1.5">
+        <div className="rounded-xl border border-line bg-surface-soft/75 px-2.5 py-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-semibold text-ink">
               {pendingImages.length === 1
@@ -157,8 +157,8 @@ export function ChatComposer({
           isListening
             ? "border-danger-line bg-danger-soft"
             : dragging
-              ? "border-primary bg-primary/10"
-              : "border-line bg-surface-soft/55 focus-within:border-primary/70"
+              ? "border-line-strong bg-surface-raised"
+              : "border-line bg-surface-soft/55 focus-within:border-line-strong focus-within:bg-surface-raised focus-within:ring-1 focus-within:ring-line-strong"
         }`}
       >
         <button
@@ -201,7 +201,7 @@ export function ChatComposer({
               ? "Escuchando… habla ahora"
               : "Escribe, dicta o pega 1–4 capturas…"
           }
-          className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none leading-snug"
+          className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
         />
 
         {speechSupported ? (
@@ -214,7 +214,7 @@ export function ChatComposer({
                 ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
                 : canSend
                   ? "border-transparent text-muted hover:bg-surface-raised hover:text-ink"
-                  : "border-primary/35 bg-primary/14 text-primary-bright hover:bg-primary/22"
+                  : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
             }`}
           >
             {isListening ? (

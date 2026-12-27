@@ -13,12 +13,12 @@ import { buildBalanceComposition } from "../engine/finance-charts";
 import { computeUpcomingObligationsWindows } from "../engine/upcoming-obligations-summary";
 
 const DONUT_SLICE_TOKENS = [
-  "var(--primary)",
-  "var(--info)",
-  "var(--warning)",
-  "var(--spiritual)",
-  "var(--danger)",
-  "var(--chart-series-2)",
+  "var(--chart-cat-1)",
+  "var(--chart-cat-2)",
+  "var(--chart-cat-3)",
+  "var(--chart-cat-4)",
+  "var(--chart-cat-5)",
+  "var(--chart-cat-6)",
   "var(--text-subtle)",
 ] as const;
 
@@ -88,7 +88,7 @@ export function MonthlyCashflowChart({
     <GlassCard className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <BarChart3 size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
+          <BarChart3 size={15} className="text-muted shrink-0" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-ink truncate">
             Flujo de los últimos 6 meses
           </h2>
@@ -295,8 +295,8 @@ export function MonthlyCashflowChart({
                   −{fmtDisplay(activePoint.expenseInBase, { compact: true })}
                 </span>
                 <span
-                  className={`font-bold ${
-                    activePoint.netInBase >= 0 ? "text-primary-bright" : "text-warning"
+                  className={`font-semibold ${
+                    activePoint.netInBase >= 0 ? "text-ink" : "text-warning"
                   }`}
                 >
                   Neto {fmtDisplay(activePoint.netInBase, { signed: true, compact: true })}
@@ -312,7 +312,7 @@ export function MonthlyCashflowChart({
                 <button
                   type="button"
                   onClick={() => onSelectMonth(activePoint.month)}
-                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-3 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line-strong bg-surface-raised px-3 py-1 text-[11px] font-semibold text-ink hover:bg-hover transition cursor-pointer"
                 >
                   Ver mes
                   <ArrowRight size={11} aria-hidden="true" />
@@ -342,7 +342,7 @@ export function MonthlyCashflowChart({
                   }}
                   className={`min-h-11 sm:min-h-9 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
                     isSelected
-                      ? "border-primary bg-primary/16 text-primary-bright font-semibold"
+                      ? "border-line-strong bg-surface-raised text-ink font-semibold"
                       : "border-line bg-surface-soft/35 text-muted hover:text-ink"
                   }`}
                 >
@@ -446,7 +446,7 @@ export function ExpenseCategoryDonut({
     <GlassCard className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <PieChart size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
+          <PieChart size={15} className="text-muted shrink-0" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-ink truncate">
             Distribución de gastos
           </h2>
@@ -520,7 +520,7 @@ export function ExpenseCategoryDonut({
                   : fmtDisplay(totalExpenseInBase, { compact: true })}
               </span>
               {focusedSlice && (
-                <span className="text-[10px] font-semibold text-primary-bright">
+                <span className="text-[10px] font-semibold text-muted">
                   {focusedSlice.sharePct}%
                 </span>
               )}
@@ -580,7 +580,7 @@ export function ExpenseCategoryDonut({
                   title={`Ver movimientos de ${slice.name}`}
                   className={`w-full min-h-11 sm:min-h-9 rounded-xl border px-2.5 py-1.5 text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${
                     isFocused
-                      ? "border-primary/50 bg-primary/10"
+                      ? "border-line-strong bg-surface-soft/75"
                       : "border-transparent hover:border-line hover:bg-surface-soft/45"
                   }`}
                 >
@@ -659,14 +659,14 @@ export function WealthAndCoverageCard({
     <GlassCard className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Scale size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
+          <Scale size={15} className="text-muted shrink-0" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-ink truncate">
             Balance patrimonial y cobertura
           </h2>
         </div>
         <span
-          className={`text-xs font-bold tabular-nums ${
-            balance.netWorthInBase >= 0 ? "text-success" : "text-danger-text"
+          className={`text-xs font-semibold tabular-nums ${
+            balance.netWorthInBase >= 0 ? "text-ink" : "text-danger-text"
           }`}
         >
           Neto: {fmtDisplay(balance.netWorthInBase)}

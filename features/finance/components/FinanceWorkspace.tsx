@@ -1364,7 +1364,7 @@ export function FinanceWorkspace() {
           onFocus={() => setToastPaused(true)}
           onMouseLeave={() => setToastPaused(false)}
           onBlur={() => setToastPaused(false)}
-          className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2 text-xs font-medium text-success flex items-center justify-between gap-2"
+          className="rounded-xl border border-line-strong bg-surface-raised px-3.5 py-2 text-xs font-medium text-ink flex items-center justify-between gap-2"
         >
           <span>{actionToast.message}</span>
           <div className="flex items-center gap-2 shrink-0">
@@ -1378,7 +1378,7 @@ export function FinanceWorkspace() {
                   setActionToast(null);
                   if (fn) await fn();
                 }}
-                className="min-h-11 sm:min-h-9 rounded-lg border border-success-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-primary transition cursor-pointer"
+                className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-3 text-xs font-semibold text-ink hover:border-line-strong transition cursor-pointer"
               >
                 Deshacer
               </button>
@@ -2143,14 +2143,14 @@ export function FinanceWorkspace() {
 
           {/* Compact Incoming Cashflow Preview on Resumen (strictly separate from outgoing debts) */}
           {activeReceivablesCount > 0 && (
-            <GlassCard className="border-success-line/50 space-y-2.5 !p-4">
+            <GlassCard className="space-y-2.5 !p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Briefcase size={15} className="text-success shrink-0" aria-hidden="true" />
+                  <Briefcase size={15} className="text-muted shrink-0" aria-hidden="true" />
                   <h2 className="text-sm font-semibold text-ink">
                     Próximos ingresos por cobrar
                   </h2>
-                  <span className="rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-bold text-success tabular-nums">
+                  <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-semibold text-ink tabular-nums">
                     {fmtDisplay(summary?.totalReceivablesInBase ?? 0)}
                   </span>
                 </div>
@@ -2327,14 +2327,14 @@ export function FinanceWorkspace() {
 
             {/* 6. Collapsible voice-first cheat sheet (owner only; SaaS uses Colibrí IA starters & Help) */}
             {!isSaasCustomer && (
-            <GlassCard className="border-primary/25 space-y-2.5">
+            <GlassCard className="space-y-2.5">
               <button
                 type="button"
                 aria-expanded={voiceExamplesExpanded}
                 onClick={() => setShowVoiceExamples(!voiceExamplesExpanded)}
                 className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
               >
-                <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-muted flex items-center gap-1.5">
                   <Mic size={13} aria-hidden="true" /> Comandos rápidos de voz
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] text-muted">
@@ -4182,9 +4182,9 @@ export function FinanceWorkspace() {
         >
           {/* Live Bridge Card to /trading (IBKR Options — owner only) */}
           {overview && !isSaasCustomer && (
-            <GlassCard className="border-primary/35 flex flex-wrap items-center justify-between gap-3">
+            <GlassCard className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">
+                <p className="text-xs text-muted font-semibold flex items-center gap-1.5">
                   <LineChart size={13} aria-hidden="true" /> Puente en vivo · Opciones IBKR (/trading)
                 </p>
                 <div className="flex flex-wrap items-baseline gap-4 text-xs tabular-nums">
@@ -4319,7 +4319,7 @@ export function FinanceWorkspace() {
             const isNegativeMode =
               quickInvAction.mode === "record_loss" || quickInvAction.mode === "record_expense";
             return (
-              <GlassCard className="border-primary/50 space-y-2.5">
+              <GlassCard className="border-line-strong space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-ink">
                     {quickInvAction.mode === "contribute"

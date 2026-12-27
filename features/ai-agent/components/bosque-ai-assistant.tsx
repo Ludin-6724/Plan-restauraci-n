@@ -1469,7 +1469,7 @@ export function BosqueAiAssistant({
       if (msg.kind === "user") {
         return (
           <div key={msg.id} className="colibri-msg-in flex justify-end">
-            <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-xs sm:text-sm text-on-primary space-y-2 shadow-xs">
+            <div className="max-w-[85%] rounded-2xl rounded-br-md border border-line-strong bg-surface-soft px-3.5 py-2.5 text-xs sm:text-sm text-ink space-y-2">
               {msg.imagePreviewUrls && msg.imagePreviewUrls.length > 1 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {msg.imagePreviewUrls.map((url, idx) => (
@@ -1478,7 +1478,7 @@ export function BosqueAiAssistant({
                       type="button"
                       onClick={() => setLightboxImageUrl(url)}
                       aria-label={`Ver captura ${idx + 1} en pantalla completa`}
-                      className="block rounded-lg overflow-hidden border border-on-primary/25 bg-on-primary-soft hover:opacity-95 transition"
+                      className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -1494,7 +1494,7 @@ export function BosqueAiAssistant({
                   type="button"
                   onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
                   aria-label="Ver captura en pantalla completa"
-                  className="block rounded-lg overflow-hidden border border-on-primary/25 bg-on-primary-soft hover:opacity-95 transition"
+                  className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -1504,7 +1504,7 @@ export function BosqueAiAssistant({
                   />
                 </button>
               ) : msg.hadImage ? (
-                <span className="inline-flex items-center gap-1 rounded-md bg-on-primary-soft px-2 py-0.5 text-[10px]">
+                <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[10px] text-muted">
                   <ImageIcon size={11} /> Imagen adjunta
                 </span>
               ) : null}
@@ -1518,7 +1518,7 @@ export function BosqueAiAssistant({
         return (
           <div key={msg.id} className="colibri-msg-in flex items-start gap-2">
             {/* Static hummingbird on historical messages -> zero composited animation lag */}
-            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-surface-raised">
+            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-raised">
               <HummingbirdMascot size={22} animated={false} facing="right" />
             </span>
             <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink">
@@ -1574,7 +1574,7 @@ export function BosqueAiAssistant({
               className={`rounded-2xl border p-3 space-y-1.5 text-xs ${
                 msg.undone
                   ? "border-line bg-surface-soft/35 opacity-70"
-                  : "border-success-line bg-success-soft"
+                  : "border-line bg-surface-raised"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -1608,8 +1608,8 @@ export function BosqueAiAssistant({
                         onClick={() => handleOpenManual(msg.domainHref!)}
                         className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                           isAutopilot
-                            ? "border-primary/50 bg-primary/14 text-primary-bright hover:bg-primary hover:text-on-primary"
-                            : "border-line bg-surface-raised text-muted hover:border-primary hover:text-ink"
+                            ? "border-line-strong bg-surface-soft text-ink hover:bg-hover"
+                            : "border-line bg-surface-soft/60 text-muted hover:border-line-strong hover:text-ink"
                         }`}
                       >
                         <span>{isAutopilot ? "Plan reparto" : "Ver"}</span>
@@ -1627,7 +1627,7 @@ export function BosqueAiAssistant({
                       type="button"
                       disabled={undoingId === msg.id}
                       onClick={() => void handleUndoReceipt(msg.id, msg.undoTarget)}
-                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-xs font-semibold text-ink hover:border-primary transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft/60 px-2.5 py-1 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                     >
                       <Undo2 size={12} aria-hidden="true" />
                       {undoingId === msg.id ? "Deshaciendo…" : "Deshacer"}

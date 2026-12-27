@@ -113,11 +113,17 @@
   --chart-axis: #8fa79a;
   --chart-gain: #4ade80;
   --chart-loss: #ff8da0;
-  --chart-gain-zone: rgba(74, 222, 128, 0.07);
-  --chart-loss-zone: rgba(255, 141, 160, 0.07);
+  --chart-gain-zone: rgba(74, 222, 128, 0.06);
+  --chart-loss-zone: rgba(255, 141, 160, 0.06);
   --chart-series-1: #6ee7a5;
   --chart-series-2: #7dd3fc;
   --chart-crosshair: #b8cbc0;
+  --chart-cat-1: #22c55e;
+  --chart-cat-2: #7dd3fc;
+  --chart-cat-3: #f0b95b;
+  --chart-cat-4: #e7c873;
+  --chart-cat-5: #ff8da0;
+  --chart-cat-6: #7dd3fc;
   --reader-bg: #0f3122;
   --reader-ink: #f5faf7;
   --reader-muted: #8fa79a;
@@ -179,6 +185,12 @@
   --color-chart-series-1: var(--chart-series-1);
   --color-chart-series-2: var(--chart-series-2);
   --color-chart-crosshair: var(--chart-crosshair);
+  --color-chart-cat-1: var(--chart-cat-1);
+  --color-chart-cat-2: var(--chart-cat-2);
+  --color-chart-cat-3: var(--chart-cat-3);
+  --color-chart-cat-4: var(--chart-cat-4);
+  --color-chart-cat-5: var(--chart-cat-5);
+  --color-chart-cat-6: var(--chart-cat-6);
   --color-reader: var(--reader-bg);
   --color-reader-ink: var(--reader-ink);
   --color-reader-muted: var(--reader-muted);
@@ -1638,11 +1650,13 @@ select.input-field option {
   }
 }
 
-/* Accesibilidad: foco visible con teclado */
-:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: 0.5rem;
+/* Accesibilidad: foco visible con teclado (en @layer base para que utilities como focus-visible:outline-none ganen limpio) */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
 }
 
 button,
@@ -1807,13 +1821,9 @@ html[data-theme-style="flat"] .btn-primary {
 }
 
 html[data-theme-style="flat"] .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(0.92);
   transform: none;
   box-shadow: none;
-}
-
-html[data-theme-style="flat"][data-theme-mode="light"] .btn-primary:hover:not(:disabled) {
-  filter: brightness(0.92);
 }
 
 html[data-theme-style="flat"] a > .glass-card:hover,

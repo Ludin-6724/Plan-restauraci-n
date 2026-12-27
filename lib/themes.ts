@@ -406,52 +406,52 @@ export const THEMES: ThemeDef[] = [
     id: "grafito",
     label: "Grafito",
     description:
-      "Carbón arquitectónico con capas definidas y acento esmeralda mineral sereno.",
-    swatch: ["#0d0f12", "#f0f2f5", "#38b892"],
-    themeColor: "#0d0f12",
+      "Carbón neutro arquitectónico con contrastes en plata y color reservado solo a señales reales.",
+    swatch: ["#0c0e11", "#f2f4f7", "#d4dae3"],
+    themeColor: "#0c0e11",
     mode: "dark",
     style: "flat",
     vars: {
-      "--forest-deep": "#0d0f12",
-      "--forest-mid": "#111419",
-      "--forest-leaf": "#38b892",
-      "--forest-light": "#5cccb0",
+      "--forest-deep": "#0c0e11",
+      "--forest-mid": "#111317",
+      "--forest-leaf": "#e6eaf0",
+      "--forest-light": "#d4dae3",
       "--surface": "#14171c",
       "--surface-raised": "#1b1f26",
       "--surface-soft": "#222730",
-      "--glass-border": "rgba(240, 242, 245, 0.095)",
-      "--text": "#f0f2f5",
-      "--text-muted": "#9da6b2",
-      "--text-subtle": "#8f99a7",
-      "--primary": "#38b892",
-      "--primary-bright": "#5cccb0",
-      "--line": "rgba(240, 242, 245, 0.08)",
+      "--glass-border": "rgba(242, 244, 247, 0.09)",
+      "--text": "#f2f4f7",
+      "--text-muted": "#a4adb9",
+      "--text-subtle": "#919ba8",
+      "--primary": "#e6eaf0",
+      "--primary-bright": "#d4dae3",
+      "--line": "rgba(242, 244, 247, 0.08)",
     },
   },
   {
     id: "obsidiana",
     label: "Obsidiana",
     description:
-      "Negro profundo OLED con acento mineral sobrio. Máxima nitidez nocturna y mínima fatiga visual.",
-    swatch: ["#090a0b", "#f1f3f5", "#2fb388"],
-    themeColor: "#090a0b",
+      "Negro profundo OLED en escala neutra monocromática. Máxima nitidez nocturna sin ruido cromático.",
+    swatch: ["#08090a", "#f3f4f6", "#cfd5de"],
+    themeColor: "#08090a",
     mode: "dark",
     style: "flat",
     vars: {
-      "--forest-deep": "#090a0b",
-      "--forest-mid": "#101214",
-      "--forest-leaf": "#2fb388",
-      "--forest-light": "#5ec9a6",
-      "--surface": "#121417",
-      "--surface-raised": "#171a1e",
-      "--surface-soft": "#1e2227",
-      "--glass-border": "rgba(255, 255, 255, 0.09)",
-      "--text": "#f1f3f5",
-      "--text-muted": "#a1a8b0",
-      "--text-subtle": "#8b939c",
-      "--primary": "#2fb388",
-      "--primary-bright": "#5ec9a6",
-      "--line": "rgba(255, 255, 255, 0.08)",
+      "--forest-deep": "#08090a",
+      "--forest-mid": "#0e1012",
+      "--forest-leaf": "#e5e7eb",
+      "--forest-light": "#cfd5de",
+      "--surface": "#111316",
+      "--surface-raised": "#171a1f",
+      "--surface-soft": "#1f2329",
+      "--glass-border": "rgba(255, 255, 255, 0.085)",
+      "--text": "#f3f4f6",
+      "--text-muted": "#a3aab5",
+      "--text-subtle": "#9098a5",
+      "--primary": "#e5e7eb",
+      "--primary-bright": "#cfd5de",
+      "--line": "rgba(255, 255, 255, 0.075)",
     },
   },
   {
@@ -580,11 +580,13 @@ function pickOnColor(bg: string, dark: string): string {
 
 const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
+  flatDark: { success: "#7db89c", warning: "#d4b178", danger: "#d98d96", info: "#8daec8", spiritual: "#cab892" },
   light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
 } as const;
 
 /** Solid status fills keep white text at ≥ 5:1 in every theme. */
 const STATUS_SOLID = { success: "#15803d", warning: "#b45309", danger: "#be123c", info: "#0369a1" } as const;
+const STATUS_SOLID_FLAT_DARK = { success: "#2d6a53", warning: "#9a6725", danger: "#a63d4d", info: "#2e5f85" } as const;
 
 /**
  * Every CSS variable a theme resolves to: base palette + derived atmosphere + semantic roles.
@@ -596,17 +598,19 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
   const v = theme.vars;
   const isLight = themeMode(theme) === "light";
   const isFlat = themeStyle(theme) === "flat";
+  const isFlatDark = isFlat && !isLight;
   const canvas = v["--forest-deep"];
   const text = v["--text"];
   const primary = v["--primary"];
-  const status = isLight ? STATUS.light : STATUS.dark;
+  const status = isLight ? STATUS.light : isFlatDark ? STATUS.flatDark : STATUS.dark;
+  const statusSolid = isFlatDark ? STATUS_SOLID_FLAT_DARK : STATUS_SOLID;
 
   const surface1 = blendOver(v["--surface"], canvas);
   const surfaceRaised = blendOver(v["--surface-raised"], canvas);
   const surfaceSoft = blendOver(v["--surface-soft"], canvas);
   const onPrimary = pickOnColor(primary, isLight ? text : canvas);
-  const softA = isLight ? 0.09 : 0.13;
-  const lineA = isLight ? 0.28 : 0.34;
+  const softA = isLight ? 0.09 : isFlatDark ? 0.08 : 0.13;
+  const lineA = isLight ? 0.28 : isFlatDark ? 0.22 : 0.34;
 
   const semantic: Record<string, string> = {
     /* Surfaces */
@@ -645,27 +649,27 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--on-primary": onPrimary,
     "--on-primary-soft": rgba(onPrimary, 0.18),
     "--btn-primary-bg": isFlat ? primary : `linear-gradient(135deg, ${primary}, ${darken(primary, isLight ? 88 : 78)})`,
-    "--focus-ring": isLight ? primary : v["--primary-bright"],
+    "--focus-ring": isLight ? primary : isFlatDark ? "#9aa4b2" : v["--primary-bright"],
 
     /* Status */
     "--success": status.success,
     "--success-soft": rgba(status.success, softA),
     "--success-line": rgba(status.success, lineA),
-    "--success-solid": STATUS_SOLID.success,
+    "--success-solid": statusSolid.success,
     "--warning": status.warning,
     "--warning-soft": rgba(status.warning, softA),
     "--warning-line": rgba(status.warning, lineA),
-    "--warning-solid": STATUS_SOLID.warning,
+    "--warning-solid": statusSolid.warning,
     "--danger-text": status.danger,
     "--danger-soft": rgba(status.danger, softA),
     "--danger-line": rgba(status.danger, lineA),
-    "--danger-solid": STATUS_SOLID.danger,
-    "--danger": isLight ? STATUS_SOLID.danger : "#e05268",
+    "--danger-solid": statusSolid.danger,
+    "--danger": isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
     "--danger-deep": isLight ? "#9f1239" : "#6f2634",
     "--info": status.info,
     "--info-soft": rgba(status.info, softA),
     "--info-line": rgba(status.info, lineA),
-    "--info-solid": STATUS_SOLID.info,
+    "--info-solid": statusSolid.info,
     "--on-solid": "#ffffff",
 
     /* Spiritual (Palabra, Diario, Verdades) */
@@ -687,16 +691,22 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--panic-ink": "#fff4f5",
     "--btn-danger-bg": "linear-gradient(135deg, #be123c, #9f1239)",
 
-    /* Charts (trading, progress) */
+    /* Charts (trading, progress, finance) */
     "--chart-grid": v["--line"],
     "--chart-axis": v["--text-subtle"],
-    "--chart-gain": status.success,
-    "--chart-loss": status.danger,
-    "--chart-gain-zone": rgba(status.success, isLight ? 0.08 : 0.07),
-    "--chart-loss-zone": rgba(status.danger, isLight ? 0.08 : 0.07),
-    "--chart-series-1": isLight ? primary : v["--primary-bright"],
-    "--chart-series-2": status.info,
+    "--chart-gain": isFlatDark ? "#76a892" : status.success,
+    "--chart-loss": isFlatDark ? "#bf8189" : status.danger,
+    "--chart-gain-zone": rgba(isFlatDark ? "#76a892" : status.success, isLight ? 0.08 : 0.06),
+    "--chart-loss-zone": rgba(isFlatDark ? "#bf8189" : status.danger, isLight ? 0.08 : 0.06),
+    "--chart-series-1": isLight ? primary : isFlatDark ? "#d4dae3" : v["--primary-bright"],
+    "--chart-series-2": isFlatDark ? "#8a9eb3" : status.info,
     "--chart-crosshair": v["--text-muted"],
+    "--chart-cat-1": isFlatDark ? "#d4dae3" : isLight ? "#1e293b" : primary,
+    "--chart-cat-2": isFlatDark ? "#8c9eb0" : isLight ? "#0f6b52" : status.info,
+    "--chart-cat-3": isFlatDark ? "#7fa697" : isLight ? "#476985" : status.warning,
+    "--chart-cat-4": isFlatDark ? "#baa68a" : isLight ? "#9c7340" : status.spiritual,
+    "--chart-cat-5": isFlatDark ? "#a294ab" : isLight ? "#6c5b7b" : status.danger,
+    "--chart-cat-6": isFlatDark ? "#c28c93" : isLight ? "#9f4a54" : status.info,
 
     /* Bible reader */
     "--reader-bg": isLight ? "#ffffff" : surfaceRaised,
