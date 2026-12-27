@@ -87,6 +87,11 @@ import {
 } from "./FinanceCharts";
 import { ReceivablesSection } from "./ReceivablesSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
+import {
+  AccountMonthlyLedgerPanel,
+  LiquidAccountCard,
+} from "./LiquidAccountCard";
+import { computeAccountMonthlyActivity } from "../utils/account-monthly-activity";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
 import {
@@ -436,7 +441,7 @@ export function FinanceWorkspace() {
   const selectMonth = useCallback(
     (nextMonth: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (nextMonth === today.slice(0, 7)) {
+      if (nextMonth === todayISO().slice(0, 7)) {
         params.delete("month");
       } else {
         params.set("month", nextMonth);
@@ -444,7 +449,7 @@ export function FinanceWorkspace() {
       const qs = params.toString();
       router.replace(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
     },
-    [router, searchParams, today]
+    [router, searchParams]
   );
 
   useEffect(() => {
@@ -527,6 +532,22 @@ export function FinanceWorkspace() {
   const [quickBalanceAcc, setQuickBalanceAcc] = useState<FinanceAccountWithCycle | null>(null);
   const [quickBalanceValue, setQuickBalanceValue] = useState("");
   const [quickBalanceNote, setQuickBalanceNote] = useState("");
+  const [expandedAccountLedgers, setExpandedAccountLedgers] = useState<Record<string, boolean>>({});
+  const toggleAccountLedger = (accountId: string) => {
+    setExpandedAccountLedgers((prev) => ({
+      ...prev,
+      [accountId]: !prev[accountId],
+    }));
+  };
+  const openAccountMovements = (accountId: string) => {
+    replaceFinanceParams({
+      tab: "movimientos",
+      account: accountId,
+      q: null,
+      type: null,
+      category: null,
+    });
+  };
 
   // Quick inline action form for an investment (contribute / record_yield / record_loss / record_expense / withdraw / update_value)
   const [quickInvAction, setQuickInvAction] = useState<{
@@ -783,6 +804,20 @@ export function FinanceWorkspace() {
     () => debts.filter((d) => d.status !== "active"),
     [debts]
   );
+
+  const monthLabel = formatMonthLabelEs(month);
+
+  const accountMonthlyActivityMap = useMemo(() => {
+    const txs = overview?.transactions ?? [];
+    const map = new Map<string, ReturnType<typeof computeAccountMonthlyActivity>>();
+    for (const acc of accounts) {
+      map.set(
+        acc.id,
+        computeAccountMonthlyActivity(acc, txs, baseCur, fxRates)
+      );
+    }
+    return map;
+  }, [accounts, overview?.transactions, baseCur, fxRates]);
 
   // Listen for actions dispatched from ColibriSaasShell (Quick Capture Sheet / Account Sheet)
   useEffect(() => {
@@ -2826,41 +2861,42 @@ export function FinanceWorkspace() {
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-tarjetas"}
           className="space-y-5"
         >
-          {/* Section A: Capital Actual (Liquidez: cuentas bancarias, ahorros y efectivo) */}
-          <GlassCard className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                  <Wallet size={15} className="text-primary-bright" aria-hidden="true" />
-                  Capital actual (Liquidez disponible)
-                </h2>
-                <p className="text-xs text-subtle">
-                  Total en cuentas bancarias, ahorros y efectivo:{" "}
-                  <strong className="text-ink tabular-nums">
-                    {summary ? fmtDisplay(summary.liquidAssetsInBase) : "—"}
-                  </strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setAccountModal({ open: true, editing: null, defaultType: "checking" })
-                }
-                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={14} />
-                Agregar capital / cuenta
-              </button>
+          {/* Section A: Capital Actual (Efectivo, cuentas bancarias y ahorros como tarjetas individuales) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                <Wallet size={15} className="text-muted" aria-hidden="true" />
+                Cuentas y efectivo (Capital disponible)
+              </h2>
+              <p className="text-xs text-subtle">
+                Total disponible en efectivo, bancos y ahorros:{" "}
+                <strong className="text-ink tabular-nums">
+                  {summary ? fmtDisplay(summary.liquidAssetsInBase) : "—"}
+                </strong>{" "}
+                · Toca <strong>Movimientos</strong> en cada tarjeta para ver lo que se movió en {monthLabel}.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                setAccountModal({ open: true, editing: null, defaultType: "checking" })
+              }
+              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} />
+              Agregar capital / cuenta
+            </button>
+          </div>
 
-            {quickBalanceAcc && (() => {
-              const parsedCounted = Number(quickBalanceValue);
-              const hasValidCounted =
-                quickBalanceValue.trim() !== "" && Number.isFinite(parsedCounted);
-              const previewDelta = hasValidCounted
-                ? Math.round((parsedCounted - quickBalanceAcc.current_balance) * 100) / 100
-                : null;
-              return (
+          {quickBalanceAcc && (() => {
+            const parsedCounted = Number(quickBalanceValue);
+            const hasValidCounted =
+              quickBalanceValue.trim() !== "" && Number.isFinite(parsedCounted);
+            const previewDelta = hasValidCounted
+              ? Math.round((parsedCounted - quickBalanceAcc.current_balance) * 100) / 100
+              : null;
+            return (
+              <GlassCard className="!p-3.5">
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -2878,7 +2914,7 @@ export function FinanceWorkspace() {
                     setQuickBalanceValue("");
                     setQuickBalanceNote("");
                   }}
-                  className="rounded-xl border border-line-strong bg-surface-soft/75 p-3 space-y-2.5"
+                  className="space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-ink">
@@ -2960,78 +2996,57 @@ export function FinanceWorkspace() {
                     </button>
                   </div>
                 </form>
-              );
-            })()}
+              </GlassCard>
+            );
+          })()}
 
-            {liquidAccounts.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-line bg-surface-soft/35 p-5 text-center space-y-2">
-                <p className="text-xs font-semibold text-ink">
-                  Aún no has registrado tu capital actual
-                </p>
-                <p className="text-[11px] text-subtle max-w-md mx-auto">
-                  Agrega tu cuenta bancaria principal o efectivo (o dile a Colibrí: «Mi capital actual es Q15,000 en cuenta BI») para medir tu liquidez libre y ver cómo se mueve tu caja.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-line">
-                {liquidAccounts.map((acc) => (
-                  <div
+          {liquidAccounts.length === 0 ? (
+            <GlassCard className="text-center py-8 space-y-2.5">
+              <Wallet size={24} className="mx-auto text-subtle" aria-hidden="true" />
+              <p className="text-sm font-medium text-ink">
+                Aún no has registrado tu capital actual
+              </p>
+              <p className="text-xs text-subtle max-w-md mx-auto">
+                Agrega tu cuenta bancaria principal, ahorro o efectivo (o dile a Colibrí: «Tengo Q4,000 en efectivo») para medir tu liquidez libre y ver tus movimientos del mes.
+              </p>
+            </GlassCard>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {liquidAccounts.map((acc) => {
+                const activity = accountMonthlyActivityMap.get(acc.id) ?? {
+                  entries: [],
+                  inflows: 0,
+                  outflows: 0,
+                  net: 0,
+                  count: 0,
+                };
+                return (
+                  <LiquidAccountCard
                     key={acc.id}
-                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="font-semibold text-ink truncate">
-                          {formatAccountDisplayName(acc)}
-                        </p>
-                        {acc.is_default && (
-                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-muted">
-                            Principal
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-subtle">
-                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
-                        {acc.institution ? ` · ${acc.institution}` : ""} · {acc.currency}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-bold text-ink tabular-nums text-sm">
-                        {formatMoney(acc.current_balance, acc.currency)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickBalanceAcc(acc);
-                          setQuickBalanceValue(String(acc.current_balance));
-                          setQuickBalanceNote("");
-                        }}
-                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
-                      >
-                        Ajustar saldo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAccountModal({ open: true, editing: acc })}
-                        aria-label="Editar cuenta"
-                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                      </button>
-                      <ConfirmDeleteButton
-                        disabled={saving}
-                        ariaLabel="Eliminar cuenta"
-                        onConfirm={async () => {
-                          await deleteAccount(acc.id);
-                          showToast("Cuenta eliminada.");
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </GlassCard>
+                    account={acc}
+                    activity={activity}
+                    monthLabel={monthLabel}
+                    displayCurrency={displayCur}
+                    fmtDisplay={fmtDisplay}
+                    expanded={Boolean(expandedAccountLedgers[acc.id])}
+                    saving={saving}
+                    onToggleExpanded={() => toggleAccountLedger(acc.id)}
+                    onAdjustBalance={() => {
+                      setQuickBalanceAcc(acc);
+                      setQuickBalanceValue(String(acc.current_balance));
+                      setQuickBalanceNote("");
+                    }}
+                    onEdit={() => setAccountModal({ open: true, editing: acc })}
+                    onDelete={async () => {
+                      await deleteAccount(acc.id);
+                      showToast("Cuenta eliminada.");
+                    }}
+                    onViewAllMovements={() => openAccountMovements(acc.id)}
+                  />
+                );
+              })}
+            </div>
+          )}
 
           {/* Section B: Tarjetas de crédito */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -3412,6 +3427,25 @@ export function FinanceWorkspace() {
                       </div>
                     )}
 
+                    {Boolean(expandedAccountLedgers[card.id]) && (
+                      <AccountMonthlyLedgerPanel
+                        panelId={`account-ledger-${card.id}`}
+                        accountCurrency={card.currency}
+                        monthLabel={monthLabel}
+                        activity={
+                          accountMonthlyActivityMap.get(card.id) ?? {
+                            entries: [],
+                            inflows: 0,
+                            outflows: 0,
+                            net: 0,
+                            count: 0,
+                          }
+                        }
+                        isLiability
+                        onViewAllMovements={() => openAccountMovements(card.id)}
+                      />
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
                       <span className="text-subtle inline-flex items-center gap-1.5 text-[11px]">
                         <CalendarClock size={13} />
@@ -3421,6 +3455,27 @@ export function FinanceWorkspace() {
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-expanded={Boolean(expandedAccountLedgers[card.id])}
+                          aria-controls={`account-ledger-${card.id}`}
+                          onClick={() => toggleAccountLedger(card.id)}
+                          className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${
+                            expandedAccountLedgers[card.id]
+                              ? "border-line-strong bg-surface-raised text-ink"
+                              : "border-line bg-surface-soft text-ink hover:border-line-strong"
+                          }`}
+                        >
+                          <span>
+                            Movimientos ({accountMonthlyActivityMap.get(card.id)?.count ?? 0})
+                          </span>
+                          {expandedAccountLedgers[card.id] ? (
+                            <ChevronUp size={12} aria-hidden="true" />
+                          ) : (
+                            <ChevronDown size={12} aria-hidden="true" />
+                          )}
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => setScannerModal({ open: true, targetAccount: card })}
@@ -3471,55 +3526,49 @@ export function FinanceWorkspace() {
             </div>
           )}
 
-          {/* Investment Cash Accounts (if any) */}
+          {/* Investment Cash Accounts (same 2-column card grid with monthly ledger) */}
           {investmentCashAccounts.length > 0 && (
-            <GlassCard className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                  <Landmark size={15} className="text-primary-bright" />
-                  Cuentas de inversión / efectivo en plataforma
-                </h3>
+            <div className="space-y-3 pt-1">
+              <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                <Landmark size={15} className="text-muted" aria-hidden="true" />
+                Cuentas de inversión / efectivo en plataforma
+              </h2>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {investmentCashAccounts.map((acc) => {
+                  const activity = accountMonthlyActivityMap.get(acc.id) ?? {
+                    entries: [],
+                    inflows: 0,
+                    outflows: 0,
+                    net: 0,
+                    count: 0,
+                  };
+                  return (
+                    <LiquidAccountCard
+                      key={acc.id}
+                      account={acc}
+                      activity={activity}
+                      monthLabel={monthLabel}
+                      displayCurrency={displayCur}
+                      fmtDisplay={fmtDisplay}
+                      expanded={Boolean(expandedAccountLedgers[acc.id])}
+                      saving={saving}
+                      onToggleExpanded={() => toggleAccountLedger(acc.id)}
+                      onAdjustBalance={() => {
+                        setQuickBalanceAcc(acc);
+                        setQuickBalanceValue(String(acc.current_balance));
+                        setQuickBalanceNote("");
+                      }}
+                      onEdit={() => setAccountModal({ open: true, editing: acc })}
+                      onDelete={async () => {
+                        await deleteAccount(acc.id);
+                        showToast("Cuenta eliminada.");
+                      }}
+                      onViewAllMovements={() => openAccountMovements(acc.id)}
+                    />
+                  );
+                })}
               </div>
-              <div className="divide-y divide-line">
-                {investmentCashAccounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-ink truncate">
-                        {formatAccountDisplayName(acc)}
-                      </p>
-                      <p className="text-[11px] text-subtle">
-                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
-                        {acc.institution ? ` · ${acc.institution}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-bold text-ink tabular-nums">
-                        {formatMoney(acc.current_balance, acc.currency)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setAccountModal({ open: true, editing: acc })}
-                        aria-label="Editar cuenta"
-                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                      </button>
-                      <ConfirmDeleteButton
-                        disabled={saving}
-                        ariaLabel="Eliminar cuenta"
-                        onConfirm={async () => {
-                          await deleteAccount(acc.id);
-                          showToast("Cuenta eliminada.");
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
+            </div>
           )}
         </div>
       )}
