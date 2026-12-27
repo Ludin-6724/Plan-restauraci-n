@@ -15,7 +15,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
-import { AppNav } from "@/components/nav/AppNav";
+
+const AppNav = dynamic(
+  () => import("@/components/nav/AppNav").then((m) => m.AppNav),
+  { ssr: false }
+);
 
 const ColibriSaasShell = dynamic(
   () =>
@@ -69,10 +73,6 @@ const noopSubscribe = () => () => {};
 function getIsFinanceHostClient(): boolean {
   if (typeof window === "undefined") return false;
   return isFinanceHost(window.location.host);
-}
-
-function getIsFinanceHostServer(): boolean {
-  return false;
 }
 
 function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
@@ -163,7 +163,13 @@ function CloudStatusIndicator({
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  initialIsFinanceHost = false,
+  children,
+}: {
+  initialIsFinanceHost?: boolean;
+  children: React.ReactNode;
+}) {
   const { data, ready, user, forceSync } = useData();
   const {
     session: saasSession,
@@ -180,10 +186,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isFinanceHostClient = useSyncExternalStore(
     noopSubscribe,
     getIsFinanceHostClient,
-    getIsFinanceHostServer
+    () => initialIsFinanceHost
   );
   const isFinanceSurface =
-    isFinanceHostClient || (pathname?.startsWith("/finanzas") ?? false);
+    initialIsFinanceHost ||
+    isFinanceHostClient ||
+    (pathname?.startsWith("/finanzas") ?? false);
 
   const panicActive = pathname?.startsWith("/panico") ?? false;
   const fullWidth = pathname?.startsWith("/calendario") ?? false;

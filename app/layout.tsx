@@ -3,8 +3,15 @@ import { headers } from "next/headers";
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
+import { GuestFinanceProviders } from "@/components/providers/GuestFinanceProviders";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 import { isColibriHost, isFinanceHost } from "@/lib/pwa/host-manifest";
+import {
+  resolveBosqueOrigin,
+  resolveColibriChatOrigin,
+  resolveFinanceOrigin,
+} from "@/lib/pwa/app-surface";
+import { getServerAuthenticatedUser } from "@/lib/supabase/server-auth-fast";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,10 +38,15 @@ export async function generateMetadata(): Promise<Metadata> {
   const host = await getRequestHost();
 
   if (isFinanceHost(host)) {
+    const financeOrigin = resolveFinanceOrigin();
     return {
-      title: "Colibrí Finanzas",
+      metadataBase: new URL(financeOrigin),
+      title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
       description:
         "Deja de adivinar cuánto te queda libre este mes. Tarjetas en Q y US$, deudas, liquidez libre a 30 días y registro por voz o captura bancaria.",
+      alternates: {
+        canonical: "/",
+      },
       manifest: "/manifest.webmanifest",
       icons: {
         icon: [
@@ -59,13 +71,23 @@ export async function generateMetadata(): Promise<Metadata> {
         title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
         description:
           "Dicta un gasto en 5 segundos o sube una captura bancaria. Tarjetas bimoneda, cuentas por cobrar, deudas y liquidez libre a 30 días.",
+        url: financeOrigin,
+        siteName: "Colibrí Finanzas",
+        locale: "es_GT",
         type: "website",
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
+        description:
+          "Dicta un gasto en 5 segundos o sube una captura bancaria. Tarjetas en Q y US$ y liquidez libre a 30 días.",
       },
     };
   }
 
   if (isColibriHost(host)) {
     return {
+      metadataBase: new URL(resolveColibriChatOrigin()),
       title: "Colibrí",
       description: "Tu asistente Colibrí de voz, texto y capturas.",
       manifest: "/manifest.webmanifest",
@@ -91,6 +113,7 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 
   return {
+    metadataBase: new URL(resolveBosqueOrigin()),
     title: "Bosque de Restauración",
     description:
       "Reprograma lo que se grabó en el subconsciente: verdades, calma, cuerpo y propósito — un día a la vez. Práctica diaria, no un chat.",
@@ -131,6 +154,15 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") || h.get("host");
+  const isFinHost = isFinanceHost(host);
+  const isPublicFinanzasRoute = h.get("x-finanzas-public-route") === "1";
+  const useGuestFinanceProviders =
+    isFinHost &&
+    isPublicFinanzasRoute &&
+    (await getServerAuthenticatedUser()) === null;
+
   return (
     <html
       lang="es"
@@ -144,7 +176,11 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} ${newsreader.variable} antialiased`}>
-        <Providers>{children}</Providers>
+        {useGuestFinanceProviders ? (
+          <GuestFinanceProviders>{children}</GuestFinanceProviders>
+        ) : (
+          <Providers>{children}</Providers>
+        )}
       </body>
     </html>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -28,6 +28,15 @@ export function InstallFinanceAppModal({
   onClose,
 }: InstallFinanceAppModalProps) {
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const installUrl =
     typeof window !== "undefined"
@@ -38,7 +47,13 @@ export function InstallFinanceAppModal({
     try {
       await navigator.clipboard.writeText(installUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 3000);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 3000);
     } catch {
       /* fallback no-op if clipboard unavailable */
     }

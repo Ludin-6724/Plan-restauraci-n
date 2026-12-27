@@ -217,7 +217,7 @@ export function InstallFinanceAppButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          className="w-full min-h-9 rounded-xl border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          className="w-full min-h-9 rounded-xl border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition-colors motion-reduce:transition-none inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <Download size={13} aria-hidden="true" />
           <span>Instalar app</span>
@@ -241,7 +241,7 @@ export function InstallFinanceAppButton({
         <button
           type="button"
           onClick={() => void handleInstallAction()}
-          className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-primary-bright hover:bg-hover transition cursor-pointer"
+          className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-primary-bright hover:bg-hover transition-colors motion-reduce:transition-none cursor-pointer"
         >
           <span className="inline-flex items-center gap-2">
             <Download size={14} aria-hidden="true" />
@@ -270,7 +270,7 @@ export function InstallFinanceAppButton({
       <button
         type="button"
         onClick={() => void handleInstallAction()}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer shrink-0"
+        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition-colors motion-reduce:transition-none cursor-pointer shrink-0"
       >
         <Download size={13} aria-hidden="true" />
         <span className="hidden sm:inline">Instalar app</span>

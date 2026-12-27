@@ -36,7 +36,7 @@ export default function ColibriTermsPage() {
               unoptimized
               className="h-7.5 w-7.5 shrink-0 rounded-lg border border-line object-cover"
             />
-            <span className="text-sm font-semibold tracking-tight text-ink truncate">
+            <span translate="no" className="text-sm font-semibold tracking-tight text-ink truncate">
               Colibrí Finanzas
             </span>
           </Link>
@@ -176,7 +176,7 @@ export default function ColibriTermsPage() {
             </p>
           </section>
 
-          <section className="rounded-2xl border border-line bg-surface-soft/55 p-4 space-y-2">
+          <section id="soporte" className="scroll-mt-20 rounded-2xl border border-line bg-surface-soft/55 p-4 space-y-2">
             <h2 className="text-sm font-semibold text-ink flex items-center gap-1.5">
               <Lock size={14} className="text-primary-bright" aria-hidden="true" />
               <span>6. Soporte y contacto</span>

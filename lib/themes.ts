@@ -624,6 +624,28 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--nav-bg": rgba(canvas, isFlat ? 0.98 : 0.96),
     "--sidebar-bg": isFlat ? v["--forest-mid"] : rgba(canvas, 0.94),
     "--input-bg": isLight ? "#ffffff" : isFlat ? surface1 : rgba(canvas, 0.72),
+    "--input-border": isLight
+      ? rgba(text, 0.48)
+      : isFlatDark
+        ? rgba(text, 0.42)
+        : rgba(text, 0.45),
+
+    /* Brand accent (Colibrí emerald highlight on flat themes, primary-bright on immersive) */
+    "--brand-accent": isLight
+      ? primary
+      : isFlatDark
+        ? "#52c496"
+        : v["--primary-bright"],
+    "--brand-accent-soft": isLight
+      ? rgba(primary, 0.1)
+      : isFlatDark
+        ? "rgba(82, 196, 150, 0.11)"
+        : rgba(primary, 0.14),
+    "--brand-accent-line": isLight
+      ? rgba(primary, 0.28)
+      : isFlatDark
+        ? "rgba(82, 196, 150, 0.3)"
+        : rgba(primary, 0.34),
 
     /* Cards & controls (shape differs between immersive and flat) */
     "--card-bg": isFlat ? surface1 : `linear-gradient(155deg, ${v["--surface-raised"]}, ${v["--surface"]})`,

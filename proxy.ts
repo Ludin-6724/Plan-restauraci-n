@@ -16,12 +16,22 @@ import { resolveHostRouting } from "@/lib/pwa/app-surface";
 export function proxy(request: NextRequest) {
   const host =
     request.headers.get("x-forwarded-host") || request.headers.get("host");
-  const decision = resolveHostRouting(host, request.nextUrl.pathname);
+  const pathname = request.nextUrl.pathname;
+  const decision = resolveHostRouting(host, pathname);
+
+  const requestHeaders = new Headers(request.headers);
+  // Strip any spoofed header before setting our internal route signal.
+  requestHeaders.delete("x-finanzas-public-route");
 
   if (decision.type === "rewrite") {
+    if (decision.pathname === "/finanzas") {
+      requestHeaders.set("x-finanzas-public-route", "1");
+    }
     const url = request.nextUrl.clone();
     url.pathname = decision.pathname;
-    return NextResponse.rewrite(url);
+    return NextResponse.rewrite(url, {
+      request: { headers: requestHeaders },
+    });
   }
 
   if (decision.type === "redirect") {
@@ -31,7 +41,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return NextResponse.next();
+  if (pathname === "/finanzas") {
+    requestHeaders.set("x-finanzas-public-route", "1");
+  }
+
+  return NextResponse.next({
+    request: { headers: requestHeaders },
+  });
 }
 
 export const config = {

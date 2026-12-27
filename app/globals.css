@@ -5,8 +5,9 @@
 @custom-variant dark (&:where([data-theme-mode="dark"], [data-theme-mode="dark"] *));
 
 /* @generated theme-tokens:start */
-/* Defaults = "grafito". ThemeEffect + the inline boot script override these per theme
-   (lib/themes.ts::getThemeVars). Do not edit by hand: run scripts/generate-theme-css.mjs.
+/* Defaults = "grafito" (:root) + "blanco" (Papel, html[data-theme="blanco"]).
+   ThemeEffect + the slim inline boot script override these per theme (lib/themes.ts::getThemeVars).
+   Do not edit by hand: run scripts/generate-theme-css.mjs.
    NO color-mix() with var()s here: Lightning CSS resolves it at build time. */
 :root {
   --glass: var(--surface);
@@ -70,6 +71,10 @@
   --nav-bg: rgba(12, 14, 17, 0.98);
   --sidebar-bg: #111317;
   --input-bg: #14171c;
+  --input-border: rgba(242, 244, 247, 0.42);
+  --brand-accent: #52c496;
+  --brand-accent-soft: rgba(82, 196, 150, 0.11);
+  --brand-accent-line: rgba(82, 196, 150, 0.3);
   --card-bg: #14171c;
   --card-blur: none;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -134,6 +139,136 @@
   --hl-pink: rgba(244, 114, 182, 0.3);
 }
 
+html[data-theme="blanco"] {
+  --glass: var(--surface);
+  --forest-deep: #f6f7f8;
+  --forest-mid: #eff1f3;
+  --forest-leaf: #0f6b52;
+  --forest-light: #0f6b52;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-soft: #ebeff2;
+  --glass-border: rgba(17, 22, 28, 0.1);
+  --text: #11161c;
+  --text-muted: #4a5460;
+  --text-subtle: #55606e;
+  --primary: #0f6b52;
+  --primary-bright: #0f6b52;
+  --line: rgba(17, 22, 28, 0.085);
+  --amb-sky-1: rgba(15, 107, 82, 0.12);
+  --amb-sky-2: rgba(15, 107, 82, 0.08);
+  --amb-sky-3: rgba(15, 107, 82, 0.1);
+  --amb-sky-top: #f6f7f8;
+  --amb-sky-bot1: #eff1f3;
+  --amb-sky-bot2: #eff1f3;
+  --amb-canopy-1: rgba(255, 255, 255, 0.55);
+  --amb-canopy-2: rgba(239, 241, 243, 0.35);
+  --amb-canopy-1-sm: rgba(255, 255, 255, 0.4);
+  --amb-canopy-2-sm: rgba(239, 241, 243, 0.25);
+  --amb-mist-1: rgba(246, 247, 248, 0.92);
+  --amb-mist-2: rgba(239, 241, 243, 0.45);
+  --amb-mist-1-sm: rgba(246, 247, 248, 0.75);
+  --amb-mist-2-sm: rgba(239, 241, 243, 0.3);
+  --amb-mist2: rgba(239, 241, 243, 0.5);
+  --amb-rays: rgba(15, 107, 82, 0.06);
+  --amb-dust-cool: rgba(15, 107, 82, 0.18);
+  --amb-dust-warm: rgba(17, 22, 28, 0.12);
+  --amb-vignette-edge: rgba(17, 22, 28, 0.06);
+  --amb-vignette-center: rgba(17, 22, 28, 0.03);
+  --amb-vignette-edge-sm: rgba(17, 22, 28, 0.05);
+  --amb-vignette-center-sm: rgba(17, 22, 28, 0.02);
+  --acc-14: rgba(15, 107, 82, 0.12);
+  --acc-48: rgba(15, 107, 82, 0.45);
+  --acc-30: rgba(15, 107, 82, 0.28);
+  --acc-16: rgba(15, 107, 82, 0.12);
+  --acc-45: rgba(15, 107, 82, 0.4);
+  --acc-12: rgba(15, 107, 82, 0.1);
+  --acc-08: rgba(15, 107, 82, 0.06);
+  --acc-35: rgba(15, 107, 82, 0.32);
+  --acc-13: rgba(15, 107, 82, 0.12);
+  --primary-deep: rgb(13, 94, 72);
+  --breath-border: rgba(15, 107, 82, 0.65);
+  --breath-glow: rgba(15, 107, 82, 0.15);
+  --breath-base: rgba(255, 255, 255, 0.85);
+  --video-scrim: linear-gradient(180deg, rgba(246, 247, 248, 0.78) 0%, rgba(246, 247, 248, 0.62) 40%, rgba(246, 247, 248, 0.7) 100%);
+  --surface-1: #ffffff;
+  --surface-raised-solid: #ffffff;
+  --surface-soft-solid: #ebeff2;
+  --surface-sunken: rgba(17, 22, 28, 0.045);
+  --surface-hover: rgba(17, 22, 28, 0.05);
+  --overlay-scrim: rgba(15, 15, 15, 0.35);
+  --line-strong: rgba(17, 22, 28, 0.2);
+  --nav-bg: rgba(246, 247, 248, 0.98);
+  --sidebar-bg: #eff1f3;
+  --input-bg: #ffffff;
+  --input-border: rgba(17, 22, 28, 0.48);
+  --brand-accent: #0f6b52;
+  --brand-accent-soft: rgba(15, 107, 82, 0.1);
+  --brand-accent-line: rgba(15, 107, 82, 0.28);
+  --card-bg: #ffffff;
+  --card-blur: none;
+  --card-shadow: 0 1px 2px rgba(17, 22, 28, 0.045), 0 1px 3px rgba(17, 22, 28, 0.025);
+  --card-shadow-hover: 0 2px 8px rgba(17, 22, 28, 0.075);
+  --pop-shadow: 0 12px 40px rgba(15, 15, 15, 0.14);
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --check-bg: #ffffff;
+  --on-primary: #ffffff;
+  --on-primary-soft: rgba(255, 255, 255, 0.18);
+  --btn-primary-bg: #0f6b52;
+  --focus-ring: #0f6b52;
+  --success: #166534;
+  --success-soft: rgba(22, 101, 52, 0.09);
+  --success-line: rgba(22, 101, 52, 0.28);
+  --success-solid: #15803d;
+  --warning: #854d0e;
+  --warning-soft: rgba(133, 77, 14, 0.09);
+  --warning-line: rgba(133, 77, 14, 0.28);
+  --warning-solid: #b45309;
+  --danger-text: #b4232c;
+  --danger-soft: rgba(180, 35, 44, 0.09);
+  --danger-line: rgba(180, 35, 44, 0.28);
+  --danger-solid: #be123c;
+  --danger: #be123c;
+  --danger-deep: #9f1239;
+  --info: #155e96;
+  --info-soft: rgba(21, 94, 150, 0.09);
+  --info-line: rgba(21, 94, 150, 0.28);
+  --info-solid: #0369a1;
+  --on-solid: #ffffff;
+  --spiritual: #8a5a00;
+  --spiritual-soft: rgba(138, 90, 0, 0.1);
+  --spiritual-line: rgba(138, 90, 0, 0.3);
+  --card-spiritual-bg: #ffffff;
+  --panic-bg: linear-gradient(135deg, #be123c, #9f1239);
+  --panic-border: rgba(159, 18, 57, 0.55);
+  --panic-ink: #fff4f5;
+  --btn-danger-bg: linear-gradient(135deg, #be123c, #9f1239);
+  --chart-grid: rgba(17, 22, 28, 0.085);
+  --chart-axis: #55606e;
+  --chart-gain: #166534;
+  --chart-loss: #b4232c;
+  --chart-gain-zone: rgba(22, 101, 52, 0.08);
+  --chart-loss-zone: rgba(180, 35, 44, 0.08);
+  --chart-series-1: #0f6b52;
+  --chart-series-2: #155e96;
+  --chart-crosshair: #4a5460;
+  --chart-cat-1: #1e293b;
+  --chart-cat-2: #0f6b52;
+  --chart-cat-3: #476985;
+  --chart-cat-4: #9c7340;
+  --chart-cat-5: #6c5b7b;
+  --chart-cat-6: #9f4a54;
+  --reader-bg: #ffffff;
+  --reader-ink: #11161c;
+  --reader-muted: #55606e;
+  --reader-line: rgba(17, 22, 28, 0.085);
+  --hl-yellow: rgba(250, 204, 21, 0.4);
+  --hl-green: rgba(34, 197, 94, 0.24);
+  --hl-blue: rgba(56, 189, 248, 0.26);
+  --hl-pink: rgba(244, 114, 182, 0.26);
+}
+
 @theme inline {
   --color-background: var(--forest-deep);
   --color-foreground: var(--text);
@@ -150,10 +285,14 @@
   --color-subtle: var(--text-subtle);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-input-border: var(--input-border);
   --color-primary: var(--primary);
   --color-primary-bright: var(--primary-bright);
   --color-on-primary: var(--on-primary);
   --color-on-primary-soft: var(--on-primary-soft);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-soft: var(--brand-accent-soft);
+  --color-brand-accent-line: var(--brand-accent-line);
   --color-spiritual: var(--spiritual);
   --color-spiritual-soft: var(--spiritual-soft);
   --color-spiritual-line: var(--spiritual-line);
@@ -803,16 +942,21 @@ a .glass-card:hover {
 .input-field {
   width: 100%;
   background: var(--input-bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-control);
   padding: 0.65rem 0.85rem;
   color: var(--text);
-  outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.input-field:focus {
-  border-color: var(--primary-bright);
-  box-shadow: 0 0 0 3px var(--acc-12);
+.input-field:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 3px var(--brand-accent-soft);
+}
+.input-field:focus:not(:focus-visible) {
+  outline: none;
+  border-color: var(--brand-accent);
 }
 .input-field::placeholder {
   color: var(--text-subtle);

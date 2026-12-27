@@ -67,6 +67,7 @@ export interface DebtSnowballPreview {
 
 export const SIMULATOR_FX_USD_TO_GTQ = 7.75;
 const GT_CARD_MONTHLY_RATE = 0.038;
+const MINUS_SIGN = "\u2212";
 
 export const SIMULATOR_QUICK_PROMPTS = [
   {
@@ -84,16 +85,17 @@ export const SIMULATOR_QUICK_PROMPTS = [
 ] as const;
 
 export const SIMULATED_OCR_RECEIPT = {
+  cardId: "bi" as const,
   institution: "Banco Industrial · Banca en Línea",
-  cardName: "Visa Clásica Bimoneda •••• 4821",
-  balanceGtq: 4280,
-  balanceUsd: 185,
-  cutDateLabel: "Día 18 de cada mes",
-  payDateLabel: "Día 11 del mes siguiente",
-  minimumGtq: 340,
-  fullPayGtq: 5713.75,
-  estimatedInterestAvoidedGtq: 217,
-  bestCardToday: "BI Clásica (38 días de financiamiento sin interés)",
+  cardName: "BI Clásica Bimoneda •••• 4821",
+  balanceGtq: 1420,
+  balanceUsd: 80,
+  cutDateLabel: "Día 25 de cada mes",
+  payDateLabel: "Día 18 del mes siguiente",
+  minimumGtq: 185,
+  fullPayGtq: 2040,
+  estimatedInterestAvoidedGtq: 78,
+  bestCardToday: "BAC Clásica (corte día 18 · hasta 45 días sin interés)",
 } as const;
 
 function round2(n: number): number {
@@ -107,9 +109,9 @@ export function formatGtq(amount: number, opts?: { signed?: boolean }): string {
     maximumFractionDigits: 2,
   }).format(abs);
   if (opts?.signed) {
-    return amount >= 0 ? `+Q${formatted}` : `-Q${formatted}`;
+    return amount >= 0 ? `+Q${formatted}` : `${MINUS_SIGN}Q${formatted}`;
   }
-  return amount < 0 ? `-Q${formatted}` : `Q${formatted}`;
+  return amount < 0 ? `${MINUS_SIGN}Q${formatted}` : `Q${formatted}`;
 }
 
 export function formatUsd(amount: number): string {
@@ -117,7 +119,7 @@ export function formatUsd(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Math.abs(amount));
-  return amount < 0 ? `-US$${formatted}` : `US$${formatted}`;
+  return amount < 0 ? `${MINUS_SIGN}US$${formatted}` : `US$${formatted}`;
 }
 
 export function createInitialSimulatorState(): SimulatorState {
@@ -255,7 +257,7 @@ function extractAmountAndCurrency(raw: string): {
 function detectCategory(norm: string, kind: SimulatorMovementKind): string {
   if (kind === "income") return "Ingresos";
   if (kind === "card_payment") return "Abono tarjeta";
-  if (/(almuerzo|comida|cena|desayuno|cafe|restaurante|super|torre|paiz|walmart|pizza|pollo)/.test(norm)) {
+  if (/(almuerzo|comida|cena|desayuno|cafe|restaurante|super|torre|paiz|walmart|pizza|pollo|mcdonald)/.test(norm)) {
     return "Alimentación";
   }
   if (/(gasolina|uber|parqueo|bus|taxi|transporte|shell|texaco|llanta)/.test(norm)) {
@@ -280,10 +282,13 @@ function extractMerchant(
     return cardId === "bi" ? "Abono tarjeta BI Clásica" : "Abono tarjeta BAC Clásica";
   }
 
-  const afterPrep = raw.match(/\b(?:en|de|del|por)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ0-9\s]{2,36})/i);
+  const afterPrep = raw.match(
+    /\b(?:en|de|del|por)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ0-9'’&.\-\s]{2,40})/i
+  );
   if (afterPrep?.[1]) {
     const cleaned = afterPrep[1]
-      .replace(/\b(?:con|en|a)\s+(?:mi\s+)?(?:tarjeta|bac|bi|efectivo|banco).*$/i, "")
+      .replace(/\b(?:con|en|a)\s+(?:mi\s+|la\s+)?(?:tarjeta|bac|bi|efectivo|banco).*$/i, "")
+      .replace(/[.,;:!?]+$/, "")
       .trim();
     if (cleaned.length >= 2) {
       return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
@@ -317,14 +322,24 @@ export function parseSimulatorCommand(
   }
 
   const norm = normalizeForMatch(trimmed);
-  const mentionsCard = /\b(tarjeta|bac|visa|mastercard|credito|deuda)\b/.test(norm);
-  const mentionsBiCard = /\bbi\b/.test(norm) && /\b(tarjeta|clasica|credito|abone|abono|pague|pago)\b/.test(norm);
+  const mentionsBiCard =
+    /\bbi\b/.test(norm) && /\b(tarjeta|clasica|credito|abone|abono|abonar|pague|pago|pagar|con)\b/.test(norm);
+
+  // "Pagué Q350 de internet con mi tarjeta BAC" is an expense paid WITH a card,
+  // whereas "Aboné Q1,200 a mi tarjeta BAC" or "Pagué mi tarjeta BI" is a card payment.
+  const paidWithCard = /\bcon\s+(?:mi\s+|la\s+)?(?:tarjeta|bac|bi|visa|mastercard|credito)\b/.test(
+    norm
+  );
+  const paidToCard =
+    /\b(abone|abono|abonar)\b/.test(norm) ||
+    (!paidWithCard &&
+      /\b(?:pague|pagar|pago)\b/.test(norm) &&
+      /\b(?:a\s+(?:mi\s+|la\s+)?(?:tarjeta|bac|bi|visa|mastercard|credito)|de\s+(?:mi\s+|la\s+)?(?:tarjeta|bac|bi|credito)|mi\s+(?:tarjeta|bac|bi)|la\s+tarjeta)\b/.test(
+        norm
+      ));
 
   let kind: SimulatorMovementKind = "expense";
-  if (
-    /\b(abone|abono|abonar)\b/.test(norm) ||
-    (/\b(pague|pagar|pago)\b/.test(norm) && (mentionsCard || mentionsBiCard))
-  ) {
+  if (paidToCard) {
     kind = "card_payment";
   } else if (
     /\b(me pagaron|cobre|cobro|ingreso|ingresos|entraron|entro|recibi|vendi|deposito|salario|quincena|sueldo|bono)\b/.test(
@@ -397,22 +412,38 @@ export function applySimulatorCommand(
 ): { nextState: SimulatorState; movement: SimulatorMovement } {
   let liquidCapitalGtq = state.liquidCapitalGtq;
   const cards = state.cards.map((card) => ({ ...card }));
+  let effectiveAmountGtq = command.amountGtq;
 
   if (command.kind === "income") {
     liquidCapitalGtq = round2(liquidCapitalGtq + command.amountGtq);
   } else if (command.kind === "card_payment") {
-    liquidCapitalGtq = round2(Math.max(0, liquidCapitalGtq - command.amountGtq));
     const target = cards.find((c) => c.id === (command.cardId ?? "bac"));
     if (target) {
+      const targetTotalDebtGtq = round2(
+        target.balanceGtq + target.balanceUsd * state.fxUsdToGtq
+      );
+      const payableGtq = round2(
+        Math.min(Math.max(0, liquidCapitalGtq), Math.min(command.amountGtq, targetTotalDebtGtq))
+      );
+      effectiveAmountGtq = payableGtq;
+      liquidCapitalGtq = round2(Math.max(0, liquidCapitalGtq - payableGtq));
+
       if (command.currency === "USD" && target.balanceUsd > 0) {
-        const appliedUsd = Math.min(target.balanceUsd, command.amount);
+        const requestedUsd = round2(payableGtq / state.fxUsdToGtq);
+        const appliedUsd = Math.min(target.balanceUsd, requestedUsd);
         target.balanceUsd = round2(target.balanceUsd - appliedUsd);
-        const leftoverGtq = round2((command.amount - appliedUsd) * state.fxUsdToGtq);
+        const leftoverGtq = round2(payableGtq - appliedUsd * state.fxUsdToGtq);
         if (leftoverGtq > 0) {
           target.balanceGtq = round2(Math.max(0, target.balanceGtq - leftoverGtq));
         }
       } else {
-        target.balanceGtq = round2(Math.max(0, target.balanceGtq - command.amountGtq));
+        const appliedGtq = Math.min(target.balanceGtq, payableGtq);
+        target.balanceGtq = round2(target.balanceGtq - appliedGtq);
+        const leftoverGtq = round2(payableGtq - appliedGtq);
+        if (leftoverGtq > 0 && target.balanceUsd > 0) {
+          const appliedUsd = Math.min(target.balanceUsd, leftoverGtq / state.fxUsdToGtq);
+          target.balanceUsd = round2(Math.max(0, target.balanceUsd - appliedUsd));
+        }
       }
     }
   } else if (command.cardId) {
@@ -436,7 +467,7 @@ export function applySimulatorCommand(
     accountLabel: command.accountLabel,
     amount: command.amount,
     currency: command.currency,
-    amountGtq: command.amountGtq,
+    amountGtq: effectiveAmountGtq,
     timestampLabel: "Ahora · Colibrí IA",
     isUserAdded: true,
   };
@@ -449,6 +480,53 @@ export function applySimulatorCommand(
       movements: [movement, ...state.movements].slice(0, 6),
     },
     movement,
+  };
+}
+
+/** Applies the simulated Banco Industrial OCR statement to the BI Clásica card in state. */
+export function applySimulatedOcrReceipt(
+  state: SimulatorState,
+  movementId: string
+): { nextState: SimulatorState; deltaGtq: number } {
+  const cards = state.cards.map((card) => ({ ...card }));
+  const biCard = cards.find((c) => c.id === SIMULATED_OCR_RECEIPT.cardId);
+
+  const prevBiTotalGtq = biCard
+    ? round2(biCard.balanceGtq + biCard.balanceUsd * state.fxUsdToGtq)
+    : 0;
+
+  if (biCard) {
+    biCard.balanceGtq = SIMULATED_OCR_RECEIPT.balanceGtq;
+    biCard.balanceUsd = SIMULATED_OCR_RECEIPT.balanceUsd;
+    biCard.minimumGtq = SIMULATED_OCR_RECEIPT.minimumGtq;
+  }
+
+  const nextBiTotalGtq = round2(
+    SIMULATED_OCR_RECEIPT.balanceGtq +
+      SIMULATED_OCR_RECEIPT.balanceUsd * state.fxUsdToGtq
+  );
+  const deltaGtq = round2(nextBiTotalGtq - prevBiTotalGtq);
+
+  const movement: SimulatorMovement = {
+    id: movementId,
+    kind: "expense",
+    merchant: "Estado de cuenta BI Clásica",
+    category: "Lectura OCR",
+    accountLabel: "BI Clásica · OCR",
+    amount: Math.abs(deltaGtq) || nextBiTotalGtq,
+    currency: "GTQ",
+    amountGtq: Math.abs(deltaGtq) || nextBiTotalGtq,
+    timestampLabel: "Ahora · OCR Bancario",
+    isUserAdded: true,
+  };
+
+  return {
+    nextState: {
+      ...state,
+      cards,
+      movements: [movement, ...state.movements.filter((m) => m.category !== "Lectura OCR")].slice(0, 6),
+    },
+    deltaGtq,
   };
 }
 

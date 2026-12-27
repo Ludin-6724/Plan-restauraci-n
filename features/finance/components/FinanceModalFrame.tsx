@@ -190,6 +190,9 @@ export function FinanceModalFrame({
             </button>
           </div>
           {children}
+          {footer && (
+            <div className="border-t border-line pt-3">{footer}</div>
+          )}
         </div>
       )}
     </dialog>

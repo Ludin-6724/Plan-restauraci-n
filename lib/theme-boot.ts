@@ -1,8 +1,10 @@
 /**
  * No-flash theming: ThemeEffect mirrors the resolved theme payload(s) into localStorage,
- * and an inline <head> script (see app/layout.tsx) re-applies them before first paint.
- * On Colibrí Finanzas hosts (`finanzas*` or fresh `/finanzas` visits), defaults to Papel
- * (`blanco`) or the visitor's Papel/Grafito choice so no green Bosque frame ever flashes.
+ * and a slim inline <head> script (see app/layout.tsx) re-applies them before first paint.
+ * Because Grafito (`:root`) and Papel (`html[data-theme="blanco"]`) live in globals.css,
+ * the boot script stays < 1 KB instead of embedding 14+ KB of duplicated JSON variables.
+ * On Colibrí Finanzas hosts (`finanzas*` or fresh `/finanzas` visits), defaults to Grafito
+ * with Colibrí emerald brand accents (or the visitor's saved Papel/Grafito choice).
  * See node_modules/next/dist/docs/01-app/02-guides/preventing-flash-before-hydration.md
  */
 import { getTheme, getThemePayload, type ThemePayload } from "./themes";
@@ -17,11 +19,19 @@ export type ThemeMirror =
   | { auto: false; p: ThemePayload }
   | { auto: true; light: ThemePayload; dark: ThemePayload };
 
-const PAPEL_PAYLOAD = getThemePayload(getTheme("blanco"));
-const GRAFITO_PAYLOAD = getThemePayload(getTheme("grafito"));
+const PAPEL_THEME = getTheme("blanco");
+const GRAFITO_THEME = getTheme("grafito");
+const PAPEL_PAYLOAD = getThemePayload(PAPEL_THEME);
+const GRAFITO_PAYLOAD = getThemePayload(GRAFITO_THEME);
 
-/** Applies a payload to <html>. Kept dependency-free so it can be stringified for the inline script. */
+/** Applies a payload to <html>. Skips redundant 120-var writes when already applied. */
 export function applyThemePayload(p: ThemePayload, root: HTMLElement = document.documentElement) {
+  const alreadyApplied =
+    root.getAttribute("data-theme") === p.id &&
+    root.getAttribute("data-theme-mode") === p.mode &&
+    root.style.getPropertyValue("--forest-deep") === p.vars["--forest-deep"];
+  if (alreadyApplied) return;
+
   root.setAttribute("data-theme", p.id);
   root.setAttribute("data-theme-mode", p.mode);
   root.setAttribute("data-theme-style", p.style);
@@ -57,18 +67,22 @@ const CONFIGURED_FINANCE_HOSTS = (process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
   .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").split(":")[0] ?? "")
   .filter(Boolean);
 
-/** Inline, render-blocking script body. Must stay ES5-safe and never throw. */
+/**
+ * Slim inline, render-blocking script body (< 1 KB). Must stay ES5-safe and never throw.
+ * Uses CSS-resident :root (grafito) and html[data-theme="blanco"] (Papel) for instant zero-JSON boot,
+ * falling back to localStorage mirror vars only for non-builtin Bosque themes.
+ */
 export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostname||"").toLowerCase();var pt=(window.location.pathname||"").toLowerCase();var fh=${JSON.stringify(
   CONFIGURED_FINANCE_HOSTS
 )};var isFinHost=h.indexOf("finanzas")===0||fh.indexOf(h)!==-1;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var s=JSON.parse(localStorage.getItem(${JSON.stringify(
   THEME_STORAGE_KEY
-)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id==="bosque"||p.style==="immersive")){p=null;}}if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
+)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id!=="blanco"&&p.id!=="grafito")){p=null;}}var r=document.documentElement;var m=document.querySelector('meta[name="theme-color"]');if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
   FINANCE_LANDING_THEME_KEY
-)});p=fp==="blanco"?${JSON.stringify(PAPEL_PAYLOAD)}:${JSON.stringify(
-  GRAFITO_PAYLOAD
-)};}if(!p){p=${JSON.stringify(
-  GRAFITO_PAYLOAD
-)};}if(!p||!p.vars)return;var r=document.documentElement;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}var m=document.querySelector('meta[name="theme-color"]');if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
+)});var id=fp==="blanco"?"blanco":"grafito";var mode=id==="blanco"?"light":"dark";var col=id==="blanco"?${JSON.stringify(
+  PAPEL_THEME.themeColor
+)}:${JSON.stringify(
+  GRAFITO_THEME.themeColor
+)};r.setAttribute("data-theme",id);r.setAttribute("data-theme-mode",mode);r.setAttribute("data-theme-style","flat");r.style.colorScheme=mode;if(m)m.setAttribute("content",col);return;}if(!p)return;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;if(p.id!=="grafito"&&p.id!=="blanco"&&p.vars){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
 
 export function writeThemeMirror(mirror: ThemeMirror) {
   try {

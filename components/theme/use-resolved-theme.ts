@@ -56,7 +56,7 @@ export function useFinanceLandingTheme(): FinanceLandingThemeId {
 /**
  * The concrete theme in effect, with "auto" resolved against the OS preference.
  * On Colibrí Finanzas (unauthenticated finance surface or non-owner SaaS customers
- * who still have the inherited "bosque" default), defaults to Papel (`blanco`) or Grafito.
+ * who still have the inherited "bosque" default), defaults to Grafito or the visitor's Papel choice.
  */
 export function useResolvedTheme(): ThemeDef {
   const { data, user } = useData();

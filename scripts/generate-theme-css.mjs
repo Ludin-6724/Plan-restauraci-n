@@ -9,6 +9,7 @@ const START = "/* @generated theme-tokens:start */";
 const END = "/* @generated theme-tokens:end */";
 
 const vars = getThemeVars(getTheme("grafito"));
+const papelVars = getThemeVars(getTheme("blanco"));
 
 /** Tailwind color utilities → CSS variable (only semantic roles, never raw palette). */
 const COLORS = {
@@ -27,10 +28,14 @@ const COLORS = {
   subtle: "--text-subtle",
   line: "--line",
   "line-strong": "--line-strong",
+  "input-border": "--input-border",
   primary: "--primary",
   "primary-bright": "--primary-bright",
   "on-primary": "--on-primary",
   "on-primary-soft": "--on-primary-soft",
+  "brand-accent": "--brand-accent",
+  "brand-accent-soft": "--brand-accent-soft",
+  "brand-accent-line": "--brand-accent-line",
   spiritual: "--spiritual",
   "spiritual-soft": "--spiritual-soft",
   "spiritual-line": "--spiritual-line",
@@ -79,12 +84,20 @@ for (const [name, ref] of Object.entries(COLORS)) {
 }
 
 const block = `${START}
-/* Defaults = "grafito". ThemeEffect + the inline boot script override these per theme
-   (lib/themes.ts::getThemeVars). Do not edit by hand: run scripts/generate-theme-css.mjs.
+/* Defaults = "grafito" (:root) + "blanco" (Papel, html[data-theme="blanco"]).
+   ThemeEffect + the slim inline boot script override these per theme (lib/themes.ts::getThemeVars).
+   Do not edit by hand: run scripts/generate-theme-css.mjs.
    NO color-mix() with var()s here: Lightning CSS resolves it at build time. */
 :root {
   --glass: var(--surface);
 ${Object.entries(vars)
+  .map(([k, v]) => `  ${k}: ${v};`)
+  .join("\n")}
+}
+
+html[data-theme="blanco"] {
+  --glass: var(--surface);
+${Object.entries(papelVars)
   .map(([k, v]) => `  ${k}: ${v};`)
   .join("\n")}
 }

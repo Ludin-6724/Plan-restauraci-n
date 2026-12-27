@@ -1,10 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { getTheme } from "@/lib/themes";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
+
+const financeOrigin = resolveFinanceOrigin();
 
 export const metadata: Metadata = {
-  title: "Colibrí Finanzas",
+  title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
   description:
-    "Tarjetas en Q y US$, deudas, cuentas por cobrar, liquidez libre a 30 días y registro por voz o captura bancaria.",
+    "Deja de adivinar cuánto te queda libre este mes. Tarjetas en Q y US$, deudas, liquidez libre a 30 días y registro por voz o captura bancaria.",
+  alternates: {
+    canonical: "/",
+  },
   icons: {
     icon: [
       { url: "/icons/colibri-96.png?v=3", sizes: "96x96", type: "image/png" },
@@ -28,7 +34,16 @@ export const metadata: Metadata = {
     title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
     description:
       "Dicta un gasto en 5 segundos o sube una captura bancaria. Tarjetas bimoneda, cuentas por cobrar, deudas y liquidez libre a 30 días.",
+    url: financeOrigin,
+    siteName: "Colibrí Finanzas",
+    locale: "es_GT",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
+    description:
+      "Dicta un gasto en 5 segundos o sube una captura bancaria. Tarjetas en Q y US$ y liquidez libre a 30 días.",
   },
 };
 

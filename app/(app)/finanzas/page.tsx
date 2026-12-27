@@ -1,7 +1,81 @@
 import { Suspense } from "react";
-import { FinanceWorkspace } from "@/features/finance/components/FinanceWorkspace";
+import { headers } from "next/headers";
+import { LazyFinanceWorkspace } from "@/features/finance/components/LazyFinanceWorkspace";
+import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
+import { COLIBRI_LANDING_FAQ_ITEMS } from "@/features/finance-saas/utils/landing-content";
+import { DEFAULT_FOUNDER_PRICE_GTQ } from "@/features/finance-saas/types";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
+import { getServerAuthenticatedUser } from "@/lib/supabase/server-auth-fast";
 
-export default function FinanzasPage() {
+function mapAuthErrorHint(code?: string): string | null {
+  if (code === "forbidden") return "No se pudo completar el acceso. Intenta de nuevo.";
+  if (code === "auth") return "No se pudo iniciar sesión. Intenta de nuevo.";
+  if (code === "config") return "La app aún no tiene autenticación configurada.";
+  return null;
+}
+
+export default async function FinanzasPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ error?: string }>;
+}) {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") || h.get("host");
+  const isFinHost = isFinanceHost(host);
+
+  if (isFinHost) {
+    const serverUser = await getServerAuthenticatedUser();
+    if (!serverUser) {
+      const resolvedParams = searchParams ? await searchParams : undefined;
+      const errorHint = mapAuthErrorHint(resolvedParams?.error);
+      const financeOrigin = resolveFinanceOrigin();
+
+      const structuredData = {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            name: "Colibrí Finanzas",
+            applicationCategory: "FinanceApplication",
+            operatingSystem: "Web, iOS, Android",
+            inLanguage: "es-GT",
+            url: financeOrigin,
+            description:
+              "Control financiero personal bimoneda (Q y US$) para Guatemala: dicta gastos por voz en 5 segundos, lee estados de cuenta con OCR sin contraseñas bancarias y calcula tu liquidez real a 30 días.",
+            offers: {
+              "@type": "Offer",
+              price: String(DEFAULT_FOUNDER_PRICE_GTQ),
+              priceCurrency: "GTQ",
+              availability: "https://schema.org/InStock",
+            },
+          },
+          {
+            "@type": "FAQPage",
+            mainEntity: COLIBRI_LANDING_FAQ_ITEMS.map((item) => ({
+              "@type": "Question",
+              name: item.q,
+              acceptedAnswer: {
+                "@type": "Answer",
+                text: item.a,
+              },
+            })),
+          },
+        ],
+      };
+
+      return (
+        <>
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+          />
+          <ColibriFinanceLoginScreen errorHint={errorHint} />
+        </>
+      );
+    }
+  }
+
   return (
     <Suspense
       fallback={
@@ -28,7 +102,7 @@ export default function FinanzasPage() {
         </div>
       }
     >
-      <FinanceWorkspace />
+      <LazyFinanceWorkspace />
     </Suspense>
   );
 }

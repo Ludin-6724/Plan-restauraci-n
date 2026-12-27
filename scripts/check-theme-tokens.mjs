@@ -24,6 +24,7 @@ const ALLOWLIST = new Map([
   ["app/layout.tsx", "static <meta theme-color> default"],
   ["app/colibri/layout.tsx", "static <meta theme-color> default"],
   ["app/manifest.webmanifest", "PWA manifest colors"],
+  ["app/(app)/finanzas/opengraph-image.tsx", "OpenGraph image rendered via next/og ImageResponse (no CSS vars)"],
 ]);
 
 const PALETTE =

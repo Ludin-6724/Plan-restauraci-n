@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -9,7 +9,8 @@ import {
   Camera,
   Check,
   CreditCard,
-  Mic,
+  Loader2,
+  MessageSquare,
   RotateCcw,
   Send,
   Undo2,
@@ -17,6 +18,7 @@ import {
 import {
   SIMULATED_OCR_RECEIPT,
   SIMULATOR_QUICK_PROMPTS,
+  applySimulatedOcrReceipt,
   applySimulatorCommand,
   computeDebtSnowballPreview,
   computeSimulatorMetrics,
@@ -30,10 +32,15 @@ import {
 
 type SimulatorTab = "voice" | "ocr" | "radar";
 
-const TABS: Array<{ id: SimulatorTab; label: string; icon: typeof Mic }> = [
-  { id: "voice", label: "Chat IA", icon: Mic },
-  { id: "ocr", label: "OCR Bancario", icon: Camera },
-  { id: "radar", label: "Radar 30d", icon: BarChart3 },
+const TABS: Array<{
+  id: SimulatorTab;
+  label: string;
+  shortLabel: string;
+  icon: typeof MessageSquare;
+}> = [
+  { id: "voice", label: "Chat IA", shortLabel: "Chat IA", icon: MessageSquare },
+  { id: "ocr", label: "OCR Bancario", shortLabel: "OCR", icon: Camera },
+  { id: "radar", label: "Radar 30d", shortLabel: "Radar 30d", icon: BarChart3 },
 ];
 
 const EXTRA_PAYMENT_OPTIONS = [250, 500, 1000] as const;
@@ -57,22 +64,54 @@ export function ColibriLiveSimulator({
 
   // OCR tab interactive state
   const [ocrStatus, setOcrStatus] = useState<"idle" | "scanning" | "done">("idle");
+  const [ocrDeltaGtq, setOcrDeltaGtq] = useState<number | null>(null);
 
   // Radar tab interactive extra payment
   const [extraMonthlyGtq, setExtraMonthlyGtq] = useState<number>(500);
 
   const counterRef = useRef(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const cmdTimerRef = useRef<number | null>(null);
+  const ocrTimerRef = useRef<number | null>(null);
+  const simStateRef = useRef(simState);
+
+  useEffect(() => {
+    simStateRef.current = simState;
+  }, [simState]);
+
+  const isBusy = processingCmd || ocrStatus === "scanning";
+
+  useEffect(() => {
+    return () => {
+      if (cmdTimerRef.current !== null) window.clearTimeout(cmdTimerRef.current);
+      if (ocrTimerRef.current !== null) window.clearTimeout(ocrTimerRef.current);
+    };
+  }, []);
+
   const metrics = useMemo(() => computeSimulatorMetrics(simState), [simState]);
   const snowball = useMemo(
     () => computeDebtSnowballPreview(metrics.totalCardDebtGtq, extraMonthlyGtq),
     [metrics.totalCardDebtGtq, extraMonthlyGtq]
   );
 
+  const clearPendingTimers = () => {
+    if (cmdTimerRef.current !== null) {
+      window.clearTimeout(cmdTimerRef.current);
+      cmdTimerRef.current = null;
+    }
+    if (ocrTimerRef.current !== null) {
+      window.clearTimeout(ocrTimerRef.current);
+      ocrTimerRef.current = null;
+    }
+  };
+
   const executeCommand = (raw: string) => {
-    const parsed = parseSimulatorCommand(raw, simState.fxUsdToGtq);
+    if (isBusy) return;
+    const parsed = parseSimulatorCommand(raw, simStateRef.current.fxUsdToGtq);
     if (!parsed.ok) {
       setInputHint(parsed.hint);
+      inputRef.current?.focus();
       return;
     }
 
@@ -84,69 +123,93 @@ export function ColibriLiveSimulator({
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const delayMs = prefersReduced ? 0 : 220;
+    const delayMs = prefersReduced ? 0 : 200;
 
-    window.setTimeout(() => {
-      setHistoryStack((prev) => [...prev.slice(-9), simState]);
-      const { nextState } = applySimulatorCommand(
-        simState,
-        parsed.command,
-        movementId
-      );
+    const commit = () => {
+      cmdTimerRef.current = null;
+      const current = simStateRef.current;
+      const { nextState } = applySimulatorCommand(current, parsed.command, movementId);
+      setHistoryStack((prev) => [...prev.slice(-9), current]);
       setSimState(nextState);
       setLastReceipt(parsed.command);
       setInputText("");
       setProcessingCmd(false);
-    }, delayMs);
+    };
+
+    if (delayMs === 0) {
+      commit();
+      return;
+    }
+    cmdTimerRef.current = window.setTimeout(commit, delayMs);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (processingCmd) return;
     executeCommand(inputText);
   };
 
   const handleUndo = () => {
-    if (historyStack.length === 0) return;
+    if (isBusy || historyStack.length === 0) return;
+    clearPendingTimers();
     const previous = historyStack[historyStack.length - 1]!;
     setSimState(previous);
     setHistoryStack((prev) => prev.slice(0, -1));
     setLastReceipt(null);
     setInputHint(null);
+    setOcrStatus("idle");
+    setOcrDeltaGtq(null);
   };
 
   const handleReset = () => {
+    if (isBusy) return;
+    clearPendingTimers();
     setSimState(createInitialSimulatorState());
     setHistoryStack([]);
     setLastReceipt(null);
     setInputHint(null);
     setInputText("");
+    setOcrStatus("idle");
+    setOcrDeltaGtq(null);
   };
 
   const handleSimulateOcr = () => {
+    if (isBusy) return;
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced) {
+
+    const commitOcr = () => {
+      ocrTimerRef.current = null;
+      counterRef.current += 1;
+      const current = simStateRef.current;
+      const { nextState, deltaGtq } = applySimulatedOcrReceipt(
+        current,
+        `ocr-sim-${counterRef.current}`
+      );
+      setHistoryStack((prev) => [...prev.slice(-9), current]);
+      setSimState(nextState);
+      setOcrDeltaGtq(deltaGtq);
       setOcrStatus("done");
+    };
+
+    if (prefersReduced) {
+      commitOcr();
       return;
     }
     setOcrStatus("scanning");
-    window.setTimeout(() => {
-      setOcrStatus("done");
-    }, 380);
+    ocrTimerRef.current = window.setTimeout(commitOcr, 340);
   };
 
   return (
-    <div className="rounded-2xl border border-line-strong bg-surface-raised shadow-sm overflow-hidden">
+    <div className="rounded-2xl border border-line-strong bg-surface-raised overflow-hidden">
       {/* Instrument Top Chrome */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-soft px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line bg-surface-soft px-3.5 py-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            className="h-2 w-2 rounded-full bg-primary shrink-0"
+            className="h-2 w-2 rounded-full bg-brand-accent shrink-0"
           />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted truncate">
+          <span className="text-xs font-semibold text-muted truncate">
             Prueba en vivo · Sin registro
           </span>
         </div>
@@ -185,53 +248,66 @@ export function ColibriLiveSimulator({
                     tabRefs.current[nextIdx]?.focus();
                   }
                 }}
-                className={`inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11px] font-semibold transition cursor-pointer truncate ${
+                className={`inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
                   active
-                    ? "bg-primary text-on-primary"
-                    : "text-muted hover:text-ink hover:bg-hover"
+                    ? "bg-surface-raised border border-line-strong text-ink"
+                    : "border border-transparent text-muted hover:text-ink hover:bg-hover"
                 }`}
               >
-                <Icon size={12} aria-hidden="true" className="shrink-0" />
-                <span className="truncate">{t.label}</span>
+                <Icon
+                  size={13}
+                  aria-hidden="true"
+                  className={active ? "text-brand-accent shrink-0" : "shrink-0"}
+                />
+                <span className="sm:hidden">{t.shortLabel}</span>
+                <span className="hidden sm:inline">{t.label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Live Financial KPI Strip */}
+      {/* Live Financial KPI Strip (with transparent 30d formula hint) */}
       <div className="grid grid-cols-3 divide-x divide-line border-b border-line bg-canvas">
         <div className="px-3 py-2.5 sm:px-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-            Capital
-          </p>
-          <p className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-ink tabular-nums">
+          <p className="text-xs font-medium text-subtle">Capital</p>
+          <p
+            translate="no"
+            className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-ink tabular-nums"
+          >
             {formatGtq(metrics.liquidCapitalGtq)}
           </p>
         </div>
         <div className="px-3 py-2.5 sm:px-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-            Tarjetas Q+US$
-          </p>
-          <p className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-warning tabular-nums">
+          <p className="text-xs font-medium text-subtle">Tarjetas</p>
+          <p
+            translate="no"
+            className="mt-0.5 font-mono text-xs sm:text-sm font-bold text-warning tabular-nums"
+          >
             {formatGtq(metrics.totalCardDebtGtq)}
           </p>
         </div>
         <div className="px-3 py-2.5 sm:px-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-            Libre 30d
-          </p>
+          <p className="text-xs font-medium text-subtle">Libre 30d</p>
           <p
+            translate="no"
             className={`mt-0.5 font-mono text-xs sm:text-sm font-bold tabular-nums ${
               metrics.freeLiquidity30dGtq >= 0 ? "text-success" : "text-danger-text"
             }`}
           >
             {formatGtq(metrics.freeLiquidity30dGtq)}
           </p>
+          <button
+            type="button"
+            onClick={() => setActiveTab("radar")}
+            className="mt-0.5 text-left text-xs text-subtle hover:text-brand-accent underline decoration-line-strong transition-colors motion-reduce:transition-none cursor-pointer"
+          >
+            Ver fórmula
+          </button>
         </div>
       </div>
 
-      {/* TAB 1: VOICE / CHAT LIVE PARSER */}
+      {/* TAB 1: CHAT / NATURAL-LANGUAGE PARSER */}
       {activeTab === "voice" && (
         <div
           id="sim-panel-voice"
@@ -241,27 +317,30 @@ export function ColibriLiveSimulator({
         >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-ink">
-                Toca un ejemplo o escribe un gasto real en Q / US$:
+              <p className="text-xs font-medium text-ink">
+                Toca un ejemplo o escribe un gasto{" "}
+                <span className="text-muted font-normal">(en la app también dictas por voz):</span>
               </p>
               {historyStack.length > 0 && (
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={isBusy}
                     onClick={handleUndo}
-                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 text-[11px] font-medium text-muted hover:text-ink transition cursor-pointer"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 text-xs font-medium text-muted hover:text-ink transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-50"
                   >
-                    <Undo2 size={11} aria-hidden="true" />
+                    <Undo2 size={12} aria-hidden="true" />
                     <span>Deshacer</span>
                   </button>
                   <button
                     type="button"
+                    disabled={isBusy}
                     onClick={handleReset}
                     aria-label="Reiniciar demo"
                     title="Reiniciar cifras de ejemplo"
-                    className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border border-line bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
+                    className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border border-line bg-surface-soft text-muted hover:text-ink transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-50"
                   >
-                    <RotateCcw size={12} aria-hidden="true" />
+                    <RotateCcw size={13} aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -272,11 +351,11 @@ export function ColibriLiveSimulator({
                 <button
                   key={chip.label}
                   type="button"
-                  disabled={processingCmd}
+                  disabled={isBusy}
                   onClick={() => executeCommand(chip.text)}
-                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-line bg-surface-soft px-3 py-1 text-[11px] font-medium text-ink hover:border-primary hover:text-primary-bright transition cursor-pointer disabled:opacity-60"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface-soft px-3 py-1 text-xs font-medium text-ink hover:border-brand-accent-line hover:text-brand-accent transition-colors motion-reduce:transition-none cursor-pointer disabled:opacity-60"
                 >
-                  <ArrowUpRight size={11} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <ArrowUpRight size={12} className="text-brand-accent shrink-0" aria-hidden="true" />
                   <span>{chip.label}</span>
                 </button>
               ))}
@@ -285,31 +364,46 @@ export function ColibriLiveSimulator({
 
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
             <input
+              ref={inputRef}
               type="text"
+              name="simulatorCommand"
+              autoComplete="off"
               value={inputText}
               onChange={(e) => {
                 setInputText(e.target.value);
                 if (inputHint) setInputHint(null);
               }}
               aria-label="Escribe un gasto, ingreso o abono de prueba"
-              placeholder="Ej: Gasté Q120 en gasolina o Compré $20 en Amazon…"
+              aria-invalid={Boolean(inputHint)}
+              aria-describedby={inputHint ? "sim-input-hint" : undefined}
+              placeholder="Ej: Gasté Q85 en café o $20 Amazon…"
               className="input-field min-h-11 flex-1 text-xs sm:text-sm"
             />
             <button
               type="submit"
-              disabled={processingCmd || !inputText.trim()}
+              disabled={isBusy}
+              aria-busy={processingCmd}
               aria-label="Simular registro"
-              className="btn-primary min-h-11 px-3.5 text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              className={`${
+                inputText.trim() ? "btn-primary" : "btn-secondary"
+              } min-h-11 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60`}
             >
-              <Send size={13} aria-hidden="true" />
-              <span className="hidden sm:inline">Registrar</span>
+              {processingCmd ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Send size={13} aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {processingCmd ? "Guardando…" : "Registrar"}
+              </span>
             </button>
           </form>
 
           {inputHint && (
             <p
+              id="sim-input-hint"
               role="alert"
-              className="rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-[11px] text-warning"
+              className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning"
             >
               {inputHint}
             </p>
@@ -319,10 +413,10 @@ export function ColibriLiveSimulator({
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border border-primary/40 bg-surface-soft p-3 space-y-1.5"
+              className="border-t border-brand-accent-line bg-brand-accent-soft -mx-3.5 sm:-mx-4 px-3.5 sm:px-4 py-3 space-y-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary-bright">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-accent">
                   <Check size={13} aria-hidden="true" />
                   <span>
                     Colibrí clasificó:{" "}
@@ -333,71 +427,88 @@ export function ColibriLiveSimulator({
                         : "Gasto"}
                   </span>
                 </span>
-                <span className="font-mono text-xs font-bold text-ink tabular-nums">
+                <span
+                  translate="no"
+                  className="font-mono text-xs font-bold text-ink tabular-nums"
+                >
                   {lastReceipt.currency === "USD"
                     ? `${formatUsd(lastReceipt.amount)} (≈ ${formatGtq(lastReceipt.amountGtq)})`
                     : formatGtq(lastReceipt.amountGtq)}
                 </span>
               </div>
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 <strong className="text-ink">{lastReceipt.merchant}</strong> ·{" "}
                 {lastReceipt.category} · {lastReceipt.accountLabel}
               </p>
-              <p className="text-[11px] text-subtle">{lastReceipt.impactSummary}</p>
+              <p className="text-xs text-subtle">{lastReceipt.impactSummary}</p>
             </div>
           )}
 
-          {/* Live Recent Movements Feed */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-subtle">
+          {/* Live Recent Movements Feed (flat hairlines — zero nested cards) */}
+          <div className="space-y-1.5 pt-1 border-t border-line">
+            <div className="flex items-center justify-between text-xs font-medium text-subtle pt-1">
               <span>Movimientos en vivo</span>
-              <span>TC 1 US$ = Q{simState.fxUsdToGtq.toFixed(2)}</span>
+              <span translate="no" className="font-mono tabular-nums">
+                1 US$ = Q{simState.fxUsdToGtq.toFixed(2)}
+              </span>
             </div>
-            <ul className="divide-y divide-line rounded-xl border border-line bg-canvas overflow-hidden">
+            <ul className="divide-y divide-line">
               {simState.movements.slice(0, 4).map((mov) => {
                 const isIncome = mov.kind === "income";
                 const isCardPay = mov.kind === "card_payment";
                 return (
                   <li
                     key={mov.id}
-                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
-                      mov.isUserAdded ? "bg-primary/8" : ""
+                    className={`flex items-center justify-between gap-2 py-2.5 text-xs ${
+                      mov.isUserAdded ? "bg-brand-accent-soft/60 -mx-3.5 sm:-mx-4 px-3.5 sm:px-4" : ""
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
                           isIncome
                             ? "bg-success-soft text-success"
                             : isCardPay
-                              ? "bg-primary/14 text-primary-bright"
+                              ? "bg-brand-accent-soft text-brand-accent"
                               : "bg-surface-soft text-muted"
                         }`}
                       >
                         {isIncome ? (
-                          <ArrowDownLeft size={12} aria-hidden="true" />
+                          <ArrowDownLeft size={13} aria-hidden="true" />
                         ) : isCardPay ? (
-                          <CreditCard size={12} aria-hidden="true" />
+                          <CreditCard size={13} aria-hidden="true" />
                         ) : (
-                          <ArrowUpRight size={12} aria-hidden="true" />
+                          <ArrowUpRight size={13} aria-hidden="true" />
                         )}
                       </span>
                       <div className="min-w-0">
                         <p className="font-medium text-ink truncate">{mov.merchant}</p>
-                        <p className="text-[10px] text-subtle truncate">
+                        <p className="text-xs text-subtle truncate">
                           {mov.accountLabel} · {mov.category} · {mov.timestampLabel}
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                        isIncome ? "text-success" : "text-ink"
-                      }`}
-                    >
-                      {isIncome
-                        ? formatGtq(mov.amountGtq, { signed: true })
-                        : `-${formatGtq(mov.amountGtq)}`}
-                    </span>
+                    <div className="text-right shrink-0">
+                      <span
+                        translate="no"
+                        className={`font-mono text-xs font-semibold tabular-nums ${
+                          isIncome
+                            ? "text-success"
+                            : isCardPay
+                              ? "text-brand-accent"
+                              : "text-ink"
+                        }`}
+                      >
+                        {isIncome
+                          ? formatGtq(mov.amountGtq, { signed: true })
+                          : isCardPay
+                            ? formatGtq(mov.amountGtq)
+                            : `\u2212${formatGtq(mov.amountGtq)}`}
+                      </span>
+                      {isCardPay && (
+                        <span className="block text-xs text-subtle">Abono</span>
+                      )}
+                    </div>
                   </li>
                 );
               })}
@@ -406,171 +517,195 @@ export function ColibriLiveSimulator({
         </div>
       )}
 
-      {/* TAB 2: BANK STATEMENT OCR SIMULATION */}
+      {/* TAB 2: BANK STATEMENT OCR SIMULATION (REAL STATE UPDATE + FLAT STRUCTURE) */}
       {activeTab === "ocr" && (
         <div
           id="sim-panel-ocr"
           role="tabpanel"
           aria-labelledby="sim-tab-ocr"
-          className="p-3.5 sm:p-4 space-y-3.5"
+          className="p-3.5 sm:p-4 space-y-4"
         >
-          <div className="rounded-xl border border-line bg-surface-soft p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
-                  Captura bancaria de ejemplo
-                </p>
-                <p className="text-xs font-semibold text-ink">
+                <p className="text-xs text-subtle">Captura bancaria de ejemplo</p>
+                <p className="text-sm font-semibold text-ink">
                   {SIMULATED_OCR_RECEIPT.institution}
                 </p>
               </div>
-              <span className="rounded-md border border-line bg-canvas px-2 py-0.5 font-mono text-[10px] text-muted">
+              <span className="font-mono text-xs text-muted">
                 {SIMULATED_OCR_RECEIPT.cardName}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 font-mono text-xs tabular-nums">
-              <div className="rounded-lg border border-line bg-canvas p-2.5">
-                <span className="block font-sans text-[10px] text-subtle">
+            <div className="grid grid-cols-2 gap-3 bg-canvas/70 rounded-lg px-3.5 py-2.5 font-mono text-xs tabular-nums">
+              <div>
+                <span className="block font-sans text-xs text-subtle">
                   Saldo en Quetzales
                 </span>
-                <span className="font-bold text-ink">
+                <span translate="no" className="text-sm font-bold text-ink">
                   {formatGtq(SIMULATED_OCR_RECEIPT.balanceGtq)}
                 </span>
               </div>
-              <div className="rounded-lg border border-line bg-canvas p-2.5">
-                <span className="block font-sans text-[10px] text-subtle">
+              <div>
+                <span className="block font-sans text-xs text-subtle">
                   Saldo en Dólares
                 </span>
-                <span className="font-bold text-ink">
+                <span translate="no" className="text-sm font-bold text-ink">
                   {formatUsd(SIMULATED_OCR_RECEIPT.balanceUsd)}
                 </span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleSimulateOcr}
-              disabled={ocrStatus === "scanning"}
-              className="btn-primary w-full min-h-11 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <Camera size={14} aria-hidden="true" />
-              <span>
-                {ocrStatus === "scanning"
-                  ? "Leyendo saldos, corte y pago contado…"
-                  : ocrStatus === "done"
-                    ? "Captura leída · Repetir simulación OCR"
-                    : "Probar escaneo OCR bancario"}
-              </span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSimulateOcr}
+                disabled={isBusy}
+                aria-busy={ocrStatus === "scanning"}
+                className="btn-primary flex-1 min-h-11 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {ocrStatus === "scanning" ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Camera size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {ocrStatus === "scanning"
+                    ? "Leyendo saldos, corte y pago contado…"
+                    : ocrStatus === "done"
+                      ? "Captura aplicada a KPIs · Repetir OCR"
+                      : "Aplicar escaneo OCR a BI Clásica"}
+                </span>
+              </button>
+              {ocrStatus === "done" && historyStack.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleUndo}
+                  className="btn-secondary min-h-11 px-3 text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Undo2 size={13} aria-hidden="true" />
+                  <span>Deshacer</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {ocrStatus === "done" ? (
             <div
               role="status"
               aria-live="polite"
-              className="space-y-2.5 rounded-xl border border-primary/40 bg-canvas p-3.5"
+              className="border-t border-brand-accent-line pt-3.5 space-y-3"
             >
-              <p className="text-[11px] font-semibold text-primary-bright flex items-center gap-1.5">
-                <Check size={13} aria-hidden="true" />
-                <span>4 campos actualizados sin digitar nada</span>
+              <p className="text-xs font-semibold text-brand-accent flex items-center gap-1.5">
+                <Check size={14} aria-hidden="true" />
+                <span>
+                  BI Clásica actualizada arriba sin digitar nada
+                  {ocrDeltaGtq && ocrDeltaGtq !== 0
+                    ? ` (${formatGtq(ocrDeltaGtq, { signed: true })} en tarjetas)`
+                    : ""}
+                </span>
               </p>
-              <dl className="grid grid-cols-2 gap-2 text-xs">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                 <div>
-                  <dt className="text-[10px] text-subtle">Pago contado total</dt>
-                  <dd className="font-mono font-bold text-ink tabular-nums">
+                  <dt className="text-subtle">Pago contado total</dt>
+                  <dd translate="no" className="font-mono font-bold text-ink tabular-nums">
                     {formatGtq(SIMULATED_OCR_RECEIPT.fullPayGtq)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] text-subtle">Pago mínimo</dt>
-                  <dd className="font-mono font-semibold text-warning tabular-nums">
+                  <dt className="text-subtle">Pago mínimo</dt>
+                  <dd translate="no" className="font-mono font-semibold text-warning tabular-nums">
                     {formatGtq(SIMULATED_OCR_RECEIPT.minimumGtq)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] text-subtle">Fecha de corte</dt>
+                  <dt className="text-subtle">Fecha de corte</dt>
                   <dd className="font-medium text-ink">
                     {SIMULATED_OCR_RECEIPT.cutDateLabel}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] text-subtle">Límite de pago</dt>
+                  <dt className="text-subtle">Límite de pago</dt>
                   <dd className="font-medium text-ink">
                     {SIMULATED_OCR_RECEIPT.payDateLabel}
                   </dd>
                 </div>
               </dl>
-              <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-[11px] text-warning leading-relaxed">
-                Evitar el pago mínimo este mes te ahorra{" "}
-                <strong className="font-mono tabular-nums">
+              <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning leading-relaxed">
+                Evitar el pago mínimo este mes ahorra{" "}
+                <strong translate="no" className="font-mono tabular-nums">
                   ~{formatGtq(SIMULATED_OCR_RECEIPT.estimatedInterestAvoidedGtq)}
                 </strong>{" "}
                 en intereses. Mejor tarjeta hoy:{" "}
                 <strong>{SIMULATED_OCR_RECEIPT.bestCardToday}</strong>.
-              </div>
+              </p>
             </div>
           ) : (
-            <p className="text-[11px] text-subtle leading-relaxed">
-              Nunca te pedimos usuario ni contraseña bancaria. Solo subes una captura de BI, BAC o
-              Banrural y Colibrí actualiza tus saldos bimoneda al instante.
+            <p className="text-xs text-subtle leading-relaxed">
+              Nunca pedimos usuario ni contraseña bancaria. Subes una captura de BI, BAC o
+              Banrural y Colibrí actualiza tus saldos bimoneda y tu libre a 30 días al instante.
             </p>
           )}
         </div>
       )}
 
-      {/* TAB 3: 30-DAY REAL LIQUIDITY RADAR & SNOWBALL */}
+      {/* TAB 3: 30-DAY REAL LIQUIDITY RADAR & SNOWBALL (FLAT HIERARCHY) */}
       {activeTab === "radar" && (
         <div
           id="sim-panel-radar"
           role="tabpanel"
           aria-labelledby="sim-tab-radar"
-          className="p-3.5 sm:p-4 space-y-3.5"
+          className="p-3.5 sm:p-4 space-y-4"
         >
-          <div className="rounded-xl border border-line bg-canvas p-3 space-y-1.5 text-xs">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-subtle pb-1">
-              Tu liquidez real a 30 días (sin engañarte)
+          <div className="space-y-2 text-xs">
+            <p className="text-xs font-semibold text-ink">
+              Fórmula de tu liquidez libre a 30 días
             </p>
-            <div className="flex items-center justify-between">
-              <span className="text-muted">Capital en bancos y efectivo</span>
-              <span className="font-mono font-semibold text-ink tabular-nums">
-                +{formatGtq(metrics.liquidCapitalGtq)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted">Cuentas por cobrar este mes</span>
-              <span className="font-mono font-semibold text-success tabular-nums">
-                +{formatGtq(metrics.receivablesGtq)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted">Tarjetas bimoneda al corte</span>
-              <span className="font-mono font-semibold text-warning tabular-nums">
-                -{formatGtq(metrics.totalCardDebtGtq)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted">Gastos fijos pendientes</span>
-              <span className="font-mono font-semibold text-muted tabular-nums">
-                -{formatGtq(metrics.fixedExpensesGtq)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between border-t border-line pt-2 mt-1">
-              <span className="font-semibold text-ink">Libre real disponible</span>
-              <span
-                className={`font-mono text-sm font-bold tabular-nums ${
-                  metrics.freeLiquidity30dGtq >= 0 ? "text-success" : "text-danger-text"
-                }`}
-              >
-                {formatGtq(metrics.freeLiquidity30dGtq)}
-              </span>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Capital en bancos y efectivo</span>
+                <span translate="no" className="font-mono font-semibold text-ink tabular-nums">
+                  +{formatGtq(metrics.liquidCapitalGtq)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Cuentas por cobrar este mes</span>
+                <span translate="no" className="font-mono font-semibold text-success tabular-nums">
+                  +{formatGtq(metrics.receivablesGtq)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Tarjetas bimoneda al corte</span>
+                <span translate="no" className="font-mono font-semibold text-warning tabular-nums">
+                  {"\u2212"}{formatGtq(metrics.totalCardDebtGtq)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Gastos fijos pendientes</span>
+                <span translate="no" className="font-mono font-semibold text-muted tabular-nums">
+                  {"\u2212"}{formatGtq(metrics.fixedExpensesGtq)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-line pt-2 mt-1">
+                <span className="font-semibold text-ink">Libre real disponible</span>
+                <span
+                  translate="no"
+                  className={`font-mono text-sm font-bold tabular-nums ${
+                    metrics.freeLiquidity30dGtq >= 0 ? "text-success" : "text-danger-text"
+                  }`}
+                >
+                  {formatGtq(metrics.freeLiquidity30dGtq)}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-surface-soft p-3 space-y-2.5">
+          <div className="border-t border-line pt-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-ink">
-                ¿Y si abonas extra a tu deuda más cara?
+                ¿Y si abonas extra a tu tarjeta más cara?
               </p>
               <div className="inline-flex items-center gap-1">
                 {EXTRA_PAYMENT_OPTIONS.map((amount) => {
@@ -581,9 +716,9 @@ export function ColibriLiveSimulator({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setExtraMonthlyGtq(amount)}
-                      className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 font-mono text-xs font-semibold tabular-nums transition-colors motion-reduce:transition-none cursor-pointer ${
                         selected
-                          ? "border-primary bg-primary text-on-primary"
+                          ? "border-brand-accent-line bg-brand-accent-soft text-brand-accent"
                           : "border-line bg-canvas text-muted hover:text-ink"
                       }`}
                     >
@@ -594,19 +729,19 @@ export function ColibriLiveSimulator({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg border border-line bg-canvas p-2.5">
-                <span className="block text-[10px] text-subtle">Tiempo hasta Q0</span>
+            <div className="grid grid-cols-2 gap-3 bg-canvas/70 rounded-lg px-3.5 py-2.5 text-xs">
+              <div>
+                <span className="block text-subtle">Tiempo hasta Q0</span>
                 <span className="font-mono font-bold text-ink tabular-nums">
                   {snowball.acceleratedMonths} meses{" "}
-                  <span className="text-[11px] font-normal text-success">
-                    (−{snowball.monthsSaved}m)
+                  <span className="font-normal text-success">
+                    ({"\u2212"}{snowball.monthsSaved}m)
                   </span>
                 </span>
               </div>
-              <div className="rounded-lg border border-line bg-canvas p-2.5">
-                <span className="block text-[10px] text-subtle">Intereses evitados</span>
-                <span className="font-mono font-bold text-success tabular-nums">
+              <div>
+                <span className="block text-subtle">Intereses evitados</span>
+                <span translate="no" className="font-mono font-bold text-success tabular-nums">
                   ~{formatGtq(snowball.interestSavedGtq)}
                 </span>
               </div>
@@ -615,15 +750,15 @@ export function ColibriLiveSimulator({
         </div>
       )}
 
-      {/* Subtle Conversion Bridge Footer inside Simulator */}
+      {/* Conversion Bridge Footer inside Simulator */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-soft px-3.5 py-2.5">
-        <span className="text-[11px] text-muted">
+        <span className="text-xs text-muted">
           Esto mismo corre con tus cuentas reales en 2 minutos.
         </span>
         <button
           type="button"
           onClick={onStartTrial}
-          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 text-xs font-semibold text-brand-accent hover:underline cursor-pointer"
         >
           <span>Probar con mis números</span>
           <ArrowRight size={13} aria-hidden="true" />
