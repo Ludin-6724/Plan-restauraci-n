@@ -329,3 +329,112 @@ export async function notifyCustomerRenewalReminder(params: {
     }),
   ]);
 }
+
+export async function notifyOwnerUnclaimedCardPayment(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  customerEmail: string;
+  amountGtq: number;
+  eventId: string;
+}): Promise<void> {
+  const title = "Pago tarjeta sin cuenta vinculada aún";
+  const body = `Recurrente reportó ${formatMoney(params.amountGtq, "GTQ")} de ${params.customerEmail || "correo no especificado"} (link directo). Se activará automáticamente cuando entre con ese correo.`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/finanzas?tab=cobrar",
+          tag: `saas-unclaimed-${params.eventId}`,
+          urgency: "high",
+          actionLabel: "Ver clientes",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí] Pago tarjeta por vincular (${params.customerEmail || "sin correo"})`,
+      headline: title,
+      bodyLines: [
+        body,
+        `Evento Recurrente: ${params.eventId}.`,
+        "Si el cliente usa otro correo dentro de Colibrí, puedes activarle sus 30 días desde tu Consola de Suscriptores.",
+      ],
+      ctaLabel: "Abrir Consola de Suscriptores",
+      ctaPath: "/finanzas?tab=cobrar",
+    }),
+  ]);
+}
+
+export async function notifyCustomerAutoRenewUpcoming(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  renewDateYmd: string;
+  priceGtq: number;
+  tagKey: string;
+}): Promise<void> {
+  const title = `Tu Plan Fundador se renueva en 3 días (${params.renewDateYmd})`;
+  const body = `Se realizará el cobro automático de ${formatMoney(params.priceGtq, "GTQ")} a tu tarjeta registrada. Puedes actualizar tu tarjeta o cancelar cuando quieras desde Mi Plan.`;
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body,
+          url: "/finanzas",
+          tag: `saas-autorenew-${params.tagKey}`,
+          urgency: "normal",
+          actionLabel: "Ver Mi Plan",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: `[Colibrí] Aviso previo: renovación automática el ${params.renewDateYmd}`,
+      headline: title,
+      bodyLines: [
+        `Hola ${params.customerName || ""},`,
+        body,
+      ],
+      ctaLabel: "Gestionar mi plan",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}
+
+export async function notifyCustomerAutoRenewCancelled(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  accessUntilYmd: string | null;
+}): Promise<void> {
+  const untilText = params.accessUntilYmd
+    ? `Conservas acceso completo hasta el ${params.accessUntilYmd}.`
+    : "No se realizarán nuevos cobros automáticos.";
+  const title = "Renovación automática cancelada";
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body: `${untilText} Tus datos y el registro manual siguen siempre disponibles.`,
+          url: "/finanzas",
+          tag: `saas-cancel-${params.userId}`,
+          urgency: "normal",
+          actionLabel: "Ver Mi Plan",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: "[Colibrí] Confirmación: renovación automática cancelada",
+      headline: title,
+      bodyLines: [
+        `Hola ${params.customerName || ""},`,
+        `Confirmamos que detuvimos los cobros automáticos en tu tarjeta. ${untilText}`,
+        "Cuando termine tu período actual, tus cuentas y el registro manual seguirán intactos y podrás reactivar cuando gustes.",
+      ],
+      ctaLabel: "Abrir Colibrí Finanzas",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}

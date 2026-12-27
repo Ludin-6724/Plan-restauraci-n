@@ -156,6 +156,7 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
           session={effectiveSession}
           onClose={() => setActiveModal("none")}
           onStartTransfer={() => setActiveModal("payment")}
+          onSessionChanged={() => void refreshSession()}
         />
       )}
       {activeModal === "payment" && effectiveSession && !effectiveSession.isOwner && (

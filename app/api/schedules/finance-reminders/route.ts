@@ -21,7 +21,10 @@ import {
 import { markRecurringItemPaid } from "@/features/finance/services/finance-repository";
 import { getEligibleFinanceCronUserIds } from "@/features/finance-saas/services/saas-service";
 import { evaluateSubscriptionAccess } from "@/features/finance-saas/utils/access-rules";
-import { notifyCustomerRenewalReminder } from "@/features/finance-saas/services/saas-notifications";
+import {
+  notifyCustomerAutoRenewUpcoming,
+  notifyCustomerRenewalReminder,
+} from "@/features/finance-saas/services/saas-notifications";
 import type { FinanceSubscription } from "@/features/finance-saas/types";
 import { resolveOwnerUserId } from "@/lib/auth/owner";
 
@@ -85,7 +88,8 @@ async function claimFinanceReminderSlot(params: {
     | "receivable_due"
     | "weekly_recurring_digest"
     | "saas_renewal_reminder"
-    | "saas_pending_proof_sla";
+    | "saas_pending_proof_sla"
+    | "saas_auto_renew_notice";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -203,7 +207,6 @@ export const POST = handleSchedule(async (metadata) => {
 
       for (const raw of (subsRes.data ?? []) as Array<Record<string, unknown>>) {
         const sub = raw as unknown as FinanceSubscription;
-        if (sub.auto_renew) continue;
         const evalRes = evaluateSubscriptionAccess(sub, now);
         if (
           !evalRes.hasAiAccess ||
@@ -214,6 +217,38 @@ export const POST = handleSchedule(async (metadata) => {
         }
         const accessUntilYmd = evalRes.accessUntil.slice(0, 10);
         const daysUntil = diffDaysYmd(gtClock.localDate, accessUntilYmd);
+
+        // Preventive 3-day notice for active auto-renew card subscribers (reduces declines & disputes)
+        if (sub.auto_renew && !sub.cancel_at_period_end) {
+          if (evalRes.effectiveTier === "paid" && daysUntil === 3) {
+            const title = `Tu Plan Fundador se renueva en 3 días (${accessUntilYmd})`;
+            const body = `Se cobrará automáticamente Q${Number(sub.price_gtq || 49).toFixed(0)} a tu tarjeta registrada.`;
+            const claimed = await claimFinanceReminderSlot({
+              userId: sub.user_id,
+              targetKind: "saas_auto_renew_notice",
+              targetId: sub.user_id,
+              cycleKey: accessUntilYmd,
+              daysBefore: 3,
+              title,
+              body,
+              actionUrl: "/finanzas",
+              executionId: metadata.executionId,
+            });
+            if (claimed) {
+              await notifyCustomerAutoRenewUpcoming({
+                userId: sub.user_id,
+                customerEmail: sub.customer_email,
+                customerName: sub.customer_name,
+                renewDateYmd: accessUntilYmd,
+                priceGtq: Number(sub.price_gtq || 49),
+                tagKey: `${sub.user_id}-${accessUntilYmd}`,
+              });
+              saasRenewalAlertsSent += 1;
+            }
+          }
+          continue;
+        }
+
         if (daysUntil !== 3 && daysUntil !== 0) continue;
 
         const title =

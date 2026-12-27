@@ -9,21 +9,36 @@ export interface RecurrenteCheckoutResult {
   checkoutUrl: string;
 }
 
+export type RecurrenteNormalizedEventKind =
+  | "payment_succeeded"
+  | "payment_failed"
+  | "subscription_created"
+  | "subscription_cancelled"
+  | "setup_succeeded"
+  | "ignored";
+
 export interface ParsedRecurrenteWebhookEvent {
   eventId: string;
   eventType: string;
-  normalizedKind:
-    | "payment_succeeded"
-    | "payment_failed"
-    | "subscription_cancelled"
-    | "ignored";
+  normalizedKind: RecurrenteNormalizedEventKind;
+  liveMode: boolean | null;
   userId: string | null;
   customerEmail: string | null;
   providerCustomerId: string;
   providerSubscriptionId: string;
+  paymentMethodId: string;
+  productId: string;
+  priceId: string;
+  metadataPurpose: string;
   amountGtq: number | null;
   currency: string;
   rawPayload: Record<string, unknown>;
+}
+
+export interface RecurrenteEventSecurityResult {
+  allowed: boolean;
+  action: "process" | "ignore" | "reject";
+  reason?: string;
 }
 
 export function isRecurrenteConfigured(): boolean {
@@ -86,7 +101,6 @@ export function verifyRecurrenteWebhookSignature(params: {
     .digest("base64");
   const expectedBuf = Buffer.from(expectedBase64, "utf8");
 
-  // Header can hold space-delimited versioned signatures like "v1,<b64> v1,<b64>"
   const candidates = svixSignature
     .split(/\s+/)
     .map((part) => part.trim())
@@ -107,7 +121,7 @@ export function verifyRecurrenteWebhookSignature(params: {
   return { valid: false, reason: "signature_mismatch" };
 }
 
-function readNestedString(obj: unknown, paths: string[][]): string | null {
+function readNestedValue(obj: unknown, paths: string[][]): unknown {
   for (const path of paths) {
     let cur: unknown = obj;
     for (const key of path) {
@@ -118,43 +132,63 @@ function readNestedString(obj: unknown, paths: string[][]): string | null {
         break;
       }
     }
-    if (typeof cur === "string" && cur.trim()) return cur.trim();
+    if (cur !== undefined && cur !== null) return cur;
+  }
+  return undefined;
+}
+
+function readNestedString(obj: unknown, paths: string[][]): string | null {
+  for (const path of paths) {
+    const val = readNestedValue(obj, [path]);
+    if (typeof val === "string" && val.trim()) return val.trim();
   }
   return null;
 }
 
 function readNestedNumber(obj: unknown, paths: string[][]): number | null {
   for (const path of paths) {
-    let cur: unknown = obj;
-    for (const key of path) {
-      if (cur && typeof cur === "object" && key in (cur as Record<string, unknown>)) {
-        cur = (cur as Record<string, unknown>)[key];
-      } else {
-        cur = undefined;
-        break;
-      }
-    }
-    if (typeof cur === "number" && Number.isFinite(cur)) return cur;
-    if (typeof cur === "string" && cur.trim() !== "" && Number.isFinite(Number(cur))) {
-      return Number(cur);
+    const val = readNestedValue(obj, [path]);
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string" && val.trim() !== "" && Number.isFinite(Number(val))) {
+      return Number(val);
     }
   }
   return null;
 }
 
+function readNestedBoolean(obj: unknown, paths: string[][]): boolean | null {
+  for (const path of paths) {
+    const val = readNestedValue(obj, [path]);
+    if (typeof val === "boolean") return val;
+  }
+  return null;
+}
+
 /**
- * Pure parser for Recurrente webhook payloads across checkout, payment_intent, and subscription events.
+ * Pure parser for Recurrente webhook payloads across checkout, payment_intent,
+ * setup_intent, and subscription lifecycle events.
  */
 export function parseRecurrenteWebhookPayload(
   payload: Record<string, unknown>,
   fallbackEventId: string
 ): ParsedRecurrenteWebhookEvent {
   const eventType =
-    readNestedString(payload, [["event_type"], ["type"], ["event"]])?.toLowerCase() ??
-    "unknown";
+    readNestedString(payload, [
+      ["event_type"],
+      ["eventType"],
+      ["type"],
+      ["event"],
+    ])?.toLowerCase() ?? "unknown";
 
   const eventId =
-    readNestedString(payload, [["id"], ["event_id"]]) || fallbackEventId;
+    readNestedString(payload, [["id"], ["event_id"], ["data", "id"]]) ||
+    fallbackEventId;
+
+  const liveMode = readNestedBoolean(payload, [
+    ["live_mode"],
+    ["liveMode"],
+    ["data", "live_mode"],
+  ]);
 
   const userId = readNestedString(payload, [
     ["metadata", "colibri_user_id"],
@@ -162,7 +196,17 @@ export function parseRecurrenteWebhookPayload(
     ["subscription", "metadata", "colibri_user_id"],
     ["payment_intent", "metadata", "colibri_user_id"],
     ["data", "metadata", "colibri_user_id"],
+    ["data", "checkout", "metadata", "colibri_user_id"],
   ]);
+
+  const metadataPurpose = (
+    readNestedString(payload, [
+      ["metadata", "purpose"],
+      ["checkout", "metadata", "purpose"],
+      ["data", "checkout", "metadata", "purpose"],
+      ["data", "metadata", "purpose"],
+    ]) ?? ""
+  ).toLowerCase();
 
   const customerEmail =
     readNestedString(payload, [
@@ -171,7 +215,10 @@ export function parseRecurrenteWebhookPayload(
       ["checkout", "user", "email"],
       ["checkout", "customer", "email"],
       ["subscription", "customer", "email"],
+      ["data", "customer", "email"],
+      ["data", "checkout", "customer", "email"],
       ["metadata", "customer_email"],
+      ["checkout", "metadata", "customer_email"],
       ["customer_email"],
     ])?.toLowerCase() ?? null;
 
@@ -179,9 +226,11 @@ export function parseRecurrenteWebhookPayload(
     readNestedString(payload, [
       ["customer_id"],
       ["customer", "id"],
+      ["user_id"],
       ["user", "id"],
       ["checkout", "user_id"],
       ["subscription", "customer_id"],
+      ["data", "customer", "id"],
     ]) ?? "";
 
   const providerSubscriptionId =
@@ -190,6 +239,35 @@ export function parseRecurrenteWebhookPayload(
       ["subscription", "id"],
       ["checkout", "subscription_id"],
       ["payment_intent", "subscription_id"],
+      ["data", "subscription_id"],
+      ["data", "subscription", "id"],
+    ]) ?? "";
+
+  const paymentMethodId =
+    readNestedString(payload, [
+      ["payment_method_id"],
+      ["payment_method", "id"],
+      ["checkout", "payment_method", "id"],
+      ["data", "checkout", "payment_method", "id"],
+      ["data", "payment_method", "id"],
+    ]) ?? "";
+
+  const productId =
+    readNestedString(payload, [
+      ["product_id"],
+      ["product", "id"],
+      ["checkout", "product_id"],
+      ["subscription", "product_id"],
+      ["data", "product_id"],
+    ]) ?? "";
+
+  const priceId =
+    readNestedString(payload, [
+      ["price_id"],
+      ["price", "id"],
+      ["checkout", "price_id"],
+      ["subscription", "price_id"],
+      ["data", "price_id"],
     ]) ?? "";
 
   const amountInCents = readNestedNumber(payload, [
@@ -198,11 +276,13 @@ export function parseRecurrenteWebhookPayload(
     ["checkout", "amount_in_cents"],
     ["subscription", "amount_in_cents"],
     ["total_in_cents"],
+    ["data", "amount_in_cents"],
   ]);
   const directAmount = readNestedNumber(payload, [
     ["amount"],
     ["payment_intent", "amount"],
     ["total"],
+    ["data", "amount"],
   ]);
   const amountGtq =
     amountInCents !== null && amountInCents > 0
@@ -216,10 +296,11 @@ export function parseRecurrenteWebhookPayload(
       ["currency"],
       ["payment_intent", "currency"],
       ["checkout", "currency"],
+      ["data", "currency"],
     ]) ?? "GTQ"
   ).toUpperCase();
 
-  let normalizedKind: ParsedRecurrenteWebhookEvent["normalizedKind"] = "ignored";
+  let normalizedKind: RecurrenteNormalizedEventKind = "ignored";
   if (
     eventType === "payment_intent.succeeded" ||
     eventType === "intent.succeeded" ||
@@ -235,21 +316,34 @@ export function parseRecurrenteWebhookPayload(
   ) {
     normalizedKind = "payment_failed";
   } else if (
+    eventType === "subscription.create" ||
+    eventType === "subscription.created"
+  ) {
+    normalizedKind = "subscription_created";
+  } else if (
     eventType === "subscription.cancelled" ||
     eventType === "subscription.canceled" ||
+    eventType === "subscription.cancel" ||
     eventType === "subscription.deleted"
   ) {
     normalizedKind = "subscription_cancelled";
+  } else if (eventType === "setup_intent.succeeded") {
+    normalizedKind = "setup_succeeded";
   }
 
   return {
     eventId,
     eventType,
     normalizedKind,
+    liveMode,
     userId,
     customerEmail,
     providerCustomerId,
     providerSubscriptionId,
+    paymentMethodId,
+    productId,
+    priceId,
+    metadataPurpose,
     amountGtq,
     currency,
     rawPayload: payload,
@@ -257,9 +351,76 @@ export function parseRecurrenteWebhookPayload(
 }
 
 /**
+ * Pure SaaS security gate for verified Recurrente webhooks:
+ * 1) Blocks sandbox (`live_mode: false`) events in production unless explicitly opted in.
+ * 2) Filters out events from unrelated products on a shared Recurrente account (e.g. other `viscode` products).
+ * 3) Rejects underpaid `payment_succeeded` events below the configured minimum plan price.
+ */
+export function validateRecurrenteEventSecurity(params: {
+  event: ParsedRecurrenteWebhookEvent;
+  isProduction: boolean;
+  allowTestWebhooks: boolean;
+  expectedPriceId?: string | null;
+  expectedProductId?: string | null;
+  minExpectedAmountGtq?: number;
+}): RecurrenteEventSecurityResult {
+  const { event, isProduction, allowTestWebhooks } = params;
+
+  if (event.normalizedKind === "ignored") {
+    return { allowed: false, action: "ignore", reason: "unsupported_event_type" };
+  }
+
+  // 1) Prevent sandbox/test events from activating real production subscriptions
+  if (isProduction && !allowTestWebhooks && event.liveMode === false) {
+    return { allowed: false, action: "reject", reason: "test_event_in_production" };
+  }
+
+  // 2) Multi-product isolation (if owner uses the same Recurrente account for other projects)
+  const expProd = (params.expectedProductId ?? "").trim();
+  const expPrice = (params.expectedPriceId ?? "").trim();
+  const isTaggedForColibri = Boolean(event.userId || event.metadataPurpose === "update_card");
+
+  if (!isTaggedForColibri) {
+    if (expProd && event.productId && event.productId !== expProd) {
+      return { allowed: false, action: "ignore", reason: "unrelated_product_id" };
+    }
+    if (expPrice && event.priceId && event.priceId !== expPrice) {
+      return { allowed: false, action: "ignore", reason: "unrelated_price_id" };
+    }
+  }
+
+  // 3) Minimum amount validation on successful payments (anti-tampering)
+  const minAmt = params.minExpectedAmountGtq ?? 0;
+  if (
+    event.normalizedKind === "payment_succeeded" &&
+    minAmt > 0 &&
+    event.amountGtq !== null &&
+    event.amountGtq + 0.01 < minAmt
+  ) {
+    return { allowed: false, action: "reject", reason: "amount_below_plan_minimum" };
+  }
+
+  return { allowed: true, action: "process" };
+}
+
+function getRecurrenteAuthHeaders(): Record<string, string> {
+  const publicKey = (process.env.RECURRENTE_PUBLIC_KEY ?? "").trim();
+  const secretKey = (process.env.RECURRENTE_SECRET_KEY ?? "").trim();
+  if (!publicKey || !secretKey) {
+    throw new Error(
+      "El pago automático con tarjeta aún no está habilitado. Usa transferencia bancaria local (0% comisión)."
+    );
+  }
+  return {
+    "Content-Type": "application/json",
+    "X-PUBLIC-KEY": publicKey,
+    "X-SECRET-KEY": secretKey,
+  };
+}
+
+/**
  * Creates a hosted Recurrente subscription checkout session for Colibrí Finanzas.
- * Supports either a pre-configured `RECURRENTE_PLAN_PRICE_ID` (recommended in Recurrente Dashboard)
- * or an inline recurring item payload in GTQ.
+ * Always injects `metadata.colibri_user_id` so the webhook maps deterministically to the logged-in user.
  */
 export async function createRecurrenteSubscriptionCheckout(params: {
   userId: string;
@@ -269,14 +430,7 @@ export async function createRecurrenteSubscriptionCheckout(params: {
   successUrl: string;
   cancelUrl: string;
 }): Promise<RecurrenteCheckoutResult> {
-  const publicKey = (process.env.RECURRENTE_PUBLIC_KEY ?? "").trim();
-  const secretKey = (process.env.RECURRENTE_SECRET_KEY ?? "").trim();
-  if (!publicKey || !secretKey) {
-    throw new Error(
-      "El pago automático con tarjeta aún no está habilitado. Usa transferencia bancaria local (0% comisión)."
-    );
-  }
-
+  const headers = getRecurrenteAuthHeaders();
   const preconfiguredPriceId = (process.env.RECURRENTE_PLAN_PRICE_ID ?? "").trim();
   const amountInCents = Math.max(100, Math.round(params.amountGtq * 100));
 
@@ -296,16 +450,11 @@ export async function createRecurrenteSubscriptionCheckout(params: {
 
   const response = await fetch(`${RECURRENTE_API_BASE}/checkouts`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-PUBLIC-KEY": publicKey,
-      "X-SECRET-KEY": secretKey,
-    },
+    headers,
     body: JSON.stringify({
       items,
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
-      user_id: undefined,
       metadata: {
         colibri_user_id: params.userId,
         customer_email: params.customerEmail,
@@ -340,4 +489,141 @@ export async function createRecurrenteSubscriptionCheckout(params: {
     checkoutId: body?.id || "",
     checkoutUrl,
   };
+}
+
+/**
+ * Schedules cancellation at the end of the current paid period in Recurrente
+ * (falls back to DELETE if PUT cancel_at_period_end is unavailable on the account version).
+ */
+export async function cancelRecurrenteSubscriptionAtPeriodEnd(
+  subscriptionId: string
+): Promise<{ mode: "period_end" | "immediate" }> {
+  const cleanId = subscriptionId.trim();
+  if (!cleanId) {
+    throw new Error("No existe una suscripción de tarjeta vinculada.");
+  }
+  const headers = getRecurrenteAuthHeaders();
+
+  const putRes = await fetch(
+    `${RECURRENTE_API_BASE}/subscriptions/${encodeURIComponent(cleanId)}`,
+    {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ cancel_at_period_end: true }),
+    }
+  );
+  if (putRes.ok) {
+    return { mode: "period_end" };
+  }
+
+  // Fallback to immediate cancel endpoint if account only supports DELETE
+  const delRes = await fetch(
+    `${RECURRENTE_API_BASE}/subscriptions/${encodeURIComponent(cleanId)}`,
+    {
+      method: "DELETE",
+      headers,
+    }
+  );
+  if (delRes.ok) {
+    return { mode: "immediate" };
+  }
+
+  const errBody = (await delRes.json().catch(() => null)) as {
+    error?: string;
+    message?: string;
+  } | null;
+  throw new Error(
+    errBody?.error ||
+      errBody?.message ||
+      `No se pudo cancelar la suscripción en Recurrente (HTTP ${delRes.status}).`
+  );
+}
+
+/**
+ * Creates a PCI-safe Recurrente setup checkout (`mode: "setup"`) so a subscriber
+ * can tokenize a new card without exposing card details to our servers.
+ */
+export async function createRecurrenteCardSetupCheckout(params: {
+  userId: string;
+  customerEmail: string;
+  providerCustomerId?: string;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<RecurrenteCheckoutResult> {
+  const headers = getRecurrenteAuthHeaders();
+
+  const response = await fetch(`${RECURRENTE_API_BASE}/checkouts`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      mode: "setup",
+      ...(params.providerCustomerId ? { user_id: params.providerCustomerId } : {}),
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      metadata: {
+        colibri_user_id: params.userId,
+        customer_email: params.customerEmail,
+        purpose: "update_card",
+      },
+    }),
+  });
+
+  const body = (await response.json().catch(() => null)) as {
+    id?: string;
+    checkout_url?: string;
+    url?: string;
+    error?: string;
+    message?: string;
+  } | null;
+
+  if (!response.ok) {
+    throw new Error(
+      body?.error ||
+        body?.message ||
+        `No se pudo iniciar la actualización de tarjeta (HTTP ${response.status}).`
+    );
+  }
+
+  const checkoutUrl = body?.checkout_url || body?.url || "";
+  if (!checkoutUrl) {
+    throw new Error("Recurrente no devolvió un enlace válido para actualizar tarjeta.");
+  }
+
+  return {
+    checkoutId: body?.id || "",
+    checkoutUrl,
+  };
+}
+
+/**
+ * Attaches a newly tokenized `payment_method_id` to an existing Recurrente subscription.
+ */
+export async function updateRecurrenteSubscriptionPaymentMethod(
+  subscriptionId: string,
+  paymentMethodId: string
+): Promise<void> {
+  const cleanSub = subscriptionId.trim();
+  const cleanPm = paymentMethodId.trim();
+  if (!cleanSub || !cleanPm) return;
+
+  const headers = getRecurrenteAuthHeaders();
+  const res = await fetch(
+    `${RECURRENTE_API_BASE}/subscriptions/${encodeURIComponent(cleanSub)}`,
+    {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ payment_method_id: cleanPm }),
+    }
+  );
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => null)) as {
+      error?: string;
+      message?: string;
+    } | null;
+    throw new Error(
+      errBody?.error ||
+        errBody?.message ||
+        `No se pudo vincular la nueva tarjeta en Recurrente (HTTP ${res.status}).`
+    );
+  }
 }

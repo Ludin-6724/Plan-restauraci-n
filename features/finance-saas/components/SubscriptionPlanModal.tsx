@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
@@ -8,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  FileText,
   Loader2,
   MessageCircle,
   RotateCcw,
@@ -60,16 +62,22 @@ export function SubscriptionPlanModal({
   session,
   onClose,
   onStartTransfer,
+  onSessionChanged,
 }: {
   session: SaasSessionPayload;
   onClose: () => void;
   onStartTransfer: () => void;
+  onSessionChanged?: () => void;
 }) {
   const [history, setHistory] = useState<FinancePaymentProof[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [startingCard, setStartingCard] = useState(false);
+  const [updatingCard, setUpdatingCard] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cardMessage, setCardMessage] = useState<string | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,10 +121,12 @@ export function SubscriptionPlanModal({
   const cardPrice = session.bankDetails.cardPriceGtq || price;
   const cardEnabled = Boolean(session.bankDetails.cardCheckoutEnabled);
   const isAutoRenewCard = Boolean(session.subscription?.auto_renew);
+  const isCancelAtPeriodEnd = Boolean(session.subscription?.cancel_at_period_end);
 
   const handleStartCardCheckout = async () => {
     setStartingCard(true);
     setCardError(null);
+    setCardMessage(null);
     try {
       const res = await fetch("/api/saas/checkout/recurrente", {
         method: "POST",
@@ -136,6 +146,64 @@ export function SubscriptionPlanModal({
         err instanceof Error ? err.message : "Error iniciando pago con tarjeta."
       );
       setStartingCard(false);
+    }
+  };
+
+  const handleUpdateCard = async () => {
+    setUpdatingCard(true);
+    setCardError(null);
+    setCardMessage(null);
+    try {
+      const res = await fetch("/api/saas/subscription/update-card", {
+        method: "POST",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        checkoutUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.checkoutUrl) {
+        throw new Error(
+          body?.error || "No se pudo iniciar la actualización de tarjeta."
+        );
+      }
+      window.location.href = body.checkoutUrl;
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "Error iniciando cambio de tarjeta."
+      );
+      setUpdatingCard(false);
+    }
+  };
+
+  const handleCancelAutoRenew = async () => {
+    setCancelling(true);
+    setCardError(null);
+    setCardMessage(null);
+    try {
+      const res = await fetch("/api/saas/subscription/cancel", {
+        method: "POST",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        message?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(
+          body?.error || "No se pudo cancelar la renovación automática."
+        );
+      }
+      setConfirmCancel(false);
+      setCardMessage(
+        body?.message ||
+          "Renovación automática cancelada. Conservas tus días ya pagados."
+      );
+      onSessionChanged?.();
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "Error cancelando renovación."
+      );
+    } finally {
+      setCancelling(false);
     }
   };
   const support = getColibriSupportLinks(
@@ -267,11 +335,83 @@ export function SubscriptionPlanModal({
           <p className="text-sm font-semibold text-ink">{tierInfo.headline}</p>
           <p className="text-xs text-muted leading-relaxed">{tierInfo.detail}</p>
           {isAutoRenewCard && (
-            <p className="inline-flex items-center gap-1.5 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-medium text-success">
-              <CreditCard size={12} aria-hidden="true" />
-              Renovación mensual automática activa con tarjeta (Recurrente).
+            <div className="rounded-xl border border-line bg-surface-raised p-3 space-y-2.5">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+                <CreditCard size={13} aria-hidden="true" />
+                <span>Renovación mensual automática activa con tarjeta (Recurrente).</span>
+              </p>
+
+              {confirmCancel ? (
+                <div className="rounded-lg border border-danger-line bg-danger-soft/50 p-2.5 space-y-2 text-xs">
+                  <p className="text-danger-text leading-relaxed">
+                    ¿Detener la renovación automática? Conservarás tu acceso completo hasta el
+                    final de tu período ya pagado y tus registros manuales seguirán siempre
+                    disponibles.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => setConfirmCancel(false)}
+                      className="btn-secondary min-h-9 px-3 text-xs cursor-pointer"
+                    >
+                      Mantener renovación
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => void handleCancelAutoRenew()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-semibold text-danger-text cursor-pointer disabled:opacity-50"
+                    >
+                      {cancelling ? "Cancelando…" : "Sí, cancelar renovación"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {cardEnabled && (
+                    <button
+                      type="button"
+                      disabled={updatingCard}
+                      onClick={() => void handleUpdateCard()}
+                      className="btn-secondary min-h-9 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {updatingCard ? (
+                        <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <CreditCard size={12} aria-hidden="true" />
+                      )}
+                      <span>{updatingCard ? "Abriendo…" : "Actualizar tarjeta"}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancel(true)}
+                    className="inline-flex min-h-9 items-center px-2.5 text-xs font-medium text-muted hover:text-danger-text transition cursor-pointer"
+                  >
+                    Cancelar renovación automática
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isAutoRenewCard && isCancelAtPeriodEnd && access?.effectiveTier === "paid" && (
+            <p className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1.5 text-xs text-warning">
+              Renovación automática cancelada. Mantienes acceso completo hasta el{" "}
+              {formatShortDateEs(access.accessUntil)}.
             </p>
           )}
+
+          {cardMessage && (
+            <p
+              role="status"
+              className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1.5 text-xs text-success"
+            >
+              {cardMessage}
+            </p>
+          )}
+
           {cardError && (
             <p
               role="alert"
@@ -423,6 +563,19 @@ export function SubscriptionPlanModal({
             </div>
           </div>
         )}
+        {/* Terms & Privacy Policy Link */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-subtle pt-1">
+          <span>Sin contratos forzosos · Cancelas cuando quieras.</span>
+          <Link
+            href="/terminos"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-muted hover:text-ink underline"
+          >
+            <FileText size={11} aria-hidden="true" />
+            <span>Términos, reembolsos y privacidad</span>
+          </Link>
+        </div>
       </div>
     </FinanceModalFrame>
   );

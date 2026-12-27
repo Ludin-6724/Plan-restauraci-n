@@ -41,15 +41,21 @@ import {
   isPaymentAmountShort,
 } from "../utils/saas-admin-metrics";
 import {
+  notifyCustomerAutoRenewCancelled,
   notifyCustomerCardPaymentFailed,
   notifyCustomerPaymentApproved,
   notifyCustomerPaymentRejected,
   notifyOwnerCardPayment,
   notifyOwnerNewProof,
   notifyOwnerNewSignup,
+  notifyOwnerUnclaimedCardPayment,
 } from "./saas-notifications";
 import {
+  cancelRecurrenteSubscriptionAtPeriodEnd,
+  createRecurrenteCardSetupCheckout,
   isRecurrenteConfigured,
+  updateRecurrenteSubscriptionPaymentMethod,
+  validateRecurrenteEventSecurity,
   type ParsedRecurrenteWebhookEvent,
 } from "./recurrente-client";
 
@@ -101,6 +107,7 @@ function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
     provider_customer_id: String(row.provider_customer_id ?? ""),
     provider_subscription_id: String(row.provider_subscription_id ?? ""),
     auto_renew: Boolean(row.auto_renew ?? false),
+    cancel_at_period_end: Boolean(row.cancel_at_period_end ?? false),
     last_payment_at:
       typeof row.last_payment_at === "string" ? row.last_payment_at : null,
     last_payment_method: String(row.last_payment_method ?? ""),
@@ -350,6 +357,7 @@ export async function ensureCustomerSubscriptionAndLead(user: {
   const admin = createAdminClient();
 
   if (existing) {
+    let resolved = existing;
     if (
       (!existing.customer_email && cleanEmail) ||
       (!existing.customer_name && derivedName)
@@ -363,9 +371,9 @@ export async function ensureCustomerSubscriptionAndLead(user: {
         .eq("user_id", user.id)
         .select("*")
         .maybeSingle();
-      if (patched) return mapSubscription(patched as Record<string, unknown>);
+      if (patched) resolved = mapSubscription(patched as Record<string, unknown>);
     }
-    return existing;
+    return claimUnclaimedCardPaymentsForSubscriber(resolved);
   }
 
   const now = new Date();
@@ -450,7 +458,178 @@ export async function ensureCustomerSubscriptionAndLead(user: {
     }
   }
 
+  // Auto-claim any pre-signup verified card payment matching this customer's email
+  sub = await claimUnclaimedCardPaymentsForSubscriber(sub);
+
   return sub;
+}
+
+async function recordOwnerCardIncomeSafe(params: {
+  sub: FinanceSubscription;
+  paidGtq: number;
+  eventId: string;
+  todayGt: string;
+}): Promise<string | null> {
+  const ownerId = await resolveOwnerUserId();
+  if (!ownerId || ownerId === params.sub.user_id) return ownerId;
+
+  try {
+    const ownerAccounts = await listFinanceAccounts(ownerId);
+    const defaultLiquid =
+      ownerAccounts.find(
+        (a) =>
+          a.is_active &&
+          (a.account_type === "checking" || a.account_type === "savings") &&
+          a.is_default
+      ) ??
+      ownerAccounts.find(
+        (a) =>
+          a.is_active &&
+          (a.account_type === "checking" ||
+            a.account_type === "savings" ||
+            a.account_type === "cash")
+      ) ??
+      null;
+
+    const customerLabel =
+      params.sub.customer_name || params.sub.customer_email || "Cliente SaaS";
+    const notes = `Cobro automático tarjeta (Recurrente) · Evento ${params.eventId} (${params.sub.customer_email})`;
+
+    let targetRecId = params.sub.owner_receivable_id;
+    let rec = targetRecId
+      ? await getFinanceReceivableById(ownerId, targetRecId)
+      : null;
+    if (!rec || rec.status === "collected") {
+      rec = await createFinanceReceivable(ownerId, {
+        client_name: customerLabel.slice(0, 120),
+        project_title: "Suscripción Colibrí Finanzas (Tarjeta auto)",
+        category: "retainer",
+        currency: "GTQ",
+        original_amount: params.paidGtq,
+        expected_date: params.todayGt,
+        notes,
+      });
+      targetRecId = rec.id;
+    }
+    if (targetRecId) {
+      await recordFinanceReceivableCollection(ownerId, targetRecId, {
+        amount: params.paidGtq,
+        currency: "GTQ",
+        tx_date: params.todayGt,
+        to_account_id: defaultLiquid?.id ?? null,
+        notes,
+        source: "RECURRING",
+      });
+    }
+  } catch (finErr) {
+    console.warn(
+      "[recurrente-webhook] owner income recording skipped:",
+      finErr instanceof Error ? finErr.message : "unknown"
+    );
+  }
+  return ownerId;
+}
+
+/**
+ * Auto-claims verified pre-signup Recurrente payments (`status = 'unclaimed'`)
+ * when the customer signs in with the same email address used in a direct payment link.
+ */
+async function claimUnclaimedCardPaymentsForSubscriber(
+  sub: FinanceSubscription
+): Promise<FinanceSubscription> {
+  const email = (sub.customer_email ?? "").trim().toLowerCase();
+  if (!email) return sub;
+
+  const admin = createAdminClient();
+  const { data: unclaimedRows } = await admin
+    .from("finance_billing_events")
+    .select("*")
+    .eq("provider", "recurrente")
+    .eq("status", "unclaimed")
+    .ilike("customer_email", email)
+    .order("created_at", { ascending: true })
+    .limit(5);
+
+  if (!unclaimedRows || unclaimedRows.length === 0) return sub;
+
+  let currentSub = sub;
+  const now = new Date();
+  const todayGt = todayInGuatemala(now);
+
+  for (const raw of unclaimedRows as Array<Record<string, unknown>>) {
+    const eventRowId = String(raw.id);
+    const providerEventId = String(raw.provider_event_id ?? eventRowId);
+    const paidGtq = Number(raw.amount_gtq ?? currentSub.price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ);
+    const provSubId = String(raw.provider_subscription_id ?? "");
+    const provCusId = String(raw.provider_customer_id ?? "");
+
+    // Atomically claim the row (prevents concurrent login double-claims)
+    const { data: claimed } = await admin
+      .from("finance_billing_events")
+      .update({
+        status: "claimed",
+        user_id: currentSub.user_id,
+        claimed_by_user_id: currentSub.user_id,
+        claimed_at: now.toISOString(),
+      })
+      .eq("id", eventRowId)
+      .eq("status", "unclaimed")
+      .select("id")
+      .maybeSingle();
+
+    if (!claimed) continue;
+
+    const currentEndMs = currentSub.current_period_end
+      ? Date.parse(currentSub.current_period_end)
+      : 0;
+    const anchorMs = Math.max(now.getTime(), Number.isFinite(currentEndMs) ? currentEndMs : 0);
+    const nextPeriodEnd = new Date(anchorMs + PAID_PERIOD_DAYS * 86_400_000);
+    const nextDueYmd = todayInGuatemala(nextPeriodEnd);
+
+    await recordOwnerCardIncomeSafe({
+      sub: currentSub,
+      paidGtq,
+      eventId: providerEventId,
+      todayGt,
+    });
+
+    const { data: updated } = await admin
+      .from("finance_subscriptions")
+      .update({
+        plan_code: currentSub.plan_code === "standard" ? "standard" : "founder",
+        status: "active",
+        current_period_end: nextPeriodEnd.toISOString(),
+        provisional_until: null,
+        monthly_chat_limit: PLAN_AI_LIMITS.paid.chat,
+        monthly_ocr_limit: PLAN_AI_LIMITS.paid.ocr,
+        monthly_coach_limit: PLAN_AI_LIMITS.paid.coach,
+        billing_provider: "recurrente",
+        provider_customer_id: provCusId || currentSub.provider_customer_id || "",
+        provider_subscription_id: provSubId || currentSub.provider_subscription_id || "",
+        auto_renew: true,
+        cancel_at_period_end: false,
+        last_payment_at: now.toISOString(),
+        last_payment_method: "card",
+        owner_receivable_id: null,
+      })
+      .eq("user_id", currentSub.user_id)
+      .select("*")
+      .maybeSingle();
+
+    if (updated) {
+      currentSub = mapSubscription(updated as Record<string, unknown>);
+      await notifyCustomerPaymentApproved({
+        userId: currentSub.user_id,
+        customerEmail: currentSub.customer_email,
+        customerName: currentSub.customer_name,
+        nextDueYmd,
+        methodLabel: "Tarjeta automática (Recurrente)",
+        tagKey: providerEventId,
+      });
+    }
+  }
+
+  return currentSub;
 }
 
 export async function getSaasSessionPayload(user: {
@@ -1286,8 +1465,42 @@ export async function processRecurrenteWebhookEvent(
   deduplicated: boolean;
   handled: boolean;
   userId: string | null;
+  reason?: string;
 }> {
   const admin = createAdminClient();
+  const bankDetails = await getSaasBankTransferDetails();
+  const minPlanGtq = Math.min(
+    bankDetails.founderPriceGtq || DEFAULT_FOUNDER_PRICE_GTQ,
+    bankDetails.cardPriceGtq || bankDetails.founderPriceGtq || DEFAULT_FOUNDER_PRICE_GTQ
+  );
+
+  // Enforce SaaS security gates before mutating any state:
+  // 1) Block live_mode=false in production unless explicitly opted in
+  // 2) Ignore unrelated products on a shared Recurrente account
+  // 3) Reject underpaid payment events below plan minimum
+  const isProduction =
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && !process.env.VERCEL_ENV);
+  const allowTestWebhooks =
+    (process.env.RECURRENTE_ALLOW_TEST_WEBHOOKS ?? "").trim().toLowerCase() === "true";
+
+  const security = validateRecurrenteEventSecurity({
+    event,
+    isProduction,
+    allowTestWebhooks,
+    expectedPriceId: process.env.RECURRENTE_PLAN_PRICE_ID,
+    expectedProductId: process.env.RECURRENTE_PRODUCT_ID,
+    minExpectedAmountGtq: minPlanGtq,
+  });
+
+  if (!security.allowed) {
+    return {
+      deduplicated: false,
+      handled: false,
+      userId: null,
+      reason: security.reason,
+    };
+  }
 
   // Resolve target subscription by user_id -> provider_subscription_id -> customer_email
   let sub: FinanceSubscription | null = null;
@@ -1312,14 +1525,20 @@ export async function processRecurrenteWebhookEvent(
   }
 
   // Idempotency lock: insert provider + provider_event_id first
+  const initialStatus =
+    !sub && event.normalizedKind === "payment_succeeded" ? "unclaimed" : "received";
+
   const { error: insertErr } = await admin.from("finance_billing_events").insert({
     provider: "recurrente",
     provider_event_id: event.eventId,
     event_type: event.eventType,
     user_id: sub?.user_id ?? null,
+    customer_email: event.customerEmail ?? "",
+    provider_subscription_id: event.providerSubscriptionId,
+    provider_customer_id: event.providerCustomerId,
     amount_gtq: event.amountGtq,
     currency: event.currency || "GTQ",
-    status: event.normalizedKind === "ignored" ? "ignored" : "received",
+    status: initialStatus,
     payload: event.rawPayload,
   });
 
@@ -1330,86 +1549,80 @@ export async function processRecurrenteWebhookEvent(
     throw new Error(`No se pudo registrar el evento de webhook: ${insertErr.message}`);
   }
 
-  if (event.normalizedKind === "ignored" || !sub) {
+  // Pre-signup payment from static link: keep as `unclaimed` & alert owner immediately
+  if (!sub && event.normalizedKind === "payment_succeeded") {
+    const ownerId = await resolveOwnerUserId();
+    await notifyOwnerUnclaimedCardPayment({
+      ownerId,
+      ownerEmail: getConfiguredOwnerEmail(),
+      customerEmail: event.customerEmail || "",
+      amountGtq: event.amountGtq ?? minPlanGtq,
+      eventId: event.eventId,
+    });
+    return {
+      deduplicated: false,
+      handled: true,
+      userId: null,
+      reason: "unclaimed_payment_saved",
+    };
+  }
+
+  if (!sub) {
     await admin
       .from("finance_billing_events")
       .update({
         status: "ignored",
-        error_message: !sub ? "subscriber_not_found" : "",
+        error_message: "subscriber_not_found",
       })
       .eq("provider", "recurrente")
       .eq("provider_event_id", event.eventId);
-    return { deduplicated: false, handled: false, userId: sub?.user_id ?? null };
+    return { deduplicated: false, handled: false, userId: null };
   }
 
   const now = new Date();
   const todayGt = todayInGuatemala(now);
 
   try {
-    if (event.normalizedKind === "payment_succeeded") {
+    if (event.normalizedKind === "subscription_created") {
+      await admin
+        .from("finance_subscriptions")
+        .update({
+          billing_provider: "recurrente",
+          provider_customer_id: event.providerCustomerId || sub.provider_customer_id || "",
+          provider_subscription_id:
+            event.providerSubscriptionId || sub.provider_subscription_id || "",
+          auto_renew: true,
+          cancel_at_period_end: false,
+        })
+        .eq("user_id", sub.user_id);
+    } else if (event.normalizedKind === "setup_succeeded") {
+      const targetSubId =
+        event.providerSubscriptionId || sub.provider_subscription_id || "";
+      if (targetSubId && event.paymentMethodId) {
+        await updateRecurrenteSubscriptionPaymentMethod(
+          targetSubId,
+          event.paymentMethodId
+        );
+      }
+      await admin
+        .from("finance_subscriptions")
+        .update({
+          provider_customer_id: event.providerCustomerId || sub.provider_customer_id || "",
+        })
+        .eq("user_id", sub.user_id);
+    } else if (event.normalizedKind === "payment_succeeded") {
       const currentEndMs = sub.current_period_end ? Date.parse(sub.current_period_end) : 0;
       const anchorMs = Math.max(now.getTime(), Number.isFinite(currentEndMs) ? currentEndMs : 0);
       const nextPeriodEnd = new Date(anchorMs + PAID_PERIOD_DAYS * 86_400_000);
       const nextDueYmd = todayInGuatemala(nextPeriodEnd);
       const paidGtq = event.amountGtq && event.amountGtq > 0 ? event.amountGtq : sub.price_gtq;
 
-      // Record owner income automatically in owner's default liquid account
-      let nextReceivableId = sub.owner_receivable_id;
-      const ownerId = await resolveOwnerUserId();
-      if (ownerId && ownerId !== sub.user_id) {
-        try {
-          const ownerAccounts = await listFinanceAccounts(ownerId);
-          const defaultLiquid =
-            ownerAccounts.find(
-              (a) =>
-                a.is_active &&
-                (a.account_type === "checking" || a.account_type === "savings") &&
-                a.is_default
-            ) ??
-            ownerAccounts.find(
-              (a) =>
-                a.is_active &&
-                (a.account_type === "checking" ||
-                  a.account_type === "savings" ||
-                  a.account_type === "cash")
-            ) ??
-            null;
-
-          const customerLabel = sub.customer_name || sub.customer_email || "Cliente SaaS";
-          const notes = `Cobro automático tarjeta (Recurrente) · Evento ${event.eventId} (${sub.customer_email})`;
-
-          let targetRecId = sub.owner_receivable_id;
-          let rec = targetRecId ? await getFinanceReceivableById(ownerId, targetRecId) : null;
-          if (!rec || rec.status === "collected") {
-            rec = await createFinanceReceivable(ownerId, {
-              client_name: customerLabel.slice(0, 120),
-              project_title: "Suscripción Colibrí Finanzas (Tarjeta auto)",
-              category: "retainer",
-              currency: "GTQ",
-              original_amount: paidGtq,
-              expected_date: todayGt,
-              notes,
-            });
-            targetRecId = rec.id;
-          }
-          if (targetRecId) {
-            await recordFinanceReceivableCollection(ownerId, targetRecId, {
-              amount: paidGtq,
-              currency: "GTQ",
-              tx_date: todayGt,
-              to_account_id: defaultLiquid?.id ?? null,
-              notes,
-              source: "RECURRING",
-            });
-          }
-          nextReceivableId = null;
-        } catch (finErr) {
-          console.warn(
-            "[recurrente-webhook] owner income recording skipped:",
-            finErr instanceof Error ? finErr.message : "unknown"
-          );
-        }
-      }
+      const ownerId = await recordOwnerCardIncomeSafe({
+        sub,
+        paidGtq,
+        eventId: event.eventId,
+        todayGt,
+      });
 
       await admin
         .from("finance_subscriptions")
@@ -1426,9 +1639,10 @@ export async function processRecurrenteWebhookEvent(
           provider_subscription_id:
             event.providerSubscriptionId || sub.provider_subscription_id || "",
           auto_renew: true,
+          cancel_at_period_end: false,
           last_payment_at: now.toISOString(),
           last_payment_method: "card",
-          owner_receivable_id: nextReceivableId,
+          owner_receivable_id: null,
         })
         .eq("user_id", sub.user_id);
 
@@ -1474,6 +1688,7 @@ export async function processRecurrenteWebhookEvent(
         .from("finance_subscriptions")
         .update({
           auto_renew: false,
+          cancel_at_period_end: true,
         })
         .eq("user_id", sub.user_id);
     }
@@ -1496,6 +1711,75 @@ export async function processRecurrenteWebhookEvent(
       .eq("provider_event_id", event.eventId);
     throw err;
   }
+}
+
+/**
+ * Self-service cancellation of automatic card renewal (keeps already-paid days intact).
+ */
+export async function cancelCustomerAutoRenew(userId: string): Promise<{
+  subscription: FinanceSubscription;
+  accessUntilYmd: string | null;
+}> {
+  const sub = await getFinanceSubscriptionByUserId(userId);
+  if (!sub) {
+    throw new Error("No se encontró una suscripción activa para tu cuenta.");
+  }
+
+  if (sub.provider_subscription_id && isRecurrenteConfigured()) {
+    await cancelRecurrenteSubscriptionAtPeriodEnd(sub.provider_subscription_id);
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_subscriptions")
+    .update({
+      auto_renew: false,
+      cancel_at_period_end: true,
+    })
+    .eq("user_id", sub.user_id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `No se pudo actualizar tu estado de renovación: ${error?.message ?? "error"}`
+    );
+  }
+
+  const updated = mapSubscription(data as Record<string, unknown>);
+  const accessUntilYmd = updated.current_period_end
+    ? updated.current_period_end.slice(0, 10)
+    : null;
+
+  await notifyCustomerAutoRenewCancelled({
+    userId: updated.user_id,
+    customerEmail: updated.customer_email,
+    customerName: updated.customer_name,
+    accessUntilYmd,
+  });
+
+  return { subscription: updated, accessUntilYmd };
+}
+
+/**
+ * Starts a PCI-safe Recurrente setup checkout so the customer can replace their card.
+ */
+export async function startCustomerCardUpdate(params: {
+  userId: string;
+  origin: string;
+}): Promise<{ checkoutUrl: string }> {
+  const sub = await getFinanceSubscriptionByUserId(params.userId);
+  if (!sub) {
+    throw new Error("No se encontró una suscripción asociada a tu cuenta.");
+  }
+  const res = await createRecurrenteCardSetupCheckout({
+    userId: sub.user_id,
+    customerEmail: sub.customer_email,
+    providerCustomerId: sub.provider_customer_id || undefined,
+    successUrl: `${params.origin}/pago/exito`,
+    cancelUrl: `${params.origin}/pago/cancelado`,
+  });
+  return { checkoutUrl: res.checkoutUrl };
 }
 
 /**

@@ -59,6 +59,7 @@ export interface FinanceSubscription {
   provider_customer_id?: string;
   provider_subscription_id?: string;
   auto_renew?: boolean;
+  cancel_at_period_end?: boolean;
   last_payment_at?: string | null;
   last_payment_method?: string;
   admin_notes?: string;

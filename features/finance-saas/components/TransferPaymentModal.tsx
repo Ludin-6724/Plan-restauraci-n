@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   Camera,
@@ -532,6 +533,19 @@ export function TransferPaymentModal({
               {error}
             </div>
           )}
+
+          <p className="text-[11px] text-subtle text-center">
+            Al activar tu suscripción aceptas nuestros{" "}
+            <Link
+              href="/terminos"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-ink"
+            >
+              Términos de Servicio y Política de Privacidad
+            </Link>
+            .
+          </p>
         </form>
       </div>
       )}

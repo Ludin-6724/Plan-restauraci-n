@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileText,
   HelpCircle,
   Layers,
   LogOut,
@@ -275,6 +277,28 @@ export function ColibriAccountSheet({
             </span>
             <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
           </button>
+
+          <Link
+            href="/terminos"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition"
+          >
+            <span className="inline-flex items-center gap-3 min-w-0">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-muted">
+                <FileText size={16} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-ink">
+                  Términos y Política de Privacidad
+                </span>
+                <span className="block text-[11px] text-subtle truncate">
+                  Suscripción, cancelación, reembolsos y resguardo de datos
+                </span>
+              </span>
+            </span>
+            <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
+          </Link>
         </div>
 
         {/* Appearance (synced across devices) */}

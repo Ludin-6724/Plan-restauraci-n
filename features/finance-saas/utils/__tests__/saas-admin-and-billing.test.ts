@@ -8,6 +8,7 @@ import {
 } from "../saas-admin-metrics";
 import {
   parseRecurrenteWebhookPayload,
+  validateRecurrenteEventSecurity,
   verifyRecurrenteWebhookSignature,
 } from "../../services/recurrente-client";
 
@@ -212,5 +213,102 @@ describe("Recurrente Svix webhook signature & payload parser", () => {
       "msg_cancel_1"
     );
     expect(cancelled.normalizedKind).toBe("subscription_cancelled");
+
+    const created = parseRecurrenteWebhookPayload(
+      {
+        event_type: "subscription.create",
+        subscription: { id: "sub_new_77", customer_id: "cus_77" },
+        checkout: { metadata: { colibri_user_id: "user-uuid-77" } },
+      },
+      "msg_create_1"
+    );
+    expect(created.normalizedKind).toBe("subscription_created");
+    expect(created.providerSubscriptionId).toBe("sub_new_77");
+    expect(created.userId).toBe("user-uuid-77");
+
+    const setupOk = parseRecurrenteWebhookPayload(
+      {
+        eventType: "setup_intent.succeeded",
+        data: {
+          checkout: {
+            metadata: { colibri_user_id: "user-uuid-77", purpose: "update_card" },
+            payment_method: { id: "pm_new_card_5678", type: "card" },
+          },
+        },
+      },
+      "msg_setup_1"
+    );
+    expect(setupOk.normalizedKind).toBe("setup_succeeded");
+    expect(setupOk.paymentMethodId).toBe("pm_new_card_5678");
+    expect(setupOk.metadataPurpose).toBe("update_card");
+  });
+
+  it("enforces live_mode, multi-product isolation, and minimum plan amount guards", () => {
+    const testEvent = parseRecurrenteWebhookPayload(
+      {
+        event_type: "payment_intent.succeeded",
+        live_mode: false,
+        amount_in_cents: 4900,
+        customer: { email: "test@ejemplo.com" },
+      },
+      "evt_test_1"
+    );
+
+    expect(
+      validateRecurrenteEventSecurity({
+        event: testEvent,
+        isProduction: true,
+        allowTestWebhooks: false,
+        minExpectedAmountGtq: 49,
+      })
+    ).toEqual({ allowed: false, action: "reject", reason: "test_event_in_production" });
+
+    expect(
+      validateRecurrenteEventSecurity({
+        event: testEvent,
+        isProduction: true,
+        allowTestWebhooks: true,
+        minExpectedAmountGtq: 49,
+      })
+    ).toEqual({ allowed: true, action: "process" });
+
+    // Unrelated viscode product on shared Recurrente account -> ignored cleanly
+    const otherProductEvent = parseRecurrenteWebhookPayload(
+      {
+        event_type: "payment_intent.succeeded",
+        live_mode: true,
+        product_id: "prod_other_viscode_app",
+        amount_in_cents: 15000,
+      },
+      "evt_other_1"
+    );
+    expect(
+      validateRecurrenteEventSecurity({
+        event: otherProductEvent,
+        isProduction: true,
+        allowTestWebhooks: false,
+        expectedProductId: "prod_colibri_finanzas",
+        minExpectedAmountGtq: 49,
+      })
+    ).toEqual({ allowed: false, action: "ignore", reason: "unrelated_product_id" });
+
+    // Underpaid amount below plan price -> rejected
+    const underpaidEvent = parseRecurrenteWebhookPayload(
+      {
+        event_type: "payment_intent.succeeded",
+        live_mode: true,
+        amount_in_cents: 500,
+        metadata: { colibri_user_id: "user-1" },
+      },
+      "evt_under_1"
+    );
+    expect(
+      validateRecurrenteEventSecurity({
+        event: underpaidEvent,
+        isProduction: true,
+        allowTestWebhooks: false,
+        minExpectedAmountGtq: 49,
+      })
+    ).toEqual({ allowed: false, action: "reject", reason: "amount_below_plan_minimum" });
   });
 });
