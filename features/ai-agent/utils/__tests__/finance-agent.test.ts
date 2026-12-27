@@ -1919,4 +1919,119 @@ describe("Colibrí personal finance integration", () => {
     expect(completeDraft.title).toContain("9876");
     expect(completeDraft.detailRows.some((r) => r.label === "Deuda actual")).toBe(true);
   });
+
+  it("blocks silent USD debt erasure on dual-currency credit cards when UPDATE proposes secondary_balance=0", () => {
+    const dualCurrencyCatalogs: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        accounts: [
+          ...BASE_CATALOGS.finance!.accounts,
+          {
+            id: "acc-bi-3383",
+            name: "BI Visa",
+            institution: "Banco Industrial",
+            accountType: "credit_card",
+            currency: "GTQ",
+            currentBalance: 2009.61,
+            statementBalance: 2009.61,
+            minimumPayment: 702.05,
+            secondaryCurrency: "USD",
+            secondaryBalance: 290.26,
+            secondaryStatementBalance: 290.26,
+            secondaryMinimumPayment: 73.47,
+            creditLimit: null,
+            cutOffDay: 25,
+            paymentDueDay: 19,
+            last4: "3383",
+            nextDueDate: "2027-01-19",
+            daysUntilDue: 24,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+      },
+    };
+
+    const zeroUsdOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Actualizar BI Visa 3383",
+        date: "2026-12-26",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "UPDATE",
+          account_ref: "3383",
+          name: "BI Visa",
+          account_type: "credit_card",
+          institution: "Banco Industrial",
+          last4: "3383",
+          currency: "GTQ",
+          current_balance: 2009.61,
+          credit_limit: null,
+          available_credit: -1131.69,
+          statement_balance: 2009.61,
+          minimum_payment: 702.05,
+          secondary_currency: "USD",
+          secondary_balance: 0,
+          secondary_available_credit: 0,
+          secondary_statement_balance: 0,
+          secondary_minimum_payment: 0,
+          cut_off_day: 25,
+          payment_due_day: 19,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: null,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          from_account_ref: null,
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+        finance_receivable_data: null,
+      },
+      "2026-12-26"
+    );
+
+    const guardedDraft = buildBosqueActionDraft(zeroUsdOp, dualCurrencyCatalogs, "2026-12-26");
+    expect(guardedDraft.detailRows.some((r) => r.label === "Saldo anterior" && r.value.includes("290.26"))).toBe(true);
+    expect(guardedDraft.warnings.some((w) => /Protección USD/i.test(w))).toBe(true);
+    expect(isAutoExecutableOperation(zeroUsdOp, guardedDraft)).toBe(false);
+
+    // Preserving USD by setting secondary_balance=null clears the USD warning
+    const preservedUsdOp = {
+      ...zeroUsdOp,
+      finance_account_data: {
+        ...zeroUsdOp.finance_account_data!,
+        secondary_balance: null,
+        secondary_statement_balance: null,
+        secondary_minimum_payment: null,
+      },
+    };
+    const preservedDraft = buildBosqueActionDraft(preservedUsdOp, dualCurrencyCatalogs, "2026-12-26");
+    expect(preservedDraft.warnings).toEqual([]);
+  });
 });

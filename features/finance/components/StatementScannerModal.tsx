@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Calculator,
   Camera,
@@ -21,6 +22,12 @@ import {
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
+import {
+  applyExistingCardDualCurrencyGuard,
+  resolveSecondaryGuardSelection,
+  type PrimaryDropGuardState,
+  type SecondaryDropGuardState,
+} from "../utils/card-statement-guard";
 import type { StatementOcrResponse } from "../hooks/use-finance-overview";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import {
@@ -59,6 +66,8 @@ interface EditableOcrRow {
   secondaryAvailableCredit: string;
   secondaryStatementBalance: string;
   secondaryMinimumPayment: string;
+  secondaryDropGuard: SecondaryDropGuardState | null;
+  primaryDropGuard: PrimaryDropGuardState | null;
   cutOffDay: string;
   paymentDueDay: string;
   dueDate: string;
@@ -81,7 +90,10 @@ function toOptionalSignedNum(raw: string): number | null {
 
 function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrRow {
   const ex = item.extracted;
-  const hasSecondary = Boolean(ex.secondary_currency);
+  const guard = applyExistingCardDualCurrencyGuard(
+    ex,
+    item.action === "update" ? item.existingSnapshot : null
+  );
   return {
     key: `${ex.kind}-${ex.last4 || ex.name}-${idx}`,
     selected: true,
@@ -104,23 +116,19 @@ function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrR
     statementBalance: ex.statement_balance !== null ? String(ex.statement_balance) : "",
     minimumPayment: ex.minimum_payment !== null ? String(ex.minimum_payment) : "",
     creditLimit: ex.credit_limit !== null ? String(ex.credit_limit) : "",
-    hasSecondary,
-    secondaryCurrency: ex.secondary_currency ?? (ex.currency === "USD" ? "GTQ" : "USD"),
-    secondaryBalance: hasSecondary ? String(ex.secondary_balance) : "",
+    hasSecondary: guard.hasSecondary,
+    secondaryCurrency: guard.secondaryCurrency,
+    secondaryBalance: guard.secondaryBalance,
     secondaryAvailableCredit:
-      hasSecondary &&
+      guard.hasSecondary &&
       ex.secondary_available_credit !== null &&
       ex.secondary_available_credit !== undefined
         ? String(ex.secondary_available_credit)
         : "",
-    secondaryStatementBalance:
-      hasSecondary && ex.secondary_statement_balance !== null
-        ? String(ex.secondary_statement_balance)
-        : "",
-    secondaryMinimumPayment:
-      hasSecondary && ex.secondary_minimum_payment !== null
-        ? String(ex.secondary_minimum_payment)
-        : "",
+    secondaryStatementBalance: guard.secondaryStatementBalance,
+    secondaryMinimumPayment: guard.secondaryMinimumPayment,
+    secondaryDropGuard: guard.secondaryDropGuard,
+    primaryDropGuard: guard.primaryDropGuard,
     cutOffDay: ex.cut_off_day !== null ? String(ex.cut_off_day) : "",
     paymentDueDay: ex.payment_due_day !== null ? String(ex.payment_due_day) : "",
     dueDate: ex.due_date ?? "",
@@ -885,31 +893,63 @@ export function StatementScannerModal({
                                     action: "create",
                                     matchedAccountId: null,
                                     existingSnapshot: null,
+                                    secondaryDropGuard: null,
+                                    primaryDropGuard: null,
                                   });
                                 } else {
                                   const found = linkOptions.find((a) => a.id === val);
+                                  const nextSnapshot = found
+                                    ? {
+                                        name: found.name,
+                                        last4: found.last4,
+                                        currency: found.currency,
+                                        current_balance: found.current_balance,
+                                        statement_balance: found.statement_balance,
+                                        minimum_payment: found.minimum_payment,
+                                        secondary_currency:
+                                          found.secondary_currency ?? null,
+                                        secondary_balance: found.secondary_balance ?? 0,
+                                        secondary_statement_balance:
+                                          found.secondary_statement_balance ?? null,
+                                        secondary_minimum_payment:
+                                          found.secondary_minimum_payment ?? null,
+                                        cut_off_day: found.cut_off_day,
+                                        payment_due_day: found.payment_due_day,
+                                      }
+                                    : null;
+                                  const reGuard = applyExistingCardDualCurrencyGuard(
+                                    {
+                                      kind: row.kind,
+                                      currency: row.currency,
+                                      current_balance: Number(row.currentBalance) || 0,
+                                      secondary_currency: row.hasSecondary
+                                        ? row.secondaryCurrency
+                                        : null,
+                                      secondary_balance: row.hasSecondary
+                                        ? Number(row.secondaryBalance) || 0
+                                        : 0,
+                                      secondary_statement_balance: toOptionalNum(
+                                        row.secondaryStatementBalance
+                                      ),
+                                      secondary_minimum_payment: toOptionalNum(
+                                        row.secondaryMinimumPayment
+                                      ),
+                                    },
+                                    nextSnapshot
+                                  );
                                   updateRow(idx, {
                                     action: "update",
                                     matchedAccountId: val,
-                                    existingSnapshot: found
-                                      ? {
-                                          name: found.name,
-                                          last4: found.last4,
-                                          currency: found.currency,
-                                          current_balance: found.current_balance,
-                                          statement_balance: found.statement_balance,
-                                          minimum_payment: found.minimum_payment,
-                                          secondary_currency:
-                                            found.secondary_currency ?? null,
-                                          secondary_balance: found.secondary_balance ?? 0,
-                                          secondary_statement_balance:
-                                            found.secondary_statement_balance ?? null,
-                                          secondary_minimum_payment:
-                                            found.secondary_minimum_payment ?? null,
-                                          cut_off_day: found.cut_off_day,
-                                          payment_due_day: found.payment_due_day,
-                                        }
-                                      : null,
+                                    existingSnapshot: nextSnapshot,
+                                    hasSecondary: reGuard.hasSecondary,
+                                    secondaryCurrency: reGuard.secondaryCurrency,
+                                    secondaryBalance: reGuard.secondaryBalance,
+                                    secondaryStatementBalance:
+                                      reGuard.secondaryStatementBalance,
+                                    secondaryMinimumPayment:
+                                      reGuard.secondaryMinimumPayment,
+                                    secondaryDropGuard: reGuard.secondaryDropGuard,
+                                    primaryDropGuard: reGuard.primaryDropGuard,
                                   });
                                 }
                               }}
@@ -925,6 +965,116 @@ export function StatementScannerModal({
                           )}
                         </div>
                       </div>
+
+                      {/* Dual-Currency Protection Banner (prevents silent USD debt erasure post cut-off) */}
+                      {row.action === "update" && row.secondaryDropGuard && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border border-warning-line bg-warning-soft px-3 py-2.5 text-[11px] text-ink space-y-2"
+                        >
+                          <div className="flex items-start gap-2">
+                            <AlertTriangle
+                              size={14}
+                              className="text-warning shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <p className="leading-relaxed">
+                              <strong className="text-warning">
+                                Protección de deuda en {row.secondaryDropGuard.currency}:
+                              </strong>{" "}
+                              La captura muestra{" "}
+                              <strong className="tabular-nums">
+                                {formatMoney(0, row.secondaryDropGuard.currency)}
+                              </strong>{" "}
+                              (o sin dólares), pero tenías{" "}
+                              <strong className="tabular-nums">
+                                {formatMoney(
+                                  row.secondaryDropGuard.previousBalance,
+                                  row.secondaryDropGuard.currency
+                                )}
+                              </strong>{" "}
+                              registrados. Varios bancos ocultan el saldo en dólares en la tabla resumen tras el corte; verifica tu pantalla de pago antes de ponerlo en cero.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              aria-pressed={row.secondaryDropGuard.mode === "preserved"}
+                              onClick={() =>
+                                updateRow(
+                                  idx,
+                                  resolveSecondaryGuardSelection(
+                                    row.secondaryDropGuard!,
+                                    "preserved"
+                                  )
+                                )
+                              }
+                              className={`min-h-11 sm:min-h-9 rounded-lg border px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                                row.secondaryDropGuard.mode === "preserved"
+                                  ? "border-line-strong bg-primary text-on-primary"
+                                  : "border-line bg-surface-raised text-ink hover:border-line-strong"
+                              }`}
+                            >
+                              Mantener{" "}
+                              {formatMoney(
+                                row.secondaryDropGuard.previousBalance,
+                                row.secondaryDropGuard.currency
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={row.secondaryDropGuard.mode === "confirmed_zero"}
+                              onClick={() =>
+                                updateRow(
+                                  idx,
+                                  resolveSecondaryGuardSelection(
+                                    row.secondaryDropGuard!,
+                                    "confirmed_zero"
+                                  )
+                                )
+                              }
+                              className={`min-h-11 sm:min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                                row.secondaryDropGuard.mode === "confirmed_zero"
+                                  ? "border-warning-line bg-surface-raised text-warning font-semibold"
+                                  : "border-line bg-surface-raised text-muted hover:text-ink hover:border-line-strong"
+                              }`}
+                            >
+                              Confirmar en{" "}
+                              {formatMoney(0, row.secondaryDropGuard.currency)}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Primary Balance Drop-to-Zero Caution */}
+                      {row.action === "update" &&
+                        row.primaryDropGuard &&
+                        primaryNum <= 0 && (
+                          <div
+                            role="alert"
+                            className="rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-[11px] text-ink flex items-start gap-2"
+                          >
+                            <AlertTriangle
+                              size={14}
+                              className="text-warning shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <p className="leading-relaxed">
+                              La deuda principal pasaría de{" "}
+                              <strong className="tabular-nums">
+                                {formatMoney(
+                                  row.primaryDropGuard.previousBalance,
+                                  row.primaryDropGuard.currency
+                                )}
+                              </strong>{" "}
+                              a{" "}
+                              <strong className="tabular-nums">
+                                {formatMoney(0, row.currency)}
+                              </strong>
+                              . Verifica que realmente esté pagada antes de aplicar.
+                            </p>
+                          </div>
+                        )}
 
                       {/* Before -> After Diff Banner for Updates */}
                       {row.action === "update" && snap && (
@@ -1283,11 +1433,16 @@ export function StatementScannerModal({
                                     step="0.01"
                                     min="0"
                                     value={row.secondaryBalance}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const nextVal = e.target.value;
+                                      const parsedNext = Number(nextVal);
                                       updateRow(idx, {
-                                        secondaryBalance: e.target.value,
-                                      })
-                                    }
+                                        secondaryBalance: nextVal,
+                                        ...(Number.isFinite(parsedNext) && parsedNext > 0
+                                          ? { secondaryDropGuard: null }
+                                          : {}),
+                                      });
+                                    }}
                                     className="input-field !py-1.5 text-xs font-semibold tabular-nums"
                                   />
                                 </label>

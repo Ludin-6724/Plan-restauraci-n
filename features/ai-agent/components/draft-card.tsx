@@ -2871,7 +2871,7 @@ export function DraftCard({
 
       {/* Warnings */}
       {draft.warnings.length > 0 && (
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           {draft.warnings.map((w, idx) => (
             <div
               key={idx}
@@ -2881,6 +2881,39 @@ export function DraftCard({
               <span>{w}</span>
             </div>
           ))}
+          {op.operation_type === "FINANCE_ACCOUNT" &&
+            op.finance_account_data &&
+            (op.finance_account_data.sub_action === "UPDATE" ||
+              op.finance_account_data.sub_action === "SET_BALANCE") &&
+            op.finance_account_data.secondary_balance === 0 &&
+            draft.resolvedFinanceAccount?.accountType === "credit_card" &&
+            draft.resolvedFinanceAccount.secondaryCurrency &&
+            (draft.resolvedFinanceAccount.secondaryBalance ?? 0) > 0 && (
+              <button
+                type="button"
+                disabled={executing}
+                onClick={() =>
+                  onPatchDraft({
+                    ...op,
+                    warnings: (op.warnings ?? []).filter(
+                      (msg) => !/protecci[oó]n|d[oó]lares|usd/i.test(msg)
+                    ),
+                    finance_account_data: {
+                      ...op.finance_account_data!,
+                      secondary_balance: null,
+                      secondary_statement_balance: null,
+                      secondary_minimum_payment: null,
+                    },
+                  })
+                }
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
+              >
+                Conservar{" "}
+                {draft.resolvedFinanceAccount.secondaryCurrency}{" "}
+                {(draft.resolvedFinanceAccount.secondaryBalance ?? 0).toFixed(2)}{" "}
+                (no tocar dólares)
+              </button>
+            )}
         </div>
       )}
 

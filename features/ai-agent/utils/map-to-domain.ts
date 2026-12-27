@@ -2385,6 +2385,39 @@ export function buildBosqueActionDraft(
           ? FINANCE_ACCOUNT_TYPE_LABELS[resolvedFinanceAccount.accountType]
           : "Cuentas y tarjetas";
 
+        if (
+          (sub === "UPDATE" || sub === "SET_BALANCE") &&
+          resolvedFinanceAccount?.accountType === "credit_card"
+        ) {
+          const prevPrimary = Number(resolvedFinanceAccount.currentBalance) || 0;
+          const prevSecCur = resolvedFinanceAccount.secondaryCurrency ?? null;
+          const prevSecBal = prevSecCur
+            ? Number(resolvedFinanceAccount.secondaryBalance) || 0
+            : 0;
+
+          detailRows.push({
+            label: "Saldo anterior",
+            value:
+              prevSecCur && prevSecBal > 0
+                ? `${formatMoney(prevPrimary, resolvedFinanceAccount.currency)} + ${formatMoney(prevSecBal, prevSecCur)}`
+                : formatMoney(prevPrimary, resolvedFinanceAccount.currency),
+          });
+
+          // Dual-currency guard: block silent USD/secondary erasure (e.g. bank summary table showing $0.00 post cut-off)
+          if (prevSecCur && prevSecBal > 0 && d?.secondary_balance === 0) {
+            warnings.push(
+              `Protección ${prevSecCur}: esta actualización bajaría tu deuda en ${prevSecCur} de ${formatMoney(prevSecBal, prevSecCur)} a ${formatMoney(0, prevSecCur)}. Varios bancos muestran $0.00 en la tabla resumen tras el corte; verifica tu pantalla de pago o conserva el saldo anterior.`
+            );
+          }
+
+          // Primary balance drop-to-zero guard on UPDATE/SET_BALANCE (prefer MARK_CARD_PAID when actually paid)
+          if (prevPrimary > 0 && d?.current_balance === 0) {
+            warnings.push(
+              `Esta actualización bajaría la deuda principal de ${formatMoney(prevPrimary, resolvedFinanceAccount.currency)} a ${formatMoney(0, cur)}. Verifica que realmente esté pagada antes de confirmar.`
+            );
+          }
+        }
+
         if (d?.current_balance !== null && d?.current_balance !== undefined) {
           detailRows.push({
             label: "Nuevo saldo/deuda",

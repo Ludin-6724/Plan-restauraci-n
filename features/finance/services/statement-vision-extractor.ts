@@ -148,6 +148,7 @@ REGLAS CRÍTICAS PARA TARJETAS DE CRÉDITO (kind="credit_card"):
    - Moneda principal (Q / GTQ): currency="GTQ", current_balance = columna SALDO en Q, statement_balance = columna PAGO CONTADO en Q, minimum_payment = columna PAGO MÍNIMO en Q.
    - Moneda secundaria (US$ / USD): secondary_currency="USD", secondary_balance = columna SALDO en US$, secondary_statement_balance = columna PAGO CONTADO en US$, secondary_minimum_payment = columna PAGO MÍNIMO en US$.
    - Si la tarjeta solo muestra UNA moneda, deja secondary_currency=null y secondary_balance=null.
+   - IMPORTANTE (tablas resumen tras fecha de corte, ej. Banco Industrial): si la tabla muestra una sub-fila "US$" o "$" con 0.00 en SALDO/PAGO CONTADO mientras sí hay deuda en Q, agrega en notes: "Tabla resumen muestra US$ 0.00; verificar pantalla de pago en dólares". Nunca inventes montos que no aparezcan en la imagen.
 2. FECHAS EN FORMATO LATINO DD/MM/YYYY (ej. "25/12/2026" y "19/12/2026"):
    - El PRIMER número es el DÍA (1..31). "25/12/2026" -> cut_off_day=25. "19/12/2026" -> payment_due_day=19.
    - NUNCA confundas mes con día.
