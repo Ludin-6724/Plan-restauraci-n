@@ -206,15 +206,18 @@ function cardContadoInBase(
  * and investing/options discipline gates with zero LLM guessing.
  */
 export function computeStewardshipSnapshot(
-  overview: FinanceOverviewPayload
+  overview: FinanceOverviewPayload,
+  options?: { isSaasCustomer?: boolean }
 ): StewardshipSnapshot {
+  const isSaasCustomer = Boolean(options?.isSaasCustomer);
   const prefs = overview.preferences;
   const baseCur = prefs.base_currency || "GTQ";
   const fx = prefs.fx_rates ?? { USD: 7.75 };
 
   const monthlyEssential = round2(Math.max(0, prefs.monthly_essential_expenses ?? 2500));
   const emergencyMonths = Math.max(1, Math.min(24, prefs.emergency_fund_months ?? 3));
-  const givingPct = round2(Math.max(0, Math.min(50, prefs.giving_pct ?? 10)));
+  const defaultGivingPct = isSaasCustomer ? 0 : 10;
+  const givingPct = round2(Math.max(0, Math.min(50, prefs.giving_pct ?? defaultGivingPct)));
 
   // Half-month liquid floor ("oxygen reserve") required to exit crisis stabilization
   const essentialReserveTargetInBase = round2(monthlyEssential * 0.5);
@@ -451,11 +454,14 @@ export function computeStewardshipSnapshot(
     const invGap = round2(
       Math.max(0, monthlyEssential - overview.summary.totalInvestmentsValueInBase)
     );
-    nextStageMilestone = `Construir tu base inicial de inversión en ETFs/acciones (+${formatMoney(invGap, baseCur)}) antes de asignar capital real a opciones.`;
+    nextStageMilestone = isSaasCustomer
+      ? `Construir tu base inicial de inversión o ahorro productivo (+${formatMoney(invGap, baseCur)}) para alcanzar la Etapa 6.`
+      : `Construir tu base inicial de inversión en ETFs/acciones (+${formatMoney(invGap, baseCur)}) antes de asignar capital real a opciones.`;
   } else {
     stageCode = "OPTIONS_TRADING_READY";
-    nextStageMilestone =
-      "¡Etapa 6 alcanzada! Mantén 0 deuda de tarjetas, fondo intacto y limita el capital de opciones a máx. 10% de tu excedente libre.";
+    nextStageMilestone = isSaasCustomer
+      ? "¡Etapa 6 alcanzada! Mantén 0 deuda de tarjetas, fondo de tranquilidad intacto y haz crecer tu patrimonio con tu flujo libre."
+      : "¡Etapa 6 alcanzada! Mantén 0 deuda de tarjetas, fondo intacto y limita el capital de opciones a máx. 10% de tu excedente libre.";
   }
 
   // Investing & Options Discipline Gate
@@ -490,23 +496,31 @@ export function computeStewardshipSnapshot(
           )
         );
 
-  const gateMessage = optionsRealCapitalUnlocked
-    ? `Puerta abierta: puedes invertir excedentes en ETFs/acciones y asignar hasta ${formatMoney(suggestedRealOptionsCapInBase, baseCur)} (10% del excedente sobre tu fondo) a opciones.`
-    : etfStocksUnlocked
-      ? "ETFs y acciones desbloqueados. Consolida tu base patrimonial antes de arriesgar capital real en opciones (sigue practicando en Paper Trading)."
+  const gateMessage = isSaasCustomer
+    ? optionsRealCapitalUnlocked || etfStocksUnlocked
+      ? "Deudas en cero y fondo de tranquilidad cubierto: puedes destinar tus excedentes libres a inversión patrimonial o ahorro productivo."
       : totalCardDebtInBase > 0.01
-        ? `Candado activo: pagar tus tarjetas te da un retorno garantizado del 45–60% anual sin riesgo. Practica opciones solo en Paper Trading mientras liquidas ${formatMoney(totalCardDebtInBase, baseCur)} en tarjetas.`
+        ? `Prioridad de rendimiento: liquidar tus tarjetas te ahorra 45–60% anual garantizado. Enfócate en cerrar ${formatMoney(totalCardDebtInBase, baseCur)} antes de invertir excedentes.`
         : totalGeneralDebtInBase > 0.01
-          ? `Candado activo: honra primero tus ${formatMoney(totalGeneralDebtInBase, baseCur)} en deudas con personas. Mantén opciones en Paper Trading mientras tanto.`
-          : `Candado activo: te faltan ${formatMoney(remainingEmergencyToUnlockInBase, baseCur)} para completar tu fondo de tranquilidad (${emergencyMonths} meses).`;
+          ? `Prioridad de flujo: liquida primero tus ${formatMoney(totalGeneralDebtInBase, baseCur)} en deudas generales para liberar capacidad mensual de ahorro e inversión.`
+          : `Faltan ${formatMoney(remainingEmergencyToUnlockInBase, baseCur)} para completar tu fondo de tranquilidad (${emergencyMonths} meses) antes de pasar a inversión patrimonial.`
+    : optionsRealCapitalUnlocked
+      ? `Puerta abierta: puedes invertir excedentes en ETFs/acciones y asignar hasta ${formatMoney(suggestedRealOptionsCapInBase, baseCur)} (10% del excedente sobre tu fondo) a opciones.`
+      : etfStocksUnlocked
+        ? "ETFs y acciones desbloqueados. Consolida tu base patrimonial antes de arriesgar capital real en opciones (sigue practicando en Paper Trading)."
+        : totalCardDebtInBase > 0.01
+          ? `Candado activo: pagar tus tarjetas te da un retorno garantizado del 45–60% anual sin riesgo. Practica opciones solo en Paper Trading mientras liquidas ${formatMoney(totalCardDebtInBase, baseCur)} en tarjetas.`
+          : totalGeneralDebtInBase > 0.01
+            ? `Candado activo: honra primero tus ${formatMoney(totalGeneralDebtInBase, baseCur)} en deudas con personas. Mantén opciones en Paper Trading mientras tanto.`
+            : `Candado activo: te faltan ${formatMoney(remainingEmergencyToUnlockInBase, baseCur)} para completar tu fondo de tranquilidad (${emergencyMonths} meses).`;
 
   const investingGate: StewardshipInvestingGate = {
     etfStocksUnlocked,
     optionsRealCapitalUnlocked,
-    paperTradingRecommended: !optionsRealCapitalUnlocked,
+    paperTradingRecommended: !isSaasCustomer && !optionsRealCapitalUnlocked,
     remainingDebtToUnlockInBase: totalDebtInBase,
     remainingEmergencyToUnlockInBase,
-    suggestedRealOptionsCapInBase,
+    suggestedRealOptionsCapInBase: isSaasCustomer ? 0 : suggestedRealOptionsCapInBase,
     overallProgressPct,
     gateMessage,
   };
@@ -514,7 +528,7 @@ export function computeStewardshipSnapshot(
   return {
     asOfDate: overview.today,
     baseCurrency: baseCur,
-    stage: STEWARDSHIP_STAGES[stageCode],
+    stage: getStewardshipStageForAudience(STEWARDSHIP_STAGES[stageCode], isSaasCustomer),
     nextStageMilestone,
     monthlyEssentialExpenses: monthlyEssential,
     essentialReserveTargetInBase,
@@ -545,11 +559,13 @@ export function simulateIncomeAllocation(
   options?: {
     isNewIncome?: boolean;
     givingPctOverride?: number;
+    isSaasCustomer?: boolean;
   }
 ): IncomeAllocationPlan {
+  const isSaasCustomer = Boolean(options?.isSaasCustomer);
   const safeAmount = round2(Math.max(0, Number(incomingAmountInBase) || 0));
   const isNewIncome = options?.isNewIncome !== false;
-  const snapshot = computeStewardshipSnapshot(overview);
+  const snapshot = computeStewardshipSnapshot(overview, { isSaasCustomer });
   const baseCur = snapshot.baseCurrency;
   const fx = overview.preferences.fx_rates ?? { USD: 7.75 };
   const givingPct =
@@ -587,17 +603,21 @@ export function simulateIncomeAllocation(
     return amt;
   };
 
-  // 1. Tithe / Generosity (only on fresh incoming income when configured > 0)
+  // 1. Optional configured set-aside / generosity (only on fresh incoming income when configured > 0)
   if (isNewIncome && givingPct > 0 && remaining > 0) {
     const givingAmt = round2((safeAmount * givingPct) / 100);
     pushStep({
       id: "alloc:giving",
       bucket: "giving",
-      label: `Diezmo / Generosidad (${givingPct}%)`,
+      label: isSaasCustomer
+        ? `Apartado configurado (${givingPct}%)`
+        : `Diezmo / Generosidad (${givingPct}%)`,
       targetKind: "giving",
       targetId: null,
       allocatedInBase: givingAmt,
-      impactNote: "Primer fruto apartado con orden antes de distribuir el resto.",
+      impactNote: isSaasCustomer
+        ? "Porcentaje apartado según tus reglas configuradas antes de distribuir el resto."
+        : "Primer fruto apartado con orden antes de distribuir el resto.",
     });
   }
 
@@ -806,31 +826,43 @@ export function simulateIncomeAllocation(
     });
   }
 
-  // 9. Wealth Building (ETFs / Stocks) & Disciplined Options (max 10% of pure surplus)
+  // 9. Wealth Building (100% base investments for SaaS; 90/10 ETF + Options cap for Bosque owner)
   if (remaining > 0.01) {
-    const optionsShare = round2(remaining * 0.1);
-    const etfShare = round2(remaining - optionsShare);
-    if (etfShare > 0.01) {
+    if (isSaasCustomer) {
       pushStep({
         id: "alloc:etf-stocks",
         bucket: "etf_stocks",
-        label: "Inversión patrimonial base (ETFs / Acciones)",
+        label: "Inversión patrimonial y ahorro productivo",
         targetKind: "investment",
         targetId: null,
-        allocatedInBase: etfShare,
-        impactNote: "90% del excedente post-deudas y fondo hacia crecimiento compuesto sólido.",
+        allocatedInBase: remaining,
+        impactNote: "Excedente post-deudas y fondo destinado a crecimiento patrimonial compuesto.",
       });
-    }
-    if (optionsShare > 0.01) {
-      pushStep({
-        id: "alloc:options-capital",
-        bucket: "options_capital",
-        label: "Capital disciplinado de Opciones (/trading)",
-        targetKind: "options",
-        targetId: null,
-        allocatedInBase: optionsShare,
-        impactNote: "Máx. 10% del excedente libre, con 0 deudas y fondo de emergencia intacto.",
-      });
+    } else {
+      const optionsShare = round2(remaining * 0.1);
+      const etfShare = round2(remaining - optionsShare);
+      if (etfShare > 0.01) {
+        pushStep({
+          id: "alloc:etf-stocks",
+          bucket: "etf_stocks",
+          label: "Inversión patrimonial base (ETFs / Acciones)",
+          targetKind: "investment",
+          targetId: null,
+          allocatedInBase: etfShare,
+          impactNote: "90% del excedente post-deudas y fondo hacia crecimiento compuesto sólido.",
+        });
+      }
+      if (optionsShare > 0.01) {
+        pushStep({
+          id: "alloc:options-capital",
+          bucket: "options_capital",
+          label: "Capital disciplinado de Opciones (/trading)",
+          targetKind: "options",
+          targetId: null,
+          allocatedInBase: optionsShare,
+          impactNote: "Máx. 10% del excedente libre, con 0 deudas y fondo de emergencia intacto.",
+        });
+      }
     }
   }
 
@@ -857,11 +889,13 @@ export function evaluateSpendDecision(
   amountInBase: number,
   options?: {
     isBusinessProductive?: boolean;
+    isSaasCustomer?: boolean;
   }
 ): SpendGuardResult {
   const safeAmt = round2(Math.max(0, Number(amountInBase) || 0));
   const isProductive = Boolean(options?.isBusinessProductive);
-  const snap = computeStewardshipSnapshot(overview);
+  const isSaasCustomer = Boolean(options?.isSaasCustomer);
+  const snap = computeStewardshipSnapshot(overview, { isSaasCustomer });
   const baseCur = snap.baseCurrency;
 
   const liquidBeforeInBase = snap.liquidAssetsInBase;
@@ -878,7 +912,9 @@ export function evaluateSpendDecision(
     headline = "No recomendado — no cuentas con capital líquido suficiente";
     reason = `Tu capital disponible es ${formatMoney(liquidBeforeInBase, baseCur)} y el gasto es de ${formatMoney(safeAmt, baseCur)}. Hacerlo te empujaría a endeudarte más.`;
     suggestedAlternative = isProductive
-      ? "Cobra primero un anticipo del cliente o usa alternativas gratuitas/open-source hasta cerrar el primer ingreso."
+      ? isSaasCustomer
+        ? "Asegura primero el ingreso o usa una alternativa gratuita o de menor costo antes de comprometer tu liquidez."
+        : "Cobra primero un anticipo del cliente o usa alternativas gratuitas/open-source hasta cerrar el primer ingreso."
       : "Pospón este gasto hasta generar flujo nuevo y cubrir tus compromisos de los próximos 14 días.";
   } else if (safetyMarginAfterInBase < 0) {
     verdict = isProductive && liquidAfterInBase >= 0 ? "SOLO_SI_GENERA_INGRESO" : "NO_RECOMENDADO";
@@ -888,7 +924,9 @@ export function evaluateSpendDecision(
         : "No recomendado — compromete tus pagos obligatorios de 14 días";
     reason = `Tienes ${formatMoney(snap.obligations14dInBase, baseCur)} en compromisos próximos (14d). Este gasto te dejaría un faltante de ${formatMoney(Math.abs(safetyMarginAfterInBase), baseCur)}.`;
     suggestedAlternative = isProductive
-      ? "Aprueba esto ÚNICAMENTE si ya tienes cliente confirmado que cubra al menos 3x este costo en los próximos días."
+      ? isSaasCustomer
+        ? "Aprueba esto únicamente si te ayuda a generar ingresos confirmados que superen ampliamente este costo."
+        : "Aprueba esto ÚNICAMENTE si ya tienes cliente confirmado que cubra al menos 3x este costo en los próximos días."
       : `Guarda esos ${formatMoney(safeAmt, baseCur)} para cubrir tus mínimos y compromisos de los próximos 14 días.`;
   } else if (
     snap.stage.stageNumber <= 2 &&
@@ -900,7 +938,9 @@ export function evaluateSpendDecision(
       : "Mejor posponer — estás en etapa de estabilización/tarjetas";
     reason = `Aunque alcanzas a cubrir tus 14 días, quedarías con ${formatMoney(safetyMarginAfterInBase, baseCur)} libres (por debajo de tu reserva esencial de ${formatMoney(snap.essentialReserveTargetInBase, baseCur)}).`;
     suggestedAlternative = isProductive
-      ? "Verifica que sea estrictamente indispensable para entregar un proyecto; si hay versión gratuita, úsala hoy."
+      ? isSaasCustomer
+        ? "Verifica que sea indispensable para generar ingresos; si existe una opción gratuita o más económica, úsala hoy."
+        : "Verifica que sea estrictamente indispensable para entregar un proyecto; si hay versión gratuita, úsala hoy."
       : `Abonar esos ${formatMoney(safeAmt, baseCur)} a tus tarjetas te ahorra ~4–5% mensual en intereses.`;
   } else if (snap.stage.stageNumber <= 3 && !isProductive) {
     verdict = "APROBADO_CON_CAUTELA";

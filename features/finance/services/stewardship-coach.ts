@@ -82,12 +82,25 @@ REGLAS INQUEBRANTABLES:
 5. Devuelve SIEMPRE JSON válido siguiendo el esquema, conciso y accionable.
 `.trim();
 
+const SAAS_COACH_SYSTEM_PROMPT = `
+Eres un asesor financiero personal senior en español neutro profesional (claro, práctico, directo y sin clichés).
+
+RECIBES un diagnóstico matemático YA CALCULADO (etapa 1..6, capital líquido, tarjetas, deudas generales, cola de prioridades ordenada y meta de fondo de tranquilidad).
+REGLAS INQUEBRANTABLES:
+1. USA EXCLUSIVAMENTE las cifras exactas del diagnóstico recibido. NUNCA inventes montos, fechas ni tasas.
+2. Prioriza en este orden: liquidez básica y mínimos de tarjeta (evitar mora 45-60% anual) -> sobregiros y pago contado de tarjetas -> cuotas acordadas y salida de deudas -> fondo de tranquilidad (3-6 meses) -> ahorro productivo e inversión patrimonial.
+3. NUNCA menciones trading de opciones, Paper Trading, /trading, diezmo ni proyectos de software salvo que el diagnóstico contenga datos de ese tipo.
+4. Incluye un "incomeMilestone" concreto y accionable usando los montos reales del usuario (qué desbloquea el próximo ingreso adicional o cobro).
+5. Devuelve SIEMPRE JSON válido siguiendo el esquema, conciso y accionable.
+`.trim();
+
 /**
  * Deterministic fallback briefing if Gemini times out or is unavailable,
  * guaranteeing scheduled workflows and manual checks never fail silently.
  */
 export function buildDeterministicFallbackBriefing(
-  snapshot: StewardshipSnapshot
+  snapshot: StewardshipSnapshot,
+  isSaasCustomer = false
 ): FinanceCoachBriefing {
   const cur = snapshot.baseCurrency;
   const top3 = snapshot.priorityQueue.slice(0, 3);
@@ -101,7 +114,7 @@ export function buildDeterministicFallbackBriefing(
         }))
       : [
           {
-            title: "Proteger tu fondo y sumar ingresos productivos",
+            title: "Proteger tu fondo y fortalecer tu liquidez",
             amountLabel: formatMoney(snapshot.emergencyFundTargetInBase, cur),
             why: snapshot.nextStageMilestone,
           },
@@ -118,9 +131,13 @@ export function buildDeterministicFallbackBriefing(
       `Tus compromisos de los próximos 14 días (${formatMoney(snapshot.obligations14dInBase, cur)}) superan tu capital líquido actual (${formatMoney(snapshot.liquidAssetsInBase, cur)}).`
     );
   }
-  if (!snapshot.investingGate.optionsRealCapitalUnlocked) {
+  if (!isSaasCustomer && !snapshot.investingGate.optionsRealCapitalUnlocked) {
     watchouts.push(
       "Candado de capital activo: mantén /trading en Paper Trading mientras limpias deudas y armas tu fondo."
+    );
+  } else if (isSaasCustomer && snapshot.totalCardDebtInBase > 0.01) {
+    watchouts.push(
+      `Prioriza liquidar ${formatMoney(snapshot.totalCardDebtInBase, cur)} en tarjetas para cortar intereses anuales altos antes de comprometer excedentes.`
     );
   }
 
@@ -133,32 +150,38 @@ export function buildDeterministicFallbackBriefing(
 
   return {
     headline: `${snapshot.stage.title}: enfoque total en orden y flujo`,
-    stewardshipPerspective:
-      "La fidelidad en lo poco abre camino hacia lo mucho: primero protege tu palabra y tus compromisos urgentes, y deja que cada proyecto nuevo reduzca tu carga paso a paso.",
+    stewardshipPerspective: isSaasCustomer
+      ? "El orden financiero se construye paso a paso: cubre primero tus compromisos críticos de los próximos 14 días y dirige cada excedente a eliminar intereses altos y fortalecer tu colchón líquido."
+      : "La fidelidad en lo poco abre camino hacia lo mucho: primero protege tu palabra y tus compromisos urgentes, y deja que cada proyecto nuevo reduzca tu carga paso a paso.",
     priorityActions,
     watchouts:
       watchouts.length > 0
         ? watchouts
         : ["Mantén actualizado tu capital actual y sube capturas nuevas tras cada corte de tarjeta."],
-    incomeMilestone: `Un ingreso nuevo de ${formatMoney(nextWin, cur)} por un proyecto digital cubre tu reserva inmediata y protege tus pagos críticos del mes.`,
+    incomeMilestone: isSaasCustomer
+      ? `Un ingreso adicional de ${formatMoney(nextWin, cur)} cubre tu reserva inmediata y protege tus pagos críticos del mes.`
+      : `Un ingreso nuevo de ${formatMoney(nextWin, cur)} por un proyecto digital cubre tu reserva inmediata y protege tus pagos críticos del mes.`,
   };
 }
 
 export async function generateStewardshipBriefing(params: {
   overview: FinanceOverviewPayload;
   incomingAmountInBase?: number | null;
+  isSaasCustomer?: boolean;
 }): Promise<{
   snapshot: StewardshipSnapshot;
   briefing: FinanceCoachBriefing;
   usage: AiRequestUsageMeta | null;
   usedDeterministicFallback: boolean;
 }> {
-  const snapshot = computeStewardshipSnapshot(params.overview);
+  const isSaasCustomer = Boolean(params.isSaasCustomer);
+  const snapshot = computeStewardshipSnapshot(params.overview, { isSaasCustomer });
   const cur = snapshot.baseCurrency;
   const sampleAllocation =
     params.incomingAmountInBase && params.incomingAmountInBase > 0
       ? simulateIncomeAllocation(params.overview, params.incomingAmountInBase, {
           isNewIncome: true,
+          isSaasCustomer,
         })
       : null;
 
@@ -185,18 +208,18 @@ DIAGNOSTICO FINANCIERO DETERMINISTA (${snapshot.asOfDate}, moneda base=${cur}):
 - Siguiente hito: ${snapshot.nextStageMilestone}
 - Capital actual líquido: ${formatMoney(snapshot.liquidAssetsInBase, cur)}
 - Piso esencial mensual: ${formatMoney(snapshot.monthlyEssentialExpenses, cur)} | Reserva oxígeno 15d: ${formatMoney(snapshot.essentialReserveTargetInBase, cur)} | Meta fondo emergencia: ${formatMoney(snapshot.emergencyFundTargetInBase, cur)}
-- Generosidad/diezmo configurado sobre ingresos nuevos: ${snapshot.givingPct}%
+${isSaasCustomer ? `- Apartado configurado sobre ingresos nuevos: ${snapshot.givingPct}%` : `- Generosidad/diezmo configurado sobre ingresos nuevos: ${snapshot.givingPct}%`}
 - Deuda total tarjetas: ${formatMoney(snapshot.totalCardDebtInBase, cur)} (sobregiro=${snapshot.hasOverLimitCards ? "SI" : "NO"}, mínimos 30d=${formatMoney(snapshot.unpaidCardMinimums30dInBase, cur)}, contado 30d=${formatMoney(snapshot.unpaidCardContado30dInBase, cur)})
 - Deudas generales (personas/préstamos): ${formatMoney(snapshot.totalGeneralDebtInBase, cur)}
 - Deuda total consolidada: ${formatMoney(snapshot.totalDebtInBase, cur)}
 - Compromisos innegociables próximos 14d: ${formatMoney(snapshot.obligations14dInBase, cur)} | Margen libre 14d: ${formatMoney(snapshot.freeCashAbove14dInBase, cur)}
-- Estado candado inversión/opciones: ${snapshot.investingGate.gateMessage}
+- Estado de meta de inversión: ${snapshot.investingGate.gateMessage}
 
 COLA DE PRIORIDADES DE PAGO:
 ${queueSummary || "(Sin pagos urgentes pendientes)"}
 ${allocSummary}
 
-Redacta el briefing de mayordomía financiera en JSON estricto.
+Redacta el diagnóstico financiero en JSON estricto.
 `.trim();
 
   const startedAt = performance.now();
@@ -213,7 +236,9 @@ Redacta el briefing de mayordomía financiera en JSON estricto.
           model,
           contents: [{ text: prompt }],
           config: {
-            systemInstruction: COACH_SYSTEM_PROMPT,
+            systemInstruction: isSaasCustomer
+              ? SAAS_COACH_SYSTEM_PROMPT
+              : COACH_SYSTEM_PROMPT,
             responseMimeType: "application/json",
             responseSchema: COACH_RESPONSE_SCHEMA,
             temperature: 0.25,
@@ -276,7 +301,7 @@ Redacta el briefing de mayordomía financiera en JSON estricto.
   } catch {
     return {
       snapshot,
-      briefing: buildDeterministicFallbackBriefing(snapshot),
+      briefing: buildDeterministicFallbackBriefing(snapshot, isSaasCustomer),
       usage: null,
       usedDeterministicFallback: true,
     };

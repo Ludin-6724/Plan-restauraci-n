@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { AiQuotaError, assertAiQuota } from "@/features/ai-agent/services/quota-guard";
 import {
@@ -45,7 +46,10 @@ export async function GET(request: Request) {
       listFinanceCoachReports(user.id, 6),
     ]);
 
-    const snapshot = computeStewardshipSnapshot(overview);
+    const isOwner = isBosqueOwnerEmail(user.email, { allowWhenUnconfigured: true });
+    const snapshot = computeStewardshipSnapshot(overview, {
+      isSaasCustomer: !isOwner,
+    });
     return NextResponse.json({ snapshot, reports });
   } catch (err) {
     return NextResponse.json(
@@ -75,7 +79,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
 
-    await assertAiQuota({
+    const { isOwner } = await assertAiQuota({
       userId: user.id,
       email: user.email,
       displayName:
@@ -100,6 +104,7 @@ export async function POST(request: Request) {
     const coachRes = await generateStewardshipBriefing({
       overview,
       incomingAmountInBase: parsed.data.incomingAmountInBase ?? null,
+      isSaasCustomer: !isOwner,
     });
 
     const saved = await saveFinanceCoachReport({

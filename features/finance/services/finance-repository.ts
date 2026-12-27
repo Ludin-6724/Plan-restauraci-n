@@ -3096,7 +3096,7 @@ export async function reconcileFinanceAccountBalance(
 }> {
   const previous = await getFinanceAccountById(userId, accountId);
   if (!previous) {
-    throw new Error("No se encontró la cuenta para realizar el arqueo.");
+    throw new Error("No se encontró la cuenta para ajustar el saldo.");
   }
 
   const counted = round2(input.counted_balance);
@@ -3126,7 +3126,7 @@ export async function reconcileFinanceAccountBalance(
     tx_date: input.tx_date,
     account_id: previous.id,
     category_slug: "ajuste_arqueo",
-    merchant: `Arqueo · ${formatAccountDisplayName(previous)}`,
+    merchant: `Ajuste de saldo · ${formatAccountDisplayName(previous)}`,
     description,
     tags: ["arqueo", directionTag],
     source: input.source ?? "MANUAL",

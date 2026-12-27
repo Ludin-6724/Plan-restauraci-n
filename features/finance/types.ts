@@ -38,7 +38,7 @@ export const FINANCE_TX_TYPE_LABELS: Record<FinanceTxType, string> = {
   transfer: "Transferencia",
   card_payment: "Pago de tarjeta",
   debt_payment: "Abono a deuda",
-  balance_adjustment: "Arqueo de caja",
+  balance_adjustment: "Ajuste de saldo",
   investment_buy: "Aporte a inversión",
   investment_sell: "Retiro de inversión",
   investment_yield: "Ganancia / ingreso de inversión",
@@ -364,7 +364,7 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
   },
   {
     slug: "generosidad",
-    name: "Diezmo y generosidad",
+    name: "Generosidad y donaciones",
     kind: "expense",
     keywords: ["diezmo", "ofrenda", "iglesia", "donacion", "ayuda", "caridad", "regalo"],
   },
@@ -504,7 +504,7 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategoryDef[] = [
   },
   {
     slug: "ajuste_arqueo",
-    name: "Arqueo de caja",
+    name: "Ajuste de saldo",
     kind: "investment",
     keywords: ["arqueo", "cuadre", "ajuste saldo", "faltante", "sobrante"],
   },

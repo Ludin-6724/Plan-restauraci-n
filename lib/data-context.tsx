@@ -272,11 +272,23 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setCloudStatus("syncing");
     hydrated.current = false;
 
+    const isDedicatedFinanceHost =
+      typeof window !== "undefined" && isFinanceHost(window.location.host);
     const isFinanceSurfaceClient =
-      typeof window !== "undefined" &&
-      (isFinanceHost(window.location.host) ||
-        window.location.pathname === "/finanzas" ||
-        window.location.pathname.startsWith("/finanzas/"));
+      isDedicatedFinanceHost ||
+      (typeof window !== "undefined" &&
+        (window.location.pathname === "/finanzas" ||
+          window.location.pathname.startsWith("/finanzas/")));
+
+    // Dedicated Colibrí Finanzas hosts never use Bosque's localStorage engine or app_snapshots.
+    if (isDedicatedFinanceHost) {
+      const quickBase = { ...freshUserData(u.id), owner_user_id: u.id };
+      dataRef.current = quickBase;
+      setData(quickBase);
+      hydrated.current = true;
+      setCloudStatus("saved");
+      return;
+    }
 
     // 1) Pintado instantáneo desde local (solo si es de este user y ya tiene plan)
     //    En superficies Colibrí Finanzas no bloqueamos el primer pintado esperando el snapshot de Bosque.
@@ -293,19 +305,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       // La UI ya puede trabajar mientras llega la nube
       hydrated.current = true;
     } else if (isFinanceSurfaceClient) {
-      const quickBase = applyDerivedSync(
-        { ...(localOwned ?? freshUserData(u.id)), owner_user_id: u.id },
-        todayISO()
-      );
+      const quickBase = { ...(localOwned ?? freshUserData(u.id)), owner_user_id: u.id };
       painted = quickBase;
       dataRef.current = quickBase;
       setData(quickBase);
       hydrated.current = true;
-      // On dedicated finance hosts, skip Bosque's app_snapshots round-trip entirely.
-      if (typeof window !== "undefined" && isFinanceHost(window.location.host)) {
-        setCloudStatus("saved");
-        return;
-      }
     } else {
       dataRef.current = null;
       setData(null);

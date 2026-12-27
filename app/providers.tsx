@@ -61,7 +61,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
   const isColibriPath =
     pathname === "/colibri" || pathname?.startsWith("/colibri/");
-  const isLightweightRoute = isLightweightHost || isColibriPath;
+  const isFinancePath =
+    pathname === "/finanzas" || pathname?.startsWith("/finanzas/");
+  const isLightweightRoute = isLightweightHost || isColibriPath || isFinancePath;
 
   return (
     <DataProvider>

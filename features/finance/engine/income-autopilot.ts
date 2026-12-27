@@ -49,8 +49,10 @@ export function buildIncomeAutopilotPlan(params: {
   sourceAccountId?: string | null;
   includeGiving?: boolean;
   givingPctOverride?: number;
+  isSaasCustomer?: boolean;
 }): IncomeAutopilotPlan {
   const { overview } = params;
+  const isSaasCustomer = Boolean(params.isSaasCustomer);
   const baseCur = overview.preferences.base_currency || "GTQ";
   const fx = overview.preferences.fx_rates ?? { USD: 7.75 };
   const safeAmount = round2(Math.max(0, Number(params.incomeAmountInBase) || 0));
@@ -59,6 +61,7 @@ export function buildIncomeAutopilotPlan(params: {
   const rawPlan = simulateIncomeAllocation(overview, safeAmount, {
     isNewIncome: includeGiving,
     givingPctOverride: params.givingPctOverride,
+    isSaasCustomer,
   });
 
   const accountById = new Map(overview.accounts.map((a) => [a.id, a]));
@@ -91,7 +94,9 @@ export function buildIncomeAutopilotPlan(params: {
         defaultSelected: true,
         nativeCurrency: baseCur,
         nativeAmount: step.allocatedInBase,
-        targetDisplayName: "Diezmo y generosidad",
+        targetDisplayName: isSaasCustomer
+          ? "Apartado configurado"
+          : "Diezmo y generosidad",
       };
     }
 

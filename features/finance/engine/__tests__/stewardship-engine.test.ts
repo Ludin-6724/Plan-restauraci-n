@@ -414,5 +414,35 @@ describe("stewardship-engine", () => {
           )
       )
     ).toBe(true);
+
+    const saasOverview = makeBaseOverview({
+      preferences: {
+        ...makeBaseOverview().preferences,
+        giving_pct: 5,
+      },
+      accounts: [],
+      debts: [],
+      summary: {
+        ...makeBaseOverview().summary,
+        liquidAssetsInBase: 25000,
+        totalCardDebtInBase: 0,
+        totalGeneralDebtInBase: 0,
+        totalDebtInBase: 0,
+        totalInvestmentsValueInBase: 10000,
+      },
+    });
+    const saasSnap = computeStewardshipSnapshot(saasOverview, { isSaasCustomer: true });
+    expect(saasSnap.nextStageMilestone).not.toMatch(/trading|opciones/i);
+    expect(saasSnap.investingGate.gateMessage).not.toMatch(/trading|opciones|paper/i);
+
+    const saasAlloc = simulateIncomeAllocation(saasOverview, 10000, {
+      isNewIncome: true,
+      isSaasCustomer: true,
+    });
+    expect(
+      saasAlloc.steps.every(
+        (step) => !/trading|opciones|diezmo/i.test(`${step.label} ${step.impactNote}`)
+      )
+    ).toBe(true);
   });
 });
