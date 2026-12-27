@@ -20,6 +20,7 @@ import {
   ArrowDown,
   ArrowDownLeft,
   ArrowUpRight,
+  Camera,
   Check,
   CheckCircle2,
   CreditCard,
@@ -32,6 +33,12 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import {
+  isLiveCameraSupported,
+  shouldPreferNativeCameraInput,
+  validateCompressedImageBytes,
+  validateRawImageFile,
+} from "@/components/media/camera-capture-utils";
 import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
 import {
   buildGuidedPostSaveFollowUp,
@@ -71,15 +78,17 @@ import {
 } from "../utils/thread-storage";
 import { formatUsd } from "../utils/usage-pricing";
 import { useSpeechDictation } from "../hooks/use-speech-dictation";
-import { ChatComposer, type ComposerPendingImage } from "./chat-composer";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerPendingImage,
+} from "./chat-composer";
 import { DraftCard } from "./draft-card";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { MarkdownMessage } from "./markdown-message";
 import { VoiceListeningBar } from "./voice-listening-bar";
 
 const CLIENT_TIMEOUT_MS = 24_000;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 function getTimeAwareStarterPrompts(): string[] {
   const hour = new Date().getHours();
@@ -173,6 +182,7 @@ export interface BosqueAiAssistantHandle {
 export interface BosqueAiAssistantProps {
   isOpen: boolean;
   autoListenToken: number;
+  autoCameraToken?: number;
   autoPromptRequest?: { token: number; prompt: string } | null;
   guidedOnboardingRequest?: {
     token: number;
@@ -352,6 +362,7 @@ const EMPTY_CATALOGS: AgentContextCatalogs = {
 export function BosqueAiAssistant({
   isOpen,
   autoListenToken,
+  autoCameraToken = 0,
   autoPromptRequest,
   guidedOnboardingRequest,
   onCloseModal,
@@ -376,6 +387,7 @@ export function BosqueAiAssistant({
   const userAbortedRef = useRef(false);
   const lightboxDialogRef = useRef<HTMLDialogElement | null>(null);
   const lightboxPrevFocusRef = useRef<HTMLElement | null>(null);
+  const composerActionsRef = useRef<ChatComposerHandle | null>(null);
   const hydratedUserIdRef = useRef<string | null>(null);
   const localEditedRef = useRef(false);
   const skipNextCloudSaveRef = useRef(true);
@@ -391,6 +403,8 @@ export function BosqueAiAssistant({
   const [activeDraftMsgId, setActiveDraftMsgId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
   const [pendingImages, setPendingImages] = useState<ComposerPendingImage[]>([]);
+  const [isCompressingImages, setIsCompressingImages] = useState(false);
+  const [showCameraQuickCta, setShowCameraQuickCta] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzingHasImage, setAnalyzingHasImage] = useState(false);
@@ -1300,6 +1314,23 @@ export function BosqueAiAssistant({
     return () => window.clearTimeout(timer);
   }, [isOpen, autoPromptRequest, sendMessage]);
 
+  const lastHandledAutoCameraTokenRef = useRef(0);
+  useEffect(() => {
+    if (!isOpen || !autoCameraToken) return;
+    if (autoCameraToken === lastHandledAutoCameraTokenRef.current) return;
+    lastHandledAutoCameraTokenRef.current = autoCameraToken;
+    const timer = window.setTimeout(() => {
+      if (!shouldPreferNativeCameraInput() && isLiveCameraSupported()) {
+        setShowCameraQuickCta(false);
+        composerActionsRef.current?.openCamera();
+      } else {
+        // Mobile Safari / Android Chrome block programmatic file input `.click()` across async transitions.
+        setShowCameraQuickCta(true);
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, autoCameraToken]);
+
   const lastHandledGuidedTokenRef = useRef(0);
   useEffect(() => {
     if (!isOpen || !guidedOnboardingRequest) return;
@@ -1393,6 +1424,7 @@ export function BosqueAiAssistant({
     setMessages([]);
     setActiveDraftMsgId(null);
     setPendingImages([]);
+    setShowCameraQuickCta(false);
     setVoiceError(null);
     setLastUsage(null);
     setGuidedStep(null);
@@ -1433,44 +1465,56 @@ export function BosqueAiAssistant({
   const handleSelectImageFiles = useCallback(async (files: Array<File | Blob>) => {
     if (files.length === 0) return;
     setVoiceError(null);
+    setShowCameraQuickCta(false);
+    setIsCompressingImages(true);
 
     const added: ComposerPendingImage[] = [];
-    for (const file of files.slice(0, 4)) {
-      if (file.type && !ALLOWED_IMAGE_TYPES.has(file.type) && !file.type.startsWith("image/")) {
-        setVoiceError("Formato no soportado. Usa PNG, JPEG o WEBP.");
-        continue;
+    try {
+      for (const file of files.slice(0, 4)) {
+        const rawErr = validateRawImageFile(file);
+        if (rawErr) {
+          setVoiceError(rawErr);
+          continue;
+        }
+        try {
+          const compressed = await compressImageForVision(file, {
+            maxDimension: 1600,
+            quality: 0.85,
+            skipIfBelowBytes: 220 * 1024,
+            maxSkipDimension: 2048,
+          });
+          const postErr = validateCompressedImageBytes(compressed.compressedBytes);
+          if (postErr) {
+            setVoiceError(postErr);
+            continue;
+          }
+          const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
+          const kbOrig = Math.max(1, Math.round(compressed.originalBytes / 1024));
+          added.push({
+            id: makeId(),
+            dataUrl: compressed.dataUrl,
+            info:
+              compressed.wasCompressed && kbNow < kbOrig
+                ? `${kbOrig} KB → ${kbNow} KB`
+                : `${kbNow} KB`,
+          });
+        } catch (err) {
+          setVoiceError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo leer una de las imágenes seleccionadas."
+          );
+        }
       }
-      if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-        setVoiceError("Cada imagen debe pesar menos de 5 MB.");
-        continue;
-      }
-      try {
-        const compressed = await compressImageForVision(file, {
-          maxDimension: 1600,
-          quality: 0.85,
-          skipIfBelowBytes: 220 * 1024,
-          maxSkipDimension: 2048,
-        });
-        const kbNow = Math.max(1, Math.round(compressed.compressedBytes / 1024));
-        const kbOrig = Math.max(1, Math.round(compressed.originalBytes / 1024));
-        added.push({
-          id: makeId(),
-          dataUrl: compressed.dataUrl,
-          info:
-            compressed.wasCompressed && kbNow < kbOrig
-              ? `${kbOrig} KB → ${kbNow} KB`
-              : `${kbNow} KB`,
-        });
-      } catch {
-        setVoiceError("No se pudo leer una de las imágenes seleccionadas.");
-      }
+    } finally {
+      setIsCompressingImages(false);
     }
 
     if (added.length > 0) {
       setPendingImages((prev) => {
         const next = [...prev, ...added];
         if (next.length > 4) {
-          setVoiceError("Máximo 4 capturas por mensaje en Colibrí.");
+          setVoiceError("Máximo 4 imágenes por mensaje en Colibrí.");
         }
         return next.slice(0, 4);
       });
@@ -2151,12 +2195,15 @@ export function BosqueAiAssistant({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const input = document.querySelector<HTMLInputElement>(
-                      'input[type="file"][accept*="image/png"]'
-                    );
-                    input?.click();
-                  }}
+                  onClick={() => composerActionsRef.current?.openCamera()}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  <Camera size={12} aria-hidden="true" />
+                  <span>Tomar foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => composerActionsRef.current?.openGallery()}
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
                   Subir captura
@@ -2247,6 +2294,35 @@ export function BosqueAiAssistant({
           </div>
         )}
 
+        {showCameraQuickCta && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2">
+            <span className="text-xs text-ink">
+              Toca para abrir la cámara y fotografiar tu ticket o recibo:
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCameraQuickCta(false);
+                  composerActionsRef.current?.openCamera();
+                }}
+                className="btn-primary min-h-10 sm:min-h-8 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera size={13} aria-hidden="true" />
+                <span>Abrir cámara</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCameraQuickCta(false)}
+                aria-label="Ocultar acceso rápido de cámara"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-subtle hover:text-ink cursor-pointer"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <ChatComposer
           value={inputText}
           onChange={setInputText}
@@ -2265,6 +2341,8 @@ export function BosqueAiAssistant({
           }
           onClearAllPendingImages={() => setPendingImages([])}
           voiceError={voiceError}
+          isCompressingImages={isCompressingImages}
+          actionsRef={composerActionsRef}
         />
 
         {lastUsage && isColibriDebugEnabled() && (

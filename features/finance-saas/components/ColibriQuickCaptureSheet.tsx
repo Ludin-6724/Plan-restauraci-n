@@ -233,7 +233,7 @@ export function ColibriQuickCaptureSheet({
               onClick={() => {
                 onClose();
                 window.requestAnimationFrame(() =>
-                  openColibriForFinance({ voice: false })
+                  openColibriForFinance({ camera: true })
                 );
               }}
               className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"

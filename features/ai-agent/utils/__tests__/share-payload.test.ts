@@ -91,7 +91,7 @@ describe("share-payload", () => {
     expect(store.size).toBe(0);
   });
 
-  it("rejects oversized images beyond 5 MB", async () => {
+  it("rejects oversized images beyond MAX_SHARED_IMAGE_BYTES (15 MB)", async () => {
     const huge = new Blob([new Uint8Array(MAX_SHARED_IMAGE_BYTES + 1)], {
       type: "image/jpeg",
     });
@@ -107,6 +107,28 @@ describe("share-payload", () => {
       imageDataUrl: null,
       text: null,
       rejectedReason: "too_large",
+    });
+    expect(store.size).toBe(0);
+  });
+
+  it("accepts HEIC camera photos for client-side transcoding", async () => {
+    const heicBlob = new Blob([new Uint8Array([0, 0, 0, 24])], {
+      type: "image/heic",
+    });
+    const { storage, store } = createMockCacheStorage({
+      [SHARED_IMAGE_KEY]: new Response(heicBlob, {
+        headers: { "Content-Type": "image/heic" },
+      }),
+    });
+
+    const result = await consumeSharedColibriPayload(
+      storage,
+      async () => "data:image/jpeg;base64,/9j/4AAQ"
+    );
+
+    expect(result).toEqual({
+      imageDataUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      text: null,
     });
     expect(store.size).toBe(0);
   });

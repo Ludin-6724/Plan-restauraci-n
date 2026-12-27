@@ -1,7 +1,10 @@
+import { SERVER_SUPPORTED_IMAGE_MIMES } from "@/components/media/camera-capture-utils";
+
 /**
- * Client-side Canvas image downscaler & compressor for IBKR screenshots.
- * Reduces typical 1.5-4 MB mobile screenshots to ~110-200 KB WebP/JPEG while
- * keeping strike prices, fill numbers, and option chains crisp for Gemini Vision.
+ * Client-side Canvas image downscaler & compressor for Colibrí Vision uploads
+ * (receipts, bank statements, vouchers, IBKR screenshots, and camera photos).
+ * Reduces typical 1.5–12 MB mobile photos/screenshots to ~110–250 KB WebP/JPEG
+ * while keeping digits sharp for Gemini Vision and stripping EXIF metadata.
  */
 
 export interface CompressedImageResult {
@@ -16,11 +19,11 @@ export interface CompressedImageResult {
 }
 
 export interface CompressImageOptions {
-  /** Maximum longest-edge pixels (1800 for IBKR tables/chat, 1600 for dense chains). */
+  /** Maximum longest-edge pixels (1800 for dense tables/chat, 1600 for statements/receipts). */
   maxDimension?: number;
   /** Lossy quality (0..1). Defaults to 0.86 for sharp OCR digits. */
   quality?: number;
-  /** Skip lossy re-encoding when the original screenshot is already lightweight (bytes). */
+  /** Skip lossy re-encoding when the original image is already lightweight (bytes) AND server-supported. */
   skipIfBelowBytes?: number;
   /** Maximum longest-edge pixels eligible for lossless skip (defaults to 2048). */
   maxSkipDimension?: number;
@@ -61,6 +64,10 @@ function canvasToBlob(
   });
 }
 
+function normalizeRawMime(raw: string | undefined): string {
+  return (raw || "").split(";")[0]!.trim().toLowerCase();
+}
+
 function normalizeMime(raw: string): "image/webp" | "image/jpeg" | "image/png" {
   if (raw === "image/webp") return "image/webp";
   if (raw === "image/jpeg") return "image/jpeg";
@@ -69,7 +76,7 @@ function normalizeMime(raw: string): "image/webp" | "image/jpeg" | "image/png" {
 
 function replaceExtension(name: string, mime: "image/webp" | "image/jpeg" | "image/png"): string {
   const ext = mime === "image/webp" ? "webp" : mime === "image/jpeg" ? "jpg" : "png";
-  const base = name.replace(/\.[^.]+$/, "") || "captura-ibkr";
+  const base = name.replace(/\.[^.]+$/, "") || "captura-colibri";
   return `${base}.${ext}`;
 }
 
@@ -82,11 +89,18 @@ export async function compressImageForVision(
   const skipIfBelowBytes = options?.skipIfBelowBytes ?? 350 * 1024;
   const maxSkipDimension = options?.maxSkipDimension ?? 2048;
   const originalBytes = input.size;
-  const originalName = input instanceof File ? input.name : "captura-ibkr.png";
-  const originalMime = normalizeMime(input.type || "image/png");
+  const originalName = input instanceof File ? input.name : "captura-colibri.png";
+  const rawMime = normalizeRawMime(input.type);
+  const isServerSupportedMime = SERVER_SUPPORTED_IMAGE_MIMES.has(rawMime);
+  const originalMime = normalizeMime(rawMime || "image/png");
 
   // Guard for SSR or non-canvas environments
   if (typeof document === "undefined") {
+    if (!isServerSupportedMime) {
+      throw new Error(
+        "Formato de imagen no soportado en este entorno. Usa JPG, PNG o WEBP."
+      );
+    }
     const dataUrl = await blobToDataUrl(input);
     const fallbackFile =
       input instanceof File ? input : new File([input], originalName, { type: originalMime });
@@ -113,8 +127,13 @@ export async function compressImageForVision(
 
     const longest = Math.max(srcWidth, srcHeight);
     // Preserve crisp lossless screenshots (e.g. wide IBKR portfolio strips under 350 KB)
-    // without downscaling or lossy WebP artifacts that blur small option strike/price text.
-    if (originalBytes <= skipIfBelowBytes && longest <= maxSkipDimension) {
+    // ONLY when the source MIME is already server-supported (PNG/JPEG/WEBP).
+    // Non-standard formats (HEIC/HEIF/empty camera MIME) must always be transcoded via Canvas.
+    if (
+      isServerSupportedMime &&
+      originalBytes <= skipIfBelowBytes &&
+      longest <= maxSkipDimension
+    ) {
       const dataUrl = await blobToDataUrl(input);
       const originalFile =
         input instanceof File ? input : new File([input], originalName, { type: originalMime });
@@ -153,9 +172,17 @@ export async function compressImageForVision(
       candidateMime = "image/jpeg";
     }
 
-    // Keep original if image was already tiny and smaller than re-encoded output
+    // Keep original if image was already tiny, server-supported, and smaller than re-encoded output
     const resized = scale < 1;
-    if (!candidateBlob || (!resized && candidateBlob.size >= originalBytes)) {
+    if (
+      !candidateBlob ||
+      (isServerSupportedMime && !resized && candidateBlob.size >= originalBytes)
+    ) {
+      if (!isServerSupportedMime) {
+        throw new Error(
+          "No se pudo convertir la imagen a un formato compatible (JPG/WEBP)."
+        );
+      }
       const dataUrl = await blobToDataUrl(input);
       const originalFile =
         input instanceof File ? input : new File([input], originalName, { type: originalMime });
@@ -189,6 +216,11 @@ export async function compressImageForVision(
       wasCompressed: true,
     };
   } catch {
+    if (!isServerSupportedMime) {
+      throw new Error(
+        "Tu navegador no pudo convertir esta imagen (por ejemplo HEIC). Tómala en JPG/PNG o usa el botón de cámara."
+      );
+    }
     const dataUrl = await blobToDataUrl(input);
     const fallbackFile =
       input instanceof File ? input : new File([input], originalName, { type: originalMime });

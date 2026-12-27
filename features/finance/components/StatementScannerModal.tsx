@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,7 +20,21 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import {
+  isLiveCameraSupported,
+  shouldPreferNativeCameraInput,
+  validateCompressedImageBytes,
+  validateRawImageFile,
+} from "@/components/media/camera-capture-utils";
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
+
+const CameraCaptureModal = dynamic(
+  () =>
+    import("@/components/media/CameraCaptureModal").then(
+      (m) => m.CameraCaptureModal
+    ),
+  { ssr: false }
+);
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
 import {
@@ -181,6 +196,8 @@ export function StatementScannerModal({
   onDone,
 }: StatementScannerModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [stagedImages, setStagedImages] = useState<StagedImage[]>([]);
   const [hasAnalyzed, setHasAnalyzed] = useState(false);
   const [hintText, setHintText] = useState("");
@@ -197,6 +214,15 @@ export function StatementScannerModal({
   const [rows, setRows] = useState<EditableOcrRow[]>([]);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
+  const openCamera = useCallback(() => {
+    if (compressing || scanning || stagedImages.length >= MAX_SCAN_IMAGES) return;
+    if (shouldPreferNativeCameraInput() || !isLiveCameraSupported()) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraModalOpen(true);
+  }, [compressing, scanning, stagedImages.length]);
+
   const addImageFiles = useCallback(
     async (files: Array<File | Blob>) => {
       const imageFiles = files.filter((f) => !f.type || f.type.startsWith("image/"));
@@ -212,23 +238,38 @@ export function StatementScannerModal({
         }
         const batch = imageFiles.slice(0, remainingSlots);
         const compressedBatch: StagedImage[] = [];
+        let firstValidationError: string | null = null;
         for (let i = 0; i < batch.length; i++) {
+          const rawErr = validateRawImageFile(batch[i]!);
+          if (rawErr) {
+            firstValidationError ??= rawErr;
+            continue;
+          }
           const compressed = await compressImageForVision(batch[i]!, {
             maxDimension: 1600,
             quality: 0.85,
             skipIfBelowBytes: 220 * 1024,
             maxSkipDimension: 2048,
           });
+          const postErr = validateCompressedImageBytes(compressed.compressedBytes);
+          if (postErr) {
+            firstValidationError ??= postErr;
+            continue;
+          }
           compressedBatch.push({
             id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
             dataUrl: compressed.dataUrl,
           });
         }
-        setStagedImages((prev) => [...prev, ...compressedBatch].slice(0, MAX_SCAN_IMAGES));
-        setHasAnalyzed(false);
-        setRows([]);
-        setScanMeta(null);
-        if (imageFiles.length > remainingSlots) {
+        if (compressedBatch.length > 0) {
+          setStagedImages((prev) => [...prev, ...compressedBatch].slice(0, MAX_SCAN_IMAGES));
+          setHasAnalyzed(false);
+          setRows([]);
+          setScanMeta(null);
+        }
+        if (firstValidationError) {
+          setError(firstValidationError);
+        } else if (imageFiles.length > remainingSlots) {
           setError(`Se agregaron ${remainingSlots} capturas (límite máximo: ${MAX_SCAN_IMAGES} por escaneo).`);
         }
       } catch (err) {
@@ -528,12 +569,25 @@ export function StatementScannerModal({
       }
     >
 
-        {/* Hidden multi-file input */}
+        {/* Hidden multi-file gallery input */}
         <input
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            if (list.length > 0) void addImageFiles(list);
+            e.target.value = "";
+          }}
+        />
+        {/* Hidden direct rear-camera input (mobile iOS / Android) */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
           className="hidden"
           onChange={(e) => {
             const list = e.target.files ? Array.from(e.target.files) : [];
@@ -595,12 +649,38 @@ export function StatementScannerModal({
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-ink">
-                    Selecciona 1 a {MAX_SCAN_IMAGES} capturas
+                    Selecciona o fotografía 1 a {MAX_SCAN_IMAGES} capturas
                     <span className="hidden sm:inline"> o pega (Cmd+V / Ctrl+V)</span>
                   </p>
                   <p className="text-xs text-subtle">
-                    En celular puedes elegir varias capturas a la vez (parte superior e inferior) para fusionarlas en una sola tarjeta.
+                    En celular puedes tomar foto de un estado de cuenta físico o elegir varias capturas para fusionarlas en una sola tarjeta.
                   </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={compressing}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="btn-secondary min-h-10 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload size={14} aria-hidden="true" />
+                    <span>Elegir capturas</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={compressing}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openCamera();
+                    }}
+                    className="btn-primary min-h-10 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Camera size={14} aria-hidden="true" />
+                    <span>Tomar foto</span>
+                  </button>
                 </div>
               </div>
             ) : (
@@ -626,13 +706,26 @@ export function StatementScannerModal({
                   <p className="text-xs font-semibold text-ink">
                     Capturas listas para analizar ({stagedImages.length}/{MAX_SCAN_IMAGES})
                   </p>
-                  <button
-                    type="button"
-                    onClick={resetAllCaptures}
-                    className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted hover:text-danger-text hover:bg-hover transition cursor-pointer"
-                  >
-                    Quitar todas
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {stagedImages.length < MAX_SCAN_IMAGES && (
+                      <button
+                        type="button"
+                        disabled={compressing}
+                        onClick={openCamera}
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-medium text-ink hover:border-primary/50 hover:text-primary-bright transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera size={13} aria-hidden="true" />
+                        <span>Tomar foto</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={resetAllCaptures}
+                      className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted hover:text-danger-text hover:bg-hover transition cursor-pointer"
+                    >
+                      Quitar todas
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1607,6 +1700,19 @@ export function StatementScannerModal({
           >
             {error}
           </div>
+        )}
+
+        {cameraModalOpen && (
+          <CameraCaptureModal
+            isOpen={cameraModalOpen}
+            onClose={() => setCameraModalOpen(false)}
+            onCapture={(file) => void addImageFiles([file])}
+            onFallbackToGallery={() => {
+              window.requestAnimationFrame(() => fileInputRef.current?.click());
+            }}
+            title="Fotografiar estado de cuenta"
+            subtitle="Encuadra montos, saldo actual, corte y pago de contado con buena luz."
+          />
         )}
     </FinanceModalFrame>
   );

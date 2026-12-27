@@ -1,9 +1,15 @@
 export const COLIBRI_SHARE_CACHE = "colibri-share-v1";
 export const SHARED_IMAGE_KEY = "/__colibri_shared_image";
 export const SHARED_META_KEY = "/__colibri_shared_meta";
-export const MAX_SHARED_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_SHARED_IMAGE_BYTES = 15 * 1024 * 1024;
 
-const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
 
 export interface ConsumedSharePayload {
   imageDataUrl: string | null;

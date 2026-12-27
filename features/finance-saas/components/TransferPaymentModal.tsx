@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -17,8 +18,23 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  isLiveCameraSupported,
+  MAX_TRANSFER_PROOF_COMPRESSED_BYTES,
+  shouldPreferNativeCameraInput,
+  validateCompressedImageBytes,
+  validateRawImageFile,
+} from "@/components/media/camera-capture-utils";
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+
+const CameraCaptureModal = dynamic(
+  () =>
+    import("@/components/media/CameraCaptureModal").then(
+      (m) => m.CameraCaptureModal
+    ),
+  { ssr: false }
+);
 import { getColibriSupportLinks } from "../navigation";
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
@@ -42,6 +58,9 @@ export function TransferPaymentModal({
   onSubmitted: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [compressing, setCompressing] = useState(false);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [bankName, setBankName] = useState("");
   const [amountGtq, setAmountGtq] = useState(
@@ -101,11 +120,39 @@ export function TransferPaymentModal({
     }
   };
 
+  const openCamera = () => {
+    if (compressing || submitting) return;
+    if (shouldPreferNativeCameraInput() || !isLiveCameraSupported()) {
+      cameraRef.current?.click();
+      return;
+    }
+    setCameraModalOpen(true);
+  };
+
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
     setError(null);
+    const rawErr = validateRawImageFile(file);
+    if (rawErr) {
+      setError(rawErr);
+      return;
+    }
+    setCompressing(true);
     try {
-      const compressed = await compressImageForVision(file);
+      const compressed = await compressImageForVision(file, {
+        maxDimension: 1600,
+        quality: 0.85,
+        skipIfBelowBytes: 220 * 1024,
+        maxSkipDimension: 2048,
+      });
+      const postErr = validateCompressedImageBytes(
+        compressed.compressedBytes,
+        MAX_TRANSFER_PROOF_COMPRESSED_BYTES
+      );
+      if (postErr) {
+        setError(postErr);
+        return;
+      }
       setImageDataUrl(compressed.dataUrl);
     } catch (err) {
       setError(
@@ -113,6 +160,8 @@ export function TransferPaymentModal({
           ? err.message
           : "No se pudo preparar la imagen del comprobante."
       );
+    } finally {
+      setCompressing(false);
     }
   };
 
@@ -380,7 +429,18 @@ export function TransferPaymentModal({
           <input
             ref={fileRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              void handleFileChange(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             className="hidden"
             onChange={(e) => {
               void handleFileChange(e.target.files?.[0] ?? null);
@@ -390,7 +450,7 @@ export function TransferPaymentModal({
 
           <div className="space-y-2">
             <span className="block text-xs font-semibold text-ink">
-              2. Sube la captura de tu boleta (lectura automática OCR)
+              2. Sube o fotografía tu boleta (lectura automática OCR)
             </span>
 
             {imageDataUrl ? (
@@ -403,16 +463,26 @@ export function TransferPaymentModal({
                 />
                 <div className="min-w-0 flex-1 space-y-2">
                   <p className="text-xs font-semibold text-ink">
-                    Captura lista para validar
+                    Comprobante listo para validar
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={compressing}
                       onClick={() => fileRef.current?.click()}
-                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
                     >
                       <Upload size={13} aria-hidden="true" />
                       Cambiar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={compressing}
+                      onClick={openCamera}
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Camera size={13} aria-hidden="true" />
+                      Nueva foto
                     </button>
                     <button
                       type="button"
@@ -426,14 +496,30 @@ export function TransferPaymentModal({
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="w-full min-h-14 rounded-2xl border border-dashed border-primary/45 bg-surface-soft/50 px-4 py-4 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Upload size={16} aria-hidden="true" />
-                <span>Seleccionar captura de transferencia (PNG, JPG o WEBP)</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={compressing}
+                  onClick={() => fileRef.current?.click()}
+                  className="w-full min-h-14 rounded-2xl border border-dashed border-primary/45 bg-surface-soft/50 px-4 py-3 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {compressing ? (
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload size={16} aria-hidden="true" />
+                  )}
+                  <span>{compressing ? "Optimizando…" : "Subir captura"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={compressing}
+                  onClick={openCamera}
+                  className="w-full min-h-14 rounded-2xl border border-primary/45 bg-primary/10 px-4 py-3 text-xs font-semibold text-primary-bright hover:bg-primary/18 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Camera size={16} aria-hidden="true" />
+                  <span>Tomar foto de boleta</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -552,6 +638,19 @@ export function TransferPaymentModal({
           </p>
         </form>
       </div>
+      )}
+
+      {cameraModalOpen && (
+        <CameraCaptureModal
+          isOpen={cameraModalOpen}
+          onClose={() => setCameraModalOpen(false)}
+          onCapture={(file) => void handleFileChange(file)}
+          onFallbackToGallery={() => {
+            window.requestAnimationFrame(() => fileRef.current?.click());
+          }}
+          title="Fotografiar boleta de transferencia"
+          subtitle="Asegúrate de que el monto, fecha y número de autorización se lean con claridad."
+        />
       )}
     </FinanceModalFrame>
   );

@@ -3,7 +3,7 @@
 const COLIBRI_SHARE_CACHE = "colibri-share-v1";
 const SHARED_IMAGE_KEY = "/__colibri_shared_image";
 const SHARED_META_KEY = "/__colibri_shared_meta";
-const MAX_SHARED_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_SHARED_IMAGE_BYTES = 15 * 1024 * 1024;
 
 self.addEventListener("install", () => {
   self.skipWaiting();

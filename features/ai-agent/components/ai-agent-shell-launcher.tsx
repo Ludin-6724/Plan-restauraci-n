@@ -157,6 +157,7 @@ export function AiAgentShellLauncher({
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
+  const [autoCameraToken, setAutoCameraToken] = useState(0);
   const [autoPromptRequest, setAutoPromptRequest] = useState<{
     token: number;
     prompt: string;
@@ -335,6 +336,7 @@ export function AiAgentShellLauncher({
       const detail = (
         evt as CustomEvent<{
           voice?: boolean;
+          camera?: boolean;
           autoSendPrompt?: string;
           guidedOnboarding?: GuidedOnboardingLaunch;
         }>
@@ -343,6 +345,9 @@ export function AiAgentShellLauncher({
       setIsOpen(true);
       if (detail?.voice) {
         setAutoListenToken((n) => n + 1);
+      }
+      if (detail?.camera) {
+        setAutoCameraToken((n) => n + 1);
       }
       const prompt = detail?.autoSendPrompt?.trim();
       if (prompt) {
@@ -633,6 +638,7 @@ export function AiAgentShellLauncher({
           <BosqueAiAssistant
             isOpen={modalOpen}
             autoListenToken={autoListenToken}
+            autoCameraToken={autoCameraToken}
             autoPromptRequest={autoPromptRequest}
             guidedOnboardingRequest={guidedOnboardingRequest}
             onCloseModal={handleClose}

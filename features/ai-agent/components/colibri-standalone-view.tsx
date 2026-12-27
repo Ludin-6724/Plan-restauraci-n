@@ -17,6 +17,8 @@ import {
 import { ColibriSpendPill } from "./colibri-spend-pill";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { consumeSharedColibriPayload } from "../utils/share-payload";
+import { compressImageForVision } from "../utils/image-compressor";
+import { MAX_COMPRESSED_IMAGE_BYTES } from "@/components/media/camera-capture-utils";
 import { usePwaInstallState } from "../utils/pwa-install-store";
 
 const LoginScreen = dynamic(
@@ -63,6 +65,9 @@ export function ColibriStandaloneView() {
 
   const [autoListenToken] = useState(() =>
     searchParams.get("voice") === "1" ? 1 : 0
+  );
+  const [autoCameraToken] = useState(() =>
+    searchParams.get("camera") === "1" ? 1 : 0
   );
   const [installRequested] = useState(
     () => searchParams.get("install") === "1"
@@ -115,13 +120,26 @@ export function ColibriStandaloneView() {
     let cancelled = false;
 
     void (async () => {
-      const payload = await consumeSharedColibriPayload();
+      let compressedTooLarge = false;
+      const payload = await consumeSharedColibriPayload(undefined, async (blob) => {
+        const compressed = await compressImageForVision(blob, {
+          maxDimension: 1600,
+          quality: 0.85,
+          skipIfBelowBytes: 220 * 1024,
+          maxSkipDimension: 2048,
+        });
+        if (compressed.compressedBytes > MAX_COMPRESSED_IMAGE_BYTES) {
+          compressedTooLarge = true;
+          return "";
+        }
+        return compressed.dataUrl;
+      });
       if (cancelled) return;
 
       if (payload?.rejectedReason === "unsupported_type") {
-        setSharedBanner("Formato no soportado. Comparte una imagen PNG, JPEG o WEBP.");
-      } else if (payload?.rejectedReason === "too_large") {
-        setSharedBanner("La imagen compartida supera el límite de 5 MB.");
+        setSharedBanner("Formato no soportado. Comparte una foto o imagen PNG, JPEG, WEBP o HEIC.");
+      } else if (payload?.rejectedReason === "too_large" || compressedTooLarge) {
+        setSharedBanner("La imagen compartida supera el límite permitido.");
       } else if (payload && (payload.imageDataUrl || payload.text)) {
         assistantApiRef.current?.attachSharedPayload({
           imageDataUrl: payload.imageDataUrl,
@@ -129,7 +147,7 @@ export function ColibriStandaloneView() {
         });
         setSharedBanner(
           payload.imageDataUrl
-            ? "Captura recibida desde Android. Escribe o dicta qué quieres analizar o registrar."
+            ? "Imagen recibida desde Android. Escribe o dicta qué quieres analizar o registrar."
             : "Texto recibido desde Android."
         );
       }
@@ -411,6 +429,7 @@ export function ColibriStandaloneView() {
         <BosqueAiAssistant
           isOpen
           autoListenToken={autoListenToken}
+          autoCameraToken={autoCameraToken}
           onCloseModal={handleNoopClose}
           onActivitiesMutated={refreshFromCloud}
           apiRef={assistantApiRef}

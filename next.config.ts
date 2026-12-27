@@ -25,7 +25,7 @@ const BASE_SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    value: "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)",
+    value: "camera=(self), geolocation=(), payment=(), usb=(), microphone=(self)",
   },
   {
     key: "Strict-Transport-Security",

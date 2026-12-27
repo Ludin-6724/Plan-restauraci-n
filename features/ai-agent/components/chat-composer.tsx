@@ -1,12 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ImagePlus, Mic, MicOff, Plus, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import dynamic from "next/dynamic";
+import { ArrowUp, Camera, ImagePlus, Loader2, Mic, MicOff, Plus, X } from "lucide-react";
+import {
+  isLiveCameraSupported,
+  shouldPreferNativeCameraInput,
+} from "@/components/media/camera-capture-utils";
+
+const CameraCaptureModal = dynamic(
+  () =>
+    import("@/components/media/CameraCaptureModal").then(
+      (m) => m.CameraCaptureModal
+    ),
+  { ssr: false }
+);
 
 export interface ComposerPendingImage {
   id: string;
   dataUrl: string;
   info: string | null;
+}
+
+export interface ChatComposerHandle {
+  openGallery: () => void;
+  openCamera: () => void;
 }
 
 const MAX_COMPOSER_IMAGES = 4;
@@ -24,11 +49,14 @@ interface ChatComposerProps {
   onRemovePendingImage: (id: string) => void;
   onClearAllPendingImages: () => void;
   voiceError: string | null;
+  isCompressingImages?: boolean;
+  actionsRef?: RefObject<ChatComposerHandle | null>;
 }
 
 /**
  * Mobile-first auto-growing chat composer (1..4 lines, 40-44px touch targets)
- * with morphing Mic/Send prominence and multi-image (1..4) preview strip.
+ * with morphing Mic/Send prominence, dedicated hybrid Camera trigger, and
+ * multi-image (1..4) preview strip.
  */
 export function ChatComposer({
   value,
@@ -43,11 +71,41 @@ export function ChatComposer({
   onRemovePendingImage,
   onClearAllPendingImages,
   voiceError,
+  isCompressingImages = false,
+  actionsRef,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [unsupportedVoiceNotice, setUnsupportedVoiceNotice] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+
+  const atImageLimit = pendingImages.length >= MAX_COMPOSER_IMAGES;
+
+  const openGallery = useCallback(() => {
+    if (disabled || isCompressingImages || atImageLimit) return;
+    fileInputRef.current?.click();
+  }, [atImageLimit, disabled, isCompressingImages]);
+
+  // Synchronous trigger so mobile iOS Safari / Android Chrome preserve transient user activation
+  const openCamera = useCallback(() => {
+    if (disabled || isCompressingImages || atImageLimit) return;
+    if (shouldPreferNativeCameraInput() || !isLiveCameraSupported()) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraModalOpen(true);
+  }, [atImageLimit, disabled, isCompressingImages]);
+
+  useImperativeHandle(
+    actionsRef,
+    () => ({
+      openGallery,
+      openCamera,
+    }),
+    [openCamera, openGallery]
+  );
 
   // Auto-resize height up to 4 lines without layout thrash
   useEffect(() => {
@@ -58,7 +116,10 @@ export function ChatComposer({
     el.style.height = `${nextHeight}px`;
   }, [value]);
 
-  const canSend = !disabled && (value.trim().length > 0 || pendingImages.length > 0);
+  const canSend =
+    !disabled &&
+    !isCompressingImages &&
+    (value.trim().length > 0 || pendingImages.length > 0);
 
   return (
     <div
@@ -82,6 +143,16 @@ export function ChatComposer({
           {voiceError}
         </p>
       )}
+      {isCompressingImages && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="inline-flex items-center gap-1.5 text-[11px] text-primary-bright px-1"
+        >
+          <Loader2 size={12} className="animate-spin shrink-0" aria-hidden="true" />
+          <span>Optimizando foto para análisis…</span>
+        </p>
+      )}
       {unsupportedVoiceNotice && !speechSupported && (
         <p role="status" aria-live="polite" className="text-[11px] text-muted px-1">
           Tu navegador no soporta dictado directo; usa el micrófono de tu teclado móvil o escribe aquí.
@@ -93,8 +164,8 @@ export function ChatComposer({
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-semibold text-ink">
               {pendingImages.length === 1
-                ? "1 captura lista (puedes pegar o agregar hasta 4)"
-                : `${pendingImages.length} capturas listas para analizar juntas`}
+                ? "1 imagen lista (puedes tomar otra foto o adjuntar hasta 4)"
+                : `${pendingImages.length} imágenes listas para analizar juntas`}
             </p>
             <button
               type="button"
@@ -113,7 +184,7 @@ export function ChatComposer({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={img.dataUrl}
-                  alt={`Captura ${idx + 1}`}
+                  alt={`Imagen ${idx + 1}`}
                   className="h-full w-full object-cover"
                 />
                 <span className="absolute left-1 top-1 rounded bg-canvas/85 px-1 text-[9px] font-mono font-bold text-ink">
@@ -122,7 +193,7 @@ export function ChatComposer({
                 <button
                   type="button"
                   onClick={() => onRemovePendingImage(img.id)}
-                  aria-label={`Quitar captura ${idx + 1}`}
+                  aria-label={`Quitar imagen ${idx + 1}`}
                   className="absolute right-0.5 top-0.5 inline-flex h-11 w-11 sm:h-7 sm:w-7 items-center justify-center rounded-md bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
                 >
                   <X size={15} aria-hidden="true" />
@@ -133,10 +204,11 @@ export function ChatComposer({
             {pendingImages.length < MAX_COMPOSER_IMAGES && (
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Agregar otra captura"
-                title="Agregar otra captura (hasta 4)"
-                className="shrink-0 h-20 w-20 sm:h-16 sm:w-16 rounded-lg border border-dashed border-line bg-surface-raised/60 hover:border-primary/60 text-muted hover:text-primary-bright inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer"
+                onClick={openGallery}
+                disabled={disabled || isCompressingImages}
+                aria-label="Agregar otra imagen"
+                title="Agregar otra imagen (hasta 4)"
+                className="shrink-0 h-20 w-20 sm:h-16 sm:w-16 rounded-lg border border-dashed border-line bg-surface-raised/60 hover:border-primary/60 text-muted hover:text-primary-bright inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer disabled:opacity-50"
               >
                 <Plus size={14} />
                 <span>
@@ -153,7 +225,7 @@ export function ChatComposer({
           e.preventDefault();
           if (canSend) onSubmit();
         }}
-        className={`flex items-end gap-1.5 rounded-2xl border p-1.5 transition ${
+        className={`flex items-end gap-1 rounded-2xl border p-1.5 transition ${
           isListening
             ? "border-danger-line bg-danger-soft"
             : dragging
@@ -163,18 +235,44 @@ export function ChatComposer({
       >
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
-          aria-label="Adjuntar hasta 4 capturas"
-          title="Adjuntar 1 a 4 capturas (o pegar con Cmd+V / Ctrl+V)"
-          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer"
+          onClick={openGallery}
+          disabled={disabled || isCompressingImages || atImageLimit}
+          aria-label="Adjuntar hasta 4 imágenes desde galería"
+          title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
+          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
         >
           <ImagePlus size={17} aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          onClick={openCamera}
+          disabled={disabled || isCompressingImages || atImageLimit}
+          aria-label="Tomar foto con la cámara"
+          title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
+          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+        >
+          <Camera size={17} aria-hidden="true" />
+        </button>
+
+        {/* Gallery / screenshot multi-select input */}
         <input
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            if (list.length > 0) onPickImageFiles(list);
+            e.target.value = "";
+          }}
+        />
+        {/* Direct native rear-camera capture input (mobile iOS / Android / PWA) */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
           className="hidden"
           onChange={(e) => {
             const list = e.target.files ? Array.from(e.target.files) : [];
@@ -199,7 +297,7 @@ export function ChatComposer({
           placeholder={
             isListening
               ? "Escuchando… habla ahora"
-              : "Escribe, dicta o pega 1–4 capturas…"
+              : "Escribe, dicta o sube una foto…"
           }
           className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
         />
@@ -248,6 +346,19 @@ export function ChatComposer({
           <ArrowUp size={17} aria-hidden="true" />
         </button>
       </form>
+
+      {cameraModalOpen && (
+        <CameraCaptureModal
+          isOpen={cameraModalOpen}
+          onClose={() => setCameraModalOpen(false)}
+          onCapture={(file) => onPickImageFiles([file])}
+          onFallbackToGallery={() => {
+            window.requestAnimationFrame(() => fileInputRef.current?.click());
+          }}
+          title="Tomar foto para Colibrí"
+          subtitle="Fotografía un recibo, factura, boleta o estado de cuenta."
+        />
+      )}
     </div>
   );
 }

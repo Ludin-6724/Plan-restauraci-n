@@ -206,6 +206,7 @@ export interface GuidedOnboardingLaunch {
 
 export function openColibriForFinance(options?: {
   voice?: boolean;
+  camera?: boolean;
   autoSendPrompt?: string;
   guidedOnboarding?: GuidedOnboardingLaunch;
 }) {
@@ -214,6 +215,7 @@ export function openColibriForFinance(options?: {
     new CustomEvent("bosque:open-colibri", {
       detail: {
         voice: Boolean(options?.voice),
+        camera: Boolean(options?.camera),
         ...(options?.autoSendPrompt ? { autoSendPrompt: options.autoSendPrompt } : {}),
         ...(options?.guidedOnboarding
           ? { guidedOnboarding: options.guidedOnboarding }
