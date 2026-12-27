@@ -629,6 +629,39 @@ export interface FinanceCategoryRow {
   is_archived: boolean;
 }
 
+export const FINANCE_SAVINGS_GOAL_STATUSES = [
+  "active",
+  "completed",
+  "paused",
+] as const;
+export type FinanceSavingsGoalStatus =
+  (typeof FINANCE_SAVINGS_GOAL_STATUSES)[number];
+
+export interface FinanceSavingsGoal {
+  id: string;
+  user_id: string;
+  title: string;
+  target_amount: number;
+  current_amount: number;
+  currency: string;
+  target_date: string | null;
+  linked_account_id: string | null;
+  status: FinanceSavingsGoalStatus;
+  notes: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceSavingsGoalWithMetrics extends FinanceSavingsGoal {
+  targetInBase: number;
+  currentInBase: number;
+  remainingInBase: number;
+  progressPct: number;
+  daysUntilTarget: number | null;
+  suggestedMonthlyInBase: number | null;
+}
+
 export interface FinanceInvestment {
   id: string;
   user_id: string;
@@ -997,6 +1030,8 @@ export interface FinanceOverviewPayload {
   investments: FinanceInvestmentWithMetrics[];
   debts: FinanceDebtWithMetrics[];
   receivables?: FinanceReceivableWithMetrics[];
+  savingsGoals?: FinanceSavingsGoalWithMetrics[];
+  previousMonthExpenseByCategory?: Record<string, number>;
   tradingBridge: TradingBridgeSummary;
   upcomingObligations: FinanceUpcomingObligation[];
   monthlyTrend?: FinanceMonthlyCashflowPoint[];

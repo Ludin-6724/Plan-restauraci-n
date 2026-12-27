@@ -1967,3 +1967,23 @@ html[data-study-focus="true"] .main-pad {
     transition: none !important;
   }
 }
+
+/* Clean monthly financial report PDF / print layout */
+@media print {
+  .desktop-sidebar,
+  .mobile-bottom-nav,
+  .colibri-topbar,
+  .hummingbird-mascot-dock,
+  .no-print {
+    display: none !important;
+  }
+
+  .lg\:pl-56 {
+    padding-left: 0 !important;
+  }
+
+  .glass-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}

@@ -34,6 +34,9 @@ import {
   type FinanceRecurringKind,
   type FinanceRecurringStatus,
   type FinanceRecurringWithMetrics,
+  type FinanceSavingsGoal,
+  type FinanceSavingsGoalStatus,
+  type FinanceSavingsGoalWithMetrics,
   type FinanceTransaction,
   type FinanceTxSource,
   type FinanceTxType,
@@ -56,6 +59,7 @@ import {
   normalizeMonthlyAmount,
   recommendBestCardForToday,
   round2,
+  shiftYearMonth,
 } from "../engine/billing-cycle";
 import {
   buildMonthlyCashflowSeries,
@@ -3196,6 +3200,7 @@ export async function getFinanceOverview(params: {
     investmentsRes,
     debtsRes,
     receivablesRes,
+    goalsRes,
     optionsTradesRes,
   ] = await Promise.all([
     getOrInitFinancePreferences(userId),
@@ -3223,7 +3228,7 @@ export async function getFinanceOverview(params: {
       .limit(500),
     admin
       .from("finance_transactions")
-      .select("tx_date, tx_type, amount_in_base, account_id")
+      .select("tx_date, tx_type, amount_in_base, account_id, category_slug")
       .eq("user_id", userId)
       .gte("tx_date", trendFromDate)
       .lte("tx_date", toDate)
@@ -3253,6 +3258,12 @@ export async function getFinanceOverview(params: {
       .order("expected_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
     admin
+      .from("finance_savings_goals")
+      .select("*")
+      .eq("user_id", userId)
+      .order("status", { ascending: true })
+      .order("created_at", { ascending: false }),
+    admin
       .from("options_trades")
       .select(
         "status, contracts_opened, partial_contracts_closed, entry_fill_price, entry_limit_mid, realized_pnl_usd, closed_at"
@@ -3265,21 +3276,79 @@ export async function getFinanceOverview(params: {
   const rawAccounts = ((accountsRes.data ?? []) as Array<Record<string, unknown>>).map(mapAccount);
   const categories = ((categoriesRes.data ?? []) as Array<Record<string, unknown>>).map(mapCategory);
   const transactions = ((txRes.data ?? []) as Array<Record<string, unknown>>).map(mapTransaction);
+  const trendRows = (
+    (trendTxRes.data ?? []) as Array<{
+      tx_date: string;
+      tx_type: string;
+      amount_in_base: number;
+      account_id: string | null;
+      category_slug?: string | null;
+    }>
+  ).map((row) => ({
+    tx_date: String(row.tx_date ?? ""),
+    tx_type: String(row.tx_type ?? ""),
+    amount_in_base: num(row.amount_in_base),
+    account_id: row.account_id ? String(row.account_id) : null,
+    category_slug: row.category_slug ? String(row.category_slug) : "otros_gastos",
+  }));
+
+  const [curYearNum, curMonthNum] = month.split("-").map(Number);
+  const shiftedPrev = shiftYearMonth(curYearNum || 2026, curMonthNum || 1, -1);
+  const prevMonthKey = `${shiftedPrev.year}-${String(shiftedPrev.month).padStart(2, "0")}`;
+  const previousMonthExpenseByCategory: Record<string, number> = {};
+  for (const row of trendRows) {
+    if (row.tx_date.slice(0, 7) !== prevMonthKey) continue;
+    if (row.tx_type === "expense" || (row.tx_type === "investment_expense" && row.account_id)) {
+      const slug = row.category_slug || "otros_gastos";
+      previousMonthExpenseByCategory[slug] = round2(
+        (previousMonthExpenseByCategory[slug] ?? 0) + row.amount_in_base
+      );
+    }
+  }
+
+  const rawGoals = ((goalsRes.data ?? []) as Array<Record<string, unknown>>).map(
+    mapSavingsGoal
+  );
+  const savingsGoals: FinanceSavingsGoalWithMetrics[] = rawGoals.map((g) => {
+    const targetInBase = convertToBaseCurrency(
+      g.target_amount,
+      g.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    const currentInBase = convertToBaseCurrency(
+      g.current_amount,
+      g.currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    ).amountInBase;
+    const remainingInBase = round2(Math.max(0, targetInBase - currentInBase));
+    const progressPct =
+      targetInBase > 0
+        ? Math.min(100, Math.round((currentInBase / targetInBase) * 1000) / 10)
+        : 0;
+    const daysUntilTarget = g.target_date ? diffDaysYmd(today, g.target_date) : null;
+    const monthsLeft =
+      daysUntilTarget !== null && daysUntilTarget > 0
+        ? Math.max(1, Math.ceil(daysUntilTarget / 30))
+        : null;
+    const suggestedMonthlyInBase =
+      monthsLeft && remainingInBase > 0 ? round2(remainingInBase / monthsLeft) : null;
+
+    return {
+      ...g,
+      targetInBase,
+      currentInBase,
+      remainingInBase,
+      progressPct,
+      daysUntilTarget,
+      suggestedMonthlyInBase,
+    };
+  });
+
   const monthlyTrend = buildMonthlyCashflowSeries({
     endMonth: month,
-    transactions: (
-      (trendTxRes.data ?? []) as Array<{
-        tx_date: string;
-        tx_type: string;
-        amount_in_base: number;
-        account_id: string | null;
-      }>
-    ).map((row) => ({
-      tx_date: String(row.tx_date ?? ""),
-      tx_type: String(row.tx_type ?? ""),
-      amount_in_base: num(row.amount_in_base),
-      account_id: row.account_id ? String(row.account_id) : null,
-    })),
+    transactions: trendRows,
     monthsCount: 6,
   });
   const rawRecurring = ((recurringRes.data ?? []) as Array<Record<string, unknown>>).map(mapRecurring);
@@ -3886,6 +3955,8 @@ export async function getFinanceOverview(params: {
     investments,
     debts,
     receivables,
+    savingsGoals,
+    previousMonthExpenseByCategory,
     tradingBridge,
     upcomingObligations,
     monthlyTrend,
@@ -3928,6 +3999,241 @@ export async function getFinanceOverview(params: {
     expensesByCategory,
     incomeByCategory,
   };
+}
+
+function mapSavingsGoal(row: Record<string, unknown>): FinanceSavingsGoal {
+  const rawStatus = String(row.status ?? "active");
+  const status: FinanceSavingsGoalStatus =
+    rawStatus === "completed" || rawStatus === "paused" ? rawStatus : "active";
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id),
+    title: String(row.title ?? ""),
+    target_amount: num(row.target_amount),
+    current_amount: num(row.current_amount),
+    currency: normalizeCurrencyCode(String(row.currency ?? "GTQ")),
+    target_date: row.target_date ? String(row.target_date).slice(0, 10) : null,
+    linked_account_id: row.linked_account_id ? String(row.linked_account_id) : null,
+    status,
+    notes: String(row.notes ?? ""),
+    completed_at: row.completed_at ? String(row.completed_at) : null,
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export async function upsertFinanceCategoryBudgets(
+  userId: string,
+  budgets: Array<{ slug: string; monthly_budget: number | null; name?: string }>
+): Promise<FinanceCategoryRow[]> {
+  if (budgets.length === 0) return [];
+  const admin = createAdminClient();
+  const rows = budgets.map((b) => {
+    const cleanSlug = b.slug.trim().toLowerCase().slice(0, 60);
+    const defaultDef = DEFAULT_FINANCE_CATEGORIES.find((c) => c.slug === cleanSlug);
+    const name = (b.name ?? defaultDef?.name ?? cleanSlug.replace(/_/g, " "))
+      .trim()
+      .slice(0, 80);
+    return {
+      user_id: userId,
+      slug: cleanSlug,
+      name,
+      kind: defaultDef?.kind ?? ("expense" as const),
+      monthly_budget:
+        b.monthly_budget !== null && Number.isFinite(b.monthly_budget) && b.monthly_budget > 0
+          ? round2(b.monthly_budget)
+          : null,
+      is_archived: false,
+    };
+  });
+
+  const { data, error } = await admin
+    .from("finance_categories")
+    .upsert(rows, { onConflict: "user_id,slug" })
+    .select("*");
+
+  if (error) {
+    throw new Error(`No se pudieron guardar los presupuestos: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapCategory);
+}
+
+export async function listFinanceSavingsGoals(
+  userId: string
+): Promise<FinanceSavingsGoal[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_savings_goals")
+    .select("*")
+    .eq("user_id", userId)
+    .order("status", { ascending: true })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`No se pudieron cargar las metas de ahorro: ${error.message}`);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map(mapSavingsGoal);
+}
+
+export async function createFinanceSavingsGoal(
+  userId: string,
+  input: {
+    title: string;
+    target_amount: number;
+    current_amount?: number;
+    currency?: string;
+    target_date?: string | null;
+    linked_account_id?: string | null;
+    notes?: string;
+  }
+): Promise<FinanceSavingsGoal> {
+  const admin = createAdminClient();
+  const target = round2(Math.max(0.01, input.target_amount));
+  const current = round2(Math.max(0, input.current_amount ?? 0));
+  const completed = current >= target;
+
+  const { data, error } = await admin
+    .from("finance_savings_goals")
+    .insert({
+      user_id: userId,
+      title: input.title.trim().slice(0, 120),
+      target_amount: target,
+      current_amount: current,
+      currency: normalizeCurrencyCode(input.currency ?? "GTQ"),
+      target_date: input.target_date ?? null,
+      linked_account_id: input.linked_account_id ?? null,
+      status: completed ? "completed" : "active",
+      completed_at: completed ? new Date().toISOString() : null,
+      notes: (input.notes ?? "").trim().slice(0, 500),
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `No se pudo crear la meta de ahorro: ${error?.message ?? "error"}`
+    );
+  }
+  return mapSavingsGoal(data as Record<string, unknown>);
+}
+
+export async function updateFinanceSavingsGoal(
+  userId: string,
+  goalId: string,
+  patch: {
+    title?: string;
+    target_amount?: number;
+    current_amount?: number;
+    currency?: string;
+    target_date?: string | null;
+    linked_account_id?: string | null;
+    status?: FinanceSavingsGoalStatus;
+    notes?: string;
+  }
+): Promise<FinanceSavingsGoal> {
+  const admin = createAdminClient();
+  const { data: existingRow, error: findErr } = await admin
+    .from("finance_savings_goals")
+    .select("*")
+    .eq("id", goalId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (findErr || !existingRow) {
+    throw new Error("No se encontró la meta de ahorro.");
+  }
+  const existing = mapSavingsGoal(existingRow as Record<string, unknown>);
+
+  const nextTarget =
+    patch.target_amount !== undefined
+      ? round2(Math.max(0.01, patch.target_amount))
+      : existing.target_amount;
+  const nextCurrent =
+    patch.current_amount !== undefined
+      ? round2(Math.max(0, patch.current_amount))
+      : existing.current_amount;
+
+  let nextStatus = patch.status ?? existing.status;
+  if (patch.status === undefined && nextCurrent >= nextTarget) {
+    nextStatus = "completed";
+  } else if (
+    patch.status === undefined &&
+    existing.status === "completed" &&
+    nextCurrent < nextTarget
+  ) {
+    nextStatus = "active";
+  }
+
+  const { data, error } = await admin
+    .from("finance_savings_goals")
+    .update({
+      title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : existing.title,
+      target_amount: nextTarget,
+      current_amount: nextCurrent,
+      currency:
+        patch.currency !== undefined
+          ? normalizeCurrencyCode(patch.currency)
+          : existing.currency,
+      target_date:
+        patch.target_date !== undefined ? patch.target_date : existing.target_date,
+      linked_account_id:
+        patch.linked_account_id !== undefined
+          ? patch.linked_account_id
+          : existing.linked_account_id,
+      status: nextStatus,
+      completed_at:
+        nextStatus === "completed"
+          ? existing.completed_at ?? new Date().toISOString()
+          : null,
+      notes: patch.notes !== undefined ? patch.notes.trim().slice(0, 500) : existing.notes,
+    })
+    .eq("id", goalId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `No se pudo actualizar la meta de ahorro: ${error?.message ?? "error"}`
+    );
+  }
+  return mapSavingsGoal(data as Record<string, unknown>);
+}
+
+export async function contributeFinanceSavingsGoal(
+  userId: string,
+  goalId: string,
+  deltaAmount: number
+): Promise<FinanceSavingsGoal> {
+  const admin = createAdminClient();
+  const { data: existingRow, error: findErr } = await admin
+    .from("finance_savings_goals")
+    .select("*")
+    .eq("id", goalId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (findErr || !existingRow) {
+    throw new Error("No se encontró la meta de ahorro.");
+  }
+  const existing = mapSavingsGoal(existingRow as Record<string, unknown>);
+  const nextAmount = round2(Math.max(0, existing.current_amount + deltaAmount));
+  return updateFinanceSavingsGoal(userId, goalId, { current_amount: nextAmount });
+}
+
+export async function deleteFinanceSavingsGoal(
+  userId: string,
+  goalId: string
+): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("finance_savings_goals")
+    .delete()
+    .eq("id", goalId)
+    .eq("user_id", userId);
+  if (error) {
+    throw new Error(`No se pudo eliminar la meta de ahorro: ${error.message}`);
+  }
 }
 
 export function getDefaultFinanceCategories() {

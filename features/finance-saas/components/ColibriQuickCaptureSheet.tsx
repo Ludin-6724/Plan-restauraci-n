@@ -1,21 +1,35 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   Briefcase,
   Camera,
+  Check,
   ChevronDown,
   CreditCard,
   HandCoins,
-  MessageSquare,
+  Loader2,
   Mic,
+  ReceiptText,
   Repeat,
   TrendingUp,
   Wallet,
+  Zap,
 } from "lucide-react";
+import { useData } from "@/lib/data-context";
+import { todayISO } from "@/lib/plan-calendar";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
-import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
+import {
+  getCachedLatestFinanceOverview,
+  notifyFinanceUpdated,
+  openColibriForFinance,
+} from "@/features/finance/hooks/use-finance-overview";
+import { formatMoney } from "@/features/finance/types";
+import {
+  computeFrequentExpenseShortcuts,
+  type FrequentExpenseShortcut,
+} from "@/features/finance/utils/daily-safe-to-spend";
 import {
   dispatchFinanceShellAction,
   type FinanceShellAction,
@@ -70,22 +84,129 @@ export function ColibriQuickCaptureSheet({
 }: {
   onClose: () => void;
 }) {
+  const { user } = useData();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [loggingKey, setLoggingKey] = useState<string | null>(null);
+  const [loggedFeedback, setLoggedFeedback] = useState<string | null>(null);
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+
+  const frequentShortcuts = useMemo(() => {
+    const cached = getCachedLatestFinanceOverview(user?.id);
+    if (!cached?.transactions?.length) return [];
+    return computeFrequentExpenseShortcuts(cached.transactions, 4);
+  }, [user?.id]);
 
   const triggerAction = (action: FinanceShellAction) => {
     onClose();
     window.requestAnimationFrame(() => dispatchFinanceShellAction(action));
   };
 
+  const handleOneTapShortcut = async (shortcut: FrequentExpenseShortcut) => {
+    setLoggingKey(shortcut.key);
+    setShortcutError(null);
+    setLoggedFeedback(null);
+    try {
+      const res = await fetch("/api/finance/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tx_type: "expense",
+          amount: shortcut.amount,
+          currency: shortcut.currency,
+          tx_date: todayISO(),
+          account_id: shortcut.accountId,
+          category_slug: shortcut.categorySlug,
+          merchant: shortcut.merchant,
+          description: shortcut.label,
+          source: "MANUAL",
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error || "No se pudo registrar el gasto rápido.");
+      }
+      notifyFinanceUpdated();
+      setLoggedFeedback(
+        `Registrado: ${shortcut.label} (${formatMoney(shortcut.amount, shortcut.currency)})`
+      );
+      window.setTimeout(() => {
+        onClose();
+      }, 650);
+    } catch (err) {
+      setShortcutError(
+        err instanceof Error ? err.message : "Error registrando atajo rápido."
+      );
+    } finally {
+      setLoggingKey(null);
+    }
+  };
+
   return (
     <FinanceModalFrame
       title="Registrar en segundos"
-      subtitle="Elige cómo agregar un gasto, ingreso o movimiento."
+      subtitle="Elige cómo agregar un gasto, ingreso o ticket de compra."
       onClose={onClose}
       maxWidthClass="max-w-md"
     >
       <div className="space-y-3.5">
-        {/* Focused 4-choice daily capture grid (keeps working memory <= 4 options) */}
+        {/* 1-Tap Frequent Expense Shortcuts (zero AI quota spent) */}
+        {frequentShortcuts.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-subtle">
+              <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                <Zap size={12} className="text-primary-bright" aria-hidden="true" />
+                <span>Atajos frecuentes (1 toque)</span>
+              </span>
+              <span>Sin gastar cuota IA</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {frequentShortcuts.map((s) => {
+                const isBusy = loggingKey === s.key;
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    disabled={loggingKey !== null}
+                    onClick={() => void handleOneTapShortcut(s)}
+                    className="min-h-11 rounded-xl border border-line bg-surface-soft/60 px-2.5 py-2 text-left hover:border-line-strong hover:bg-hover transition flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="min-w-0 truncate text-xs font-medium text-ink">
+                      {s.label}
+                    </span>
+                    <span className="shrink-0 text-[11px] font-semibold text-primary-bright tabular-nums inline-flex items-center gap-1">
+                      {isBusy ? (
+                        <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        formatMoney(s.amount, s.currency)
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {loggedFeedback && (
+              <p
+                role="status"
+                className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1.5 text-xs font-medium text-success inline-flex items-center gap-1.5 w-full"
+              >
+                <Check size={13} aria-hidden="true" />
+                <span>{loggedFeedback}</span>
+              </p>
+            )}
+            {shortcutError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger-text"
+              >
+                {shortcutError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Focused daily capture actions */}
         <div className="space-y-2">
           <button
             type="button"
@@ -106,7 +227,7 @@ export function ColibriQuickCaptureSheet({
             </span>
           </button>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
@@ -115,28 +236,28 @@ export function ColibriQuickCaptureSheet({
                   openColibriForFinance({ voice: false })
                 );
               }}
-              className="min-h-12 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2.5 text-left sm:text-center flex sm:flex-col items-center gap-2.5 sm:gap-1 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
             >
-              <MessageSquare size={16} className="shrink-0" aria-hidden="true" />
-              <span>Chat / pegar IA</span>
+              <ReceiptText size={16} className="shrink-0 text-primary-bright" aria-hidden="true" />
+              <span>Foto de ticket / chat IA</span>
             </button>
 
             <button
               type="button"
               onClick={() => triggerAction("open-scanner")}
-              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left sm:text-center flex sm:flex-col items-center gap-2.5 sm:gap-1 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
             >
               <Camera size={16} className="shrink-0 text-primary-bright" aria-hidden="true" />
-              <span>Escanear captura</span>
+              <span>Estado de tarjeta OCR</span>
             </button>
 
             <button
               type="button"
               onClick={() => triggerAction("new-tx")}
-              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left sm:text-center flex sm:flex-col items-center gap-2.5 sm:gap-1 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer col-span-2 justify-center"
             >
               <ArrowLeftRight size={16} className="shrink-0 text-primary-bright" aria-hidden="true" />
-              <span>Gasto / ingreso</span>
+              <span>Formulario manual de gasto / ingreso</span>
             </button>
           </div>
         </div>

@@ -40,6 +40,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Printer,
   Repeat,
   Search,
   Settings2,
@@ -91,7 +92,14 @@ import {
   AccountMonthlyLedgerPanel,
   LiquidAccountCard,
 } from "./LiquidAccountCard";
+import { DailyPulseAndBudgetsCard } from "./DailyPulseAndBudgetsCard";
+import { SavingsGoalsPanel } from "./SavingsGoalsPanel";
 import { computeAccountMonthlyActivity } from "../utils/account-monthly-activity";
+import {
+  computeCategoryBudgetProgress,
+  computeCategoryMomComparisons,
+  computeDailySafeToSpend,
+} from "../utils/daily-safe-to-spend";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
 import {
@@ -104,6 +112,11 @@ import {
 
 const WeeklyCloseDrawer = dynamic(
   () => import("./WeeklyCloseDrawer").then((m) => m.WeeklyCloseDrawer),
+  { ssr: false }
+);
+
+const CategoryBudgetsModal = dynamic(
+  () => import("./CategoryBudgetsModal").then((m) => m.CategoryBudgetsModal),
   { ssr: false }
 );
 
@@ -378,6 +391,7 @@ export function FinanceWorkspace() {
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [weeklyCloseOpen, setWeeklyCloseOpen] = useState(false);
+  const [budgetsModalOpen, setBudgetsModalOpen] = useState(false);
   const [dismissedRitualParam, setDismissedRitualParam] = useState<string | null>(null);
   const [resumenView, setResumenView] = useState<"hoy" | "analisis">("hoy");
   const [showAllRadar, setShowAllRadar] = useState(false);
@@ -388,6 +402,7 @@ export function FinanceWorkspace() {
   const txSearchInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const voiceShortcutHandledRef = useRef(false);
+  const billingHandledRef = useRef<string | null>(null);
 
   const ritualParam = searchParams.get("ritual");
   const activeWeeklyCloseOpen =
@@ -661,6 +676,11 @@ export function FinanceWorkspace() {
     updateReceivable,
     collectReceivable,
     deleteReceivable,
+    saveCategoryBudgets,
+    createSavingsGoal,
+    updateSavingsGoal,
+    contributeSavingsGoal,
+    deleteSavingsGoal,
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,
@@ -818,6 +838,44 @@ export function FinanceWorkspace() {
     }
     return map;
   }, [accounts, overview?.transactions, baseCur, fxRates]);
+
+  const dailyPulse = useMemo(
+    () =>
+      computeDailySafeToSpend({
+        month,
+        today,
+        projectedFreeLiquidityInBase:
+          overview?.summary.projectedFreeLiquidityInBase ?? 0,
+        transactions: overview?.transactions ?? [],
+      }),
+    [month, today, overview?.summary.projectedFreeLiquidityInBase, overview?.transactions]
+  );
+
+  const categoryBudgetProgress = useMemo(
+    () =>
+      computeCategoryBudgetProgress({
+        categories: overview?.categories ?? [],
+        expensesByCategory: overview?.expensesByCategory ?? [],
+        previousMonthExpenseByCategory: overview?.previousMonthExpenseByCategory,
+      }),
+    [
+      overview?.categories,
+      overview?.expensesByCategory,
+      overview?.previousMonthExpenseByCategory,
+    ]
+  );
+
+  const categoryMomComparisons = useMemo(
+    () =>
+      computeCategoryMomComparisons({
+        expensesByCategory: overview?.expensesByCategory ?? [],
+        previousMonthExpenseByCategory: overview?.previousMonthExpenseByCategory,
+        limit: 3,
+      }),
+    [overview?.expensesByCategory, overview?.previousMonthExpenseByCategory]
+  );
+
+  const savingsGoals = useMemo(() => overview?.savingsGoals ?? [], [overview]);
 
   // Listen for actions dispatched from ColibriSaasShell (Quick Capture Sheet / Account Sheet)
   useEffect(() => {
@@ -983,6 +1041,32 @@ export function FinanceWorkspace() {
     setToastPaused(false);
     setActionToast({ message, undo });
   };
+
+  // Handle return from automatic card checkout (Recurrente)
+  const billingParam = searchParams.get("billing");
+  useEffect(() => {
+    if (!billingParam || billingHandledRef.current === billingParam) return;
+    billingHandledRef.current = billingParam;
+    syncFinanceUrlParams({ billing: null });
+    if (billingParam === "card_success") {
+      void refreshSaasSession().finally(() => {
+        setToastPaused(false);
+        setActionToast({
+          message:
+            "¡Pago con tarjeta recibido! Tu Plan Fundador se está activando automáticamente.",
+        });
+      });
+    } else if (billingParam === "card_cancelled") {
+      const id = window.setTimeout(() => {
+        setToastPaused(false);
+        setActionToast({
+          message:
+            "Pago con tarjeta cancelado. Puedes reintentar o activar por transferencia en Mi Plan.",
+        });
+      }, 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [billingParam, refreshSaasSession]);
 
   const shiftMonth = (delta: number) => {
     const [y, m] = month.split("-").map(Number);
@@ -1985,6 +2069,20 @@ export function FinanceWorkspace() {
             />
           )}
 
+          {/* Daily Safe-to-Spend + Category Budget Caps + Month-over-Month Insights */}
+          {!loading && overview && (
+            <DailyPulseAndBudgetsCard
+              dailyPulse={dailyPulse}
+              budgets={categoryBudgetProgress}
+              momComparisons={categoryMomComparisons}
+              fmtDisplay={fmtDisplay}
+              onOpenBudgetsModal={() => setBudgetsModalOpen(true)}
+              onSelectCategory={(slug) =>
+                selectTab("movimientos", { category: slug, type: "expense" })
+              }
+            />
+          )}
+
           {/* Contextual Deterministic Weekly Close Card (zero AI quota) */}
           {hasWeeklyCloseAttention && (
             <div className="rounded-xl border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -2477,6 +2575,37 @@ export function FinanceWorkspace() {
               )}
             </GlassCard>
           )}
+
+          {/* Visual Savings Goals ("Metas de ahorro / Apartados") */}
+          {!loading && overview && (
+            <SavingsGoalsPanel
+              goals={savingsGoals}
+              liquidAccounts={liquidAccounts}
+              baseCurrency={baseCur}
+              saving={saving}
+              fmtDisplay={fmtDisplay}
+              onCreate={async (payload) => {
+                await createSavingsGoal(payload);
+                showToast(`Meta «${payload.title}» creada.`);
+              }}
+              onUpdate={async (id, payload) => {
+                await updateSavingsGoal(id, payload);
+                showToast("Meta de ahorro actualizada.");
+              }}
+              onContribute={async (id, delta) => {
+                await contributeSavingsGoal(id, delta);
+                showToast(
+                  delta > 0
+                    ? `Aporte de ${formatMoney(delta, baseCur)} sumado a tu meta.`
+                    : "Saldo de meta actualizado."
+                );
+              }}
+              onDelete={async (id) => {
+                await deleteSavingsGoal(id);
+                showToast("Meta de ahorro eliminada.");
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -2618,7 +2747,16 @@ export function FinanceWorkspace() {
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 no-print">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  title="Imprimir o guardar reporte mensual en PDF"
+                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer size={13} aria-hidden="true" />
+                  PDF
+                </button>
                 <button
                   type="button"
                   disabled={filteredTransactions.length === 0}
@@ -5220,6 +5358,20 @@ export function FinanceWorkspace() {
                 label: `Cobro ${target.client_name}`,
               });
             }
+          }}
+        />
+      )}
+
+      {budgetsModalOpen && overview && (
+        <CategoryBudgetsModal
+          baseCurrency={baseCur}
+          categories={overview.categories}
+          expensesByCategory={overview.expensesByCategory}
+          saving={saving}
+          onClose={() => setBudgetsModalOpen(false)}
+          onSave={async (budgets) => {
+            await saveCategoryBudgets(budgets);
+            showToast("Topes mensuales por categoría guardados.");
           }}
         />
       )}

@@ -89,6 +89,13 @@ function readCachedEntry(cacheKey: string): CacheEntry | null {
   return null;
 }
 
+export function getCachedLatestFinanceOverview(
+  userId: string | null | undefined
+): FinanceOverviewPayload | null {
+  if (!userId) return null;
+  return lastByUser.get(userId) ?? null;
+}
+
 function getOverviewSnapshot(
   cacheKey: string,
   userScope: string
@@ -848,6 +855,72 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     [mutate]
   );
 
+  const saveCategoryBudgets = useCallback(
+    async (
+      budgets: Array<{ slug: string; monthly_budget: number | null; name?: string }>
+    ) =>
+      mutate("/api/finance/categories/budgets", {
+        method: "PUT",
+        body: JSON.stringify({ budgets }),
+      }),
+    [mutate]
+  );
+
+  const createSavingsGoal = useCallback(
+    async (payload: {
+      title: string;
+      target_amount: number;
+      current_amount?: number;
+      currency?: string;
+      target_date?: string | null;
+      linked_account_id?: string | null;
+      notes?: string;
+    }) =>
+      mutate("/api/finance/goals", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const updateSavingsGoal = useCallback(
+    async (
+      id: string,
+      payload: {
+        title?: string;
+        target_amount?: number;
+        current_amount?: number;
+        currency?: string;
+        target_date?: string | null;
+        linked_account_id?: string | null;
+        status?: "active" | "completed" | "paused";
+        notes?: string;
+      }
+    ) =>
+      mutate(`/api/finance/goals/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    [mutate]
+  );
+
+  const contributeSavingsGoal = useCallback(
+    async (id: string, delta: number) =>
+      mutate(`/api/finance/goals/${id}`, {
+        method: "POST",
+        body: JSON.stringify({ delta }),
+      }),
+    [mutate]
+  );
+
+  const deleteSavingsGoal = useCallback(
+    async (id: string) =>
+      mutate(`/api/finance/goals/${id}`, {
+        method: "DELETE",
+      }),
+    [mutate]
+  );
+
   return {
     overview,
     loading,
@@ -879,6 +952,11 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     updateReceivable,
     collectReceivable,
     deleteReceivable,
+    saveCategoryBudgets,
+    createSavingsGoal,
+    updateSavingsGoal,
+    contributeSavingsGoal,
+    deleteSavingsGoal,
     updatePreferences,
     fetchStewardshipReports,
     runStewardshipCoach,
