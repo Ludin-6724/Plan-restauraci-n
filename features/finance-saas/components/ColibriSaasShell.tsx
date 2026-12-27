@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeftRight,
   BarChart3,
+  CalendarCheck2,
   Download,
   Menu,
   Mic,
@@ -18,7 +19,6 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { useData } from "@/lib/data-context";
 import { AiAgentShellLauncher } from "@/features/ai-agent/components/ai-agent-shell-launcher";
 import { usePwaInstallState } from "@/features/ai-agent/utils/pwa-install-store";
 import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
@@ -26,6 +26,7 @@ import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFra
 import {
   DESKTOP_SIDEBAR_GROUPS,
   PATRIMONIO_SUBTABS,
+  dispatchFinanceShellAction,
   getDestinationById,
   isPatrimonioTab,
   resolveFinanceTabParam,
@@ -67,6 +68,20 @@ function writeSidebarOpen(next: boolean) {
   sidebarListeners.forEach((cb) => cb());
 }
 
+function subscribeOnline(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
+const getOnlineClient = () =>
+  typeof navigator !== "undefined" ? navigator.onLine : true;
+const getOnlineServer = () => true;
+
 export function ColibriSaasShell({
   session,
   onOpenPlanModal,
@@ -81,7 +96,11 @@ export function ColibriSaasShell({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { cloudStatus } = useData();
+  const isOnline = useSyncExternalStore(
+    subscribeOnline,
+    getOnlineClient,
+    getOnlineServer
+  );
   const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
     usePwaInstallState();
 
@@ -207,8 +226,10 @@ export function ColibriSaasShell({
 
       <aside
         aria-label="Navegación principal de Colibrí Finanzas"
-        className={`desktop-sidebar hidden lg:flex fixed left-0 top-0 bottom-0 w-56 z-40 flex-col border-r border-line transition-transform duration-200 ease-out ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        aria-hidden={!sidebarOpen}
+        inert={!sidebarOpen || undefined}
+        className={`desktop-sidebar hidden lg:flex fixed left-0 top-0 bottom-0 w-56 z-40 flex-col border-r border-line motion-safe:transition-transform motion-safe:duration-200 ease-out ${
+          sidebarOpen ? "translate-x-0 visible" : "-translate-x-full invisible"
         }`}
       >
         {/* Brand Header */}
@@ -234,7 +255,7 @@ export function ColibriSaasShell({
             onClick={() => writeSidebarOpen(false)}
             aria-label="Ocultar menú lateral"
             title="Ocultar menú lateral"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
           >
             <PanelLeftClose size={16} aria-hidden="true" />
           </button>
@@ -289,6 +310,16 @@ export function ColibriSaasShell({
                   </button>
                 );
               })}
+              {group.id === "estrategia" && (
+                <button
+                  type="button"
+                  onClick={() => dispatchFinanceShellAction("open-weekly-close")}
+                  className="w-full min-h-9 px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2.5 text-muted hover:bg-hover hover:text-ink font-medium transition cursor-pointer text-left"
+                >
+                  <CalendarCheck2 size={15} aria-hidden="true" className="shrink-0" />
+                  <span className="truncate">Cierre semanal</span>
+                </button>
+              )}
             </div>
           ))}
         </nav>
@@ -355,7 +386,7 @@ export function ColibriSaasShell({
 
       {/* MAIN COLUMN (shifts right on desktop when sidebar is open) */}
       <div
-        className={`min-h-[100dvh] flex flex-col transition-[padding-left] duration-200 ease-out ${
+        className={`min-h-[100dvh] flex flex-col motion-safe:transition-[padding-left] motion-safe:duration-200 ease-out ${
           sidebarOpen ? "lg:pl-56" : "lg:pl-0"
         }`}
       >
@@ -366,40 +397,38 @@ export function ColibriSaasShell({
               !sidebarOpen ? "lg:pl-24" : ""
             }`}
           >
-            {/* Left: Brand mark (mobile) + Active View Title */}
+            {/* Left: Brand mark (mobile) + Active View Heading (single H1 per view) */}
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => navigateTab("resumen")}
                 aria-label="Ir al inicio de Colibrí Finanzas"
-                className="lg:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg overflow-hidden border border-line cursor-pointer"
+                className="lg:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl cursor-pointer"
               >
                 <Image
                   src="/icons/colibri-96.png"
                   alt=""
-                  width={36}
-                  height={36}
-                  className="h-9 w-9 object-cover"
+                  width={34}
+                  height={34}
+                  className="h-8.5 w-8.5 rounded-lg border border-line object-cover"
                 />
               </button>
               <div className="min-w-0">
-                <span className="block text-sm sm:text-base font-semibold tracking-tight text-ink truncate">
+                <h1 className="block text-sm sm:text-base font-semibold tracking-tight text-ink truncate">
                   {activeDestination.label}
-                </span>
+                </h1>
               </div>
             </div>
 
-            {/* Right: Quiet Sync Warning (only offline/error) + Colibrí Desktop Shortcut + Notifications + Account */}
+            {/* Right: Offline Warning + Colibrí Desktop Shortcut + Notifications + Account */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {(cloudStatus === "offline" || cloudStatus === "error") && (
+              {!isOnline && (
                 <span
                   role="status"
                   className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
                 >
                   <WifiOff size={12} aria-hidden="true" />
-                  <span className="hidden sm:inline">
-                    {cloudStatus === "offline" ? "Sin conexión" : "Sin sincronizar"}
-                  </span>
+                  <span className="hidden sm:inline">Sin conexión</span>
                 </span>
               )}
 
@@ -407,7 +436,7 @@ export function ColibriSaasShell({
               <button
                 type="button"
                 onClick={onOpenPlanModal}
-                className={`lg:hidden inline-flex min-h-9 items-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition cursor-pointer ${statusMeta.tone}`}
+                className={`lg:hidden inline-flex min-h-11 items-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition cursor-pointer ${statusMeta.tone}`}
               >
                 {statusMeta.short}
               </button>
@@ -433,7 +462,9 @@ export function ColibriSaasShell({
                 onClick={() => setAccountOpen(true)}
                 aria-label="Abrir cuenta y ajustes"
                 title="Cuenta, plan, apariencia y ayuda"
-                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-full border border-line bg-surface-soft text-xs font-bold text-ink hover:border-line-strong transition cursor-pointer"
+                className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-full border border-line bg-surface-soft text-xs font-bold text-ink hover:border-line-strong transition cursor-pointer ${
+                  sidebarOpen ? "lg:hidden" : ""
+                }`}
               >
                 {userInitials}
               </button>
@@ -457,7 +488,7 @@ export function ColibriSaasShell({
                       type="button"
                       aria-current={active ? "page" : undefined}
                       onClick={() => navigateTab(tabId)}
-                      className={`min-h-9 rounded-lg px-1.5 text-[11px] font-semibold truncate transition cursor-pointer ${
+                      className={`min-h-11 rounded-lg px-1.5 text-[11px] font-semibold truncate transition cursor-pointer ${
                         active
                           ? "bg-primary text-on-primary"
                           : "text-muted hover:text-ink hover:bg-hover"
@@ -482,7 +513,7 @@ export function ColibriSaasShell({
               <button
                 type="button"
                 onClick={() => void handleInstallPrompt()}
-                className="btn-primary min-h-9 !py-1 !px-3 text-xs cursor-pointer"
+                className="btn-primary min-h-11 !py-1.5 !px-3 text-xs cursor-pointer"
               >
                 Instalar
               </button>
@@ -490,9 +521,9 @@ export function ColibriSaasShell({
                 type="button"
                 onClick={() => setInstallBannerDismissed(true)}
                 aria-label="Ocultar aviso de instalación"
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
               >
-                <X size={14} aria-hidden="true" />
+                <X size={15} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -504,6 +535,7 @@ export function ColibriSaasShell({
         {/* MAIN CONTENT AREA */}
         <main
           id="main-content"
+          tabIndex={-1}
           className="relative z-10 flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-6 pt-4 pb-[calc(var(--mobile-nav-height,4.5rem)+1.5rem)] lg:pb-10"
         >
           {isFinanceRoute ? (
@@ -617,22 +649,35 @@ export function ColibriSaasShell({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                window.requestAnimationFrame(() =>
-                  openColibriForFinance({ voice: false })
-                );
-              }}
-              className="w-full min-h-12 rounded-xl border border-primary/35 bg-primary/10 px-3.5 text-xs font-semibold text-primary-bright flex items-center justify-between gap-2 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Mic size={15} aria-hidden="true" />
-                <span>Abrir chat con Colibrí IA</span>
-              </span>
-              <span className="text-[11px] font-normal">Voz y OCR →</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  window.requestAnimationFrame(() =>
+                    dispatchFinanceShellAction("open-weekly-close")
+                  );
+                }}
+                className="min-h-12 rounded-xl border border-line bg-surface-soft/50 px-3 text-xs font-semibold text-ink hover:border-line-strong flex items-center gap-2 transition cursor-pointer"
+              >
+                <CalendarCheck2 size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span className="truncate">Cierre semanal</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  window.requestAnimationFrame(() =>
+                    openColibriForFinance({ voice: false })
+                  );
+                }}
+                className="min-h-12 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary-bright flex items-center gap-2 cursor-pointer"
+              >
+                <Mic size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Chat Colibrí IA</span>
+              </button>
+            </div>
 
             <div className="rounded-2xl border border-line bg-surface-soft/45 divide-y divide-line overflow-hidden">
               <button
@@ -699,7 +744,7 @@ function MobileNavButton({
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-12 min-w-0 rounded-xl text-[10px] transition active:scale-95 cursor-pointer ${
+      className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-12 min-w-0 rounded-xl text-[10px] transition motion-safe:active:scale-95 cursor-pointer ${
         active ? "text-primary-bright font-semibold" : "text-muted"
       }`}
     >

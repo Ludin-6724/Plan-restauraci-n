@@ -3,6 +3,7 @@ import {
   DESKTOP_SIDEBAR_GROUPS,
   FINANCE_NAV_DESTINATIONS,
   PATRIMONIO_SUBTABS,
+  formatShortDateEs,
   getColibriSupportLinks,
   getDestinationById,
   isPatrimonioTab,
@@ -39,6 +40,8 @@ describe("Colibrí SaaS navigation configuration", () => {
     expect(isPatrimonioTab("suscripciones")).toBe(false);
     expect(isPatrimonioTab("estrategia")).toBe(false);
     expect(getDestinationById("tarjetas").label).toBe("Cuentas y tarjetas");
+    expect(getDestinationById("suscripciones").shortLabel).toBe("Compromisos");
+    expect(formatShortDateEs("2026-05-01")).toContain("2026");
   });
 
   it("returns empty support links gracefully when env vars are unset", () => {

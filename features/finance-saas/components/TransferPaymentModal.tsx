@@ -92,11 +92,16 @@ export function TransferPaymentModal({
       return;
     }
 
+    const parsedAmt = Number(amountGtq);
+    if (manualOpen && amountGtq.trim() !== "" && (!Number.isFinite(parsedAmt) || parsedAmt <= 0)) {
+      setError("Ingresa un monto válido mayor a Q0.00.");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     setSuccessMsg(null);
     try {
-      const parsedAmt = Number(amountGtq);
       const res = await fetch("/api/saas/payment-proofs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -149,6 +154,8 @@ export function TransferPaymentModal({
     }
   };
 
+  const formId = "colibri-transfer-proof-form";
+
   return (
     <FinanceModalFrame
       title={
@@ -159,7 +166,74 @@ export function TransferPaymentModal({
       subtitle={`Q${bankDetails.founderPriceGtq}/mes · 0% comisión de tarjeta · Pase inmediato de 48h al subir tu boleta.`}
       onClose={onClose}
       stickyLayout
+      footer={
+        successMsg ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {onBackToPlan && (
+              <button
+                type="button"
+                onClick={onBackToPlan}
+                className="btn-secondary min-h-11 px-4 text-xs font-semibold cursor-pointer"
+              >
+                Ver mi plan
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-primary flex-1 sm:flex-none min-h-11 px-5 text-xs font-semibold cursor-pointer"
+            >
+              Volver a mis finanzas
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {!canSubmit && (
+              <p className="text-[11px] text-subtle text-center">
+                Sube tu captura arriba o abre los datos manuales para ingresar el número de boleta.
+              </p>
+            )}
+            <button
+              type="submit"
+              form={formId}
+              disabled={submitting || !canSubmit}
+              className="btn-primary w-full min-h-12 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  <span>Validando comprobante con OCR…</span>
+                </>
+              ) : (
+                <>
+                  <Camera size={15} aria-hidden="true" />
+                  <span>Enviar comprobante y activar pase 48h</span>
+                </>
+              )}
+            </button>
+          </div>
+        )
+      }
     >
+      {successMsg ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-success-line bg-success-soft p-5 space-y-3 text-center"
+        >
+          <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full border border-success-line bg-canvas text-success">
+            <ShieldCheck size={24} aria-hidden="true" />
+          </span>
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-ink">
+              ¡Comprobante recibido!
+            </h3>
+            <p className="text-xs text-muted leading-relaxed max-w-md mx-auto">
+              {successMsg}
+            </p>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-4">
         {onBackToPlan && (
           <button
@@ -209,36 +283,39 @@ export function TransferPaymentModal({
           ) : (
             <div className="space-y-2.5 text-xs text-muted">
               <p className="leading-relaxed">
-                Los datos de cuenta bancaria aún se están configurando. Escríbenos para recibir el número
-                de cuenta al instante y luego sube aquí tu captura para activar tu pase de 48h.
+                {support.hasAny
+                  ? "Los datos de cuenta bancaria aún se están configurando. Escríbenos para recibir el número de cuenta al instante y luego sube aquí tu captura para activar tu pase de 48h."
+                  : "Los datos de cuenta bancaria aún se están configurando en este entorno. Mientras tanto, tus cuentas y el registro manual siguen activos sin límite; en cuanto tengas el número de boleta podrás subir tu captura aquí."}
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {support.whatsappUrl && (
-                  <a
-                    href={support.whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-primary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
-                  >
-                    <MessageCircle size={14} aria-hidden="true" />
-                    Solicitar cuenta por WhatsApp
-                  </a>
-                )}
-                {support.emailUrl && (
-                  <a
-                    href={support.emailUrl}
-                    className="btn-secondary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
-                  >
-                    Solicitar por correo
-                  </a>
-                )}
-              </div>
+              {support.hasAny && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {support.whatsappUrl && (
+                    <a
+                      href={support.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
+                    >
+                      <MessageCircle size={14} aria-hidden="true" />
+                      Solicitar cuenta por WhatsApp
+                    </a>
+                  )}
+                  {support.emailUrl && (
+                    <a
+                      href={support.emailUrl}
+                      className="btn-secondary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
+                    >
+                      Solicitar por correo
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>
 
         {/* Step 2: Receipt upload + preview + collapsible manual override */}
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <input
             ref={fileRef}
             type="file"
@@ -399,43 +476,9 @@ export function TransferPaymentModal({
               {error}
             </div>
           )}
-
-          {successMsg && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs text-success flex items-start gap-2"
-            >
-              <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          {!canSubmit && !successMsg && (
-            <p className="text-[11px] text-subtle text-center">
-              Sube tu captura arriba o abre los datos manuales para ingresar el número de boleta.
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || !canSubmit}
-            className="btn-primary w-full min-h-12 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            {submitting ? (
-              <>
-                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                <span>Validando comprobante con OCR…</span>
-              </>
-            ) : (
-              <>
-                <Camera size={15} aria-hidden="true" />
-                <span>Enviar comprobante y activar pase 48h</span>
-              </>
-            )}
-          </button>
         </form>
       </div>
+      )}
     </FinanceModalFrame>
   );
 }

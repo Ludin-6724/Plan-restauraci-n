@@ -8,10 +8,11 @@ import {
   CheckCircle2,
   Clock,
   MessageCircle,
+  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
-import { getColibriSupportLinks } from "../navigation";
+import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
 import type { FinancePaymentProof, SaasSessionPayload } from "../types";
 
 function QuotaMeter({
@@ -64,19 +65,29 @@ export function SubscriptionPlanModal({
 }) {
   const [history, setHistory] = useState<FinancePaymentProof[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const res = await fetch("/api/saas/payment-proofs", { cache: "no-store" });
-        if (!res.ok) return;
+        if (!res.ok) {
+          throw new Error("No se pudo cargar tu historial de comprobantes.");
+        }
         const body = (await res.json()) as { proofs?: FinancePaymentProof[] };
         if (!cancelled && Array.isArray(body.proofs)) {
           setHistory(body.proofs);
         }
-      } catch {
-        /* ignore history errors */
+      } catch (err) {
+        if (!cancelled) {
+          setHistoryError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo cargar tu historial de comprobantes."
+          );
+        }
       } finally {
         if (!cancelled) setLoadingHistory(false);
       }
@@ -84,7 +95,13 @@ export function SubscriptionPlanModal({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadTick]);
+
+  const retryLoadHistory = () => {
+    setLoadingHistory(true);
+    setHistoryError(null);
+    setReloadTick((n) => n + 1);
+  };
 
   const access = session.access;
   const quota = session.quota;
@@ -110,7 +127,7 @@ export function SubscriptionPlanModal({
         tone: "border-success-line bg-success-soft text-success",
         headline: `Suscripción activa · ${access.daysRemaining} días restantes`,
         detail: access.accessUntil
-          ? `Vigente hasta el ${access.accessUntil.slice(0, 10)}. Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`
+          ? `Vigente hasta el ${formatShortDateEs(access.accessUntil)}. Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`
           : `Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`,
         ctaLabel: "Renovar o adelantar mes por transferencia",
         isPrimaryCta: false,
@@ -189,7 +206,7 @@ export function SubscriptionPlanModal({
             {quota && (
               <span className="inline-flex items-center gap-1 text-[11px] text-subtle tabular-nums">
                 <CalendarClock size={12} aria-hidden="true" />
-                Reinicio: {quota.resetsAt.slice(0, 10)}
+                Reinicio: {formatShortDateEs(quota.resetsAt)}
               </span>
             )}
           </div>
@@ -201,9 +218,9 @@ export function SubscriptionPlanModal({
         {quota && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-ink">
+              <h3 className="text-xs font-semibold text-ink">
                 Consumo mensual de Colibrí IA
-              </h4>
+              </h3>
               <span className="text-[11px] text-subtle">
                 Registro manual siempre ilimitado
               </span>
@@ -230,12 +247,27 @@ export function SubscriptionPlanModal({
 
         {/* Payment Proof History */}
         <section className="space-y-2.5 border-t border-line pt-4">
-          <h4 className="text-xs font-semibold text-ink">
+          <h3 className="text-xs font-semibold text-ink">
             Historial de comprobantes
-          </h4>
+          </h3>
           {loadingHistory ? (
             <div className="space-y-2 animate-pulse">
               <div className="h-12 rounded-xl bg-surface-soft" />
+            </div>
+          ) : historyError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-danger-text"
+            >
+              <span>{historyError}</span>
+              <button
+                type="button"
+                onClick={retryLoadHistory}
+                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-primary cursor-pointer"
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Reintentar
+              </button>
             </div>
           ) : history.length === 0 ? (
             <p className="text-xs text-subtle">
@@ -254,7 +286,7 @@ export function SubscriptionPlanModal({
                         {p.bank_name || "Transferencia"} · Boleta #{p.reference_number}
                       </p>
                       <p className="text-[11px] text-subtle tabular-nums">
-                        Q{p.amount_gtq.toFixed(2)} · {p.created_at.slice(0, 10)}
+                        Q{p.amount_gtq.toFixed(2)} · {formatShortDateEs(p.created_at)}
                       </p>
                     </div>
                     <span

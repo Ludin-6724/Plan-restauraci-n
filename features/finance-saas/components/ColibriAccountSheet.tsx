@@ -42,9 +42,20 @@ const IN_APP_FAQS = [
     a: "En Android toca «Instalar en pantalla de inicio» aquí abajo (o el menú ⋮ de Chrome → Instalar aplicación). En iPhone abre en Safari, toca el botón Compartir y elige «Agregar a inicio».",
   },
   {
+    q: "¿Qué significa Pago Contado y Avalancha / Bola de nieve?",
+    a: "Pago Contado es el monto total del corte para pagar Q0 de intereses. Avalancha ataca primero la deuda con mayor tasa de interés; Bola de nieve ataca primero la deuda más pequeña para liberar flujo más rápido.",
+  },
+  {
     q: "¿Qué pasa si vence mi prueba o suscripción?",
     a: "Tus cuentas, saldos e historial siguen siendo tuyos y puedes registrar todo manualmente sin límite. Solo se pausan voz, OCR y Coach IA hasta que reactives.",
   },
+] as const;
+
+const DESKTOP_SHORTCUTS = [
+  { key: "⌘K / Ctrl+K", label: "Abrir asistente Colibrí IA" },
+  { key: "N", label: "Registrar nuevo movimiento" },
+  { key: "/", label: "Buscar en Movimientos" },
+  { key: "[  /  ]", label: "Cambiar al mes anterior o siguiente" },
 ] as const;
 
 export function ColibriAccountSheet({
@@ -203,11 +214,11 @@ export function ColibriAccountSheet({
         {/* Appearance (synced across devices) */}
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-semibold text-ink">Apariencia</h4>
+            <h3 className="text-xs font-semibold text-ink">Apariencia</h3>
             <button
               type="button"
               onClick={() => setMoreThemesOpen((v) => !v)}
-              className="text-[11px] font-medium text-primary-bright hover:underline cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-primary-bright hover:bg-hover transition cursor-pointer"
             >
               {moreThemesOpen ? "Ocultar extras" : "Más temas"}
             </button>
@@ -232,7 +243,7 @@ export function ColibriAccountSheet({
                   type="button"
                   aria-pressed={active}
                   onClick={() => pickTheme(opt.id)}
-                  className={`min-h-10 rounded-lg px-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     active
                       ? "bg-primary text-on-primary"
                       : "text-muted hover:text-ink hover:bg-hover"
@@ -256,11 +267,11 @@ export function ColibriAccountSheet({
           <div className="flex items-start gap-2.5">
             <Smartphone size={16} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-0.5">
-              <h4 className="text-xs font-semibold text-ink">
+              <h3 className="text-xs font-semibold text-ink">
                 {isStandalone || isInstalled
                   ? "App instalada en este dispositivo"
                   : "Instala Colibrí Finanzas en tu teléfono"}
-              </h4>
+              </h3>
               <p className="text-[11px] text-muted leading-relaxed">
                 {isStandalone || isInstalled
                   ? "Ya estás usando Colibrí Finanzas como aplicación independiente."
@@ -314,6 +325,24 @@ export function ColibriAccountSheet({
                   <p className="text-[11px] text-muted leading-relaxed">{item.a}</p>
                 </div>
               ))}
+              <div className="hidden lg:block py-2.5 space-y-1.5">
+                <p className="text-xs font-semibold text-ink">Atajos de teclado</p>
+                <dl className="space-y-1">
+                  {DESKTOP_SHORTCUTS.map((sc) => (
+                    <div
+                      key={sc.key}
+                      className="flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <dt className="text-muted">{sc.label}</dt>
+                      <dd>
+                        <kbd className="rounded border border-line bg-surface-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink">
+                          {sc.key}
+                        </kbd>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
               {support.hasAny && (
                 <div className="py-3 flex flex-wrap items-center gap-2">
                   {support.whatsappUrl && (

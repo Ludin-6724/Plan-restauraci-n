@@ -32,7 +32,7 @@ import {
 type SimulatorTab = "voice" | "ocr" | "radar";
 
 const TABS: Array<{ id: SimulatorTab; label: string; icon: typeof Mic }> = [
-  { id: "voice", label: "Dictar / Chat", icon: Mic },
+  { id: "voice", label: "Chat IA", icon: Mic },
   { id: "ocr", label: "OCR Bancario", icon: Camera },
   { id: "radar", label: "Radar 30d", icon: BarChart3 },
 ];
@@ -155,7 +155,7 @@ export function ColibriLiveSimulator({
         <div
           role="tablist"
           aria-label="Modos de simulación de Colibrí Finanzas"
-          className="inline-flex items-center rounded-xl border border-line bg-canvas p-0.5 gap-0.5"
+          className="grid grid-cols-3 w-full sm:inline-flex sm:w-auto items-center rounded-xl border border-line bg-canvas p-0.5 gap-0.5"
         >
           {TABS.map((t, idx) => {
             const Icon = t.icon;
@@ -186,14 +186,14 @@ export function ColibriLiveSimulator({
                     tabRefs.current[nextIdx]?.focus();
                   }
                 }}
-                className={`inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                className={`inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11px] font-semibold transition cursor-pointer truncate ${
                   active
                     ? "bg-primary text-on-primary"
                     : "text-muted hover:text-ink hover:bg-hover"
                 }`}
               >
-                <Icon size={12} aria-hidden="true" />
-                <span>{t.label}</span>
+                <Icon size={12} aria-hidden="true" className="shrink-0" />
+                <span className="truncate">{t.label}</span>
               </button>
             );
           })}
@@ -250,7 +250,7 @@ export function ColibriLiveSimulator({
                   <button
                     type="button"
                     onClick={handleUndo}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2 text-[11px] font-medium text-muted hover:text-ink transition cursor-pointer"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 text-[11px] font-medium text-muted hover:text-ink transition cursor-pointer"
                   >
                     <Undo2 size={11} aria-hidden="true" />
                     <span>Deshacer</span>
@@ -260,9 +260,9 @@ export function ColibriLiveSimulator({
                     onClick={handleReset}
                     aria-label="Reiniciar demo"
                     title="Reiniciar cifras de ejemplo"
-                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
+                    className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border border-line bg-surface-soft text-muted hover:text-ink transition cursor-pointer"
                   >
-                    <RotateCcw size={11} aria-hidden="true" />
+                    <RotateCcw size={12} aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -275,7 +275,7 @@ export function ColibriLiveSimulator({
                   type="button"
                   disabled={processingCmd}
                   onClick={() => executeCommand(chip.text)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-surface-soft px-3 py-1 text-[11px] font-medium text-ink hover:border-primary hover:text-primary-bright transition cursor-pointer disabled:opacity-60"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-line bg-surface-soft px-3 py-1 text-[11px] font-medium text-ink hover:border-primary hover:text-primary-bright transition cursor-pointer disabled:opacity-60"
                 >
                   <Sparkles size={11} className="text-primary-bright shrink-0" aria-hidden="true" />
                   <span>{chip.label}</span>
@@ -309,8 +309,7 @@ export function ColibriLiveSimulator({
 
           {inputHint && (
             <p
-              role="status"
-              aria-live="polite"
+              role="alert"
               className="rounded-xl border border-warning-line bg-warning-soft px-3 py-2 text-[11px] text-warning"
             >
               {inputHint}
@@ -363,7 +362,7 @@ export function ColibriLiveSimulator({
                   <li
                     key={mov.id}
                     className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
-                      mov.isUserAdded ? "border-l-2 border-primary bg-surface-soft/50" : ""
+                      mov.isUserAdded ? "bg-primary/8" : ""
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -583,7 +582,7 @@ export function ColibriLiveSimulator({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setExtraMonthlyGtq(amount)}
-                      className={`min-h-8 rounded-lg border px-2 font-mono text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums transition cursor-pointer ${
                         selected
                           ? "border-primary bg-primary text-on-primary"
                           : "border-line bg-canvas text-muted hover:text-ink"
@@ -625,7 +624,7 @@ export function ColibriLiveSimulator({
         <button
           type="button"
           onClick={onStartTrial}
-          className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
         >
           <span>Probar con mis números</span>
           <ArrowRight size={13} aria-hidden="true" />

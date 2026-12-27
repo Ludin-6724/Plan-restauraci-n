@@ -94,8 +94,7 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 z-[85] w-[min(calc(100vw-2rem),26rem)] pointer-events-auto"
-          style={{ bottom: "calc(var(--mobile-nav-height, 4.5rem) + 0.75rem)" }}
+          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--mobile-nav-height,4.5rem)+0.75rem)] lg:bottom-6 z-[70] w-[min(calc(100vw-2rem),26rem)] pointer-events-auto"
         >
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line-strong bg-surface-raised px-3.5 py-2.5 text-sm text-ink shadow-lg">
             <span className="min-w-0 flex-1 truncate">{toast.message}</span>

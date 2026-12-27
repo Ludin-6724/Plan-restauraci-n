@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, CreditCard, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { tryCreateClient } from "@/lib/supabase/client";
+import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 
 interface FinanceReminderNotification {
   id: string;
@@ -64,7 +64,9 @@ const getMobileServer = () => false;
 
 /**
  * Finance-only notification inbox for Colibrí Finanzas SaaS customers.
- * Queries ONLY `finance_reminder_log` (never touches Bosque routine/trading/calendar tables).
+ * Queries ONLY `finance_reminder_log` (never touches Bosque tables).
+ * Uses native top-layer `<dialog>` via `FinanceModalFrame` on mobile to prevent z-index
+ * collisions and guarantee focus trapping, and a focus-managed popover on desktop.
  */
 export function FinanceNotificationBell() {
   const { user } = useData();
@@ -78,7 +80,15 @@ export function FinanceNotificationBell() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const isMobile = useSyncExternalStore(subscribeMobile, getMobileClient, getMobileServer);
+
+  const closeDesktopPopover = useCallback((restoreFocus = true) => {
+    setOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
 
   const fetchReminders = useCallback(async () => {
     if (!user) return;
@@ -144,7 +154,9 @@ export function FinanceNotificationBell() {
   }, [user, fetchReminders]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isMobile) return;
+    window.requestAnimationFrame(() => closeBtnRef.current?.focus());
+
     const onPointerDown = (e: Event) => {
       const target = e.target as Node;
       if (
@@ -152,13 +164,13 @@ export function FinanceNotificationBell() {
         !containerRef.current.contains(target) &&
         (!panelRef.current || !panelRef.current.contains(target))
       ) {
-        setOpen(false);
+        closeDesktopPopover(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
+        e.preventDefault();
+        closeDesktopPopover(true);
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -167,7 +179,7 @@ export function FinanceNotificationBell() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, isMobile, closeDesktopPopover]);
 
   const unreadCount = useMemo(
     () => items.filter((i) => !readIds.has(i.id)).length,
@@ -200,94 +212,53 @@ export function FinanceNotificationBell() {
 
   if (!user) return null;
 
-  const panel = (
-    <div
-      ref={panelRef}
-      role="dialog"
-      aria-label="Avisos de pagos y tarjetas"
-      className={
-        isMobile
-          ? "fixed inset-x-3 top-15 z-[85] rounded-2xl border border-line bg-surface-raised shadow-2xl overflow-hidden"
-          : "absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface-raised shadow-2xl z-[80] overflow-hidden"
-      }
-    >
-      <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-semibold text-ink">Avisos financieros</p>
-          <p className="text-[11px] text-subtle">
-            {unreadCount > 0 ? `${unreadCount} sin leer` : "Cortes, pagos y resumen semanal"}
-          </p>
-        </div>
-        <div className="flex items-center gap-1">
-          {unreadCount > 0 && (
+  const listBody =
+    items.length === 0 ? (
+      <div className="px-4 py-8 text-center space-y-1.5">
+        <Bell size={20} className="mx-auto text-subtle opacity-70" aria-hidden="true" />
+        <p className="text-xs font-medium text-ink">Todo al día</p>
+        <p className="text-[11px] text-subtle">
+          Aquí verás tus recordatorios de corte de tarjeta, vencimientos y resumen semanal.
+        </p>
+      </div>
+    ) : (
+      <div className="divide-y divide-line">
+        {items.map((item) => {
+          const unread = !readIds.has(item.id);
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={markAllRead}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-primary-bright hover:bg-primary/10 transition cursor-pointer"
+              onClick={() => handleOpenItem(item)}
+              className={`w-full text-left px-4 py-3 transition flex items-start gap-2.5 hover:bg-hover cursor-pointer ${
+                unread ? "bg-primary/8" : ""
+              }`}
             >
-              <CheckCheck size={14} aria-hidden="true" />
-              Leídas
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Cerrar avisos"
-            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <div className="max-h-[min(65dvh,calc(100dvh-10rem))] overflow-y-auto divide-y divide-line">
-        {items.length === 0 ? (
-          <div className="px-4 py-8 text-center space-y-1.5">
-            <Bell size={20} className="mx-auto text-subtle opacity-70" aria-hidden="true" />
-            <p className="text-xs font-medium text-ink">Todo al día</p>
-            <p className="text-[11px] text-subtle">
-              Aquí verás tus recordatorios de corte de tarjeta, vencimientos y resumen semanal.
-            </p>
-          </div>
-        ) : (
-          items.map((item) => {
-            const unread = !readIds.has(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleOpenItem(item)}
-                className={`w-full text-left px-4 py-3 transition flex items-start gap-2.5 hover:bg-hover cursor-pointer ${
-                  unread ? "bg-primary/8" : ""
-                }`}
-              >
-                <span className="mt-0.5 shrink-0 text-warning">
-                  <CreditCard size={15} aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-ink truncate">{item.title}</p>
-                    <span className="text-[10px] text-subtle shrink-0 tabular-nums">
-                      {formatShortTime(item.createdAt, nowMs)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
-                    {item.body}
-                  </p>
+              <span className="mt-0.5 shrink-0 text-warning">
+                <CreditCard size={15} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink truncate">{item.title}</p>
+                  <span className="text-[10px] text-subtle shrink-0 tabular-nums">
+                    {formatShortTime(item.createdAt, nowMs)}
+                  </span>
                 </div>
-                {unread && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
-                    aria-label="Sin leer"
-                  />
-                )}
-              </button>
-            );
-          })
-        )}
+                <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
+                  {item.body}
+                </p>
+              </div>
+              {unread && (
+                <span
+                  className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
+                  aria-label="Sin leer"
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
-    </div>
-  );
+    );
 
   return (
     <div ref={containerRef} className="relative">
@@ -315,20 +286,76 @@ export function FinanceNotificationBell() {
         )}
       </button>
 
-      {open &&
-        (isMobile && typeof document !== "undefined"
-          ? createPortal(
-              <>
-                <div
-                  aria-hidden="true"
-                  onClick={() => setOpen(false)}
-                  className="fixed inset-0 z-[84] bg-scrim"
-                />
-                {panel}
-              </>,
-              document.body
-            )
-          : panel)}
+      {open && isMobile && (
+        <FinanceModalFrame
+          title="Avisos financieros"
+          subtitle={
+            unreadCount > 0
+              ? `${unreadCount} sin leer`
+              : "Cortes, pagos y resumen semanal"
+          }
+          onClose={() => setOpen(false)}
+          stickyLayout
+          maxWidthClass="max-w-md"
+          footer={
+            unreadCount > 0 ? (
+              <button
+                type="button"
+                onClick={markAllRead}
+                className="btn-secondary w-full min-h-11 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <CheckCheck size={14} aria-hidden="true" />
+                <span>Marcar todas como leídas</span>
+              </button>
+            ) : undefined
+          }
+        >
+          <div className="-mx-5 -my-4">{listBody}</div>
+        </FinanceModalFrame>
+      )}
+
+      {open && !isMobile && (
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-label="Avisos de pagos y tarjetas"
+          className="absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface-raised shadow-2xl z-50 overflow-hidden"
+        >
+          <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-ink">Avisos financieros</p>
+              <p className="text-[11px] text-subtle">
+                {unreadCount > 0 ? `${unreadCount} sin leer` : "Cortes, pagos y resumen semanal"}
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-primary-bright hover:bg-primary/10 transition cursor-pointer"
+                >
+                  <CheckCheck size={14} aria-hidden="true" />
+                  Leídas
+                </button>
+              )}
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={() => closeDesktopPopover(true)}
+                aria-label="Cerrar avisos"
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[min(65dvh,calc(100dvh-10rem))] overflow-y-auto">
+            {listBody}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

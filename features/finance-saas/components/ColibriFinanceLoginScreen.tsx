@@ -16,7 +16,12 @@ import {
 import { signInWithEmail, signInWithGoogle } from "@/lib/supabase/auth";
 import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import { useFinanceLandingTheme } from "@/components/theme/use-resolved-theme";
-import { DEFAULT_FOUNDER_PRICE_GTQ, TRIAL_DURATION_DAYS } from "../types";
+import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
+  PLAN_AI_LIMITS,
+  TRIAL_DURATION_DAYS,
+} from "../types";
+import { getColibriSupportLinks } from "../navigation";
 import { ColibriDemoVideoStage } from "./ColibriDemoVideoStage";
 
 const CORE_OUTCOMES = [
@@ -66,11 +71,15 @@ export function ColibriFinanceLoginScreen({
   const [msg, setMsg] = useState(errorHint || "");
   const [isSuccess, setIsSuccess] = useState(false);
   const [busyMode, setBusyMode] = useState<"google" | "email" | null>(null);
+  const [highlightEnroll, setHighlightEnroll] = useState(false);
 
   const enrollBoxRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   const busy = busyMode !== null;
+  const support = getColibriSupportLinks(
+    "Hola, tengo una pregunta sobre Colibrí Finanzas."
+  );
 
   const focusEnrollment = (focusEmail = false) => {
     const prefersReduced =
@@ -80,12 +89,14 @@ export function ColibriFinanceLoginScreen({
       behavior: prefersReduced ? "auto" : "smooth",
       block: "center",
     });
+    setHighlightEnroll(true);
+    window.setTimeout(() => setHighlightEnroll(false), 1200);
     if (focusEmail) {
       window.setTimeout(
         () => {
           emailInputRef.current?.focus({ preventScroll: true });
         },
-        prefersReduced ? 0 : 320
+        prefersReduced ? 0 : 220
       );
     }
   };
@@ -170,7 +181,7 @@ export function ColibriFinanceLoginScreen({
                 aria-label="Tema Papel (claro)"
                 aria-pressed={activeLandingTheme === "blanco"}
                 onClick={() => writeFinanceLandingTheme("blanco")}
-                className={`inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "blanco"
                     ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
@@ -184,7 +195,7 @@ export function ColibriFinanceLoginScreen({
                 aria-label="Tema Grafito (oscuro)"
                 aria-pressed={activeLandingTheme === "grafito"}
                 onClick={() => writeFinanceLandingTheme("grafito")}
-                className={`inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 items-center justify-center gap-1 rounded-full sm:px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   activeLandingTheme === "grafito"
                     ? "bg-canvas text-ink border border-line"
                     : "text-muted hover:text-ink"
@@ -197,7 +208,7 @@ export function ColibriFinanceLoginScreen({
 
             <button
               type="button"
-              onClick={() => focusEnrollment(false)}
+              onClick={() => focusEnrollment(true)}
               className="hidden sm:inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
             >
               Iniciar sesión
@@ -205,8 +216,8 @@ export function ColibriFinanceLoginScreen({
 
             <button
               type="button"
-              onClick={() => focusEnrollment(false)}
-              className="btn-primary min-h-10 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => focusEnrollment(true)}
+              className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>Empezar</span>
               <ArrowRight size={13} aria-hidden="true" />
@@ -236,7 +247,11 @@ export function ColibriFinanceLoginScreen({
             <div
               id="inscripcion"
               ref={enrollBoxRef}
-              className="rounded-2xl border border-line-strong bg-surface-raised p-4 sm:p-5 space-y-3.5"
+              className={`rounded-2xl border bg-surface-raised p-4 sm:p-5 space-y-3.5 transition ${
+                highlightEnroll
+                  ? "border-primary ring-2 ring-primary/35"
+                  : "border-line-strong"
+              }`}
             >
               <button
                 type="button"
@@ -293,8 +308,8 @@ export function ColibriFinanceLoginScreen({
 
               {msg && (
                 <p
-                  role="status"
-                  aria-live="polite"
+                  role={isSuccess ? "status" : "alert"}
+                  aria-live={isSuccess ? "polite" : "assertive"}
                   className={`rounded-xl border px-3 py-2 text-xs leading-relaxed ${
                     isSuccess
                       ? "border-success-line bg-success-soft text-success"
@@ -380,11 +395,11 @@ export function ColibriFinanceLoginScreen({
               <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs text-ink pt-1">
                 <li className="inline-flex items-center gap-2">
                   <Check size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
-                  <span>150 registros por voz o chat al mes</span>
+                  <span>{PLAN_AI_LIMITS.paid.chat} registros por voz o chat al mes</span>
                 </li>
                 <li className="inline-flex items-center gap-2">
                   <Check size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
-                  <span>20 escaneos OCR de estados de cuenta</span>
+                  <span>{PLAN_AI_LIMITS.paid.ocr} escaneos OCR de estados de cuenta</span>
                 </li>
                 <li className="inline-flex items-center gap-2">
                   <Smartphone size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
@@ -395,6 +410,12 @@ export function ColibriFinanceLoginScreen({
                   <span>Espacio privado · Cancelas cuando quieras</span>
                 </li>
               </ul>
+
+              <p className="text-[11px] text-subtle leading-relaxed tabular-nums">
+                Prueba gratis de {TRIAL_DURATION_DAYS} días incluye{" "}
+                {PLAN_AI_LIMITS.trial.chat} chats IA, {PLAN_AI_LIMITS.trial.ocr} OCR y{" "}
+                {PLAN_AI_LIMITS.trial.coach} análisis de Coach (registro manual ilimitado siempre).
+              </p>
             </div>
 
             <div className="lg:col-span-5 flex flex-col gap-2.5 lg:items-end">
@@ -452,17 +473,38 @@ export function ColibriFinanceLoginScreen({
         </section>
       </main>
 
-      {/* Clean Minimal Footer */}
+      {/* Clean Minimal Footer with Privacy, Security & Support */}
       <footer className="border-t border-line py-6">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6 text-xs text-subtle">
-          <span className="inline-flex items-center gap-1.5">
-            <Lock size={12} aria-hidden="true" />
-            <span>Colibrí Finanzas · Guatemala (Q y US$)</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-ink font-medium">
+              <Lock size={12} aria-hidden="true" />
+              <span>Colibrí Finanzas · Guatemala (Q y US$)</span>
+            </span>
+            <span>Datos cifrados y privados · Sin claves bancarias</span>
+            {support.whatsappUrl && (
+              <a
+                href={support.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center text-muted hover:text-ink underline"
+              >
+                Soporte WhatsApp
+              </a>
+            )}
+            {support.emailUrl && (
+              <a
+                href={support.emailUrl}
+                className="inline-flex min-h-11 sm:min-h-9 items-center text-muted hover:text-ink underline"
+              >
+                Contacto
+              </a>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => focusEnrollment(false)}
-            className="inline-flex min-h-10 items-center font-medium text-primary-bright hover:underline cursor-pointer"
+            className="inline-flex min-h-11 sm:min-h-9 items-center font-medium text-primary-bright hover:underline cursor-pointer"
           >
             Empezar {TRIAL_DURATION_DAYS} días gratis →
           </button>

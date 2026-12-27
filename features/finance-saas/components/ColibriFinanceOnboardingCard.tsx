@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
   Camera,
   Check,
@@ -11,10 +11,18 @@ import {
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 
-export const COLIBRI_FINANCE_ONBOARDING_PROMPT =
-  "Hola Colibrí, acabo de entrar a Colibrí Finanzas por primera vez. Guíame paso a paso en 2 minutos para estructurar mis cuentas: pregúntame primero mi saldo líquido actual (efectivo o banco en GTQ/USD), luego mis tarjetas de crédito o deudas y por último mis principales gastos fijos del mes.";
-
 const DISMISS_KEY = "colibri-onboarding-dismissed:v1";
+const DISMISS_EVENT = "colibri:onboarding-dismissed";
+
+function subscribeDismissed(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", cb);
+  window.addEventListener(DISMISS_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(DISMISS_EVENT, cb);
+  };
+}
 
 function readDismissed(): boolean {
   if (typeof window === "undefined") return false;
@@ -23,6 +31,10 @@ function readDismissed(): boolean {
   } catch {
     return false;
   }
+}
+
+function readDismissedServer(): boolean {
+  return false;
 }
 
 export function ColibriFinanceOnboardingCard({
@@ -44,7 +56,11 @@ export function ColibriFinanceOnboardingCard({
   onOpenScanner: () => void;
   onOpenNewAccount: () => void;
 }) {
-  const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+  const dismissed = useSyncExternalStore(
+    subscribeDismissed,
+    readDismissed,
+    readDismissedServer
+  );
 
   const steps = [
     {
@@ -82,9 +98,9 @@ export function ColibriFinanceOnboardingCard({
   }
 
   const handleDismiss = () => {
-    setDismissed(true);
     try {
       window.localStorage.setItem(DISMISS_KEY, "1");
+      window.dispatchEvent(new Event(DISMISS_EVENT));
     } catch {
       /* ignore */
     }
@@ -113,7 +129,7 @@ export function ColibriFinanceOnboardingCard({
               type="button"
               onClick={handleDismiss}
               aria-label="Ocultar guía de inicio"
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
             >
               <X size={16} aria-hidden="true" />
             </button>

@@ -51,7 +51,7 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
   {
     id: "suscripciones",
     label: "Compromisos",
-    shortLabel: "Recurrentes",
+    shortLabel: "Compromisos",
     description: "Gastos fijos, variables y cuotas",
     icon: Repeat,
     group: "diario",
@@ -193,4 +193,22 @@ export function getColibriSupportLinks(prefillText?: string): {
     emailUrl,
     hasAny: Boolean(whatsappUrl || emailUrl),
   };
+}
+
+/** Formats an ISO date (`YYYY-MM-DD` or ISO timestamp) into concise Spanish (`12 abr 2026`). */
+export function formatShortDateEs(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const datePart = iso.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return iso;
+  const [y, m, d] = datePart.split("-").map(Number);
+  if (!y || !m || !d) return datePart;
+  try {
+    return new Intl.DateTimeFormat("es-GT", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(y, m - 1, d));
+  } catch {
+    return datePart;
+  }
 }
