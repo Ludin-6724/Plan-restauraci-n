@@ -1710,7 +1710,7 @@ export function BosqueAiAssistant({
                   key={prompt.label}
                   type="button"
                   onClick={() => handleSelectStarterPrompt(prompt)}
-                  className="min-h-10 sm:min-h-9 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
+                  className="min-h-11 sm:min-h-9 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
                 >
                   {prompt.label}
                 </button>
@@ -1743,7 +1743,7 @@ export function BosqueAiAssistant({
               type="button"
               onClick={handleStopAnalyzing}
               aria-label="Detener respuesta"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-xs font-semibold text-muted transition hover:border-danger-line hover:text-danger-text"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-danger-line hover:text-danger-text cursor-pointer"
             >
               <Square size={11} className="fill-current" aria-hidden="true" />
               <span>Detener</span>

@@ -1688,7 +1688,7 @@ export function DraftCard({
                           finance_tx_data: { ...op.finance_tx_data!, currency: cur },
                         })
                       }
-                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -1868,7 +1868,7 @@ export function DraftCard({
                               finance_account_data: { ...accData, currency: cur },
                             })
                           }
-                          className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                          className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                             active
                               ? "bg-primary text-on-primary"
                               : "text-muted hover:text-ink"
@@ -1932,7 +1932,7 @@ export function DraftCard({
                             },
                           })
                         }
-                        className={`min-h-8 rounded-md px-1.5 transition cursor-pointer ${
+                        className={`min-h-11 sm:min-h-8 rounded-md px-1.5 transition cursor-pointer ${
                           active
                             ? "bg-primary text-on-primary"
                             : "text-muted hover:text-ink"
@@ -1985,7 +1985,7 @@ export function DraftCard({
                                 finance_account_data: { ...accData, currency: cur },
                               })
                             }
-                            className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                            className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                               active
                                 ? "bg-primary text-on-primary"
                                 : "text-muted hover:text-ink"
@@ -2163,7 +2163,7 @@ export function DraftCard({
                                 finance_account_data: { ...accData, currency: cur },
                               })
                             }
-                            className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                            className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                               active
                                 ? "bg-primary text-on-primary"
                                 : "text-muted hover:text-ink"
@@ -2473,7 +2473,7 @@ export function DraftCard({
                           finance_investment_data: { ...op.finance_investment_data!, currency: cur },
                         })
                       }
-                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -2548,7 +2548,7 @@ export function DraftCard({
                           finance_debt_data: { ...op.finance_debt_data!, currency: cur },
                         })
                       }
-                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -2627,7 +2627,7 @@ export function DraftCard({
                           },
                         })
                       }
-                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >

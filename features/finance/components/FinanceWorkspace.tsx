@@ -1542,7 +1542,7 @@ export function FinanceWorkspace() {
           <button
             type="button"
             onClick={() => selectTab("resumen")}
-            className="inline-flex min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+            className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
           >
             Ver KPIs →
           </button>
@@ -1573,7 +1573,7 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => selectTab("resumen")}
-                className="shrink-0 inline-flex min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                className="shrink-0 inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
               >
                 Ver radar →
               </button>
@@ -1613,6 +1613,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   aria-expanded={showLibreInfo}
+                  aria-controls="libre-30d-info"
                   onClick={() => setShowLibreInfo((v) => !v)}
                   title="Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días"
                   className={`inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:text-[10px] font-semibold tabular-nums transition cursor-pointer ${
@@ -1629,7 +1630,10 @@ export function FinanceWorkspace() {
               )}
             </div>
             {showLibreInfo && summary && liquidAccounts.length > 0 && (
-              <p className="rounded-lg border border-line bg-surface-soft/70 px-2.5 py-1.5 text-[11px] text-muted leading-snug">
+              <p
+                id="libre-30d-info"
+                className="rounded-lg border border-line bg-surface-soft/70 px-2.5 py-1.5 text-[11px] text-muted leading-snug"
+              >
                 Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.
               </p>
             )}
@@ -2478,7 +2482,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 2: MOVIMIENTOS */}
-      {tab === "movimientos" && !(loading && !overview) && (
+      {tab === "movimientos" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-movimientos"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -2508,7 +2512,7 @@ export function FinanceWorkspace() {
                   type="button"
                   onClick={() => updateTxSearch("")}
                   aria-label="Limpiar búsqueda"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -2594,7 +2598,7 @@ export function FinanceWorkspace() {
                         type="button"
                         onClick={() => updateTxCategoryFilter("all")}
                         aria-label="Quitar filtro de categoría"
-                        className="inline-flex min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
+                        className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
                       >
                         <X size={12} aria-hidden="true" />
                       </button>
@@ -2799,7 +2803,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 3: CAPITAL Y TARJETAS */}
-      {tab === "tarjetas" && !(loading && !overview) && (
+      {tab === "tarjetas" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-tarjetas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -2923,7 +2927,7 @@ export function FinanceWorkspace() {
                     <button
                       type="submit"
                       disabled={saving || !hasValidCounted}
-                      className="btn-primary min-h-10 sm:min-h-8 !py-1.5 !px-3 text-xs"
+                      className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs cursor-pointer"
                     >
                       Confirmar ajuste
                     </button>
@@ -2934,7 +2938,7 @@ export function FinanceWorkspace() {
                         setQuickBalanceValue("");
                         setQuickBalanceNote("");
                       }}
-                      className="btn-secondary !py-1.5 !px-3 text-xs"
+                      className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -2989,7 +2993,7 @@ export function FinanceWorkspace() {
                           setQuickBalanceValue(String(acc.current_balance));
                           setQuickBalanceNote("");
                         }}
-                        className="min-h-10 sm:min-h-8 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
+                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
                         Ajustar saldo
                       </button>
@@ -3086,7 +3090,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                  className="btn-primary !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Camera size={14} />
                   Subir captura de tarjeta
@@ -3508,7 +3512,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB: POR COBRAR (PRÓXIMOS INGRESOS — ÚNICOS Y RECURRENTES, SEPARADO DE DEUDAS) */}
-      {tab === "cobrar" && !(loading && !overview) && (
+      {tab === "cobrar" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-cobrar"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -3561,7 +3565,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 4: DEUDAS GENERALES (SOLO LO QUE DEBES PAGAR A OTROS) */}
-      {tab === "deudas" && !(loading && !overview) && (
+      {tab === "deudas" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-deudas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -3583,7 +3587,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => setPrefsModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
                 >
                   <span>
                     TC: 1 USD = <strong className="text-ink">{fxRates.USD ?? 7.75} {baseCur}</strong>
@@ -3602,7 +3606,7 @@ export function FinanceWorkspace() {
                     <button
                       type="button"
                       onClick={() => selectTab("tarjetas")}
-                      className="text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
                     >
                       Tarjetas de crédito ({creditCards.length}) →
                     </button>
@@ -3948,7 +3952,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 4: SUSCRIPCIONES Y CUOTAS */}
-      {tab === "suscripciones" && !(loading && !overview) && (
+      {tab === "suscripciones" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-suscripciones"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -4156,7 +4160,7 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 5: INVERSIONES */}
-      {tab === "inversiones" && !(loading && !overview) && (
+      {tab === "inversiones" && Boolean(overview) && (
         <div
           id={isSaasCustomer ? undefined : "finance-panel-inversiones"}
           role={isSaasCustomer ? undefined : "tabpanel"}
@@ -4399,7 +4403,11 @@ export function FinanceWorkspace() {
                       Es dividendo / interés
                     </label>
                   )}
-                  <button type="submit" disabled={saving} className="btn-primary !py-2 !px-3 text-xs">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs cursor-pointer"
+                  >
                     Guardar
                   </button>
                   <button
@@ -4409,7 +4417,7 @@ export function FinanceWorkspace() {
                       setQuickInvAccountId("");
                       setQuickInvNote("");
                     }}
-                    className="btn-secondary !py-2 !px-3 text-xs"
+                    className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs cursor-pointer"
                   >
                     Cancelar
                   </button>

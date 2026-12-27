@@ -350,7 +350,7 @@ export function ColibriAccountSheet({
                       href={support.whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn-primary min-h-10 px-3.5 text-xs inline-flex items-center gap-1.5"
+                      className="btn-primary min-h-11 sm:min-h-9 px-3.5 text-xs inline-flex items-center gap-1.5"
                     >
                       <MessageCircle size={13} aria-hidden="true" />
                       Soporte por WhatsApp
@@ -359,7 +359,7 @@ export function ColibriAccountSheet({
                   {support.emailUrl && (
                     <a
                       href={support.emailUrl}
-                      className="btn-secondary min-h-10 px-3.5 text-xs inline-flex items-center gap-1.5"
+                      className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs inline-flex items-center gap-1.5"
                     >
                       Enviar correo
                     </a>

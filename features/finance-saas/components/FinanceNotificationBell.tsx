@@ -333,7 +333,7 @@ export function FinanceNotificationBell() {
                 <button
                   type="button"
                   onClick={markAllRead}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-primary-bright hover:bg-primary/10 transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-primary-bright hover:bg-primary/10 transition cursor-pointer"
                 >
                   <CheckCheck size={14} aria-hidden="true" />
                   Leídas
@@ -344,7 +344,7 @@ export function FinanceNotificationBell() {
                 type="button"
                 onClick={() => closeDesktopPopover(true)}
                 aria-label="Cerrar avisos"
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
+                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
               >
                 <X size={16} aria-hidden="true" />
               </button>

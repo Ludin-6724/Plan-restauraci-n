@@ -263,7 +263,7 @@ export function SubscriptionPlanModal({
               <button
                 type="button"
                 onClick={retryLoadHistory}
-                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-primary cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-primary cursor-pointer"
               >
                 <RotateCcw size={12} aria-hidden="true" />
                 Reintentar
@@ -316,7 +316,7 @@ export function SubscriptionPlanModal({
                       <button
                         type="button"
                         onClick={onStartTransfer}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
                       >
                         Subir nuevo comprobante →
                       </button>
@@ -338,7 +338,7 @@ export function SubscriptionPlanModal({
                   href={support.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
                 >
                   <MessageCircle size={13} aria-hidden="true" />
                   WhatsApp
@@ -347,7 +347,7 @@ export function SubscriptionPlanModal({
               {support.emailUrl && (
                 <a
                   href={support.emailUrl}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/40 transition"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/40 transition"
                 >
                   Correo
                 </a>

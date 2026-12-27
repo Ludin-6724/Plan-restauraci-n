@@ -239,7 +239,7 @@ export function TransferPaymentModal({
           <button
             type="button"
             onClick={onBackToPlan}
-            className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
           >
             <ArrowLeft size={14} aria-hidden="true" />
             <span>Volver a Mi Plan y Cuotas</span>
@@ -348,7 +348,7 @@ export function TransferPaymentModal({
                     <button
                       type="button"
                       onClick={() => fileRef.current?.click()}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer"
                     >
                       <Upload size={13} aria-hidden="true" />
                       Cambiar
@@ -356,7 +356,7 @@ export function TransferPaymentModal({
                     <button
                       type="button"
                       onClick={() => setImageDataUrl(null)}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-medium text-danger-text hover:opacity-90 transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-medium text-danger-text hover:opacity-90 transition cursor-pointer"
                     >
                       <Trash2 size={13} aria-hidden="true" />
                       Quitar

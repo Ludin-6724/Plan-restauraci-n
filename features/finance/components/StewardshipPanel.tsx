@@ -432,7 +432,7 @@ export function StewardshipPanel({
             <button
               type="button"
               onClick={() => setShowHistory((v) => !v)}
-              className="text-xs font-medium text-primary-bright hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-11 sm:min-h-9 px-2.5 text-xs font-medium text-primary-bright hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               Historial ({reports.length - 1})
               {showHistory ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -992,7 +992,7 @@ export function StewardshipPanel({
           <button
             type="button"
             onClick={onAskColibri}
-            className="text-primary-bright font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-11 sm:min-h-9 px-2.5 text-primary-bright font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             Abrir Colibrí <ArrowRight size={11} />
           </button>

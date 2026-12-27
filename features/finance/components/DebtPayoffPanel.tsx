@@ -171,7 +171,7 @@ export function DebtPayoffPanel({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setExtraInput(String(preset))}
-                  className={`min-h-9 sm:min-h-8 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
+                  className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
                     active
                       ? "border-primary bg-primary/16 text-primary-bright"
                       : "border-line bg-surface-raised text-muted hover:text-ink"
@@ -218,7 +218,7 @@ export function DebtPayoffPanel({
                 <button
                   type="button"
                   onClick={onEditCardRates}
-                  className="inline-flex min-h-8 items-center text-primary-bright font-medium hover:underline cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center text-primary-bright font-medium hover:underline cursor-pointer"
                 >
                   Est. 4%/mes · Editar tasas →
                 </button>
