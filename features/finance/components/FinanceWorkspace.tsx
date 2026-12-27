@@ -1042,9 +1042,18 @@ export function FinanceWorkspace() {
     setActionToast({ message, undo });
   };
 
-  // Handle return from automatic card checkout (Recurrente)
+  // Handle return from automatic card checkout (Recurrente) or transfer deep-link
   const billingParam = searchParams.get("billing");
+  const openPaymentParam = searchParams.get("openPayment");
   useEffect(() => {
+    if (openPaymentParam === "transfer" && billingHandledRef.current !== "openPayment:transfer") {
+      billingHandledRef.current = "openPayment:transfer";
+      syncFinanceUrlParams({ openPayment: null });
+      const id = window.setTimeout(() => {
+        openPaymentModal();
+      }, 0);
+      return () => window.clearTimeout(id);
+    }
     if (!billingParam || billingHandledRef.current === billingParam) return;
     billingHandledRef.current = billingParam;
     syncFinanceUrlParams({ billing: null });
@@ -1066,7 +1075,7 @@ export function FinanceWorkspace() {
       }, 0);
       return () => window.clearTimeout(id);
     }
-  }, [billingParam, refreshSaasSession]);
+  }, [billingParam, openPaymentParam, openPaymentModal, refreshSaasSession]);
 
   const shiftMonth = (delta: number) => {
     const [y, m] = month.split("-").map(Number);

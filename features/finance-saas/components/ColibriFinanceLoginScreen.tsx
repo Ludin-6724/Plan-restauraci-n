@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import {
   ArrowRight,
@@ -483,6 +484,12 @@ export function ColibriFinanceLoginScreen({
               <span>Colibrí Finanzas · Guatemala (Q y US$)</span>
             </span>
             <span>Datos cifrados y privados · Sin claves bancarias</span>
+            <Link
+              href="/terminos"
+              className="inline-flex min-h-11 sm:min-h-9 items-center text-muted hover:text-ink underline"
+            >
+              Términos y privacidad
+            </Link>
             {support.whatsappUrl && (
               <a
                 href={support.whatsappUrl}

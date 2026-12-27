@@ -78,8 +78,8 @@ export async function POST(request: Request) {
       customerEmail: (user.email ?? sub.customer_email ?? "").trim(),
       customerName: sub.customer_name || displayName,
       amountGtq,
-      successUrl: `${origin}/finanzas?billing=card_success`,
-      cancelUrl: `${origin}/finanzas?billing=card_cancelled`,
+      successUrl: `${origin}/pago/exito`,
+      cancelUrl: `${origin}/pago/cancelado`,
     });
 
     outcome = "success";
