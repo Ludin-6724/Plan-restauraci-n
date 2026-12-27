@@ -10,6 +10,7 @@ import { hydrateAgentContext } from "@/features/ai-agent/services/context-hydrat
 import { executeBosqueOperation } from "@/features/ai-agent/services/operation-executor";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { scopeForSingleOperation } from "@/features/ai-agent/utils/context-scope";
+import { localDateIsoFromUtc } from "@/features/ai-agent/utils/spanish-datetime-parser";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,7 +63,9 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const today = parsed.data.clientDate ?? now.toISOString().slice(0, 10);
+    const today =
+      parsed.data.clientDate ??
+      localDateIsoFromUtc(now.toISOString(), parsed.data.clientTimezoneOffsetMin);
     const hydrated = await hydrateAgentContext({
       userId: user.id,
       today,

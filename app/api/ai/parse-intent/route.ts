@@ -7,6 +7,7 @@ import { GeminiConfigError, getGeminiVisionModel } from "@/lib/gemini/client";
 import { parseAndValidateImageDataUrl } from "@/lib/security/image-validation";
 import { chatTurnSchema } from "@/features/ai-agent/types/envelope";
 import { bosqueOperationSchema } from "@/features/ai-agent/types/bosque-operations";
+import { localDateIsoFromUtc } from "@/features/ai-agent/utils/spanish-datetime-parser";
 import {
   buildAgentResponseSchema,
   buildScopedAgentRules,
@@ -198,7 +199,9 @@ export async function POST(request: Request) {
     hasImage = parsedImages.length > 0;
 
     const now = new Date();
-    const today = parsedBody.data.clientDate ?? now.toISOString().slice(0, 10);
+    const today =
+      parsedBody.data.clientDate ??
+      localDateIsoFromUtc(now.toISOString(), clientTimezoneOffsetMin);
     const scope = isOwner
       ? resolveContextScope({
           message,
@@ -264,11 +267,12 @@ export async function POST(request: Request) {
         }
         return null;
       },
-      normalizeOperation: (op) =>
+      normalizeOperation: (op, meta) =>
         normalizeBosqueOperation(op, today, {
           rawMessage: message,
           nowIso: now.toISOString(),
           clientTimezoneOffsetMin,
+          operationCount: meta?.total ?? 1,
           knownTradeSymbols: hydrated.catalogs.trades.map((t) => t.symbol),
           recentAnalyses: hydrated.catalogs.recentAnalyses,
           knownFinanceAccounts: hydrated.catalogs.finance?.accounts,

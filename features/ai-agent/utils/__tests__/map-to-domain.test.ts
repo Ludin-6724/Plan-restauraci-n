@@ -458,6 +458,39 @@ describe("bosqueOperationSchema + buildBosqueActionDraft", () => {
     expect(dateOnlyDraft.isReadyToConfirm).toBe(false);
     expect(dateOnlyDraft.missingFields).toEqual(["local_time"]);
     expect(isAutoExecutableOperation(dateOnlyMeeting, dateOnlyDraft)).toBe(false);
+
+    // Regression: Saturday 2026-12-26 21:58 UTC-6 (already Sunday 2026-12-27T03:58Z in UTC).
+    // Even if Gemini hallucinates local_date="2026-12-28" (Monday), deterministic Spanish
+    // parser overrides with exact local tomorrow "2026-12-27" (Sunday) at 15:00 -> 21:00Z.
+    const tomorrowAfterUtcMidnight = normalizeBosqueOperation(
+      bosqueOperationSchema.parse({
+        operation_type: "CALENDAR_EVENT",
+        confidence: "HIGH",
+        human_summary: "Ir a Ipal",
+        date: "2026-12-28",
+        calendar_event_data: {
+          sub_action: "CREATE",
+          title: "Ir a Ipal",
+          local_date: "2026-12-28",
+          local_time: "15:00",
+          starts_at_iso: "2026-12-28T21:00:00.000Z",
+          category: "personal",
+        },
+      }),
+      "2026-12-26",
+      {
+        rawMessage: "agéndame mañana ir a ipal a las 3 p.m",
+        nowIso: "2026-12-27T03:58:22.000Z",
+        clientTimezoneOffsetMin: 360,
+        operationCount: 1,
+      }
+    );
+    expect(tomorrowAfterUtcMidnight.date).toBe("2026-12-27");
+    expect(tomorrowAfterUtcMidnight.calendar_event_data?.local_date).toBe("2026-12-27");
+    expect(tomorrowAfterUtcMidnight.calendar_event_data?.local_time).toBe("15:00");
+    expect(tomorrowAfterUtcMidnight.calendar_event_data?.starts_at_iso).toBe(
+      "2026-12-27T21:00:00.000Z"
+    );
   });
 
   it("maps WORD_CAPTURE, TRUTH_LOG, PARTNER_ACTION, PUSH_PREFS_UPDATE, MEMORY_SAVE, and CREATE_BOOK with proper auto-exec gating", () => {

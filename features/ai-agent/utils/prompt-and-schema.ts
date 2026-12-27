@@ -50,6 +50,7 @@ import {
 import type { AgentContextScope } from "./context-scope";
 import { formatIsoWithClientOffset } from "@/features/calendar/utils/calendar-math";
 import {
+  addDaysYmd,
   buildLocalCalendarReferenceLine,
   extractSpanishDateTimeFallback,
   localDateTimeToUtcIso,
@@ -965,6 +966,7 @@ export interface NormalizeOperationContext {
   rawMessage?: string;
   nowIso?: string;
   clientTimezoneOffsetMin?: number;
+  operationCount?: number;
   knownTradeSymbols?: string[];
   recentAnalyses?: HydratedRecentAnalysisItem[];
   knownFinanceAccounts?: HydratedFinanceAccountItem[];
@@ -1319,13 +1321,20 @@ export function normalizeBosqueOperation(
             ))
       );
 
+      const isSingleOp = (ctx?.operationCount ?? 1) === 1;
       // Auto-rescue: general personal/business reminder mistakenly emitted as TRADE_REMINDER -> CALENDAR_EVENT
       if (raw && sub === "CREATE" && !rawMsgHasTradeSymbol && (!tradeRef || fallbackDt?.isReminderIntent)) {
         const localDate =
+          (isSingleOp && fallbackDt?.dateSource === "explicit" && fallbackDt.localDate
+            ? fallbackDt.localDate
+            : null) ??
           sanitizeLocalDate(raw.local_date) ??
           fallbackDt?.localDate ??
           null;
         const localTime =
+          (isSingleOp && fallbackDt?.timeSource === "explicit" && fallbackDt.localTime
+            ? fallbackDt.localTime
+            : null) ??
           sanitizeLocalTime(raw.local_time) ??
           fallbackDt?.localTime ??
           null;
@@ -1362,9 +1371,21 @@ export function normalizeBosqueOperation(
       }
 
       const remLocalDate =
+        (isSingleOp &&
+        (sub === "CREATE" || sub === "RESCHEDULE") &&
+        fallbackDt?.dateSource === "explicit" &&
+        fallbackDt.localDate
+          ? fallbackDt.localDate
+          : null) ??
         sanitizeLocalDate(raw?.local_date) ??
         (sub === "CREATE" || sub === "RESCHEDULE" ? fallbackDt?.localDate ?? null : null);
       const remLocalTime =
+        (isSingleOp &&
+        (sub === "CREATE" || sub === "RESCHEDULE") &&
+        fallbackDt?.timeSource === "explicit" &&
+        fallbackDt.localTime
+          ? fallbackDt.localTime
+          : null) ??
         sanitizeLocalTime(raw?.local_time) ??
         (sub === "CREATE" || sub === "RESCHEDULE" ? fallbackDt?.localTime ?? null : null);
       const remIso =
@@ -1540,6 +1561,7 @@ export function normalizeBosqueOperation(
       const isReminder = Boolean(raw.is_reminder || (sub === "CREATE" && fallbackDt?.isReminderIntent));
 
       // Extract local_date / local_time from LLM fields, existing ISO, or deterministic Spanish fallback
+      const isSingleOp = (ctx?.operationCount ?? 1) === 1;
       const isoLocal = raw.starts_at_iso
         ? formatIsoWithClientOffset(raw.starts_at_iso, tzOffset)
         : null;
@@ -1553,12 +1575,18 @@ export function normalizeBosqueOperation(
         (needsSchedule ? fallbackDt?.localTime ?? null : null) ??
         (!raw.all_day && isoLocal?.time ? isoLocal.time : null);
 
-      // If the user explicitly wrote a calendar date/time in rawMessage, prefer fallback when LLM omitted it
-      if (needsSchedule && fallbackDt?.localDate && !sanitizeLocalDate(raw.local_date)) {
-        localDate = fallbackDt.localDate;
+      // Deterministic Spanish date/time precedence: on single-operation turns where the user
+      // explicitly wrote a date or clock time ("mañana", "domingo", "22 de diciembre", "3 p.m."),
+      // trust exact local calendar math over LLM hallucinations (e.g., UTC midnight rollover).
+      if (needsSchedule && fallbackDt?.localDate) {
+        if ((isSingleOp && fallbackDt.dateSource === "explicit") || !sanitizeLocalDate(raw.local_date)) {
+          localDate = fallbackDt.localDate;
+        }
       }
-      if (needsSchedule && fallbackDt?.localTime && !sanitizeLocalTime(raw.local_time)) {
-        localTime = fallbackDt.localTime;
+      if (needsSchedule && fallbackDt?.localTime) {
+        if ((isSingleOp && fallbackDt.timeSource === "explicit") || !sanitizeLocalTime(raw.local_time)) {
+          localTime = fallbackDt.localTime;
+        }
       }
 
       const allDay = Boolean(raw.all_day || (sub === "CREATE" && !localTime && fallbackDt?.allDayHint));
@@ -2421,14 +2449,14 @@ export function buildBosqueDynamicContextLines(params: {
   const includeFinance = scope ? scope.finance : Boolean(catalogs.finance);
   const compact = Boolean(scope?.compactOverview);
 
-  const roundedUtc = `${params.nowIso.slice(0, 16)}Z`;
+  const tomorrowIso = addDaysYmd(catalogs.today, 1);
   const lines: string[] = [
     buildLocalCalendarReferenceLine({
       todayIso: catalogs.today,
       nowIso: params.nowIso,
       clientTimezoneOffsetMin: params.clientTimezoneOffsetMin,
     }),
-    `TODAY=${catalogs.today} | NOW_UTC=${roundedUtc}`,
+    `TODAY_LOCAL=${catalogs.today} | TOMORROW_LOCAL=${tomorrowIso} (usa SIEMPRE LOCAL_CALENDAR_REF para hoy/mañana/días; nunca calcules fechas en UTC)`,
   ];
 
   if (catalogs.memoryFacts && catalogs.memoryFacts.length > 0) {

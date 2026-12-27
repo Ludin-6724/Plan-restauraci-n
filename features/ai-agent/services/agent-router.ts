@@ -298,7 +298,8 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   activeDraftIndex?: number | null;
   serializeDraft?: (draft: z.infer<TOperationSchema>) => Record<string, unknown>;
   normalizeOperation?: (
-    op: z.infer<TOperationSchema>
+    op: z.infer<TOperationSchema>,
+    meta?: { index: number; total: number }
   ) => z.infer<TOperationSchema>;
   escalationModel?: string;
   validateSemanticCompleteness?: (
@@ -535,7 +536,12 @@ export async function runAgentIntentRouter<
       : "scoped";
 
   const normalizedOps = input.normalizeOperation
-    ? envelope.operations.map(input.normalizeOperation)
+    ? envelope.operations.map((op, index) =>
+        input.normalizeOperation!(op, {
+          index,
+          total: envelope.operations.length,
+        })
+      )
     : envelope.operations;
 
   // Coerce degenerate operation-mutating actions with 0 operations cleanly to CONVERSATION

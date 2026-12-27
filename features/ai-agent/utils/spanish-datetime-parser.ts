@@ -73,10 +73,24 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function addDaysYmd(ymd: string, deltaDays: number): string {
+export function addDaysYmd(ymd: string, deltaDays: number): string {
   const [y, m, d] = ymd.split("-").map(Number);
   const dt = new Date(Date.UTC(y!, m! - 1, d! + deltaDays));
   return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+/**
+ * Derives the client's local `YYYY-MM-DD` date from a UTC ISO timestamp and JS
+ * `getTimezoneOffset()` minutes (e.g. 360 for UTC-6) so server fallbacks never
+ * roll over to tomorrow when UTC crosses midnight.
+ */
+export function localDateIsoFromUtc(
+  nowIso: string,
+  clientTimezoneOffsetMin: number
+): string {
+  const nowMs = Date.parse(nowIso) || Date.now();
+  const localNow = new Date(nowMs - clientTimezoneOffsetMin * 60_000);
+  return `${localNow.getUTCFullYear()}-${pad2(localNow.getUTCMonth() + 1)}-${pad2(localNow.getUTCDate())}`;
 }
 
 function weekdayOfYmd(ymd: string): number {
@@ -134,6 +148,10 @@ export function buildLocalCalendarReferenceLine(params: {
   const localNow = new Date(nowMs - clientTimezoneOffsetMin * 60_000);
   const localTime = `${pad2(localNow.getUTCHours())}:${pad2(localNow.getUTCMinutes())}`;
   const todayDow = SPANISH_WEEKDAYS_FULL[weekdayOfYmd(todayIso)] ?? "";
+  const tomorrowYmd = addDaysYmd(todayIso, 1);
+  const tomorrowDow = SPANISH_WEEKDAYS_FULL[weekdayOfYmd(tomorrowYmd)] ?? "";
+  const dayAfterYmd = addDaysYmd(todayIso, 2);
+  const dayAfterDow = SPANISH_WEEKDAYS_FULL[weekdayOfYmd(dayAfterYmd)] ?? "";
 
   const entries: string[] = [];
   for (let i = 1; i <= 14; i += 1) {
@@ -142,7 +160,7 @@ export function buildLocalCalendarReferenceLine(params: {
     entries.push(`${shortDow} ${ymd.slice(8)}=${ymd}`);
   }
 
-  return `LOCAL_CALENDAR_REF: hoy=${todayIso} (${todayDow}) ${localTime} | TZ_OFFSET_MIN=${clientTimezoneOffsetMin} | NEXT_14D: ${entries.join(", ")}`;
+  return `LOCAL_CALENDAR_REF: hoy=${todayIso} (${todayDow}) ${localTime} | mañana=${tomorrowYmd} (${tomorrowDow}) | pasado_mañana=${dayAfterYmd} (${dayAfterDow}) | TZ_OFFSET_MIN=${clientTimezoneOffsetMin} | NEXT_14D: ${entries.join(", ")}`;
 }
 
 /**
@@ -218,6 +236,8 @@ export function extractSpanishLocalTime(rawText: string): string | null {
 export interface SpanishDateTimeFallbackResult {
   localDate: string | null;
   localTime: string | null;
+  dateSource: "explicit" | "time_inferred" | null;
+  timeSource: "explicit" | null;
   allDayHint: boolean;
   isReminderIntent: boolean;
   hasTradingSignal: boolean;
@@ -272,6 +292,8 @@ export function extractSpanishDateTimeFallback(params: {
     return {
       localDate: `${targetLocal.getUTCFullYear()}-${pad2(targetLocal.getUTCMonth() + 1)}-${pad2(targetLocal.getUTCDate())}`,
       localTime: `${pad2(targetLocal.getUTCHours())}:${pad2(targetLocal.getUTCMinutes())}`,
+      dateSource: "explicit",
+      timeSource: "explicit",
       allDayHint: false,
       isReminderIntent,
       hasTradingSignal,
@@ -280,6 +302,7 @@ export function extractSpanishDateTimeFallback(params: {
 
   const localTime = extractSpanishLocalTime(rawText);
   let localDate: string | null = null;
+  let dateSource: "explicit" | "time_inferred" | null = null;
 
   // 2) Explicit Spanish date: "22 de diciembre", "22 dic", "22 de diciembre de 2026", "22 de diciembre de este año"
   const monthNamesPattern = Object.keys(SPANISH_MONTHS).join("|");
@@ -371,7 +394,9 @@ export function extractSpanishDateTimeFallback(params: {
   }
 
   // 6) If user gave a time (e.g. "recuérdame a las 5 pm llamar a Juan") with NO date, default to today (or tomorrow if already passed)
-  if (!localDate && localTime) {
+  if (localDate) {
+    dateSource = "explicit";
+  } else if (localTime) {
     const nowMs = Date.parse(nowIso) || Date.now();
     const candidateUtc = localDateTimeToUtcIso(todayIso, localTime, clientTimezoneOffsetMin);
     if (candidateUtc && Date.parse(candidateUtc) < nowMs - 5 * 60_000) {
@@ -379,6 +404,7 @@ export function extractSpanishDateTimeFallback(params: {
     } else {
       localDate = todayIso;
     }
+    dateSource = "time_inferred";
   }
 
   // 7) Hybrid all-day detection:
@@ -393,6 +419,8 @@ export function extractSpanishDateTimeFallback(params: {
   return {
     localDate,
     localTime,
+    dateSource,
+    timeSource: localTime ? "explicit" : null,
     allDayHint: explicitAllDay || milestoneWithoutTime,
     isReminderIntent,
     hasTradingSignal,

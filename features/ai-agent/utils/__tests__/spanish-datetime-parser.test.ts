@@ -12,16 +12,32 @@ describe("spanish-datetime-parser", () => {
   const NOW_ISO = "2026-12-20T04:20:00.000Z";
   const TZ_UTC_MINUS_6 = 360;
 
-  it("builds a 14-day local weekday lookup table", () => {
+  it("builds a 14-day local weekday lookup table with explicit mañana/pasado_mañana", () => {
     const ref = buildLocalCalendarReferenceLine({
       todayIso: TODAY,
       nowIso: NOW_ISO,
       clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
     });
     expect(ref).toContain("hoy=2026-12-19 (sábado) 22:20");
+    expect(ref).toContain("mañana=2026-12-20 (domingo)");
+    expect(ref).toContain("pasado_mañana=2026-12-21 (lunes)");
     expect(ref).toContain("dom 20=2026-12-20");
     expect(ref).toContain("lun 21=2026-12-21");
     expect(ref).toContain("mar 22=2026-12-22");
+  });
+
+  it("parses 'agéndame mañana ir a ipal a las 3 p.m' after UTC midnight as local tomorrow (domingo 27)", () => {
+    // Saturday 2026-12-26 at 21:58 UTC-6 -> already Sunday 2026-12-27T03:58:00Z in UTC
+    const res = extractSpanishDateTimeFallback({
+      rawText: "agéndame mañana ir a ipal a las 3 p.m",
+      todayIso: "2026-12-26",
+      nowIso: "2026-12-27T03:58:22.000Z",
+      clientTimezoneOffsetMin: TZ_UTC_MINUS_6,
+    });
+    expect(res.localDate).toBe("2026-12-27");
+    expect(res.localTime).toBe("15:00");
+    expect(res.dateSource).toBe("explicit");
+    expect(res.timeSource).toBe("explicit");
   });
 
   it("converts local wall-clock date+time to exact UTC ISO including midnight rollover", () => {
