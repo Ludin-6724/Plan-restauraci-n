@@ -43,6 +43,7 @@ export interface IncomeAutopilotModalProps {
   incomeLabel?: string;
   today: string;
   saving: boolean;
+  isSaasCustomer?: boolean;
   fmtDisplay: (
     amountInBase: number,
     options?: { signed?: boolean; compact?: boolean }
@@ -64,6 +65,7 @@ export function IncomeAutopilotModal({
   incomeLabel,
   today,
   saving,
+  isSaasCustomer = false,
   fmtDisplay,
   onClose,
   onExecute,
@@ -82,9 +84,9 @@ export function IncomeAutopilotModal({
     [overview.accounts]
   );
 
-  const [includeGiving, setIncludeGiving] = useState(
-    (overview.preferences.giving_pct ?? 10) > 0
-  );
+  const configuredGivingPct =
+    overview.preferences.giving_pct ?? (isSaasCustomer ? 0 : 10);
+  const [includeGiving, setIncludeGiving] = useState(configuredGivingPct > 0);
 
   const plan = useMemo(
     () =>
@@ -176,11 +178,15 @@ export function IncomeAutopilotModal({
       const okCount = res.executedCount ?? toExecute.length;
       const failCount = res.failedCount ?? 0;
       const executedAmt = res.totalExecutedInBase ?? selectionSummary.selectedTotalInBase;
-      const msg =
-        failCount > 0
-          ? `Reparto aplicado parcialmente: ${okCount} pagos (${fmtDisplay(executedAmt)}), ${failCount} con error.`
-          : `Plan de reparto aplicado: ${okCount} ${okCount === 1 ? "pago ejecutado" : "pagos ejecutados"} (${fmtDisplay(executedAmt)}).`;
-      onDone(msg);
+      if (failCount > 0) {
+        setError(
+          `Se aplicaron ${okCount} ${okCount === 1 ? "pago" : "pagos"} (${fmtDisplay(executedAmt)}), pero ${failCount} ${failCount === 1 ? "falló" : "fallaron"}. Revisa tus movimientos antes de volver a intentar para evitar pagos duplicados.`
+        );
+        return;
+      }
+      onDone(
+        `Plan de reparto aplicado: ${okCount} ${okCount === 1 ? "pago ejecutado" : "pagos ejecutados"} (${fmtDisplay(executedAmt)}).`
+      );
       onClose();
     } catch (err) {
       setError(
@@ -392,7 +398,10 @@ export function IncomeAutopilotModal({
 
         <div className="space-y-4">
           {error && (
-            <div className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text">
+            <div
+              role="alert"
+              className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text"
+            >
               {error}
             </div>
           )}
@@ -419,11 +428,13 @@ export function IncomeAutopilotModal({
               </select>
             </label>
 
-            {(overview.preferences.giving_pct ?? 10) > 0 && (
+            {configuredGivingPct > 0 && (
               <div className="flex items-end">
                 <label className="w-full min-h-10 rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer">
                   <span className="font-medium text-ink">
-                    Apartar diezmo ({overview.preferences.giving_pct ?? 10}%)
+                    {isSaasCustomer
+                      ? `Aplicar apartado (${configuredGivingPct}%)`
+                      : `Apartar diezmo (${configuredGivingPct}%)`}
                   </span>
                   <input
                     type="checkbox"
@@ -452,7 +463,7 @@ export function IncomeAutopilotModal({
                         selectionSummary.selectedCount < effectiveExecutableRows.length
                       )
                     }
-                    className="text-[11px] font-medium text-muted hover:text-primary-bright cursor-pointer"
+                    className="inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-medium text-muted hover:text-primary-bright hover:bg-hover cursor-pointer"
                   >
                     {selectionSummary.selectedCount < effectiveExecutableRows.length
                       ? "Todos"

@@ -1,67 +1,191 @@
 "use client";
 
-import { Camera, Mic, Sparkles, Wallet } from "lucide-react";
+import { useState } from "react";
+import {
+  Camera,
+  Check,
+  CreditCard,
+  Mic,
+  Wallet,
+  X,
+} from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 
 export const COLIBRI_FINANCE_ONBOARDING_PROMPT =
   "Hola Colibrí, acabo de entrar a Colibrí Finanzas por primera vez. Guíame paso a paso en 2 minutos para estructurar mis cuentas: pregúntame primero mi saldo líquido actual (efectivo o banco en GTQ/USD), luego mis tarjetas de crédito o deudas y por último mis principales gastos fijos del mes.";
 
+const DISMISS_KEY = "colibri-onboarding-dismissed:v1";
+
+function readDismissed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function ColibriFinanceOnboardingCard({
   userName,
-  onStartVoiceGuide,
+  hasLiquidAccount = false,
+  hasObligation = false,
+  hasTransaction = false,
+  isEmptyWorkspace = false,
+  onStartVoiceCapture,
   onOpenScanner,
   onOpenNewAccount,
 }: {
   userName?: string;
-  onStartVoiceGuide: () => void;
+  hasLiquidAccount?: boolean;
+  hasObligation?: boolean;
+  hasTransaction?: boolean;
+  isEmptyWorkspace?: boolean;
+  onStartVoiceCapture: () => void;
   onOpenScanner: () => void;
   onOpenNewAccount: () => void;
 }) {
+  const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+
+  const steps = [
+    {
+      id: "liquid",
+      done: hasLiquidAccount,
+      title: "Registra tu saldo disponible",
+      detail: "Agrega tu cuenta bancaria principal o efectivo para calcular tu liquidez real.",
+      cta: "Agregar cuenta",
+      icon: Wallet,
+      onClick: onOpenNewAccount,
+    },
+    {
+      id: "cards",
+      done: hasObligation,
+      title: "Sube una captura de tu tarjeta o banco",
+      detail: "Sin contraseñas: el OCR detecta saldos en Q y US$, corte y Pago Contado.",
+      cta: "Escanear captura",
+      icon: Camera,
+      onClick: onOpenScanner,
+    },
+    {
+      id: "voice",
+      done: hasTransaction,
+      title: "Dicta tu primer gasto o ingreso",
+      detail: "Toca el micrófono y prueba decir «Gasté Q45 en almuerzo».",
+      cta: "Dictar ahora",
+      icon: Mic,
+      onClick: onStartVoiceCapture,
+    },
+  ] as const;
+
+  const doneCount = steps.filter((s) => s.done).length;
+  if (doneCount === steps.length || (dismissed && !isEmptyWorkspace)) {
+    return null;
+  }
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    try {
+      window.localStorage.setItem(DISMISS_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  };
+
   return (
-    <GlassCard className="border-primary/40 bg-surface-raised/90 space-y-3.5">
-      <div className="space-y-1">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary-bright">
-          <Sparkles size={12} aria-hidden="true" />
-          <span>Arranque guiado en 2 minutos</span>
+    <GlassCard className="border-primary/35 bg-surface-raised space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-ink text-balance">
+            {userName
+              ? `Bienvenido, ${userName}. Configura tu punto de partida.`
+              : "Bienvenido a Colibrí Finanzas. Configura tu punto de partida."}
+          </h2>
+          <p className="text-xs sm:text-sm text-muted leading-relaxed">
+            Completa estos 3 pasos rápidos para ver tu liquidez libre a 30 días sin llenar hojas de cálculo.
+          </p>
         </div>
-        <h2 className="text-base sm:text-lg font-semibold text-ink">
-          {userName
-            ? `Bienvenido, ${userName}. Estructuremos tus cuentas hoy.`
-            : "Bienvenido a Colibrí Finanzas. Estructuremos tus cuentas hoy."}
-        </h2>
-        <p className="text-xs text-muted leading-relaxed">
-          Elige la forma más rápida para cargar tu punto de partida: hablar con Colibrí, subir una
-          captura de tu banca en línea o agregar tu primera cuenta manualmente.
-        </p>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-ink tabular-nums">
+            {doneCount}/3
+          </span>
+          {!isEmptyWorkspace && (
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Ocultar guía de inicio"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={onStartVoiceGuide}
-          className="btn-primary min-h-11 !py-2.5 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Mic size={14} aria-hidden="true" />
-          <span>Guiarme con Colibrí (2m)</span>
-        </button>
+      {/* Slim progress indicator */}
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-300"
+          style={{ width: `${Math.max(8, Math.round((doneCount / steps.length) * 100))}%` }}
+        />
+      </div>
 
-        <button
-          type="button"
-          onClick={onOpenScanner}
-          className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3.5 py-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-        >
-          <Camera size={14} aria-hidden="true" />
-          <span>Subir captura bancaria</span>
-        </button>
+      {/* 3 focused actionable checklist rows */}
+      <div className="divide-y divide-line rounded-2xl border border-line bg-surface-soft/35 overflow-hidden">
+        {steps.map((step) => {
+          const Icon = step.icon;
+          return (
+            <div
+              key={step.id}
+              className={`p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
+                step.done ? "opacity-70" : ""
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                    step.done
+                      ? "border-success-line bg-success-soft text-success"
+                      : "border-primary/35 bg-primary/12 text-primary-bright"
+                  }`}
+                >
+                  {step.done ? <Check size={15} /> : <Icon size={15} />}
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-xs sm:text-sm font-semibold text-ink ${
+                      step.done ? "line-through text-muted" : ""
+                    }`}
+                  >
+                    {step.title}
+                  </p>
+                  <p className="text-xs text-muted leading-snug mt-0.5">
+                    {step.detail}
+                  </p>
+                </div>
+              </div>
 
-        <button
-          type="button"
-          onClick={onOpenNewAccount}
-          className="btn-secondary min-h-11 !py-2.5 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Wallet size={14} aria-hidden="true" />
-          <span>Agregar cuenta manual</span>
-        </button>
+              {!step.done && (
+                <button
+                  type="button"
+                  onClick={step.onClick}
+                  className={`${
+                    step.id === "liquid" && !hasLiquidAccount
+                      ? "btn-primary"
+                      : "btn-secondary"
+                  } min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer`}
+                >
+                  {step.id === "cards" ? (
+                    <CreditCard size={13} aria-hidden="true" />
+                  ) : (
+                    <Icon size={13} aria-hidden="true" />
+                  )}
+                  <span>{step.cta}</span>
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </GlassCard>
   );

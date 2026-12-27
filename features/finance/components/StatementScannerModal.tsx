@@ -5,6 +5,8 @@ import {
   ArrowRight,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   HandCoins,
   Landmark,
@@ -184,6 +186,7 @@ export function StatementScannerModal({
     confidence: "high" | "medium" | "low";
   } | null>(null);
   const [rows, setRows] = useState<EditableOcrRow[]>([]);
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
   const addImageFiles = useCallback(
     async (files: Array<File | Blob>) => {
@@ -250,7 +253,16 @@ export function StatementScannerModal({
         summaryNote: res.summaryNote,
         confidence: res.extractionConfidence,
       });
-      setRows(res.items.map((item, idx) => toEditableRow(item, idx)));
+      const mapped = res.items.map((item, idx) => toEditableRow(item, idx));
+      setRows(mapped);
+      // Progressive disclosure: auto-expand edit fields only when confidence is not high
+      const initialExpanded: Record<string, boolean> = {};
+      if (res.extractionConfidence !== "high") {
+        mapped.forEach((r) => {
+          initialExpanded[r.key] = true;
+        });
+      }
+      setExpandedRows(initialExpanded);
     } catch (err) {
       setError(
         err instanceof Error
@@ -449,6 +461,7 @@ export function StatementScannerModal({
   return (
     <FinanceModalFrame
       maxWidthClass="max-w-2xl"
+      stickyLayout
       ariaLabel="Leer captura bancaria"
       onClose={onClose}
       title={
@@ -461,7 +474,43 @@ export function StatementScannerModal({
           </span>
         </span>
       }
-      subtitle={`Sube o pega de 1 a ${MAX_SCAN_IMAGES} capturas juntas (ideal para pantallas móviles con scroll como Banrural, BAC o BI). Fusiona saldos Q/US$, disponible, corte, pago contado, mínimo y límite.`}
+      subtitle={`Sube o pega de 1 a ${MAX_SCAN_IMAGES} capturas juntas (BI, BAC, Banrural). Fusiona saldos Q/US$, disponible, corte, pago contado y mínimo.`}
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-subtle">
+            Nada se guarda hasta que confirmes los valores revisados.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            {rows.length > 0 && !scanning && (
+              <button
+                type="button"
+                disabled={saving || applying || selectedCount === 0}
+                onClick={() => void handleConfirmAll()}
+                className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {applying ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                    Guardando…
+                  </>
+                ) : (
+                  <>
+                    <Check size={13} aria-hidden="true" />
+                    Confirmar y guardar ({selectedCount})
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      }
     >
 
         {/* Hidden multi-file input */}
@@ -589,9 +638,9 @@ export function StatementScannerModal({
                         type="button"
                         onClick={() => removeStagedImage(img.id)}
                         aria-label={`Quitar captura ${idx + 1}`}
-                        className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas/90 border border-line text-muted hover:text-danger-text cursor-pointer"
+                        className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas/90 border border-line text-muted hover:text-danger-text cursor-pointer"
                       >
-                        <X size={12} />
+                        <X size={13} aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -891,6 +940,51 @@ export function StatementScannerModal({
                         </div>
                       )}
 
+                      {/* Compact Diff Summary Strip + Toggle to Expand Full Fields */}
+                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-semibold text-ink truncate">
+                            {row.name || row.institution || "Registro detectado"}
+                            {row.last4 ? ` ••••${row.last4}` : ""}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {isCard ? "Deuda: " : "Saldo: "}
+                            <strong className="text-ink">
+                              {formatMoney(primaryNum, row.currency)}
+                              {isCard && row.hasSecondary && row.secondaryCurrency
+                                ? ` + ${formatMoney(secNum, row.secondaryCurrency)}`
+                                : ""}
+                            </strong>
+                            {isCard && row.statementBalance
+                              ? ` · Contado: ${formatMoney(Number(row.statementBalance) || 0, row.currency)}`
+                              : ""}
+                            {isCard && row.cutOffDay
+                              ? ` · Corte día ${row.cutOffDay}`
+                              : ""}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-expanded={Boolean(expandedRows[row.key])}
+                          onClick={() =>
+                            setExpandedRows((prev) => ({
+                              ...prev,
+                              [row.key]: !prev[row.key],
+                            }))
+                          }
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-[11px] font-semibold text-primary-bright hover:border-primary/40 transition cursor-pointer shrink-0"
+                        >
+                          <span>{expandedRows[row.key] ? "Ocultar campos" : "Editar campos"}</span>
+                          {expandedRows[row.key] ? (
+                            <ChevronUp size={13} aria-hidden="true" />
+                          ) : (
+                            <ChevronDown size={13} aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+
+                      {expandedRows[row.key] && (
+                      <div className="space-y-3">
                       {/* Identity Fields */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <label className="space-y-1">
@@ -1333,6 +1427,8 @@ export function StatementScannerModal({
                           )}
                         </div>
                       )}
+                      </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1342,46 +1438,13 @@ export function StatementScannerModal({
         )}
 
         {error && (
-          <div className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text">
+          <div
+            role="alert"
+            className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text"
+          >
             {error}
           </div>
         )}
-
-        {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
-          <p className="text-[11px] text-subtle">
-            Nada se guarda hasta que confirmes los valores revisados.
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-secondary text-xs !py-2 !px-3.5 cursor-pointer"
-            >
-              Cancelar
-            </button>
-            {rows.length > 0 && !scanning && (
-              <button
-                type="button"
-                disabled={saving || applying || selectedCount === 0}
-                onClick={() => void handleConfirmAll()}
-                className="btn-primary text-xs !py-2 !px-4 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {applying ? (
-                  <>
-                    <Loader2 size={13} className="animate-spin" />
-                    Guardando…
-                  </>
-                ) : (
-                  <>
-                    <Check size={13} />
-                    Confirmar y guardar ({selectedCount})
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
     </FinanceModalFrame>
   );
 }

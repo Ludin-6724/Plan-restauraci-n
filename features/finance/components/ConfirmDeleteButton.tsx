@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 
-const AUTO_DISARM_MS = 4500;
-
 export interface ConfirmDeleteButtonProps {
   onConfirm: () => Promise<void> | void;
   disabled?: boolean;
@@ -13,10 +11,9 @@ export interface ConfirmDeleteButtonProps {
 }
 
 /**
- * 2-tap inline destructive confirmation button:
- * First tap arms a compact danger confirmation pill that auto-disarms after 4.5s
- * or on Escape/Cancel, preventing accidental thumb deletions on mobile without
- * interrupting flow with blocking window.confirm alerts.
+ * 2-tap inline destructive confirmation button (WCAG 2.2.1 compliant — no forced timeout):
+ * First tap arms a compact confirmation group that stays open until the user confirms,
+ * cancels with the X button, or presses Escape.
  */
 export function ConfirmDeleteButton({
   onConfirm,
@@ -29,13 +26,11 @@ export function ConfirmDeleteButton({
 
   useEffect(() => {
     if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), AUTO_DISARM_MS);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setArmed(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [armed]);
@@ -59,7 +54,7 @@ export function ConfirmDeleteButton({
               setArmed(false);
             }
           }}
-          className="inline-flex min-h-9 sm:min-h-7 items-center rounded-lg px-2 text-[11px] font-semibold text-danger-text hover:bg-surface-raised transition cursor-pointer disabled:opacity-50"
+          className="inline-flex min-h-11 sm:min-h-8 items-center rounded-lg px-2.5 text-xs font-semibold text-danger-text hover:bg-surface-raised transition cursor-pointer disabled:opacity-50"
         >
           {busy ? "…" : confirmLabel}
         </button>
@@ -68,9 +63,9 @@ export function ConfirmDeleteButton({
           disabled={busy}
           onClick={() => setArmed(false)}
           aria-label="Cancelar eliminación"
-          className="inline-flex min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
+          className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-lg text-muted hover:text-ink transition cursor-pointer"
         >
-          <X size={13} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
     );

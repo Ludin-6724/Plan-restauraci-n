@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -23,8 +23,9 @@ import { GlassCard } from "@/components/ui/Glass";
 import {
   computeStewardshipSnapshot,
   evaluateSpendDecision,
+  getStewardshipStageForAudience,
+  getStewardshipStageOrder,
   simulateIncomeAllocation,
-  STEWARDSHIP_STAGE_ORDER,
 } from "../engine/stewardship-engine";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import { DebtPayoffPanel } from "./DebtPayoffPanel";
@@ -42,6 +43,7 @@ export interface StewardshipPanelProps {
   displayCur: string;
   fxRates: Record<string, number>;
   saving: boolean;
+  isSaasCustomer?: boolean;
   fmtDisplay: (amountInBase: number, opts?: { signed?: boolean; compact?: boolean }) => string;
   onFetchReports: () => Promise<{
     snapshot: StewardshipSnapshot;
@@ -73,6 +75,7 @@ export function StewardshipPanel({
   displayCur,
   fxRates,
   saving,
+  isSaasCustomer = false,
   fmtDisplay,
   onFetchReports,
   onRunCoach,
@@ -86,8 +89,17 @@ export function StewardshipPanel({
 }: StewardshipPanelProps) {
   const baseCur = overview.preferences.base_currency || "GTQ";
   const snapshot = useMemo(() => computeStewardshipSnapshot(overview), [overview]);
+  const stageOrder = useMemo(
+    () => getStewardshipStageOrder(isSaasCustomer),
+    [isSaasCustomer]
+  );
+  const displayStage = useMemo(
+    () => getStewardshipStageForAudience(snapshot.stage, isSaasCustomer),
+    [snapshot.stage, isSaasCustomer]
+  );
 
   const [subView, setSubView] = useState<PlanSubView>("ruta");
+  const subTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [showRulesConfig, setShowRulesConfig] = useState(false);
 
   // Saved AI Coach reports state
@@ -100,7 +112,9 @@ export function StewardshipPanel({
   // Live Income Allocation Simulator state
   const [simAmount, setSimAmount] = useState("2500");
   const [simCur, setSimCur] = useState<"GTQ" | "USD">("GTQ");
-  const [simIsNewIncome, setSimIsNewIncome] = useState(true);
+  const [simIsNewIncome, setSimIsNewIncome] = useState(
+    (overview.preferences.giving_pct ?? (isSaasCustomer ? 0 : 10)) > 0
+  );
 
   // Live Spend Guard state
   const [spendAmount, setSpendAmount] = useState("");
@@ -112,7 +126,7 @@ export function StewardshipPanel({
     String(overview.preferences.monthly_essential_expenses ?? 2500)
   );
   const [givingInput, setGivingInput] = useState(
-    String(overview.preferences.giving_pct ?? 10)
+    String(overview.preferences.giving_pct ?? (isSaasCustomer ? 0 : 10))
   );
   const [emergencyMonthsInput, setEmergencyMonthsInput] = useState(
     String(overview.preferences.emergency_fund_months ?? 3)
@@ -199,7 +213,7 @@ export function StewardshipPanel({
       emergency_fund_months: mos,
       stewardship_enabled: autoScheduleEnabled,
     });
-    onToast("Reglas de mayordomía guardadas.");
+    onToast(isSaasCustomer ? "Reglas de tu plan guardadas." : "Reglas de mayordomía guardadas.");
   };
 
   const latestReport = reports[0] ?? null;
@@ -232,18 +246,25 @@ export function StewardshipPanel({
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  subTabRefs.current[idx] = el;
+                }}
+                id={`plan-subtab-${item.id}`}
                 role="tab"
                 type="button"
                 aria-selected={active}
+                aria-controls={`plan-subpanel-${item.id}`}
                 tabIndex={active ? 0 : -1}
                 onClick={() => setSubView(item.id)}
                 onKeyDown={(e) => {
-                  if (e.key === "ArrowRight") {
+                  let nextIdx: number | null = null;
+                  if (e.key === "ArrowRight") nextIdx = (idx + 1) % arr.length;
+                  else if (e.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + arr.length) % arr.length;
+                  if (nextIdx !== null) {
                     e.preventDefault();
-                    setSubView(arr[(idx + 1) % arr.length]!.id);
-                  } else if (e.key === "ArrowLeft") {
-                    e.preventDefault();
-                    setSubView(arr[(idx - 1 + arr.length) % arr.length]!.id);
+                    setSubView(arr[nextIdx]!.id);
+                    subTabRefs.current[nextIdx]?.focus();
                   }
                 }}
                 className={`min-h-10 sm:min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
@@ -260,25 +281,28 @@ export function StewardshipPanel({
 
         <span className="text-[11px] text-subtle inline-flex items-center gap-1.5">
           <Compass size={12} className="text-primary-bright" aria-hidden="true" />
-          Etapa {snapshot.stage.stageNumber}/6 ·{" "}
-          <strong className="text-ink">{snapshot.stage.shortTitle}</strong>
+          Etapa {displayStage.stageNumber}/6 ·{" "}
+          <strong className="text-ink">{displayStage.shortTitle}</strong>
         </span>
       </div>
 
       {/* VIEW 1: RUTA Y COACH IA */}
       {subView === "ruta" && (
-        <div className="space-y-4">
+        <div
+          id="plan-subpanel-ruta"
+          role="tabpanel"
+          aria-labelledby="plan-subtab-ruta"
+          className="space-y-4"
+        >
       {/* 1. 6-Stage Roadmap Card */}
       <GlassCard className="border-primary/35 space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-0.5">
-            <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">
-              <Compass size={13} aria-hidden="true" /> Camino hacia la Libertad Financiera
-            </p>
-            <h3 className="text-base sm:text-lg font-bold text-ink">
-              {snapshot.stage.title}
-            </h3>
-            <p className="text-xs text-muted max-w-2xl">{snapshot.stage.goalSummary}</p>
+            <h2 className="text-base sm:text-lg font-bold text-ink flex items-center gap-1.5">
+              <Compass size={16} className="text-primary-bright shrink-0" aria-hidden="true" />
+              <span>{displayStage.title}</span>
+            </h2>
+            <p className="text-xs text-muted max-w-2xl">{displayStage.goalSummary}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -312,9 +336,9 @@ export function StewardshipPanel({
 
         {/* 6 Visual Stage Pills */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
-          {STEWARDSHIP_STAGE_ORDER.map((st) => {
-            const isCurrent = st.stageNumber === snapshot.stage.stageNumber;
-            const isPassed = st.stageNumber < snapshot.stage.stageNumber;
+          {stageOrder.map((st) => {
+            const isCurrent = st.stageNumber === displayStage.stageNumber;
+            const isPassed = st.stageNumber < displayStage.stageNumber;
             return (
               <div
                 key={st.code}
@@ -390,7 +414,10 @@ export function StewardshipPanel({
         </div>
 
         {coachError && (
-          <div className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text">
+          <div
+            role="alert"
+            className="rounded-xl border border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-danger-text"
+          >
             {coachError}
           </div>
         )}
@@ -429,7 +456,9 @@ export function StewardshipPanel({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
               <div className="rounded-xl border border-success-line/60 bg-success-soft/35 p-3 space-y-1">
                 <p className="text-[10px] uppercase tracking-wider font-semibold text-success">
-                  Meta de ingreso por proyecto digital
+                  {isSaasCustomer
+                    ? "Meta de ingreso adicional"
+                    : "Meta de ingreso por proyecto digital"}
                 </p>
                 <p className="text-ink">{latestReport.briefing.incomeMilestone}</p>
               </div>
@@ -477,17 +506,18 @@ export function StewardshipPanel({
         )}
       </GlassCard>
 
-      {/* Investing & Options Discipline Gate (quiet strip inside Ruta & Coach) */}
+      {/* Investing & Options Discipline Gate (owner-only — hidden for Colibrí Finanzas SaaS customers) */}
+      {!isSaasCustomer && (
       <GlassCard className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+          <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
             {snapshot.investingGate.optionsRealCapitalUnlocked ? (
               <Unlock size={14} className="text-success" />
             ) : (
               <Lock size={14} className="text-warning" />
             )}
             Candado: Acciones y Opciones (/trading)
-          </h4>
+          </h3>
           <span
             className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
               snapshot.investingGate.optionsRealCapitalUnlocked
@@ -529,31 +559,42 @@ export function StewardshipPanel({
           </Link>
         </div>
       </GlassCard>
+      )}
         </div>
       )}
 
       {/* VIEW 2: REPARTO Y GASTO */}
       {subView === "reparto" && (
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div
+        id="plan-subpanel-reparto"
+        role="tabpanel"
+        aria-labelledby="plan-subtab-reparto"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-12"
+      >
         {/* Left: Waterfall Income Allocation Simulator */}
         <GlassCard className="lg:col-span-7 space-y-3">
           <div>
-            <h4 className="text-sm font-semibold text-ink">
+            <h3 className="text-sm font-semibold text-ink">
               Simulador: «Me ingresó dinero, ¿cómo lo reparto?»
-            </h4>
+            </h3>
             <p className="text-xs text-subtle">
               Escribe lo que esperas cobrar o lo que acaba de ingresar para ver el orden exacto sin caer en mora ni descuidar tu sustento.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-line bg-surface-soft p-1 text-xs font-semibold">
+            <div
+              role="group"
+              aria-label="Moneda del monto a repartir"
+              className="inline-flex rounded-xl border border-line bg-surface-soft p-1 text-xs font-semibold"
+            >
               {(["GTQ", "USD"] as const).map((cur) => (
                 <button
                   key={cur}
                   type="button"
+                  aria-pressed={simCur === cur}
                   onClick={() => setSimCur(cur)}
-                  className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  className={`min-h-9 sm:min-h-7 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                     simCur === cur
                       ? "bg-primary text-on-primary"
                       : "text-muted hover:text-ink"
@@ -565,6 +606,7 @@ export function StewardshipPanel({
             </div>
             <input
               type="number"
+              aria-label={`Monto de ingreso a repartir en ${simCur}`}
               inputMode="decimal"
               step="10"
               min="0"
@@ -582,7 +624,7 @@ export function StewardshipPanel({
                     setSimCur("GTQ");
                     setSimAmount(String(preset));
                   }}
-                  className="rounded-lg border border-line bg-surface-soft px-2 py-1 text-[11px] font-medium text-muted hover:border-primary/50 hover:text-ink tabular-nums cursor-pointer"
+                  className="min-h-9 sm:min-h-7 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-xs font-medium text-muted hover:border-primary/50 hover:text-ink tabular-nums cursor-pointer"
                 >
                   Q{preset.toLocaleString("es-GT")}
                 </button>
@@ -590,6 +632,7 @@ export function StewardshipPanel({
             </div>
           </div>
 
+          {snapshot.givingPct > 0 && (
           <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
             <input
               type="checkbox"
@@ -598,9 +641,12 @@ export function StewardshipPanel({
               className="rounded border-line"
             />
             <span>
-              Es ingreso nuevo (apartar {snapshot.givingPct}% de diezmo / generosidad al inicio)
+              {isSaasCustomer
+                ? `Es ingreso nuevo (aplicar apartado de ${snapshot.givingPct}% configurado)`
+                : `Es ingreso nuevo (apartar ${snapshot.givingPct}% de diezmo / generosidad al inicio)`}
             </span>
           </label>
+          )}
 
           {allocationPlan.steps.length === 0 ? (
             <p className="text-xs text-subtle py-3">
@@ -689,22 +735,27 @@ export function StewardshipPanel({
           {/* Spend Guard */}
           <GlassCard className="space-y-3">
             <div>
-              <h4 className="text-sm font-semibold text-ink">
+              <h3 className="text-sm font-semibold text-ink">
                 Filtro rápido: «¿Puedo hacer este gasto?»
-              </h4>
+              </h3>
               <p className="text-xs text-subtle">
                 Compara el gasto contra tu capital actual ({fmtDisplay(snapshot.liquidAssetsInBase)}) y compromisos obligatorios de los próximos 14 días ({fmtDisplay(snapshot.obligations14dInBase)}).
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-xl border border-line bg-surface-soft p-1 text-xs font-semibold">
+              <div
+                role="group"
+                aria-label="Moneda del gasto a evaluar"
+                className="inline-flex rounded-xl border border-line bg-surface-soft p-1 text-xs font-semibold"
+              >
                 {(["GTQ", "USD"] as const).map((cur) => (
                   <button
                     key={cur}
                     type="button"
+                    aria-pressed={spendCur === cur}
                     onClick={() => setSpendCur(cur)}
-                    className={`rounded-lg px-2 py-1 transition cursor-pointer ${
+                    className={`min-h-9 sm:min-h-7 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                       spendCur === cur
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink"
@@ -716,6 +767,7 @@ export function StewardshipPanel({
               </div>
               <input
                 type="number"
+                aria-label={`Monto de gasto a evaluar en ${spendCur}`}
                 inputMode="decimal"
                 step="1"
                 min="0"
@@ -733,7 +785,11 @@ export function StewardshipPanel({
                 onChange={(e) => setSpendIsProductive(e.target.checked)}
                 className="rounded border-line"
               />
-              <span>Es gasto productivo para entregar o cobrar un proyecto</span>
+              <span>
+                {isSaasCustomer
+                  ? "Es gasto productivo o laboral necesario para generar ingresos"
+                  : "Es gasto productivo para entregar o cobrar un proyecto"}
+              </span>
             </label>
 
             {spendVerdict && (
@@ -775,27 +831,38 @@ export function StewardshipPanel({
 
       {/* VIEW 3: SALIDA DE DEUDAS E INTERESES */}
       {subView === "deudas" && (
-        <DebtPayoffPanel
-          overview={overview}
-          fmtDisplay={fmtDisplay}
-          onEditCardRates={onOpenCardsTab}
-        />
+        <div
+          id="plan-subpanel-deudas"
+          role="tabpanel"
+          aria-labelledby="plan-subtab-deudas"
+        >
+          <DebtPayoffPanel
+            overview={overview}
+            fmtDisplay={fmtDisplay}
+            onEditCardRates={onOpenCardsTab}
+          />
+        </div>
       )}
 
-      {/* 4. Collapsible Stewardship Rules Configuration (stays quiet until needed) */}
+      {/* 4. Collapsible Plan Rules Configuration (stays quiet until needed) */}
       <GlassCard className="space-y-3">
         <button
           type="button"
           aria-expanded={showRulesConfig}
           onClick={() => setShowRulesConfig((v) => !v)}
-          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+          className="w-full min-h-11 flex items-center justify-between gap-2 text-left cursor-pointer"
         >
           <div className="min-w-0">
-            <h4 className="text-sm font-semibold text-ink">
-              Reglas de mayordomía y workflow automático
-            </h4>
+            <h3 className="text-sm font-semibold text-ink">
+              {isSaasCustomer
+                ? "Reglas de tu plan y diagnóstico automático"
+                : "Reglas de mayordomía y workflow automático"}
+            </h3>
             <p className="text-xs text-subtle">
-              Esenciales {fmtDisplay(overview.preferences.monthly_essential_expenses ?? 2500)}/mes · Diezmo {overview.preferences.giving_pct ?? 10}% · Fondo {overview.preferences.emergency_fund_months ?? 3} meses
+              Esenciales {fmtDisplay(overview.preferences.monthly_essential_expenses ?? 2500)}/mes ·{" "}
+              {isSaasCustomer ? "Apartado" : "Diezmo"}{" "}
+              {overview.preferences.giving_pct ?? (isSaasCustomer ? 0 : 10)}% · Fondo{" "}
+              {overview.preferences.emergency_fund_months ?? 3} meses
             </p>
           </div>
           <span className="inline-flex items-center gap-1 text-xs font-medium text-primary-bright shrink-0">
@@ -834,7 +901,9 @@ export function StewardshipPanel({
 
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">
-              Diezmo / Generosidad (%)
+              {isSaasCustomer
+                ? "Apartado ahorro / generosidad (%)"
+                : "Diezmo / Generosidad (%)"}
             </span>
             <input
               type="number"

@@ -86,7 +86,11 @@ export function CurrencyToggle({
     <div className="space-y-1.5">
       {label && <span className="block text-xs font-medium text-muted">{label}</span>}
 
-      <div className="flex items-center gap-1 rounded-xl border border-line bg-surface-soft p-1">
+      <div
+        role="group"
+        aria-label={label || "Moneda"}
+        className="flex items-center gap-1 rounded-xl border border-line bg-surface-soft p-1"
+      >
         {PRIMARY_CURRENCIES.map((cur) => {
           const active = value === cur.code;
           return (
@@ -143,7 +147,7 @@ export function CurrencyToggle({
                 onConvertAmount?.(convertedCandidate);
                 setConversionSourceCur(value);
               }}
-              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
             >
               <ArrowLeftRight size={10} aria-hidden="true" />
               Convertir a {formatMoney(convertedCandidate, value)}

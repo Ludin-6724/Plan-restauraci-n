@@ -105,13 +105,10 @@ export function DebtPayoffPanel({
     <GlassCard className="border-warning-line/45 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-warning flex items-center gap-1.5">
-            <TrendingDown size={13} aria-hidden="true" />
-            Proyección de Salida de Deudas e Intereses
-          </p>
-          <h4 className="text-sm sm:text-base font-bold text-ink">
+          <h3 className="text-sm sm:text-base font-bold text-ink flex items-center gap-1.5">
+            <TrendingDown size={15} className="text-warning shrink-0" aria-hidden="true" />
             ¿Cuándo quedas en cero y cuánto ahorras en intereses?
-          </h4>
+          </h3>
           <p className="text-xs text-subtle">
             Simula cuánto acortas el camino al agregar un abono extra mensual sobre tus mínimos actuales ({fmtDisplay(sim.totalMinimumMonthlyInBase)}/mes).
           </p>
@@ -120,7 +117,7 @@ export function DebtPayoffPanel({
         <div
           role="group"
           aria-label="Estrategia de pago de deudas"
-          className="inline-flex rounded-xl border border-line bg-surface-soft p-0.5 text-[11px] font-semibold"
+          className="inline-flex rounded-xl border border-line bg-surface-soft p-0.5 text-xs font-semibold"
         >
           {(
             [
@@ -131,8 +128,9 @@ export function DebtPayoffPanel({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={strategy === opt.id}
               onClick={() => setStrategy(opt.id)}
-              className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+              className={`min-h-10 sm:min-h-8 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                 strategy === opt.id
                   ? "bg-primary text-on-primary"
                   : "text-muted hover:text-ink"
@@ -161,15 +159,16 @@ export function DebtPayoffPanel({
               className="w-24 bg-transparent text-right font-bold text-ink tabular-nums focus:outline-none"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Abono extra rápido">
             {EXTRA_PRESETS.map((preset) => {
               const active = extraMonthlyInBase === preset;
               return (
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setExtraInput(String(preset))}
-                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                  className={`min-h-9 sm:min-h-8 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
                     active
                       ? "border-primary bg-primary/16 text-primary-bright"
                       : "border-line bg-surface-raised text-muted hover:text-ink"
@@ -210,13 +209,13 @@ export function DebtPayoffPanel({
           <p className="text-base sm:text-lg font-bold text-danger-text">
             {fmtDisplay(sim.currentMonthlyInterestBleedInBase)}
           </p>
-          <p className="text-[10px] text-subtle">
+          <p className="text-[11px] text-subtle">
             {sim.hasEstimatedRates ? (
               onEditCardRates ? (
                 <button
                   type="button"
                   onClick={onEditCardRates}
-                  className="text-primary-bright hover:underline cursor-pointer"
+                  className="inline-flex min-h-8 items-center text-primary-bright font-medium hover:underline cursor-pointer"
                 >
                   Est. 4%/mes · Editar tasas →
                 </button>

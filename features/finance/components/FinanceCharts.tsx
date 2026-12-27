@@ -321,8 +321,8 @@ export function MonthlyCashflowChart({
             </div>
           )}
 
-          {/* Accessible quick month pills for touchscreens */}
-          <div className="grid grid-cols-6 gap-1">
+          {/* Accessible quick month pills for touchscreens & keyboard (tap again to switch active month) */}
+          <div className="grid grid-cols-6 gap-1" role="group" aria-label="Seleccionar mes en la gráfica">
             {series.map((pt) => {
               const isSelected = pt.month === selectedMonth;
               return (
@@ -330,8 +330,17 @@ export function MonthlyCashflowChart({
                   key={`pill-${pt.month}`}
                   type="button"
                   aria-pressed={isSelected}
-                  onClick={() => setFocusedMonth(pt.month)}
-                  className={`min-h-8 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                  onClick={() => {
+                    if (isSelected && pt.month !== activeMonth) {
+                      onSelectMonth(pt.month);
+                    } else {
+                      setFocusedMonth(pt.month);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    if (pt.month !== activeMonth) onSelectMonth(pt.month);
+                  }}
+                  className={`min-h-10 sm:min-h-8 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
                     isSelected
                       ? "border-primary bg-primary/16 text-primary-bright font-semibold"
                       : "border-line bg-surface-soft/35 text-muted hover:text-ink"
@@ -519,31 +528,11 @@ export function ExpenseCategoryDonut({
           </div>
 
           {/* Interactive Legend with Drilldown to Movimientos */}
-          <div className="w-full min-w-0 flex-1 space-y-1.5">
+          <div className="w-full min-w-0 flex-1 space-y-1">
             {slices.map((slice) => {
               const isFocused = activeSlug === slice.slug;
-              return (
-                <button
-                  key={slice.slug}
-                  type="button"
-                  onMouseEnter={() => setActiveSlug(slice.slug)}
-                  onMouseLeave={() => setActiveSlug(null)}
-                  onClick={() => {
-                    if (!slice.isOtherGroup) {
-                      onSelectCategory(slice.slug);
-                    }
-                  }}
-                  title={
-                    slice.isOtherGroup
-                      ? undefined
-                      : `Ver movimientos de ${slice.name}`
-                  }
-                  className={`w-full rounded-xl border px-2.5 py-1.5 text-left transition flex items-center justify-between gap-2 text-xs ${
-                    isFocused
-                      ? "border-primary/50 bg-primary/10"
-                      : "border-transparent hover:border-line hover:bg-surface-soft/45"
-                  } ${slice.isOtherGroup ? "cursor-default" : "cursor-pointer"}`}
-                >
+              const inner = (
+                <>
                   <span className="flex items-center gap-2 min-w-0">
                     <span
                       className="h-2.5 w-2.5 rounded-full shrink-0"
@@ -563,10 +552,43 @@ export function ExpenseCategoryDonut({
                       {slice.sharePct}%
                     </span>
                   </span>
+                </>
+              );
+
+              if (slice.isOtherGroup) {
+                return (
+                  <div
+                    key={slice.slug}
+                    onMouseEnter={() => setActiveSlug(slice.slug)}
+                    onMouseLeave={() => setActiveSlug(null)}
+                    className="w-full min-h-9 rounded-xl border border-transparent px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-muted"
+                  >
+                    {inner}
+                  </div>
+                );
+              }
+
+              return (
+                <button
+                  key={slice.slug}
+                  type="button"
+                  onMouseEnter={() => setActiveSlug(slice.slug)}
+                  onMouseLeave={() => setActiveSlug(null)}
+                  onFocus={() => setActiveSlug(slice.slug)}
+                  onBlur={() => setActiveSlug(null)}
+                  onClick={() => onSelectCategory(slice.slug)}
+                  title={`Ver movimientos de ${slice.name}`}
+                  className={`w-full min-h-10 sm:min-h-8 rounded-xl border px-2.5 py-1.5 text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                    isFocused
+                      ? "border-primary/50 bg-primary/10"
+                      : "border-transparent hover:border-line hover:bg-surface-soft/45"
+                  }`}
+                >
+                  {inner}
                 </button>
               );
             })}
-            <p className="text-[10px] text-subtle px-2 pt-0.5">
+            <p className="text-[11px] text-subtle px-2 pt-0.5">
               Toca una categoría para filtrar sus movimientos.
             </p>
           </div>
@@ -582,10 +604,12 @@ export function ExpenseCategoryDonut({
  */
 export function WealthAndCoverageCard({
   overview,
+  isSaasCustomer = false,
   fmtDisplay,
   onNavigateTab,
 }: {
   overview: FinanceOverviewPayload;
+  isSaasCustomer?: boolean;
   fmtDisplay: FormatDisplayFn;
   onNavigateTab: (tab: "tarjetas" | "deudas" | "inversiones") => void;
 }) {
@@ -600,11 +624,13 @@ export function WealthAndCoverageCard({
       buildBalanceComposition({
         liquidAssetsInBase: s.liquidAssetsInBase,
         totalInvestmentsValueInBase: s.totalInvestmentsValueInBase,
-        openTradingPremiumInBase: overview.tradingBridge.openPremiumInBase,
+        openTradingPremiumInBase: isSaasCustomer
+          ? 0
+          : overview.tradingBridge.openPremiumInBase,
         totalCardDebtInBase: s.totalCardDebtInBase,
         totalGeneralDebtInBase: s.totalGeneralDebtInBase,
       }),
-    [s, overview.tradingBridge.openPremiumInBase]
+    [s, isSaasCustomer, overview.tradingBridge.openPremiumInBase]
   );
 
   const windows = useMemo(() => {
@@ -647,129 +673,135 @@ export function WealthAndCoverageCard({
         </span>
       </div>
 
-      {/* Assets vs Liabilities proportional bars */}
-      <div className="space-y-2.5 text-xs tabular-nums">
-        <div className="space-y-1">
+      {/* Assets vs Liabilities proportional bars (visual bar + accessible legend buttons) */}
+      <div className="space-y-3 text-xs tabular-nums">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-ink">Activos (Capital + Inversiones)</span>
             <span className="font-bold text-success">
               {fmtDisplay(balance.totalAssetsInBase)}
             </span>
           </div>
-          <div className="h-2.5 w-full rounded-full bg-surface-soft overflow-hidden flex">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full rounded-full bg-surface-soft overflow-hidden flex"
+          >
             {balance.totalAssetsInBase > 0 && (
               <div
                 className="h-full flex overflow-hidden rounded-full"
                 style={{ width: `${balance.assetsBarPct}%` }}
               >
                 {balance.liquidAssetsInBase > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab("tarjetas")}
-                    title={`Capital líquido: ${fmtDisplay(balance.liquidAssetsInBase)}`}
-                    className="h-full transition hover:brightness-110 cursor-pointer"
+                  <span
+                    className="h-full"
                     style={{
                       width: `${balance.liquidShareOfAssetsPct}%`,
                       background: "var(--chart-gain)",
                     }}
-                    aria-label={`Capital líquido ${fmtDisplay(balance.liquidAssetsInBase)}`}
                   />
                 )}
                 {balance.investmentsInBase > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab("inversiones")}
-                    title={`Inversiones: ${fmtDisplay(balance.investmentsInBase)}`}
-                    className="h-full transition hover:brightness-110 cursor-pointer"
+                  <span
+                    className="h-full"
                     style={{
                       width: `${balance.investmentsShareOfAssetsPct}%`,
                       background: "var(--info)",
                     }}
-                    aria-label={`Inversiones ${fmtDisplay(balance.investmentsInBase)}`}
                   />
                 )}
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-subtle">
-            <span className="inline-flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("tarjetas")}
+              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+            >
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ background: "var(--chart-gain)" }}
                 aria-hidden="true"
               />
               Capital {fmtDisplay(balance.liquidAssetsInBase, { compact: true })}
-            </span>
-            <span className="inline-flex items-center gap-1">
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("inversiones")}
+              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+            >
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ background: "var(--info)" }}
                 aria-hidden="true"
               />
               Inversiones {fmtDisplay(balance.investmentsInBase, { compact: true })}
-            </span>
+            </button>
           </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-ink">Pasivos (Tarjetas + Deudas)</span>
             <span className="font-bold text-warning">
               {fmtDisplay(balance.totalLiabilitiesInBase)}
             </span>
           </div>
-          <div className="h-2.5 w-full rounded-full bg-surface-soft overflow-hidden flex">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full rounded-full bg-surface-soft overflow-hidden flex"
+          >
             {balance.totalLiabilitiesInBase > 0 && (
               <div
                 className="h-full flex overflow-hidden rounded-full"
                 style={{ width: `${balance.liabilitiesBarPct}%` }}
               >
                 {balance.cardDebtInBase > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab("tarjetas")}
-                    title={`Tarjetas: ${fmtDisplay(balance.cardDebtInBase)}`}
-                    className="h-full transition hover:brightness-110 cursor-pointer"
+                  <span
+                    className="h-full"
                     style={{
                       width: `${balance.cardsShareOfDebtPct}%`,
                       background: "var(--chart-loss)",
                     }}
-                    aria-label={`Deuda en tarjetas ${fmtDisplay(balance.cardDebtInBase)}`}
                   />
                 )}
                 {balance.generalDebtInBase > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab("deudas")}
-                    title={`Deudas generales: ${fmtDisplay(balance.generalDebtInBase)}`}
-                    className="h-full transition hover:brightness-110 cursor-pointer"
+                  <span
+                    className="h-full"
                     style={{
                       width: `${balance.generalShareOfDebtPct}%`,
                       background: "var(--warning)",
                     }}
-                    aria-label={`Deudas generales ${fmtDisplay(balance.generalDebtInBase)}`}
                   />
                 )}
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-subtle">
-            <span className="inline-flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("tarjetas")}
+              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+            >
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ background: "var(--chart-loss)" }}
                 aria-hidden="true"
               />
               Tarjetas {fmtDisplay(balance.cardDebtInBase, { compact: true })}
-            </span>
-            <span className="inline-flex items-center gap-1">
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("deudas")}
+              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+            >
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ background: "var(--warning)" }}
                 aria-hidden="true"
               />
               Generales {fmtDisplay(balance.generalDebtInBase, { compact: true })}
-            </span>
+            </button>
           </div>
         </div>
       </div>
@@ -778,17 +810,22 @@ export function WealthAndCoverageCard({
       {activeWindow && activeWindow.itemCount > 0 && (
         <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-2.5 text-xs tabular-nums">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
+            <span className="text-xs font-semibold text-ink">
               Cobertura próximos {horizon} días
             </span>
             <div className="flex items-center gap-1.5">
-              <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+              <div
+                role="group"
+                aria-label="Horizonte de cobertura"
+                className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[11px] font-semibold"
+              >
                 {([14, 30] as const).map((days) => (
                   <button
                     key={days}
                     type="button"
+                    aria-pressed={horizon === days}
                     onClick={() => setHorizon(days)}
-                    className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                    className={`min-h-8 sm:min-h-7 rounded-md px-2.5 transition cursor-pointer ${
                       horizon === days
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink"
@@ -799,7 +836,11 @@ export function WealthAndCoverageCard({
                 ))}
               </div>
               {activeWindow.hasCreditCard && (
-                <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                <div
+                  role="group"
+                  aria-label="Escenario de pago de tarjeta"
+                  className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[11px] font-semibold"
+                >
                   {(
                     [
                       { id: "contado", label: "Contado" },
@@ -809,8 +850,9 @@ export function WealthAndCoverageCard({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={coverageMode === opt.id}
                       onClick={() => setCoverageMode(opt.id)}
-                      className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                      className={`min-h-8 sm:min-h-7 rounded-md px-2.5 transition cursor-pointer ${
                         coverageMode === opt.id
                           ? "bg-primary text-on-primary"
                           : "text-muted hover:text-ink"

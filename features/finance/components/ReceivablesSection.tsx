@@ -156,25 +156,17 @@ export function ReceivablesSection({
             <button
               type="button"
               onClick={() => onNew({ defaultCategory: "project", defaultRecurring: false })}
-              className="btn-primary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus size={14} aria-hidden="true" />
-              Cobro único
-            </button>
-            <button
-              type="button"
-              onClick={() => onNew({ defaultCategory: "retainer", defaultRecurring: true })}
-              className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Repeat size={13} aria-hidden="true" />
-              Cobro recurrente
+              Nuevo cobro
             </button>
             <button
               type="button"
               onClick={() =>
                 onNew({ defaultCategory: "personal_loan", defaultRecurring: false })
               }
-              className="btn-secondary !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <HandCoins size={13} aria-hidden="true" />
               Me deben
@@ -239,16 +231,21 @@ export function ReceivablesSection({
           </div>
         )}
 
-        {/* Clean 3-bucket breakdown: Proyectos/ventas vs. Recurrentes vs. Me deben */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-0.5 tabular-nums">
+        {/* Clean 3-bucket interactive filter breakdown: Proyectos/ventas vs. Recurrentes vs. Me deben */}
+        <div
+          role="group"
+          aria-label="Filtrar cuentas por cobrar por categoría"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-0.5 tabular-nums"
+        >
           <button
             type="button"
+            aria-pressed={groupFilter === "work_sales"}
             onClick={() =>
               setGroupFilter((prev) => (prev === "work_sales" ? "all" : "work_sales"))
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "work_sales"
-                ? "border-primary bg-primary/8"
+                ? "border-primary bg-primary/10"
                 : "border-line bg-surface-soft/45 hover:border-line-strong"
             }`}
           >
@@ -268,12 +265,13 @@ export function ReceivablesSection({
 
           <button
             type="button"
+            aria-pressed={groupFilter === "recurring"}
             onClick={() =>
               setGroupFilter((prev) => (prev === "recurring" ? "all" : "recurring"))
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "recurring"
-                ? "border-primary bg-primary/8"
+                ? "border-primary bg-primary/10"
                 : "border-line bg-surface-soft/45 hover:border-line-strong"
             }`}
           >
@@ -293,12 +291,13 @@ export function ReceivablesSection({
 
           <button
             type="button"
+            aria-pressed={groupFilter === "owed_to_me"}
             onClick={() =>
               setGroupFilter((prev) => (prev === "owed_to_me" ? "all" : "owed_to_me"))
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "owed_to_me"
-                ? "border-primary bg-primary/8"
+                ? "border-primary bg-primary/10"
                 : "border-line bg-surface-soft/45 hover:border-line-strong"
             }`}
           >
@@ -316,43 +315,20 @@ export function ReceivablesSection({
             <p className="text-[10px] text-subtle">Préstamos hechos a terceros</p>
           </button>
         </div>
-      </GlassCard>
 
-      {/* Segmented Filter */}
-      {totalActiveCount > 0 && (
-        <div
-          role="tablist"
-          aria-label="Filtrar cuentas por cobrar"
-          className="inline-flex flex-wrap rounded-xl border border-line bg-surface-soft p-1 gap-1"
-        >
-          {(
-            [
-              { id: "all", label: `Todos (${totalActiveCount})` },
-              { id: "work_sales", label: `Proyectos y ventas (${workSalesItems.length})` },
-              { id: "recurring", label: `Recurrentes (${recurringIncomes.length})` },
-              { id: "owed_to_me", label: `Me deben (${owedToMeItems.length})` },
-            ] as const
-          ).map((item) => {
-            const active = groupFilter === item.id;
-            return (
-              <button
-                key={item.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => setGroupFilter(item.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  active
-                    ? "bg-primary text-on-primary shadow-sm"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+        {groupFilter !== "all" && (
+          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+            <span className="text-muted">Filtro activo en esta vista.</span>
+            <button
+              type="button"
+              onClick={() => setGroupFilter("all")}
+              className="min-h-9 rounded-lg px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition cursor-pointer"
+            >
+              Mostrar todos ({totalActiveCount})
+            </button>
+          </div>
+        )}
+      </GlassCard>
 
       {/* Actionable Recurring Receivables Cards (e.g. Membresía de Samy — Granja La Bendición) */}
       {showRecurringCards && (

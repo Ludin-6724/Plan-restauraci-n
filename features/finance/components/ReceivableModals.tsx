@@ -416,7 +416,7 @@ export function ReceivableFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -643,7 +643,7 @@ export function ReceivableCollectionModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">

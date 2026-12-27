@@ -356,7 +356,7 @@ export function TransactionFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -876,7 +876,7 @@ export function AccountFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -1205,7 +1205,7 @@ export function RecurringFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -1420,7 +1420,7 @@ export function RecurringPaymentModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -1725,7 +1725,7 @@ export function InvestmentFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -1743,11 +1743,13 @@ export function InvestmentFormModal({
 export function FinancePrefsModal({
   preferences,
   saving,
+  isSaasCustomer = false,
   onClose,
   onSubmit,
 }: {
   preferences: FinancePreferences;
   saving: boolean;
+  isSaasCustomer?: boolean;
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<void>;
 }) {
@@ -1836,6 +1838,7 @@ export function FinancePrefsModal({
           />
         </label>
 
+        {!isSaasCustomer && (
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
           <input
             type="checkbox"
@@ -1845,6 +1848,7 @@ export function FinancePrefsModal({
           />
           <span>Mostrar fechas límite de tarjetas y gastos recurrentes en /calendario</span>
         </label>
+        )}
 
         <div className="space-y-2 rounded-xl border border-line bg-surface-soft/50 p-3">
           <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
@@ -1874,7 +1878,7 @@ export function FinancePrefsModal({
           </p>
         </div>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -2112,7 +2116,7 @@ export function DebtFormModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -2333,7 +2337,7 @@ export function DebtPaymentModal({
           />
         </label>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
@@ -2613,7 +2617,7 @@ export function CardPaymentModal({
               : "Abona el monto indicado a la tarjeta y actualiza su saldo pendiente y tu capital actual."}
         </div>
 
-        {err && <p className="text-xs text-danger-text">{err}</p>}
+        {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
           <button
