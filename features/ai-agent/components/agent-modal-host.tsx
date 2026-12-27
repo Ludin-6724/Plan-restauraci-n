@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 
@@ -65,6 +65,8 @@ export function AgentModalHost({
     scrollEl: null,
   });
 
+  const headingId = useId();
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const clearDialogDragStyles = useCallback(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -147,7 +149,13 @@ export function AgentModalHost({
       }
       isDismissingRef.current = false;
       clearDialogDragStyles();
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        dialog.showModal();
+      }
 
       // Immediately move focus off the drag-handle/close buttons onto the heading,
       // then focus the chat composer textarea on desktop (>= 1024px) once mounted.
@@ -168,6 +176,11 @@ export function AgentModalHost({
     } else if (dialog.open && !isDismissingRef.current) {
       dialog.close();
       clearDialogDragStyles();
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+      }
     }
 
     return () => {
@@ -331,7 +344,7 @@ export function AgentModalHost({
   return (
     <dialog
       ref={dialogRef}
-      aria-label={title}
+      aria-labelledby={headingId}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         const hasActiveInnerLayer = Boolean(
@@ -351,7 +364,12 @@ export function AgentModalHost({
         if (e.target !== e.currentTarget) return;
         isDismissingRef.current = false;
         clearDialogDragStyles();
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
         onClose();
+        if (prev && prev.isConnected) {
+          window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+        }
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) animateDismiss();
@@ -360,7 +378,7 @@ export function AgentModalHost({
       onTouchMove={handleDialogTouchMove}
       onTouchEnd={finishBodyPull}
       onTouchCancel={finishBodyPull}
-      className="fixed inset-0 m-auto h-[min(85dvh,45rem)] max-h-[92dvh] w-[min(calc(100%-1.25rem),36rem)] max-w-none flex-col overflow-hidden rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain backdrop:bg-scrim open:flex [&:not([open])]:hidden"
+      className="fixed inset-x-0 bottom-0 top-auto m-0 h-[92dvh] max-h-[92dvh] w-full max-w-none sm:inset-0 sm:m-auto sm:h-[min(85dvh,45rem)] sm:w-[min(calc(100%-1.25rem),36rem)] flex-col overflow-hidden rounded-t-3xl rounded-b-none sm:rounded-3xl border border-line bg-canvas p-0 text-ink shadow-2xl overscroll-contain backdrop:bg-scrim open:flex [&:not([open])]:hidden"
     >
       <div
         data-sheet-header
@@ -394,6 +412,7 @@ export function AgentModalHost({
             </span>
             <div className="min-w-0">
               <h2
+                id={headingId}
                 ref={headingRef}
                 tabIndex={-1}
                 className="text-sm sm:text-base font-bold tracking-tight text-ink truncate focus:outline-none"

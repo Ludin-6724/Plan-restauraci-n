@@ -22,6 +22,7 @@ import {
   CALENDAR_CATEGORY_META,
   CALENDAR_REMINDER_PRESETS,
 } from "@/features/calendar/types";
+import { DEFAULT_FINANCE_CATEGORIES } from "@/features/finance/types";
 import {
   NO_ACCOUNT_CHIP_LABEL,
   type MappedBosqueDraft,
@@ -1687,7 +1688,7 @@ export function DraftCard({
                           finance_tx_data: { ...op.finance_tx_data!, currency: cur },
                         })
                       }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -1737,6 +1738,52 @@ export function DraftCard({
               }
               placeholder="Ej. Almuerzo, Cliente X"
               className="input-field min-h-10 !py-2 text-xs"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Categoría
+            </span>
+            <select
+              value={op.finance_tx_data.category_slug ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  finance_tx_data: {
+                    ...op.finance_tx_data!,
+                    category_slug: e.target.value || null,
+                  },
+                })
+              }
+              className="input-field min-h-10 !py-2 text-xs"
+            >
+              <option value="">Automática</option>
+              {DEFAULT_FINANCE_CATEGORIES.filter((c) => {
+                const t = op.finance_tx_data?.tx_type ?? "expense";
+                if (t === "income" || t === "investment_yield") return c.kind === "income";
+                if (t === "expense" || t === "debt_payment") return c.kind === "expense";
+                return c.kind === "investment";
+              }).map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              Fecha
+            </span>
+            <input
+              type="date"
+              value={op.date ?? ""}
+              onChange={(e) =>
+                onPatchDraft({
+                  ...op,
+                  date: e.target.value || "",
+                })
+              }
+              className="input-field min-h-10 !py-2 text-xs font-mono"
             />
           </label>
         </div>
@@ -1938,7 +1985,7 @@ export function DraftCard({
                                 finance_account_data: { ...accData, currency: cur },
                               })
                             }
-                            className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                            className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                               active
                                 ? "bg-primary text-on-primary"
                                 : "text-muted hover:text-ink"
@@ -2116,7 +2163,7 @@ export function DraftCard({
                                 finance_account_data: { ...accData, currency: cur },
                               })
                             }
-                            className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                            className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                               active
                                 ? "bg-primary text-on-primary"
                                 : "text-muted hover:text-ink"
@@ -2426,7 +2473,7 @@ export function DraftCard({
                           finance_investment_data: { ...op.finance_investment_data!, currency: cur },
                         })
                       }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -2501,7 +2548,7 @@ export function DraftCard({
                           finance_debt_data: { ...op.finance_debt_data!, currency: cur },
                         })
                       }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -2580,7 +2627,7 @@ export function DraftCard({
                           },
                         })
                       }
-                      className={`rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                      className={`min-h-9 sm:min-h-8 min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
                         active ? "bg-primary text-on-primary" : "text-muted hover:text-ink"
                       }`}
                     >
@@ -2685,7 +2732,7 @@ export function DraftCard({
               <CheckCircle2 size={13} />
               {op.operation_type === "FINANCE_ACCOUNT" &&
               op.finance_account_data?.sub_action === "RECONCILE_BALANCE"
-                ? "Autorizar arqueo"
+                ? "Confirmar ajuste"
                 : "Confirmar"}
             </>
           )}

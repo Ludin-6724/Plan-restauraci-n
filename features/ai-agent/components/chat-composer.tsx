@@ -47,6 +47,7 @@ export function ChatComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [unsupportedVoiceNotice, setUnsupportedVoiceNotice] = useState(false);
 
   // Auto-resize height up to 4 lines without layout thrash
   useEffect(() => {
@@ -81,6 +82,11 @@ export function ChatComposer({
           {voiceError}
         </p>
       )}
+      {unsupportedVoiceNotice && !speechSupported && (
+        <p role="status" aria-live="polite" className="text-[11px] text-muted px-1">
+          Tu navegador no soporta dictado directo; usa el micrófono de tu teclado móvil o escribe aquí.
+        </p>
+      )}
 
       {pendingImages.length > 0 && (
         <div className="rounded-xl border border-primary/40 bg-surface-soft/75 px-2.5 py-2 space-y-1.5">
@@ -93,7 +99,7 @@ export function ChatComposer({
             <button
               type="button"
               onClick={onClearAllPendingImages}
-              className="text-[10px] font-medium text-subtle hover:text-danger-text cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2 text-xs font-medium text-subtle hover:text-danger-text hover:bg-hover cursor-pointer"
             >
               Quitar todas
             </button>
@@ -102,7 +108,7 @@ export function ChatComposer({
             {pendingImages.map((img, idx) => (
               <div
                 key={img.id}
-                className="relative shrink-0 h-14 w-16 rounded-lg overflow-hidden border border-line bg-surface-raised"
+                className="relative shrink-0 h-16 w-20 rounded-lg overflow-hidden border border-line bg-surface-raised"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -117,9 +123,9 @@ export function ChatComposer({
                   type="button"
                   onClick={() => onRemovePendingImage(img.id)}
                   aria-label={`Quitar captura ${idx + 1}`}
-                  className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
+                  className="absolute right-0.5 top-0.5 inline-flex h-9 w-9 sm:h-7 sm:w-7 items-center justify-center rounded-md bg-canvas/90 text-muted hover:text-danger-text cursor-pointer"
                 >
-                  <X size={13} aria-hidden="true" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -130,7 +136,7 @@ export function ChatComposer({
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Agregar otra captura"
                 title="Agregar otra captura (hasta 4)"
-                className="shrink-0 h-14 w-14 rounded-lg border border-dashed border-line bg-surface-raised/60 hover:border-primary/60 text-muted hover:text-primary-bright inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer"
+                className="shrink-0 h-16 w-16 rounded-lg border border-dashed border-line bg-surface-raised/60 hover:border-primary/60 text-muted hover:text-primary-bright inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer"
               >
                 <Plus size={14} />
                 <span>
@@ -160,9 +166,9 @@ export function ChatComposer({
           onClick={() => fileInputRef.current?.click()}
           aria-label="Adjuntar hasta 4 capturas"
           title="Adjuntar 1 a 4 capturas (o pegar con Cmd+V / Ctrl+V)"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer"
+          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer"
         >
-          <ImagePlus size={17} />
+          <ImagePlus size={17} aria-hidden="true" />
         </button>
         <input
           ref={fileInputRef}
@@ -198,12 +204,12 @@ export function ChatComposer({
           className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none leading-snug"
         />
 
-        {speechSupported && (
+        {speechSupported ? (
           <button
             type="button"
             onClick={onToggleVoice}
             aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
-            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
+            className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
               isListening
                 ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
                 : canSend
@@ -211,7 +217,21 @@ export function ChatComposer({
                   : "border-primary/35 bg-primary/14 text-primary-bright hover:bg-primary/22"
             }`}
           >
-            {isListening ? <MicOff size={16} /> : <Mic size={16} />}
+            {isListening ? (
+              <MicOff size={16} aria-hidden="true" />
+            ) : (
+              <Mic size={16} aria-hidden="true" />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setUnsupportedVoiceNotice((v) => !v)}
+            aria-label="Dictado por voz no disponible en este navegador"
+            title="Dictado por voz no soportado en este navegador"
+            className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-subtle hover:bg-surface-raised hover:text-muted transition cursor-pointer"
+          >
+            <MicOff size={16} aria-hidden="true" />
           </button>
         )}
 
@@ -219,13 +239,13 @@ export function ChatComposer({
           type="submit"
           disabled={!canSend}
           aria-label="Enviar mensaje"
-          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+          className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
             canSend
-              ? "btn-primary !h-10 !w-10 !p-0 !rounded-xl shadow-xs"
+              ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
               : "border border-line/60 bg-surface-raised/60 text-subtle opacity-50 cursor-not-allowed"
           }`}
         >
-          <ArrowUp size={17} />
+          <ArrowUp size={17} aria-hidden="true" />
         </button>
       </form>
     </div>

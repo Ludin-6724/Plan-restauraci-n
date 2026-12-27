@@ -823,10 +823,10 @@ describe("Colibrí personal finance integration", () => {
 
     const arqueoDraft = buildBosqueActionDraft(arqueoOp, catalogsMixed, "2026-12-24");
     expect(arqueoDraft.isReadyToConfirm).toBe(true);
-    expect(arqueoDraft.badgeLabel).toBe("Arqueo de caja");
+    expect(arqueoDraft.badgeLabel).toBe("Ajuste de saldo");
     expect(
       arqueoDraft.detailRows.some(
-        (r) => r.label === "Diferencia de arqueo" && r.value.includes("faltante")
+        (r) => r.label === "Diferencia de saldo" && r.value.includes("faltante")
       )
     ).toBe(true);
     expect(isAutoExecutableOperation(arqueoOp, arqueoDraft)).toBe(false);

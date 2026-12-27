@@ -36,14 +36,14 @@ export function VoiceListeningBar({
         </p>
       </div>
 
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={onCancel}
           aria-label="Cancelar dictado"
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 text-[11px] font-medium text-muted hover:text-ink"
+          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
         >
-          <X size={12} />
+          <X size={13} aria-hidden="true" />
           <span>Cancelar</span>
         </button>
         {transcript.trim().length >= 2 && (
@@ -51,9 +51,9 @@ export function VoiceListeningBar({
             type="button"
             onClick={onSendNow}
             aria-label="Enviar dictado ahora"
-            className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-on-primary"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary cursor-pointer"
           >
-            <Send size={11} />
+            <Send size={12} aria-hidden="true" />
             <span>Enviar</span>
           </button>
         )}

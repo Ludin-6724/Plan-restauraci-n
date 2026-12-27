@@ -349,6 +349,7 @@ export function BosqueAiAssistant({
   const abortRef = useRef<AbortController | null>(null);
   const userAbortedRef = useRef(false);
   const lightboxDialogRef = useRef<HTMLDialogElement | null>(null);
+  const lightboxPrevFocusRef = useRef<HTMLElement | null>(null);
   const hydratedUserIdRef = useRef<string | null>(null);
   const localEditedRef = useRef(false);
   const skipNextCloudSaveRef = useRef(true);
@@ -440,14 +441,25 @@ export function BosqueAiAssistant({
     };
   }, [messages, userId, onHasMessagesChange, onHasUndoableReceiptsChange]);
 
-  // Keep native top-layer lightbox <dialog> synced with lightboxImageUrl
+  // Keep native top-layer lightbox <dialog> synced with lightboxImageUrl and restore focus on close
   useEffect(() => {
     const dialog = lightboxDialogRef.current;
     if (!dialog) return;
     if (lightboxImageUrl) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        lightboxPrevFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        dialog.showModal();
+      }
     } else if (dialog.open) {
       dialog.close();
+      const prev = lightboxPrevFocusRef.current;
+      lightboxPrevFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+      }
     }
   }, [lightboxImageUrl]);
 
@@ -1472,14 +1484,14 @@ export function BosqueAiAssistant({
                       <button
                         type="button"
                         onClick={() => handleOpenManual(msg.domainHref!)}
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                        className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                           isAutopilot
                             ? "border-primary/50 bg-primary/14 text-primary-bright hover:bg-primary hover:text-on-primary"
                             : "border-line bg-surface-raised text-muted hover:border-primary hover:text-ink"
                         }`}
                       >
                         <span>{isAutopilot ? "Plan reparto" : "Ver"}</span>
-                        <ExternalLink size={10} />
+                        <ExternalLink size={11} aria-hidden="true" />
                       </button>
                     );
                   })()}
@@ -1493,9 +1505,9 @@ export function BosqueAiAssistant({
                       type="button"
                       disabled={undoingId === msg.id}
                       onClick={() => void handleUndoReceipt(msg.id, msg.undoTarget)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 py-1 text-[11px] font-semibold text-ink hover:border-primary transition"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-xs font-semibold text-ink hover:border-primary transition cursor-pointer"
                     >
-                      <Undo2 size={11} />
+                      <Undo2 size={12} aria-hidden="true" />
                       {undoingId === msg.id ? "Deshaciendo…" : "Deshacer"}
                     </button>
                   )}
@@ -1747,9 +1759,9 @@ export function BosqueAiAssistant({
             type="button"
             onClick={() => scrollToBottom(true)}
             aria-label="Bajar al último mensaje"
-            className="pointer-events-auto inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface-raised/95 px-2.5 text-[11px] font-medium text-ink shadow-lg backdrop-blur-md transition hover:border-primary"
+            className="pointer-events-auto inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-line bg-surface-raised/95 px-3 text-xs font-medium text-ink shadow-lg backdrop-blur-md transition hover:border-primary cursor-pointer"
           >
-            <ArrowDown size={12} />
+            <ArrowDown size={13} aria-hidden="true" />
             <span>Último</span>
           </button>
         </div>
@@ -1760,7 +1772,7 @@ export function BosqueAiAssistant({
         <div className="border-t border-line bg-surface-raised/85 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-subtle">
-              <Layers size={11} />
+              <Layers size={11} aria-hidden="true" />
               Cola ({openDraftMessages.length})
             </span>
             {openDraftMessages.map((m, idx) => {
@@ -1781,8 +1793,9 @@ export function BosqueAiAssistant({
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setActiveDraftMsgId(m.id)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                  className={`min-h-11 sm:min-h-9 rounded-full border px-3 text-[11px] font-semibold transition cursor-pointer ${
                     active
                       ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-soft text-muted hover:text-ink"
@@ -1799,7 +1812,7 @@ export function BosqueAiAssistant({
               type="button"
               disabled={batchConfirming || executingId !== null}
               onClick={() => void handleConfirmAllReady()}
-              className="btn-primary !py-1 !px-2.5 text-[11px] font-semibold"
+              className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs font-semibold cursor-pointer"
             >
               {batchConfirming
                 ? "Confirmando…"
@@ -1819,7 +1832,7 @@ export function BosqueAiAssistant({
                 key={chip}
                 type="button"
                 onClick={() => void sendMessage(chip)}
-                className="shrink-0 rounded-full border border-line bg-surface-soft/80 px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary transition"
+                className="shrink-0 min-h-11 sm:min-h-9 rounded-full border border-line bg-surface-soft/80 px-3 py-1 text-xs font-medium text-ink hover:border-primary transition cursor-pointer"
               >
                 {chip}
               </button>

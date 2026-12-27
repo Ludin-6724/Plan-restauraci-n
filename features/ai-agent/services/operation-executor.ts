@@ -1939,7 +1939,7 @@ export async function executeBosqueOperation(params: {
 
         return {
           ok: true,
-          receiptTitle: `Arqueo aplicado · ${formatAccountDisplayName(account)}`,
+          receiptTitle: `Saldo ajustado · ${formatAccountDisplayName(account)}`,
           receiptDetail: `Saldo real ${formatMoney(account.current_balance, account.currency)}`,
           detailLines: [
             `Antes: ${formatMoney(previous.current_balance, account.currency)} → Ahora: ${formatMoney(account.current_balance, account.currency)}`,

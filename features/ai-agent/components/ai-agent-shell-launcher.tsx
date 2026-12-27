@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, SquarePen, X } from "lucide-react";
+import { Mic, Sparkles, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
@@ -125,7 +125,7 @@ export function AiAgentShellLauncher({
   hideFloatingDock?: boolean;
 } = {}) {
   const { refreshFromCloud } = useData();
-  const { session: saasSession } = useSaasSession();
+  const { session: saasSession, openPlanModal } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
@@ -521,7 +521,23 @@ export function AiAgentShellLauncher({
         }
         headerActions={
           <>
-            {!isSaasCustomer && (
+            {isSaasCustomer && saasSession?.quota ? (
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  window.requestAnimationFrame(openPlanModal);
+                }}
+                aria-label={`Cuota IA: ${saasSession.quota.chatUsed} de ${saasSession.quota.chatLimit} mensajes usados este mes`}
+                title="Ver tu plan y cuotas IA"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
+              >
+                <Sparkles size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>
+                  {saasSession.quota.chatUsed}/{saasSession.quota.chatLimit}
+                </span>
+              </button>
+            ) : !isSaasCustomer ? (
               <ColibriSpendPill
                 sessionDeltaUsd={sessionSpend.usd}
                 sessionDeltaRequests={sessionSpend.reqs}
@@ -529,7 +545,7 @@ export function AiAgentShellLauncher({
                 lastUsage={lastUsage}
                 onNavigate={handleClose}
               />
-            )}
+            ) : null}
             {hasMessages &&
               (isResetConfirmVisible ? (
                 <div className="inline-flex items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-1.5 py-0.5">

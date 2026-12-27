@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
+import { Download, Mic, RotateCcw, Smartphone, Sparkles, Wallet, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
-import { LoginScreen } from "@/components/auth/LoginScreen";
-import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import {
@@ -20,6 +19,19 @@ import { HummingbirdMascot } from "./hummingbird-mascot";
 import { consumeSharedColibriPayload } from "../utils/share-payload";
 import { usePwaInstallState } from "../utils/pwa-install-store";
 
+const LoginScreen = dynamic(
+  () => import("@/components/auth/LoginScreen").then((m) => m.LoginScreen),
+  { ssr: false }
+);
+
+const ColibriFinanceLoginScreen = dynamic(
+  () =>
+    import("@/features/finance-saas/components/ColibriFinanceLoginScreen").then(
+      (m) => m.ColibriFinanceLoginScreen
+    ),
+  { ssr: false }
+);
+
 /**
  * Isolated full-screen (100dvh) Colibrí PWA view (`colibri-bosque.vercel.app/` or `/colibri`).
  * - Lightweight: skips 3D WebGL `<ForestBackground />`, `AppNav`, and `ForestAudio`.
@@ -30,7 +42,7 @@ import { usePwaInstallState } from "../utils/pwa-install-store";
  */
 export function ColibriStandaloneView() {
   const { ready, user, cloudStatus, refreshFromCloud } = useData();
-  const { session: saasSession, loading: saasLoading } = useSaasSession();
+  const { session: saasSession, loading: saasLoading, openPlanModal } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const isFinanceHostClient = useSyncExternalStore(
     () => () => {},
@@ -65,9 +77,7 @@ export function ColibriStandaloneView() {
   const [authErrorHint] = useState<string | null>(() => {
     const err = searchParams.get("auth_error");
     if (err === "expired") {
-      return isFinanceHostClient
-        ? "El enlace de acceso ya fue utilizado o expiró. Inicia sesión aquí para continuar en Colibrí Finanzas."
-        : "El enlace de acceso ya fue utilizado o expiró. Vuelve a abrir Colibrí desde Bosque o inicia sesión aquí.";
+      return "El enlace de acceso ya fue utilizado o expiró. Inicia sesión aquí para continuar.";
     }
     if (err === "handoff_failed") {
       return "No se pudo transferir tu sesión automáticamente. Inicia sesión aquí para continuar.";
@@ -193,7 +203,11 @@ export function ColibriStandaloneView() {
 
   if (!ready || (supabaseConfigured && user && saasLoading)) {
     return (
-      <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10"
+      >
         <HummingbirdMascot size={64} animated flying facing="right" />
         <p className="text-xs font-medium">Despertando a Colibrí…</p>
       </div>
@@ -219,6 +233,13 @@ export function ColibriStandaloneView() {
 
   return (
     <div className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas md:border-x md:border-line/70">
+      <a
+        href="#colibri-chat-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[90] focus:rounded-xl focus:border focus:border-primary focus:bg-canvas focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-ink"
+      >
+        Saltar al chat con Colibrí
+      </a>
+
       {/* Pure Colibrí Minimal Header */}
       <header className="flex items-center justify-between gap-2 border-b border-line bg-surface-raised/95 px-3.5 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -241,13 +262,28 @@ export function ColibriStandaloneView() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           {effectiveIsSaas ? (
-            <Link
-              href="/finanzas"
-              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition"
-            >
-              <Wallet size={13} aria-hidden="true" />
-              <span>Finanzas</span>
-            </Link>
+            <>
+              {saasSession?.quota && (
+                <button
+                  type="button"
+                  onClick={openPlanModal}
+                  aria-label={`Cuota IA: ${saasSession.quota.chatUsed} de ${saasSession.quota.chatLimit} mensajes usados`}
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
+                >
+                  <Sparkles size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+                  <span>
+                    {saasSession.quota.chatUsed}/{saasSession.quota.chatLimit}
+                  </span>
+                </button>
+              )}
+              <Link
+                href="/finanzas"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition"
+              >
+                <Wallet size={13} aria-hidden="true" />
+                <span>Finanzas</span>
+              </Link>
+            </>
           ) : (
             <ColibriSpendPill
               sessionDeltaUsd={sessionSpend.usd}
@@ -283,7 +319,7 @@ export function ColibriStandaloneView() {
               <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-surface-raised overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/icons/colibri-mascot.png?v=2"
+                  src="/icons/colibri-96.png"
                   alt=""
                   width={26}
                   height={26}
@@ -304,7 +340,7 @@ export function ColibriStandaloneView() {
                   <button
                     type="button"
                     onClick={() => void handleInstallClick()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary/90 active:scale-95 shrink-0"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary/90 active:scale-95 shrink-0 cursor-pointer"
                   >
                     <Download size={13} aria-hidden="true" />
                     <span>Instalar Colibrí</span>
@@ -329,9 +365,9 @@ export function ColibriStandaloneView() {
               type="button"
               onClick={() => setDismissedInstallBanner(true)}
               aria-label="Ocultar aviso de instalación"
-              className="rounded-lg p-1 text-subtle hover:text-ink shrink-0"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-subtle hover:text-ink shrink-0 cursor-pointer"
             >
-              <X size={14} />
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -345,9 +381,9 @@ export function ColibriStandaloneView() {
             type="button"
             onClick={() => setSharedBanner(null)}
             aria-label="Ocultar aviso"
-            className="rounded p-0.5 text-subtle hover:text-ink"
+            className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-subtle hover:text-ink shrink-0 cursor-pointer"
           >
-            <X size={13} />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -361,16 +397,16 @@ export function ColibriStandaloneView() {
           <button
             type="button"
             onClick={handleTapToSpeak}
-            className="btn-primary !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 shrink-0"
+            className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
-            <Mic size={13} />
+            <Mic size={13} aria-hidden="true" />
             Hablar ahora
           </button>
         </div>
       )}
 
       {/* Full-Height Conversational Assistant */}
-      <div className="flex min-h-0 flex-1 flex-col">
+      <main id="colibri-chat-main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
         <BosqueAiAssistant
           isOpen
           autoListenToken={autoListenToken}
@@ -381,7 +417,7 @@ export function ColibriStandaloneView() {
           onUsageReported={handleUsageReported}
           onHasMessagesChange={setHasMessages}
         />
-      </div>
+      </main>
     </div>
   );
 }

@@ -2222,8 +2222,8 @@ export function buildBosqueActionDraft(
               ? match.ambiguous.map((a) => formatAccountDisplayName(a))
               : liquidFirst.slice(0, 4).map((a) => formatAccountDisplayName(a));
           fallbackQuestion = refInput
-            ? `No encontré la cuenta "${refInput}". ¿Cuál cuenta deseas arquear o la registro primero?`
-            : "¿De cuál cuenta quieres hacer el arqueo de caja?";
+            ? `No encontré la cuenta "${refInput}". ¿Cuál cuenta deseas ajustar o la registro primero?`
+            : "¿De cuál cuenta quieres ajustar el saldo?";
         }
         if (d?.current_balance === null || d?.current_balance === undefined) {
           missingFields.add("current_balance");
@@ -2232,11 +2232,11 @@ export function buildBosqueActionDraft(
         }
 
         const cur = d?.currency || resolvedFinanceAccount?.currency || baseCur;
-        badgeLabel = "Arqueo de caja";
+        badgeLabel = "Ajuste de saldo";
         title = resolvedFinanceAccount
-          ? `Arqueo · ${formatAccountDisplayName(resolvedFinanceAccount)}`
-          : "Arqueo de caja";
-        subtitle = "Requiere tu autorización para ajustar el saldo real";
+          ? `Ajuste de saldo · ${formatAccountDisplayName(resolvedFinanceAccount)}`
+          : "Ajuste de saldo";
+        subtitle = "Requiere tu confirmación para actualizar el saldo real";
 
         if (resolvedFinanceAccount) {
           detailRows.push({
@@ -2258,7 +2258,7 @@ export function buildBosqueActionDraft(
                 ? `${formatMoney(0, cur)} (cuadrado)`
                 : `${formatMoney(delta, cur, { signed: true })} (${delta < 0 ? "faltante" : "sobrante"})`;
             detailRows.push({
-              label: "Diferencia de arqueo",
+              label: "Diferencia de saldo",
               value: deltaLabel,
             });
           }
