@@ -340,7 +340,7 @@ export const POST = handleSchedule(async (metadata) => {
       };
       const clock = getLocalClock(now, tz);
 
-      if (!inWindow(clock.minutesOfDay, userFinPrefs.reminderHour, 55)) {
+      if (!inWindow(clock.minutesOfDay, userFinPrefs.reminderHour, 65)) {
         continue;
       }
 

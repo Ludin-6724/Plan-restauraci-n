@@ -163,6 +163,7 @@ export function ColibriFinanceLoginScreen({
               width={32}
               height={32}
               priority
+              unoptimized
               className="h-8 w-8 shrink-0 rounded-lg border border-line object-cover"
             />
             <span className="text-sm font-semibold tracking-tight text-ink truncate">

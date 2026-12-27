@@ -245,6 +245,7 @@ export function ColibriSaasShell({
               alt=""
               width={32}
               height={32}
+              unoptimized
               className="h-8 w-8 shrink-0 rounded-lg border border-line object-cover"
             />
             <span className="text-sm font-semibold tracking-tight text-ink truncate">
@@ -411,6 +412,7 @@ export function ColibriSaasShell({
                   alt=""
                   width={34}
                   height={34}
+                  unoptimized
                   className="h-8.5 w-8.5 rounded-lg border border-line object-cover"
                 />
               </button>

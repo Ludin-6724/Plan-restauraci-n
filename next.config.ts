@@ -39,6 +39,17 @@ const BASE_SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "date-fns",
+      "@tiptap/react",
+      "@tiptap/starter-kit",
+    ],
+  },
+  outputFileTracingExcludes: {
+    "/api/**": ["./docs/**", "./scripts/**", "./**/*.test.*"],
+  },
   async headers() {
     return [
       {
@@ -67,8 +78,11 @@ const nextConfig: NextConfig = {
       {
         source: "/manifest.webmanifest",
         headers: [
-          { key: "Cache-Control", value: "no-store, max-age=0" },
-          { key: "Vary", value: "Host, X-Forwarded-Host" },
+          {
+            key: "Cache-Control",
+            value: "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+          },
+          { key: "Vary", value: "Host" },
           { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
         ],
       },

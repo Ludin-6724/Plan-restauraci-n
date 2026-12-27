@@ -6,9 +6,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * Dynamic host-aware Web App Manifest endpoint (`/manifest.webmanifest`).
- * Evaluates `x-forwarded-host` / `host` per request with `Cache-Control: no-store`
- * and `Vary: Host, X-Forwarded-Host` so Vercel's CDN never cross-caches Bosque's
- * manifest into `colibri-bosque.vercel.app`.
+ * Evaluates `x-forwarded-host` / `host` per hostname and caches cleanly at
+ * Vercel's CDN edge keyed by `Host` (preventing cross-host pollution while
+ * eliminating redundant serverless invocations on every page load).
  */
 export async function GET() {
   const h = await headers();
@@ -19,8 +19,8 @@ export async function GET() {
     status: 200,
     headers: {
       "Content-Type": "application/manifest+json; charset=utf-8",
-      "Cache-Control": "no-store, max-age=0",
-      Vary: "Host, X-Forwarded-Host",
+      "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+      Vary: "Host",
     },
   });
 }

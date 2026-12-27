@@ -13,7 +13,7 @@ import { generateStewardshipBriefing } from "@/features/finance/services/steward
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 function todayInGuatemala(now: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -68,64 +68,72 @@ export const POST = handleSchedule(async (metadata) => {
     resolveOwnerUserId(),
   ]);
 
-  for (const userId of eligibleUserIds) {
-    try {
-      const overview = await getFinanceOverview({ userId, today });
-      const hasAnyData =
-        overview.accounts.length > 0 ||
-        overview.debts.length > 0 ||
-        overview.recurring.length > 0;
-      if (!hasAnyData) continue;
+  const eligibleList = [...eligibleUserIds];
+  const BATCH_SIZE = 3;
 
-      const isSaasCustomer = userId !== ownerUserId;
-      const coachRes = await generateStewardshipBriefing({
-        overview,
-        isSaasCustomer,
-      });
-      const saved = await saveFinanceCoachReport({
-        userId,
-        triggerKind: "scheduled",
-        snapshot: coachRes.snapshot,
-        briefing: coachRes.briefing,
-        executionId,
-      });
+  for (let i = 0; i < eligibleList.length; i += BATCH_SIZE) {
+    const batch = eligibleList.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (userId) => {
+        try {
+          const overview = await getFinanceOverview({ userId, today });
+          const hasAnyData =
+            overview.accounts.length > 0 ||
+            overview.debts.length > 0 ||
+            overview.recurring.length > 0;
+          if (!hasAnyData) return;
 
-      if (!saved) {
-        skippedDuplicate += 1;
-        continue;
-      }
+          const isSaasCustomer = userId !== ownerUserId;
+          const coachRes = await generateStewardshipBriefing({
+            overview,
+            isSaasCustomer,
+          });
+          const saved = await saveFinanceCoachReport({
+            userId,
+            triggerKind: "scheduled",
+            snapshot: coachRes.snapshot,
+            briefing: coachRes.briefing,
+            executionId,
+          });
 
-      if (coachRes.usage) {
-        await logAiUsageSafely({
-          userId,
-          status: "ok",
-          featureSource: "finance_stewardship_coach",
-          conversationAction: "FINANCE_STEWARDSHIP_SCHEDULED",
-          operationsCount: coachRes.briefing.priorityActions.length,
-          usage: coachRes.usage,
-          hasImage: false,
-        });
-      }
+          if (!saved) {
+            skippedDuplicate += 1;
+            return;
+          }
 
-      if (pushReady) {
-        const topAction = coachRes.briefing.priorityActions[0];
-        const pushBody = topAction
-          ? `${coachRes.briefing.headline} · Prioridad #1: ${topAction.title} (${topAction.amountLabel}).`
-          : coachRes.briefing.headline;
-        await sendPushToUser(userId, {
-          title: `Plan financiero · ${coachRes.snapshot.stage.shortTitle}`,
-          body: pushBody.slice(0, 220),
-          url: "/finanzas?tab=estrategia",
-          tag: `finance-stewardship-${today}`,
-          urgency: "normal",
-          actionLabel: "Ver plan",
-        }).catch(() => undefined);
-      }
+          if (coachRes.usage) {
+            await logAiUsageSafely({
+              userId,
+              status: "ok",
+              featureSource: "finance_stewardship_coach",
+              conversationAction: "FINANCE_STEWARDSHIP_SCHEDULED",
+              operationsCount: coachRes.briefing.priorityActions.length,
+              usage: coachRes.usage,
+              hasImage: false,
+            });
+          }
 
-      processed += 1;
-    } catch {
-      failed += 1;
-    }
+          if (pushReady) {
+            const topAction = coachRes.briefing.priorityActions[0];
+            const pushBody = topAction
+              ? `${coachRes.briefing.headline} · Prioridad #1: ${topAction.title} (${topAction.amountLabel}).`
+              : coachRes.briefing.headline;
+            await sendPushToUser(userId, {
+              title: `Plan financiero · ${coachRes.snapshot.stage.shortTitle}`,
+              body: pushBody.slice(0, 220),
+              url: "/finanzas?tab=estrategia",
+              tag: `finance-stewardship-${today}`,
+              urgency: "normal",
+              actionLabel: "Ver plan",
+            }).catch(() => undefined);
+          }
+
+          processed += 1;
+        } catch {
+          failed += 1;
+        }
+      })
+    );
   }
 
   metric("finance.stewardship.scheduled_run", 1, {

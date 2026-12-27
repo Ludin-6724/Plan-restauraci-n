@@ -309,12 +309,12 @@ export const POST = handleSchedule(async (metadata) => {
       const userEvents = eventsByUser.get(userId) ?? [];
       const tomorrowIso = addDaysIso(clock.localDate, 1);
 
-      // A) Dynamic Morning Brief (55-minute window to absorb Hobby 15m jitter + 30m cadence)
+      // A) Dynamic Morning Brief (65-minute window to cover hourly cadence + schedule jitter)
       if (
         subscribedSet.has(userId) &&
         prefs.morning_enabled &&
         pillarsDone < 5 &&
-        inWindow(clock.minutesOfDay, prefs.morning_time, 55)
+        inWindow(clock.minutesOfDay, prefs.morning_time, 65)
       ) {
         const claimed = await claimDeliverySlot({
           userId,
@@ -407,7 +407,7 @@ export const POST = handleSchedule(async (metadata) => {
         subscribedSet.has(userId) &&
         prefs.night_enabled &&
         !sanctuaryDone &&
-        inWindow(clock.minutesOfDay, prefs.night_time, 55)
+        inWindow(clock.minutesOfDay, prefs.night_time, 65)
       ) {
         const claimed = await claimDeliverySlot({
           userId,
@@ -454,7 +454,7 @@ export const POST = handleSchedule(async (metadata) => {
       if (
         prefs.partner_rescue_enabled &&
         anyDone === 0 &&
-        inWindow(clock.minutesOfDay, prefs.partner_rescue_time, 60)
+        inWindow(clock.minutesOfDay, prefs.partner_rescue_time, 65)
       ) {
         const ownerPartnerships = partnerships.filter(
           (p) => p.owner_id === userId && p.invitee_user_id && subscribedSet.has(p.invitee_user_id)

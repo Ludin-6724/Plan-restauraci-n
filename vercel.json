@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "npm run build",
-  "installCommand": "npm install",
+  "installCommand": "npm ci --no-audit --no-fund",
   "functions": {
     "app/api/schedules/routine-reminders/route.ts": {
       "experimentalTriggers": [
@@ -42,7 +42,7 @@
   },
   "schedules": {
     "routine-reminders": {
-      "schedule": "*/30 * * * *",
+      "schedule": "0 * * * *",
       "function": "api/schedules/routine-reminders"
     },
     "options-alerts": {
@@ -55,7 +55,7 @@
       "function": "api/schedules/calendar-reminders"
     },
     "finance-reminders": {
-      "schedule": "*/30 * * * *",
+      "schedule": "0 * * * *",
       "function": "api/schedules/finance-reminders"
     },
     "finance-stewardship": {
