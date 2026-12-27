@@ -1,0 +1,331 @@
+import "server-only";
+import { sendEmail, isSmtpConfigured } from "@/lib/email/mailer";
+import { renderColibriTransactionalEmail } from "@/lib/email/saas-email-template";
+import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
+import { formatMoney } from "@/features/finance/types";
+
+function getAppBaseUrl(): string {
+  const configured =
+    (process.env.NEXT_PUBLIC_COLIBRI_URL ?? "").trim() ||
+    (process.env.NEXT_PUBLIC_APP_URL ?? "").trim();
+  if (configured) return configured.replace(/\/$/, "");
+  return "https://finanzas-colibri.vercel.app";
+}
+
+async function sendEmailSafe(params: {
+  to: string | null | undefined;
+  subject: string;
+  headline: string;
+  bodyLines: string[];
+  ctaLabel?: string;
+  ctaPath?: string;
+}): Promise<void> {
+  const to = (params.to ?? "").trim();
+  if (!to || !to.includes("@") || !isSmtpConfigured()) return;
+
+  const baseUrl = getAppBaseUrl();
+  const fullUrl = params.ctaPath
+    ? `${baseUrl}${params.ctaPath.startsWith("/") ? params.ctaPath : `/${params.ctaPath}`}`
+    : baseUrl;
+
+  const { html, text } = renderColibriTransactionalEmail({
+    headline: params.headline,
+    bodyLines: params.bodyLines,
+    ctaLabel: params.ctaLabel,
+    ctaUrl: fullUrl,
+  });
+
+  try {
+    await sendEmail({
+      to,
+      subject: params.subject,
+      text,
+      html,
+    });
+  } catch (err) {
+    console.warn(
+      "[saas-notifications] email skipped:",
+      err instanceof Error ? err.message : "unknown"
+    );
+  }
+}
+
+export async function notifyOwnerNewSignup(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  priceGtq: number;
+  expectedDate: string;
+}): Promise<void> {
+  const title = "Nuevo registro en Colibrí Finanzas";
+  const body = `${params.customerName} (${params.customerEmail || "sin correo"}) inició prueba 14d · Por cobrar ${formatMoney(params.priceGtq, "GTQ")} el ${params.expectedDate}.`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/finanzas?tab=cobrar",
+          tag: `saas-signup-${params.customerId}`,
+          urgency: "normal",
+          actionLabel: "Ver clientes",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí] Nuevo registro: ${params.customerName}`,
+      headline: title,
+      bodyLines: [
+        `Cliente: ${params.customerName} (${params.customerEmail || "sin correo"})`,
+        `Plan asignado: Prueba gratuita de 14 días (vence ${params.expectedDate}).`,
+        `Precio fundador configurado: ${formatMoney(params.priceGtq, "GTQ")}/mes.`,
+      ],
+      ctaLabel: "Abrir Consola de Suscriptores",
+      ctaPath: "/finanzas?tab=cobrar",
+    }),
+  ]);
+}
+
+export async function notifyOwnerNewProof(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  proofId: string;
+  customerName: string;
+  customerEmail: string;
+  bankName: string;
+  amountGtq: number;
+  referenceNumber: string;
+  amountMismatch: boolean;
+}): Promise<void> {
+  const mismatchNote = params.amountMismatch
+    ? " · ATENCIÓN: monto menor al precio del plan."
+    : "";
+  const title = "Boleta SaaS por confirmar";
+  const body = `${params.customerName} envió comprobante ${params.bankName} por ${formatMoney(params.amountGtq, "GTQ")} (Boleta #${params.referenceNumber})${mismatchNote}`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/finanzas?tab=cobrar",
+          tag: `saas-proof-${params.proofId}`,
+          urgency: "high",
+          actionLabel: "Revisar boleta",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí] Boleta pendiente: ${params.customerName} (${formatMoney(params.amountGtq, "GTQ")})`,
+      headline: title,
+      bodyLines: [
+        `Cliente: ${params.customerName} (${params.customerEmail || "sin correo"})`,
+        `Banco: ${params.bankName} · Boleta #${params.referenceNumber}`,
+        `Monto leído: ${formatMoney(params.amountGtq, "GTQ")}${mismatchNote}`,
+        "El cliente tiene un pase provisional de 48 horas. Abre tu consola para ver la foto del comprobante y confirmar el pago en 1 clic.",
+      ],
+      ctaLabel: "Ver foto y confirmar pago",
+      ctaPath: "/finanzas?tab=cobrar",
+    }),
+  ]);
+}
+
+export async function notifyOwnerCardPayment(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  customerName: string;
+  customerEmail: string;
+  amountGtq: number;
+  nextDueYmd: string;
+  eventId: string;
+}): Promise<void> {
+  const title = "Cobro automático con tarjeta confirmado";
+  const body = `${params.customerName} pagó ${formatMoney(params.amountGtq, "GTQ")} con tarjeta (Recurrente). Vigente hasta ${params.nextDueYmd}.`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/finanzas?tab=cobrar",
+          tag: `saas-card-paid-${params.eventId}`,
+          urgency: "normal",
+          actionLabel: "Ver clientes",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí] Cobro tarjeta automático: ${params.customerName} (${formatMoney(params.amountGtq, "GTQ")})`,
+      headline: title,
+      bodyLines: [
+        `Cliente: ${params.customerName} (${params.customerEmail || "sin correo"})`,
+        `Monto acreditado: ${formatMoney(params.amountGtq, "GTQ")} vía tarjeta automática (Recurrente).`,
+        `Suscripción activa automáticamente hasta ${params.nextDueYmd} e ingreso registrado en tus finanzas.`,
+      ],
+      ctaLabel: "Ver Consola de Suscriptores",
+      ctaPath: "/finanzas?tab=cobrar",
+    }),
+  ]);
+}
+
+export async function notifyCustomerPaymentApproved(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  nextDueYmd: string;
+  methodLabel: string;
+  tagKey: string;
+}): Promise<void> {
+  const title = "Pago confirmado · Colibrí Finanzas";
+  const body = `Tu plan está activo hasta el ${params.nextDueYmd} (${params.methodLabel}) con cuota completa de Colibrí IA.`;
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body,
+          url: "/finanzas",
+          tag: `saas-approved-${params.tagKey}`,
+          urgency: "normal",
+          actionLabel: "Abrir Finanzas",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: "Pago confirmado · Tu Plan Fundador está activo",
+      headline: `Hola ${params.customerName || ""}, tu pago fue confirmado`,
+      bodyLines: [
+        `Método: ${params.methodLabel}.`,
+        `Tu Plan Fundador de Colibrí Finanzas está activo hasta el ${params.nextDueYmd}, incluyendo registro por voz, escaneo OCR bancario y Coach IA.`,
+      ],
+      ctaLabel: "Abrir Colibrí Finanzas",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}
+
+export async function notifyCustomerPaymentRejected(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  referenceNumber: string;
+  reason: string;
+  proofId: string;
+}): Promise<void> {
+  const title = "Revisa tu comprobante de pago";
+  const body =
+    params.reason ||
+    `No pudimos confirmar la boleta #${params.referenceNumber}. Sube una captura más clara o verifica el depósito.`;
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body,
+          url: "/finanzas",
+          tag: `saas-proof-reject-${params.proofId}`,
+          urgency: "normal",
+          actionLabel: "Ver estado",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: "Acción requerida · No pudimos confirmar tu comprobante",
+      headline: `Hola ${params.customerName || ""}, revisa tu comprobante`,
+      bodyLines: [
+        `Comprobante: Boleta #${params.referenceNumber}.`,
+        body,
+        "Tus registros manuales siguen intactos y disponibles. Puedes subir una nueva captura desde «Mi Plan».",
+      ],
+      ctaLabel: "Subir comprobante nuevamente",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}
+
+export async function notifyCustomerCardPaymentFailed(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  amountGtq: number;
+  eventId: string;
+}): Promise<void> {
+  const title = "No se pudo procesar tu renovación con tarjeta";
+  const body = `El cobro automático de ${formatMoney(params.amountGtq, "GTQ")} fue rechazado. Actualiza tu tarjeta o paga por transferencia para no interrumpir Colibrí IA.`;
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body,
+          url: "/finanzas",
+          tag: `saas-card-failed-${params.eventId}`,
+          urgency: "high",
+          actionLabel: "Actualizar pago",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: "Aviso de pago · No pudimos renovar tu tarjeta en Colibrí",
+      headline: title,
+      bodyLines: [
+        `Intentamos renovar tu Plan Fundador por ${formatMoney(params.amountGtq, "GTQ")}, pero el banco rechazó el cargo.`,
+        "Recurrente reintentará automáticamente, o puedes ingresar a «Mi Plan» para pagar con otra tarjeta o por transferencia local (0% comisión).",
+      ],
+      ctaLabel: "Ir a Mi Plan",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}
+
+export async function notifyCustomerRenewalReminder(params: {
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  effectiveTier: "trial" | "paid";
+  daysRemaining: number;
+  accessUntilYmd: string;
+  priceGtq: number;
+  tagKey: string;
+}): Promise<void> {
+  const isTrial = params.effectiveTier === "trial";
+  const title =
+    params.daysRemaining <= 0
+      ? isTrial
+        ? "Hoy termina tu prueba gratis de Colibrí"
+        : "Hoy vence tu mensualidad de Colibrí"
+      : isTrial
+        ? `Tu prueba gratis vence en ${params.daysRemaining} días`
+        : `Tu Plan Fundador vence en ${params.daysRemaining} días`;
+
+  const body = isTrial
+    ? `Activa Plan Fundador (${formatMoney(params.priceGtq, "GTQ")}/mes) por transferencia local o tarjeta automática para seguir usando voz y OCR bancario.`
+    : `Renueva antes del ${params.accessUntilYmd} (${formatMoney(params.priceGtq, "GTQ")}/mes) por transferencia o tarjeta automática para no perder voz y OCR.`;
+
+  await Promise.all([
+    isWebPushConfigured()
+      ? sendPushToUser(params.userId, {
+          title,
+          body,
+          url: "/finanzas",
+          tag: `saas-renewal-${params.tagKey}`,
+          urgency: params.daysRemaining <= 0 ? "high" : "normal",
+          actionLabel: "Abrir Mi Plan",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.customerEmail,
+      subject: `[Colibrí] ${title}`,
+      headline: title,
+      bodyLines: [
+        `Hola ${params.customerName || ""},`,
+        body,
+        "Recuerda que tus datos y el registro manual siempre siguen siendo tuyos.",
+      ],
+      ctaLabel: "Activar o renovar ahora",
+      ctaPath: "/finanzas",
+    }),
+  ]);
+}

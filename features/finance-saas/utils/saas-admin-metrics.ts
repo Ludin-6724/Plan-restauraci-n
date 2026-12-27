@@ -1,0 +1,165 @@
+import {
+  DEFAULT_FOUNDER_PRICE_GTQ,
+  type FinancePaymentProof,
+  type FinanceSubscription,
+  type SaasDashboardSummary,
+  type SaasSubscriberAdminView,
+  type SaasSubscriberMonthlyUsage,
+} from "../types";
+import { evaluateSubscriptionAccess } from "./access-rules";
+
+export const EXPIRING_SOON_DAYS = 3;
+
+export function isPaymentAmountShort(
+  paidGtq: number,
+  expectedPriceGtq: number
+): boolean {
+  if (!Number.isFinite(paidGtq) || !Number.isFinite(expectedPriceGtq)) return false;
+  if (expectedPriceGtq <= 0) return false;
+  return paidGtq + 0.01 < expectedPriceGtq;
+}
+
+/**
+ * Pure computation of real-time SaaS subscriber health and MRR metrics.
+ * Always evaluates access against `now` (never trusts stale `status = 'active'` rows).
+ */
+export function computeSaasSubscriberMetrics(params: {
+  subscribers: FinanceSubscription[];
+  proofs: FinancePaymentProof[];
+  usageByUser?: Map<string, SaasSubscriberMonthlyUsage>;
+  now?: Date;
+}): {
+  subscriberViews: SaasSubscriberAdminView[];
+  summary: SaasDashboardSummary;
+} {
+  const now = params.now ?? new Date();
+  const usageMap = params.usageByUser ?? new Map<string, SaasSubscriberMonthlyUsage>();
+
+  const pendingByUser = new Map<string, number>();
+  const approvedByUser = new Map<string, number>();
+  let totalPendingProofs = 0;
+
+  for (const p of params.proofs) {
+    if (p.status === "pending") {
+      totalPendingProofs += 1;
+      pendingByUser.set(p.user_id, (pendingByUser.get(p.user_id) ?? 0) + 1);
+    } else if (p.status === "approved") {
+      approvedByUser.set(p.user_id, (approvedByUser.get(p.user_id) ?? 0) + 1);
+    }
+  }
+
+  let activePaidCount = 0;
+  let autoRenewCardCount = 0;
+  let trialingCount = 0;
+  let provisionalCount = 0;
+  let expiringSoonCount = 0;
+  let expiredCount = 0;
+  let activeMrrGtq = 0;
+
+  const subscriberViews: SaasSubscriberAdminView[] = params.subscribers.map((sub) => {
+    const evalAccess = evaluateSubscriptionAccess(sub, now);
+    const expiringSoon =
+      evalAccess.hasAiAccess &&
+      evalAccess.daysRemaining <= EXPIRING_SOON_DAYS &&
+      !sub.auto_renew;
+
+    if (evalAccess.effectiveTier === "paid") {
+      activePaidCount += 1;
+      activeMrrGtq += Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ);
+      if (sub.auto_renew) autoRenewCardCount += 1;
+    } else if (evalAccess.effectiveTier === "provisional") {
+      provisionalCount += 1;
+    } else if (evalAccess.effectiveTier === "trial") {
+      trialingCount += 1;
+    } else {
+      expiredCount += 1;
+    }
+
+    if (expiringSoon) {
+      expiringSoonCount += 1;
+    }
+
+    return {
+      ...sub,
+      effective_tier: evalAccess.effectiveTier,
+      has_ai_access: evalAccess.hasAiAccess,
+      days_remaining: evalAccess.daysRemaining,
+      hours_remaining: evalAccess.hoursRemaining,
+      access_until: evalAccess.accessUntil,
+      expiring_soon: expiringSoon,
+      monthly_usage: usageMap.get(sub.user_id) ?? {
+        chatUsed: 0,
+        ocrUsed: 0,
+        coachUsed: 0,
+      },
+      pending_proofs_count: pendingByUser.get(sub.user_id) ?? 0,
+      approved_proofs_count: approvedByUser.get(sub.user_id) ?? 0,
+    };
+  });
+
+  // Sort by operational urgency: pending proofs -> expiring soon -> expired -> active -> trial
+  const tierPriority = (s: SaasSubscriberAdminView): number => {
+    if (s.pending_proofs_count > 0) return 0;
+    if (s.expiring_soon) return 1;
+    if (s.effective_tier === "expired") return 2;
+    if (s.effective_tier === "provisional") return 3;
+    if (s.effective_tier === "trial") return 4;
+    return 5;
+  };
+
+  subscriberViews.sort((a, b) => {
+    const diff = tierPriority(a) - tierPriority(b);
+    if (diff !== 0) return diff;
+    return Date.parse(b.created_at) - Date.parse(a.created_at);
+  });
+
+  return {
+    subscriberViews,
+    summary: {
+      totalSubscribers: subscriberViews.length,
+      activePaidCount,
+      autoRenewCardCount,
+      trialingCount,
+      provisionalCount,
+      expiringSoonCount,
+      expiredCount,
+      pendingProofsCount: totalPendingProofs,
+      activeMrrGtq: Math.round(activeMrrGtq * 100) / 100,
+    },
+  };
+}
+
+/**
+ * Builds a clean WhatsApp share link with a pre-filled follow-up message for the customer.
+ */
+export function buildWhatsAppRenewalUrl(params: {
+  customerName: string;
+  priceGtq: number;
+  effectiveTier: "trial" | "provisional" | "paid" | "expired";
+  daysRemaining: number;
+  accessUntil: string | null;
+  appUrl?: string;
+}): string {
+  const firstName = (params.customerName || "hola").trim().split(/\s+/)[0] || "hola";
+  const price = Math.round(params.priceGtq || DEFAULT_FOUNDER_PRICE_GTQ);
+  const datePart = params.accessUntil ? params.accessUntil.slice(0, 10) : "";
+  const urlHint = params.appUrl ? ` Puedes activarlo directo aquí: ${params.appUrl}` : "";
+
+  let text: string;
+  if (params.effectiveTier === "expired") {
+    text = `Hola ${firstName}, te saludo de Colibrí Finanzas. Tu acceso de IA venció recientemente (tus datos siguen seguros). Si quieres reactivar tu Plan Fundador (Q${price}/mes) por transferencia o tarjeta, con gusto te ayudo.${urlHint}`;
+  } else if (params.effectiveTier === "trial") {
+    const whenText =
+      params.daysRemaining <= 1
+        ? "vence hoy"
+        : `vence en ${params.daysRemaining} días${datePart ? ` (${datePart})` : ""}`;
+    text = `Hola ${firstName}, ¿cómo te ha ido usando Colibrí Finanzas? Te recuerdo que tu prueba gratis ${whenText}. Si deseas mantener voz y OCR activos con Plan Fundador (Q${price}/mes), puedes subir tu boleta o activar tarjeta desde "Mi Plan".${urlHint}`;
+  } else if (params.effectiveTier === "provisional") {
+    text = `Hola ${firstName}, recibimos tu comprobante en Colibrí Finanzas y lo estamos verificando. En breve te confirmamos tu activación por 30 días.`;
+  } else {
+    const whenText = datePart ? ` el ${datePart}` : ` en ${params.daysRemaining} días`;
+    text = `Hola ${firstName}, gracias por usar Colibrí Finanzas. Tu mensualidad (Q${price}/mes) se renueva${whenText}. Puedes subir tu transferencia o activar cobro automático con tarjeta desde "Mi Plan".${urlHint}`;
+  }
+
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}

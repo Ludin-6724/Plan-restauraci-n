@@ -116,6 +116,7 @@ export async function POST(request: Request) {
     let referenceNumber = d.referenceNumber;
     let ocrConfidence: PaymentProofConfidence = "manual";
     let ocrSummary = "";
+    let destinationHint = "";
 
     if (parsedImg) {
       const vision = await extractTransferProofFromImage({
@@ -144,6 +145,7 @@ export async function POST(request: Request) {
       referenceNumber = referenceNumber || ex.referenceNumber;
       ocrConfidence = ex.ocrConfidence;
       ocrSummary = ex.summary;
+      destinationHint = ex.destinationHint;
     }
 
     if (!referenceNumber || referenceNumber.trim().length < 2) {
@@ -189,6 +191,8 @@ export async function POST(request: Request) {
       referenceNumber,
       ocrConfidence,
       ocrSummary,
+      destinationHint,
+      image: parsedImg,
       notes: d.notes,
     });
 

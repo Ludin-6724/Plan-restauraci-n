@@ -8,6 +8,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   Copy,
+  CreditCard,
   Landmark,
   Loader2,
   MessageCircle,
@@ -50,8 +51,35 @@ export function TransferPaymentModal({
   const [manualOpen, setManualOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState(false);
+  const [startingCard, setStartingCard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const cardEnabled = Boolean(bankDetails.cardCheckoutEnabled);
+  const cardPriceGtq = bankDetails.cardPriceGtq || bankDetails.founderPriceGtq || 49;
+
+  const handleCardCheckout = async () => {
+    setStartingCard(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/saas/checkout/recurrente", { method: "POST" });
+      const body = (await res.json().catch(() => null)) as {
+        checkoutUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.checkoutUrl) {
+        throw new Error(
+          body?.error || "No se pudo abrir el pago automático con tarjeta."
+        );
+      }
+      window.location.href = body.checkoutUrl;
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error iniciando pago con tarjeta."
+      );
+      setStartingCard(false);
+    }
+  };
 
   const support = getColibriSupportLinks(
     `Hola, quiero activar mi Plan Fundador (Q${bankDetails.founderPriceGtq}/mes) en Colibrí Finanzas por transferencia bancaria.`
@@ -244,6 +272,34 @@ export function TransferPaymentModal({
             <ArrowLeft size={14} aria-hidden="true" />
             <span>Volver a Mi Plan y Cuotas</span>
           </button>
+        )}
+
+        {/* Optional automatic card checkout shortcut (Recurrente) when configured */}
+        {cardEnabled && (
+          <section className="rounded-2xl border border-line-strong bg-surface-soft/70 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                <CreditCard size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>¿Prefieres cobro automático mensual con tarjeta?</span>
+              </p>
+              <p className="text-[11px] text-muted leading-relaxed">
+                Visa o Mastercard · Q{cardPriceGtq}/mes · Activación instantánea sin enviar boletas cada mes.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={startingCard}
+              onClick={() => void handleCardCheckout()}
+              className="btn-primary min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {startingCard ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <CreditCard size={14} aria-hidden="true" />
+              )}
+              <span>{startingCard ? "Abriendo…" : "Pagar con tarjeta"}</span>
+            </button>
+          </section>
         )}
 
         {/* Step 1: Bank transfer instructions */}

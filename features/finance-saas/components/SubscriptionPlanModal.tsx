@@ -7,6 +7,8 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  CreditCard,
+  Loader2,
   MessageCircle,
   RotateCcw,
   ShieldCheck,
@@ -67,6 +69,8 @@ export function SubscriptionPlanModal({
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [startingCard, setStartingCard] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,6 +110,34 @@ export function SubscriptionPlanModal({
   const access = session.access;
   const quota = session.quota;
   const price = session.bankDetails.founderPriceGtq;
+  const cardPrice = session.bankDetails.cardPriceGtq || price;
+  const cardEnabled = Boolean(session.bankDetails.cardCheckoutEnabled);
+  const isAutoRenewCard = Boolean(session.subscription?.auto_renew);
+
+  const handleStartCardCheckout = async () => {
+    setStartingCard(true);
+    setCardError(null);
+    try {
+      const res = await fetch("/api/saas/checkout/recurrente", {
+        method: "POST",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        checkoutUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.checkoutUrl) {
+        throw new Error(
+          body?.error || "No se pudo abrir el checkout automático con tarjeta."
+        );
+      }
+      window.location.href = body.checkoutUrl;
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "Error iniciando pago con tarjeta."
+      );
+      setStartingCard(false);
+    }
+  };
   const support = getColibriSupportLinks(
     `Hola, tengo una consulta sobre mi plan en Colibrí Finanzas (${session.userEmail}).`
   );
@@ -171,16 +203,39 @@ export function SubscriptionPlanModal({
           >
             Cerrar
           </button>
-          <button
-            type="button"
-            onClick={onStartTransfer}
-            className={`${
-              tierInfo.isPrimaryCta ? "btn-primary" : "btn-secondary"
-            } min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
-          >
-            <span>{tierInfo.ctaLabel}</span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {cardEnabled && !isAutoRenewCard && (
+              <button
+                type="button"
+                disabled={startingCard}
+                onClick={() => void handleStartCardCheckout()}
+                className="btn-primary min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {startingCard ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <CreditCard size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {startingCard
+                    ? "Abriendo pago seguro…"
+                    : `Tarjeta automática (Q${cardPrice}/mes)`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartTransfer}
+              className={`${
+                tierInfo.isPrimaryCta && (!cardEnabled || isAutoRenewCard)
+                  ? "btn-primary"
+                  : "btn-secondary"
+              } min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
+            >
+              <span>{tierInfo.ctaLabel}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       }
     >
@@ -211,6 +266,20 @@ export function SubscriptionPlanModal({
           </div>
           <p className="text-sm font-semibold text-ink">{tierInfo.headline}</p>
           <p className="text-xs text-muted leading-relaxed">{tierInfo.detail}</p>
+          {isAutoRenewCard && (
+            <p className="inline-flex items-center gap-1.5 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-medium text-success">
+              <CreditCard size={12} aria-hidden="true" />
+              Renovación mensual automática activa con tarjeta (Recurrente).
+            </p>
+          )}
+          {cardError && (
+            <p
+              role="alert"
+              className="rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger-text"
+            >
+              {cardError}
+            </p>
+          )}
         </section>
 
         {/* Monthly AI Quotas */}

@@ -15,6 +15,15 @@ export const FINANCE_SAAS_STATUSES = [
 ] as const;
 export type FinanceSaasStatus = (typeof FINANCE_SAAS_STATUSES)[number];
 
+export const FINANCE_SAAS_BILLING_PROVIDERS = [
+  "bank_transfer",
+  "recurrente",
+  "stripe",
+  "manual",
+] as const;
+export type FinanceSaasBillingProvider =
+  (typeof FINANCE_SAAS_BILLING_PROVIDERS)[number];
+
 export const PAYMENT_PROOF_STATUSES = ["pending", "approved", "rejected"] as const;
 export type PaymentProofStatus = (typeof PAYMENT_PROOF_STATUSES)[number];
 
@@ -46,6 +55,13 @@ export interface FinanceSubscription {
   customer_email: string;
   customer_name: string;
   owner_receivable_id: string | null;
+  billing_provider?: FinanceSaasBillingProvider;
+  provider_customer_id?: string;
+  provider_subscription_id?: string;
+  auto_renew?: boolean;
+  last_payment_at?: string | null;
+  last_payment_method?: string;
+  admin_notes?: string;
   created_at: string;
   updated_at: string;
 }
@@ -60,6 +76,9 @@ export interface FinancePaymentProof {
   normalized_reference_hash: string;
   ocr_confidence: PaymentProofConfidence;
   ocr_summary: string;
+  receipt_storage_path?: string;
+  destination_hint?: string;
+  amount_mismatch?: boolean;
   status: PaymentProofStatus;
   reviewed_at: string | null;
   notes: string;
@@ -72,6 +91,38 @@ export interface FinancePaymentProofWithCustomer extends FinancePaymentProof {
   customer_email: string;
   subscription_status: FinanceSaasStatus | null;
   subscription_plan: FinanceSaasPlanCode | null;
+  signed_receipt_url?: string | null;
+  expected_price_gtq?: number;
+}
+
+export interface SaasSubscriberMonthlyUsage {
+  chatUsed: number;
+  ocrUsed: number;
+  coachUsed: number;
+}
+
+export interface SaasSubscriberAdminView extends FinanceSubscription {
+  effective_tier: "trial" | "provisional" | "paid" | "expired";
+  has_ai_access: boolean;
+  days_remaining: number;
+  hours_remaining: number;
+  access_until: string | null;
+  expiring_soon: boolean;
+  monthly_usage: SaasSubscriberMonthlyUsage;
+  pending_proofs_count: number;
+  approved_proofs_count: number;
+}
+
+export interface SaasDashboardSummary {
+  totalSubscribers: number;
+  activePaidCount: number;
+  autoRenewCardCount: number;
+  trialingCount: number;
+  provisionalCount: number;
+  expiringSoonCount: number;
+  expiredCount: number;
+  pendingProofsCount: number;
+  activeMrrGtq: number;
 }
 
 export interface SaasBankTransferDetails {
@@ -80,6 +131,8 @@ export interface SaasBankTransferDetails {
   accountNumber: string;
   accountHolder: string;
   founderPriceGtq: number;
+  cardPriceGtq?: number;
+  cardCheckoutEnabled?: boolean;
   isConfigured: boolean;
 }
 

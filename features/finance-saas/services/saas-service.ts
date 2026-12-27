@@ -1,14 +1,18 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isBosqueOwnerEmail, resolveOwnerUserId } from "@/lib/auth/owner";
-import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
+import {
+  getConfiguredOwnerEmail,
+  isBosqueOwnerEmail,
+  resolveOwnerUserId,
+} from "@/lib/auth/owner";
 import {
   createFinanceReceivable,
   getFinanceReceivableById,
   getOrInitFinancePreferences,
+  listFinanceAccounts,
   recordFinanceReceivableCollection,
 } from "@/features/finance/services/finance-repository";
-import { formatMoney } from "@/features/finance/types";
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
   PAID_PERIOD_DAYS,
@@ -18,16 +22,38 @@ import {
   type AiQuotaUsageSnapshot,
   type FinancePaymentProof,
   type FinancePaymentProofWithCustomer,
+  type FinanceSaasBillingProvider,
   type FinanceSaasPlanCode,
   type FinanceSaasStatus,
   type FinanceSubscription,
   type PaymentProofConfidence,
   type PaymentProofStatus,
   type SaasBankTransferDetails,
+  type SaasDashboardSummary,
   type SaasSessionPayload,
+  type SaasSubscriberAdminView,
+  type SaasSubscriberMonthlyUsage,
 } from "../types";
 import { evaluateSubscriptionAccess } from "../utils/access-rules";
 import { computeTransferReferenceHash } from "../utils/receipt-hash";
+import {
+  computeSaasSubscriberMetrics,
+  isPaymentAmountShort,
+} from "../utils/saas-admin-metrics";
+import {
+  notifyCustomerCardPaymentFailed,
+  notifyCustomerPaymentApproved,
+  notifyCustomerPaymentRejected,
+  notifyOwnerCardPayment,
+  notifyOwnerNewProof,
+  notifyOwnerNewSignup,
+} from "./saas-notifications";
+import {
+  isRecurrenteConfigured,
+  type ParsedRecurrenteWebhookEvent,
+} from "./recurrente-client";
+
+const SAAS_PROOF_BUCKET = "saas-payment-proofs";
 
 function todayInGuatemala(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -46,6 +72,14 @@ function addDaysYmd(base: Date, days: number): string {
 }
 
 function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
+  const rawProvider = String(row.billing_provider ?? "bank_transfer");
+  const billingProvider: FinanceSaasBillingProvider =
+    rawProvider === "recurrente" ||
+    rawProvider === "stripe" ||
+    rawProvider === "manual"
+      ? rawProvider
+      : "bank_transfer";
+
   return {
     user_id: String(row.user_id),
     plan_code: String(row.plan_code ?? "trial") as FinanceSaasPlanCode,
@@ -63,6 +97,14 @@ function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
     customer_name: String(row.customer_name ?? ""),
     owner_receivable_id:
       typeof row.owner_receivable_id === "string" ? row.owner_receivable_id : null,
+    billing_provider: billingProvider,
+    provider_customer_id: String(row.provider_customer_id ?? ""),
+    provider_subscription_id: String(row.provider_subscription_id ?? ""),
+    auto_renew: Boolean(row.auto_renew ?? false),
+    last_payment_at:
+      typeof row.last_payment_at === "string" ? row.last_payment_at : null,
+    last_payment_method: String(row.last_payment_method ?? ""),
+    admin_notes: String(row.admin_notes ?? ""),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -79,6 +121,9 @@ function mapProof(row: Record<string, unknown>): FinancePaymentProof {
     normalized_reference_hash: String(row.normalized_reference_hash ?? ""),
     ocr_confidence: String(row.ocr_confidence ?? "medium") as PaymentProofConfidence,
     ocr_summary: String(row.ocr_summary ?? ""),
+    receipt_storage_path: String(row.receipt_storage_path ?? ""),
+    destination_hint: String(row.destination_hint ?? ""),
+    amount_mismatch: Boolean(row.amount_mismatch ?? false),
     status: String(row.status ?? "pending") as PaymentProofStatus,
     reviewed_at: typeof row.reviewed_at === "string" ? row.reviewed_at : null,
     notes: String(row.notes ?? ""),
@@ -156,6 +201,12 @@ export async function getSaasBankTransferDetails(
     Number.isFinite(envPriceRaw) && envPriceRaw > 0
       ? envPriceRaw
       : DEFAULT_FOUNDER_PRICE_GTQ;
+  const envCardPriceRaw = Number(process.env.FINANCE_SAAS_CARD_PRICE_GTQ);
+  const envCardPrice =
+    Number.isFinite(envCardPriceRaw) && envCardPriceRaw > 0
+      ? envCardPriceRaw
+      : envPrice;
+  const cardCheckoutEnabled = isRecurrenteConfigured();
 
   const ownerId = explicitOwnerId ?? (await resolveOwnerUserId());
   if (!ownerId) {
@@ -165,6 +216,8 @@ export async function getSaasBankTransferDetails(
       accountNumber: envNumber,
       accountHolder: envHolder,
       founderPriceGtq: envPrice,
+      cardPriceGtq: envCardPrice,
+      cardCheckoutEnabled,
       isConfigured: Boolean(envBank && envNumber && envHolder),
     };
   }
@@ -182,7 +235,7 @@ export async function getSaasBankTransferDetails(
     const { data } = await admin
       .from("finance_preferences")
       .select(
-        "saas_bank_name, saas_bank_account_type, saas_bank_account_number, saas_bank_account_holder, saas_founder_price_gtq"
+        "saas_bank_name, saas_bank_account_type, saas_bank_account_number, saas_bank_account_holder, saas_founder_price_gtq, saas_card_price_gtq"
       )
       .eq("user_id", ownerId)
       .maybeSingle();
@@ -195,6 +248,9 @@ export async function getSaasBankTransferDetails(
     const dbPrice = Number(data?.saas_founder_price_gtq ?? 0);
     const founderPriceGtq =
       Number.isFinite(dbPrice) && dbPrice > 0 ? dbPrice : envPrice;
+    const dbCardPrice = Number(data?.saas_card_price_gtq ?? 0);
+    const cardPriceGtq =
+      Number.isFinite(dbCardPrice) && dbCardPrice > 0 ? dbCardPrice : founderPriceGtq;
 
     const resolved: SaasBankTransferDetails = {
       bankName,
@@ -202,6 +258,8 @@ export async function getSaasBankTransferDetails(
       accountNumber,
       accountHolder,
       founderPriceGtq,
+      cardPriceGtq,
+      cardCheckoutEnabled,
       isConfigured: Boolean(bankName && accountNumber && accountHolder),
     };
     cachedBankDetails = {
@@ -217,6 +275,8 @@ export async function getSaasBankTransferDetails(
       accountNumber: envNumber,
       accountHolder: envHolder,
       founderPriceGtq: envPrice,
+      cardPriceGtq: envCardPrice,
+      cardCheckoutEnabled,
       isConfigured: Boolean(envBank && envNumber && envHolder),
     };
   }
@@ -230,19 +290,24 @@ export async function updateOwnerSaasBankDetails(
     accountNumber: string;
     accountHolder: string;
     founderPriceGtq: number;
+    cardPriceGtq?: number;
   }
 ): Promise<SaasBankTransferDetails> {
   await getOrInitFinancePreferences(ownerUserId);
   const admin = createAdminClient();
+  const payload: Record<string, unknown> = {
+    saas_bank_name: input.bankName.trim().slice(0, 120),
+    saas_bank_account_type: input.accountType.trim().slice(0, 60) || "Monetaria",
+    saas_bank_account_number: input.accountNumber.trim().slice(0, 80),
+    saas_bank_account_holder: input.accountHolder.trim().slice(0, 120),
+    saas_founder_price_gtq: Math.max(0, Math.round(input.founderPriceGtq * 100) / 100),
+  };
+  if (typeof input.cardPriceGtq === "number" && Number.isFinite(input.cardPriceGtq)) {
+    payload.saas_card_price_gtq = Math.max(0, Math.round(input.cardPriceGtq * 100) / 100);
+  }
   const { error } = await admin
     .from("finance_preferences")
-    .update({
-      saas_bank_name: input.bankName.trim().slice(0, 120),
-      saas_bank_account_type: input.accountType.trim().slice(0, 60) || "Monetaria",
-      saas_bank_account_number: input.accountNumber.trim().slice(0, 80),
-      saas_bank_account_holder: input.accountHolder.trim().slice(0, 120),
-      saas_founder_price_gtq: Math.max(0, Math.round(input.founderPriceGtq * 100) / 100),
-    })
+    .update(payload)
     .eq("user_id", ownerUserId);
 
   if (error) {
@@ -368,16 +433,15 @@ export async function ensureCustomerSubscriptionAndLead(user: {
         .maybeSingle();
       if (linked) sub = mapSubscription(linked as Record<string, unknown>);
 
-      if (isWebPushConfigured()) {
-        await sendPushToUser(ownerId, {
-          title: "Nuevo registro en Colibrí Finanzas",
-          body: `${derivedName} (${cleanEmail || "sin correo"}) inició prueba 14d · Por cobrar ${formatMoney(founderPrice, "GTQ")} el ${expectedDate}.`,
-          url: "/finanzas?tab=cobrar",
-          tag: `saas-signup-${user.id}`,
-          urgency: "normal",
-          actionLabel: "Ver Por cobrar",
-        }).catch(() => undefined);
-      }
+      await notifyOwnerNewSignup({
+        ownerId,
+        ownerEmail: getConfiguredOwnerEmail(),
+        customerId: user.id,
+        customerName: derivedName,
+        customerEmail: cleanEmail,
+        priceGtq: founderPrice,
+        expectedDate,
+      });
     } catch (leadErr) {
       console.warn(
         "[finance-saas] auto receivable/push skipped:",
@@ -462,6 +526,41 @@ export class DuplicatePaymentReferenceError extends Error {
   }
 }
 
+async function uploadTransferProofImage(params: {
+  userId: string;
+  base64Data: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+}): Promise<string> {
+  const ext =
+    params.mimeType === "image/png"
+      ? "png"
+      : params.mimeType === "image/webp"
+        ? "webp"
+        : "jpg";
+  const storagePath = `${params.userId}/${Date.now()}-${randomUUID()}.${ext}`;
+  try {
+    const admin = createAdminClient();
+    const bytes = Buffer.from(params.base64Data, "base64");
+    const { error } = await admin.storage
+      .from(SAAS_PROOF_BUCKET)
+      .upload(storagePath, bytes, {
+        contentType: params.mimeType,
+        upsert: false,
+      });
+    if (error) {
+      console.warn("[finance-saas] receipt upload skipped:", error.message);
+      return "";
+    }
+    return storagePath;
+  } catch (err) {
+    console.warn(
+      "[finance-saas] receipt upload error:",
+      err instanceof Error ? err.message : "unknown"
+    );
+    return "";
+  }
+}
+
 export async function submitTransferProofForUser(params: {
   user: { id: string; email?: string | null; displayName?: string | null };
   bankName: string;
@@ -470,6 +569,11 @@ export async function submitTransferProofForUser(params: {
   referenceNumber: string;
   ocrConfidence: PaymentProofConfidence;
   ocrSummary: string;
+  destinationHint?: string;
+  image?: {
+    base64Data: string;
+    mimeType: "image/png" | "image/jpeg" | "image/webp";
+  } | null;
   notes?: string;
 }): Promise<{
   proof: FinancePaymentProof;
@@ -491,6 +595,16 @@ export async function submitTransferProofForUser(params: {
     amountGtq: amount,
   });
 
+  const expectedPrice = sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ;
+  const amountMismatch = isPaymentAmountShort(amount, expectedPrice);
+  const receiptStoragePath = params.image
+    ? await uploadTransferProofImage({
+        userId: params.user.id,
+        base64Data: params.image.base64Data,
+        mimeType: params.image.mimeType,
+      })
+    : "";
+
   const admin = createAdminClient();
   const { data: proofRow, error: proofErr } = await admin
     .from("finance_payment_proofs")
@@ -503,6 +617,9 @@ export async function submitTransferProofForUser(params: {
       normalized_reference_hash: hash,
       ocr_confidence: params.ocrConfidence,
       ocr_summary: params.ocrSummary.trim().slice(0, 500),
+      receipt_storage_path: receiptStoragePath,
+      destination_hint: (params.destinationHint ?? "").trim().slice(0, 160),
+      amount_mismatch: amountMismatch,
       status: "pending",
       notes: (params.notes ?? "").trim().slice(0, 500),
     })
@@ -510,6 +627,12 @@ export async function submitTransferProofForUser(params: {
     .single();
 
   if (proofErr || !proofRow) {
+    if (receiptStoragePath) {
+      await admin.storage
+        .from(SAAS_PROOF_BUCKET)
+        .remove([receiptStoragePath])
+        .catch(() => undefined);
+    }
     if (proofErr?.code === "23505") {
       throw new DuplicatePaymentReferenceError(
         "Este número de boleta ya fue enviado anteriormente. Si crees que es un error, contacta a soporte."
@@ -556,18 +679,21 @@ export async function submitTransferProofForUser(params: {
   const proof = mapProof(proofRow as Record<string, unknown>);
   const updatedSub = mapSubscription(updatedSubRow as Record<string, unknown>);
 
-  // Notify owner via Web Push
+  // Notify owner via Web Push + Email
   const ownerId = await resolveOwnerUserId();
-  if (ownerId && ownerId !== params.user.id && isWebPushConfigured()) {
+  if (ownerId !== params.user.id) {
     const label = updatedSub.customer_name || updatedSub.customer_email || "Cliente";
-    await sendPushToUser(ownerId, {
-      title: "Pago SaaS por confirmar",
-      body: `${label} envió comprobante ${proof.bank_name} por ${formatMoney(proof.amount_gtq, "GTQ")} (Boleta #${proof.reference_number}).`,
-      url: "/finanzas?tab=cobrar",
-      tag: `saas-proof-${proof.id}`,
-      urgency: "high",
-      actionLabel: "Confirmar pago",
-    }).catch(() => undefined);
+    await notifyOwnerNewProof({
+      ownerId,
+      ownerEmail: getConfiguredOwnerEmail(),
+      proofId: proof.id,
+      customerName: label,
+      customerEmail: updatedSub.customer_email,
+      bankName: proof.bank_name,
+      amountGtq: proof.amount_gtq,
+      referenceNumber: proof.reference_number,
+      amountMismatch,
+    });
   }
 
   return { proof, subscription: updatedSub };
@@ -592,21 +718,25 @@ export async function listCustomerPaymentProofs(
 
 export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   proofs: FinancePaymentProofWithCustomer[];
-  subscribers: FinanceSubscription[];
+  subscribers: SaasSubscriberAdminView[];
+  summary: SaasDashboardSummary;
   bankDetails: SaasBankTransferDetails;
 }> {
   const admin = createAdminClient();
+  const now = new Date();
+  const { monthStartIso } = getMonthBoundariesUtc(now);
+
   const [proofsRes, subsRes, bankDetails] = await Promise.all([
     admin
       .from("finance_payment_proofs")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(40),
+      .limit(60),
     admin
       .from("finance_subscriptions")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(250),
     getSaasBankTransferDetails(ownerUserId),
   ]);
 
@@ -617,26 +747,90 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     throw new Error(`No se pudieron cargar suscriptores: ${subsRes.error.message}`);
   }
 
-  const subscribers = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map(
+  const rawSubscribers = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapSubscription
   );
-  const subByUser = new Map(subscribers.map((s) => [s.user_id, s]));
+  const rawProofs = ((proofsRes.data ?? []) as Array<Record<string, unknown>>).map(
+    mapProof
+  );
 
-  const proofs: FinancePaymentProofWithCustomer[] = (
-    (proofsRes.data ?? []) as Array<Record<string, unknown>>
-  ).map((raw) => {
-    const p = mapProof(raw);
+  const subIds = rawSubscribers.map((s) => s.user_id);
+  const receiptPaths = [
+    ...new Set(
+      rawProofs
+        .map((p) => (p.receipt_storage_path ?? "").trim())
+        .filter((p) => p.length > 0)
+    ),
+  ];
+
+  // Fetch monthly AI usage per subscriber + signed receipt URLs in parallel (no N+1)
+  const [usageRes, signedRes] = await Promise.all([
+    subIds.length > 0
+      ? admin
+          .from("ai_usage_logs")
+          .select("user_id, feature_source")
+          .in("user_id", subIds)
+          .eq("status", "ok")
+          .gte("created_at", monthStartIso)
+          .limit(5000)
+      : Promise.resolve({ data: [] as Array<{ user_id?: string; feature_source?: string }> }),
+    receiptPaths.length > 0
+      ? admin.storage
+          .from(SAAS_PROOF_BUCKET)
+          .createSignedUrls(receiptPaths, 900)
+          .catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+  ]);
+
+  const usageByUser = new Map<string, SaasSubscriberMonthlyUsage>();
+  for (const row of (usageRes.data ?? []) as Array<{
+    user_id?: string;
+    feature_source?: string;
+  }>) {
+    const uid = row.user_id ? String(row.user_id) : "";
+    if (!uid) continue;
+    const entry = usageByUser.get(uid) ?? { chatUsed: 0, ocrUsed: 0, coachUsed: 0 };
+    const src = row.feature_source ?? "colibri_chat";
+    if (src === "colibri_chat") entry.chatUsed += 1;
+    else if (src === "finance_statement_ocr") entry.ocrUsed += 1;
+    else if (src === "finance_stewardship_coach") entry.coachUsed += 1;
+    usageByUser.set(uid, entry);
+  }
+
+  const signedUrlByPath = new Map<string, string>();
+  const signedList = (signedRes as { data?: Array<{ path?: string | null; signedUrl?: string }> | null })
+    .data;
+  if (Array.isArray(signedList)) {
+    for (const item of signedList) {
+      if (item.path && item.signedUrl) {
+        signedUrlByPath.set(item.path, item.signedUrl);
+      }
+    }
+  }
+
+  const subByUser = new Map(rawSubscribers.map((s) => [s.user_id, s]));
+  const proofs: FinancePaymentProofWithCustomer[] = rawProofs.map((p) => {
     const s = subByUser.get(p.user_id);
+    const storagePath = (p.receipt_storage_path ?? "").trim();
     return {
       ...p,
       customer_name: s?.customer_name || s?.customer_email || "Cliente",
       customer_email: s?.customer_email || "",
       subscription_status: s?.status ?? null,
       subscription_plan: s?.plan_code ?? null,
+      expected_price_gtq: s?.price_gtq ?? bankDetails.founderPriceGtq,
+      signed_receipt_url: storagePath ? signedUrlByPath.get(storagePath) ?? null : null,
     };
   });
 
-  return { proofs, subscribers, bankDetails };
+  const { subscriberViews, summary } = computeSaasSubscriberMetrics({
+    subscribers: rawSubscribers,
+    proofs: rawProofs,
+    usageByUser,
+    now,
+  });
+
+  return { proofs, subscribers: subscriberViews, summary, bankDetails };
 }
 
 export async function reviewPaymentProofAsOwner(params: {
@@ -716,18 +910,14 @@ export async function reviewPaymentProofAsOwner(params: {
       throw new Error(`No se pudo actualizar la suscripción: ${subErr?.message ?? "error"}`);
     }
 
-    if (isWebPushConfigured()) {
-      await sendPushToUser(sub.user_id, {
-        title: "Revisa tu comprobante de pago",
-        body:
-          reviewNote ||
-          `No pudimos confirmar la boleta #${existingProof.reference_number}. Sube una captura más clara o verifica el depósito.`,
-        url: "/finanzas",
-        tag: `saas-proof-reject-${existingProof.id}`,
-        urgency: "normal",
-        actionLabel: "Ver estado",
-      }).catch(() => undefined);
-    }
+    await notifyCustomerPaymentRejected({
+      userId: sub.user_id,
+      customerEmail: sub.customer_email,
+      customerName: sub.customer_name,
+      referenceNumber: existingProof.reference_number,
+      reason: reviewNote,
+      proofId: existingProof.id,
+    });
 
     return {
       proof: mapProof(rejProof as Record<string, unknown>),
@@ -822,6 +1012,9 @@ export async function reviewPaymentProofAsOwner(params: {
       monthly_ocr_limit: PLAN_AI_LIMITS.paid.ocr,
       monthly_coach_limit: PLAN_AI_LIMITS.paid.coach,
       owner_receivable_id: nextReceivableId,
+      billing_provider: "bank_transfer",
+      last_payment_at: now.toISOString(),
+      last_payment_method: "bank_transfer",
     })
     .eq("user_id", sub.user_id)
     .select("*")
@@ -833,22 +1026,476 @@ export async function reviewPaymentProofAsOwner(params: {
     );
   }
 
-  if (isWebPushConfigured()) {
-    await sendPushToUser(sub.user_id, {
-      title: "Pago confirmado · Colibrí Finanzas",
-      body: `Tu plan está activo hasta el ${nextDueYmd} con cuota completa de Colibrí IA.`,
-      url: "/finanzas",
-      tag: `saas-proof-approved-${existingProof.id}`,
-      urgency: "normal",
-      actionLabel: "Abrir Finanzas",
-    }).catch(() => undefined);
-  }
+  await notifyCustomerPaymentApproved({
+    userId: sub.user_id,
+    customerEmail: sub.customer_email,
+    customerName: sub.customer_name,
+    nextDueYmd,
+    methodLabel: `Transferencia (${existingProof.bank_name})`,
+    tagKey: existingProof.id,
+  });
 
   return {
     proof: mapProof(appProof as Record<string, unknown>),
     subscription: mapSubscription(activeSubRow as Record<string, unknown>),
     recordedIncomeAmountGtq: existingProof.amount_gtq,
   };
+}
+
+export async function manageSubscriberAsOwner(params: {
+  ownerUserId: string;
+  targetUserId: string;
+  action: "grant_days" | "extend_trial" | "suspend" | "reactivate" | "update_details";
+  days?: number;
+  recordIncome?: boolean;
+  amountGtq?: number;
+  toAccountId?: string | null;
+  priceGtq?: number;
+  planCode?: FinanceSaasPlanCode;
+  adminNotes?: string;
+}): Promise<{
+  subscription: FinanceSubscription;
+  recordedIncomeAmountGtq: number | null;
+}> {
+  const sub = await getFinanceSubscriptionByUserId(params.targetUserId);
+  if (!sub) {
+    throw new Error("No se encontró la suscripción del cliente.");
+  }
+
+  const admin = createAdminClient();
+  const now = new Date();
+  const todayGt = todayInGuatemala(now);
+  let recordedIncomeAmountGtq: number | null = null;
+
+  if (params.action === "extend_trial") {
+    const addDays = Math.max(1, Math.min(90, Math.round(params.days ?? 7)));
+    const baseMs = Math.max(now.getTime(), Date.parse(sub.trial_ends_at) || 0);
+    const nextTrialEnd = new Date(baseMs + addDays * 86_400_000).toISOString();
+
+    const { data, error } = await admin
+      .from("finance_subscriptions")
+      .update({
+        status: sub.status === "active" ? "active" : "trialing",
+        plan_code: sub.plan_code === "suspended" ? "trial" : sub.plan_code,
+        trial_ends_at: nextTrialEnd,
+        admin_notes:
+          params.adminNotes !== undefined ? params.adminNotes.slice(0, 600) : sub.admin_notes,
+      })
+      .eq("user_id", sub.user_id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(`No se pudo extender la prueba: ${error?.message ?? "error"}`);
+    }
+    return {
+      subscription: mapSubscription(data as Record<string, unknown>),
+      recordedIncomeAmountGtq: null,
+    };
+  }
+
+  if (params.action === "suspend") {
+    const { data, error } = await admin
+      .from("finance_subscriptions")
+      .update({
+        plan_code: "suspended",
+        status: "cancelled",
+        auto_renew: false,
+        provisional_until: null,
+        admin_notes:
+          params.adminNotes !== undefined ? params.adminNotes.slice(0, 600) : sub.admin_notes,
+      })
+      .eq("user_id", sub.user_id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(`No se pudo suspender el acceso: ${error?.message ?? "error"}`);
+    }
+    return {
+      subscription: mapSubscription(data as Record<string, unknown>),
+      recordedIncomeAmountGtq: null,
+    };
+  }
+
+  if (params.action === "reactivate") {
+    const periodValid =
+      sub.current_period_end !== null && Date.parse(sub.current_period_end) > now.getTime();
+    const trialValid = Date.parse(sub.trial_ends_at) > now.getTime();
+    const restoredStatus: FinanceSaasStatus = periodValid
+      ? "active"
+      : trialValid
+        ? "trialing"
+        : "past_due";
+
+    const { data, error } = await admin
+      .from("finance_subscriptions")
+      .update({
+        plan_code: periodValid ? "founder" : "trial",
+        status: restoredStatus,
+      })
+      .eq("user_id", sub.user_id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(`No se pudo reactivar la cuenta: ${error?.message ?? "error"}`);
+    }
+    return {
+      subscription: mapSubscription(data as Record<string, unknown>),
+      recordedIncomeAmountGtq: null,
+    };
+  }
+
+  if (params.action === "update_details") {
+    const patch: Record<string, unknown> = {};
+    if (typeof params.priceGtq === "number" && Number.isFinite(params.priceGtq) && params.priceGtq >= 0) {
+      patch.price_gtq = Math.round(params.priceGtq * 100) / 100;
+    }
+    if (params.planCode) {
+      patch.plan_code = params.planCode;
+    }
+    if (params.adminNotes !== undefined) {
+      patch.admin_notes = params.adminNotes.trim().slice(0, 600);
+    }
+    const { data, error } = await admin
+      .from("finance_subscriptions")
+      .update(patch)
+      .eq("user_id", sub.user_id)
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(`No se pudo actualizar el cliente: ${error?.message ?? "error"}`);
+    }
+    return {
+      subscription: mapSubscription(data as Record<string, unknown>),
+      recordedIncomeAmountGtq: null,
+    };
+  }
+
+  // grant_days: manually activate or extend paid subscription (e.g. cash/WhatsApp payment)
+  const addDays = Math.max(1, Math.min(365, Math.round(params.days ?? PAID_PERIOD_DAYS)));
+  const currentEndMs = sub.current_period_end ? Date.parse(sub.current_period_end) : 0;
+  const anchorMs = Math.max(now.getTime(), Number.isFinite(currentEndMs) ? currentEndMs : 0);
+  const nextPeriodEnd = new Date(anchorMs + addDays * 86_400_000);
+  const nextDueYmd = todayInGuatemala(nextPeriodEnd);
+  const chargeAmount =
+    typeof params.amountGtq === "number" && params.amountGtq > 0
+      ? Math.round(params.amountGtq * 100) / 100
+      : sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ;
+
+  let nextReceivableId = sub.owner_receivable_id;
+  if (params.recordIncome && chargeAmount > 0) {
+    const customerLabel = sub.customer_name || sub.customer_email || "Cliente SaaS";
+    const notes = `Activación manual Colibrí Finanzas (${addDays}d) · ${sub.customer_email}`;
+    try {
+      let targetRecId = sub.owner_receivable_id;
+      let rec = targetRecId
+        ? await getFinanceReceivableById(params.ownerUserId, targetRecId)
+        : null;
+      if (!rec || rec.status === "collected") {
+        rec = await createFinanceReceivable(params.ownerUserId, {
+          client_name: customerLabel.slice(0, 120),
+          project_title: "Suscripción Colibrí Finanzas (Manual)",
+          category: "retainer",
+          currency: "GTQ",
+          original_amount: chargeAmount,
+          expected_date: todayGt,
+          notes,
+        });
+        targetRecId = rec.id;
+      }
+      if (targetRecId) {
+        await recordFinanceReceivableCollection(params.ownerUserId, targetRecId, {
+          amount: chargeAmount,
+          currency: "GTQ",
+          tx_date: todayGt,
+          to_account_id: params.toAccountId ?? null,
+          notes,
+          source: "MANUAL",
+        });
+        recordedIncomeAmountGtq = chargeAmount;
+      }
+      const nextRec = await createFinanceReceivable(params.ownerUserId, {
+        client_name: customerLabel.slice(0, 120),
+        project_title: "Renovación Colibrí Finanzas (Fundador)",
+        category: "retainer",
+        currency: "GTQ",
+        original_amount: sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ,
+        expected_date: nextDueYmd,
+        reminder_days_before: [2, 0],
+        notes: `Renovación mensual SaaS · Correo: ${sub.customer_email}`,
+      });
+      nextReceivableId = nextRec.id;
+    } catch (finErr) {
+      console.warn(
+        "[finance-saas] manual grant income skipped:",
+        finErr instanceof Error ? finErr.message : "unknown"
+      );
+    }
+  }
+
+  const { data, error } = await admin
+    .from("finance_subscriptions")
+    .update({
+      plan_code: sub.plan_code === "standard" ? "standard" : "founder",
+      status: "active",
+      current_period_end: nextPeriodEnd.toISOString(),
+      provisional_until: null,
+      monthly_chat_limit: PLAN_AI_LIMITS.paid.chat,
+      monthly_ocr_limit: PLAN_AI_LIMITS.paid.ocr,
+      monthly_coach_limit: PLAN_AI_LIMITS.paid.coach,
+      owner_receivable_id: nextReceivableId,
+      billing_provider: sub.auto_renew ? sub.billing_provider : "manual",
+      last_payment_at: now.toISOString(),
+      last_payment_method: "manual",
+      admin_notes:
+        params.adminNotes !== undefined ? params.adminNotes.slice(0, 600) : sub.admin_notes,
+    })
+    .eq("user_id", sub.user_id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(`No se pudo activar la suscripción: ${error?.message ?? "error"}`);
+  }
+
+  await notifyCustomerPaymentApproved({
+    userId: sub.user_id,
+    customerEmail: sub.customer_email,
+    customerName: sub.customer_name,
+    nextDueYmd,
+    methodLabel: "Activación directa",
+    tagKey: `manual-${sub.user_id}-${todayGt}`,
+  });
+
+  return {
+    subscription: mapSubscription(data as Record<string, unknown>),
+    recordedIncomeAmountGtq,
+  };
+}
+
+/**
+ * Idempotently processes a verified Recurrente webhook event (`payment_succeeded`,
+ * `payment_failed`, or `subscription_cancelled`), updating subscription status,
+ * recording owner income on success, and notifying both customer and owner.
+ */
+export async function processRecurrenteWebhookEvent(
+  event: ParsedRecurrenteWebhookEvent
+): Promise<{
+  deduplicated: boolean;
+  handled: boolean;
+  userId: string | null;
+}> {
+  const admin = createAdminClient();
+
+  // Resolve target subscription by user_id -> provider_subscription_id -> customer_email
+  let sub: FinanceSubscription | null = null;
+  if (event.userId) {
+    sub = await getFinanceSubscriptionByUserId(event.userId);
+  }
+  if (!sub && event.providerSubscriptionId) {
+    const { data } = await admin
+      .from("finance_subscriptions")
+      .select("*")
+      .eq("provider_subscription_id", event.providerSubscriptionId)
+      .maybeSingle();
+    if (data) sub = mapSubscription(data as Record<string, unknown>);
+  }
+  if (!sub && event.customerEmail) {
+    const { data } = await admin
+      .from("finance_subscriptions")
+      .select("*")
+      .eq("customer_email", event.customerEmail)
+      .maybeSingle();
+    if (data) sub = mapSubscription(data as Record<string, unknown>);
+  }
+
+  // Idempotency lock: insert provider + provider_event_id first
+  const { error: insertErr } = await admin.from("finance_billing_events").insert({
+    provider: "recurrente",
+    provider_event_id: event.eventId,
+    event_type: event.eventType,
+    user_id: sub?.user_id ?? null,
+    amount_gtq: event.amountGtq,
+    currency: event.currency || "GTQ",
+    status: event.normalizedKind === "ignored" ? "ignored" : "received",
+    payload: event.rawPayload,
+  });
+
+  if (insertErr) {
+    if (insertErr.code === "23505") {
+      return { deduplicated: true, handled: false, userId: sub?.user_id ?? null };
+    }
+    throw new Error(`No se pudo registrar el evento de webhook: ${insertErr.message}`);
+  }
+
+  if (event.normalizedKind === "ignored" || !sub) {
+    await admin
+      .from("finance_billing_events")
+      .update({
+        status: "ignored",
+        error_message: !sub ? "subscriber_not_found" : "",
+      })
+      .eq("provider", "recurrente")
+      .eq("provider_event_id", event.eventId);
+    return { deduplicated: false, handled: false, userId: sub?.user_id ?? null };
+  }
+
+  const now = new Date();
+  const todayGt = todayInGuatemala(now);
+
+  try {
+    if (event.normalizedKind === "payment_succeeded") {
+      const currentEndMs = sub.current_period_end ? Date.parse(sub.current_period_end) : 0;
+      const anchorMs = Math.max(now.getTime(), Number.isFinite(currentEndMs) ? currentEndMs : 0);
+      const nextPeriodEnd = new Date(anchorMs + PAID_PERIOD_DAYS * 86_400_000);
+      const nextDueYmd = todayInGuatemala(nextPeriodEnd);
+      const paidGtq = event.amountGtq && event.amountGtq > 0 ? event.amountGtq : sub.price_gtq;
+
+      // Record owner income automatically in owner's default liquid account
+      let nextReceivableId = sub.owner_receivable_id;
+      const ownerId = await resolveOwnerUserId();
+      if (ownerId && ownerId !== sub.user_id) {
+        try {
+          const ownerAccounts = await listFinanceAccounts(ownerId);
+          const defaultLiquid =
+            ownerAccounts.find(
+              (a) =>
+                a.is_active &&
+                (a.account_type === "checking" || a.account_type === "savings") &&
+                a.is_default
+            ) ??
+            ownerAccounts.find(
+              (a) =>
+                a.is_active &&
+                (a.account_type === "checking" ||
+                  a.account_type === "savings" ||
+                  a.account_type === "cash")
+            ) ??
+            null;
+
+          const customerLabel = sub.customer_name || sub.customer_email || "Cliente SaaS";
+          const notes = `Cobro automático tarjeta (Recurrente) · Evento ${event.eventId} (${sub.customer_email})`;
+
+          let targetRecId = sub.owner_receivable_id;
+          let rec = targetRecId ? await getFinanceReceivableById(ownerId, targetRecId) : null;
+          if (!rec || rec.status === "collected") {
+            rec = await createFinanceReceivable(ownerId, {
+              client_name: customerLabel.slice(0, 120),
+              project_title: "Suscripción Colibrí Finanzas (Tarjeta auto)",
+              category: "retainer",
+              currency: "GTQ",
+              original_amount: paidGtq,
+              expected_date: todayGt,
+              notes,
+            });
+            targetRecId = rec.id;
+          }
+          if (targetRecId) {
+            await recordFinanceReceivableCollection(ownerId, targetRecId, {
+              amount: paidGtq,
+              currency: "GTQ",
+              tx_date: todayGt,
+              to_account_id: defaultLiquid?.id ?? null,
+              notes,
+              source: "RECURRING",
+            });
+          }
+          nextReceivableId = null;
+        } catch (finErr) {
+          console.warn(
+            "[recurrente-webhook] owner income recording skipped:",
+            finErr instanceof Error ? finErr.message : "unknown"
+          );
+        }
+      }
+
+      await admin
+        .from("finance_subscriptions")
+        .update({
+          plan_code: sub.plan_code === "standard" ? "standard" : "founder",
+          status: "active",
+          current_period_end: nextPeriodEnd.toISOString(),
+          provisional_until: null,
+          monthly_chat_limit: PLAN_AI_LIMITS.paid.chat,
+          monthly_ocr_limit: PLAN_AI_LIMITS.paid.ocr,
+          monthly_coach_limit: PLAN_AI_LIMITS.paid.coach,
+          billing_provider: "recurrente",
+          provider_customer_id: event.providerCustomerId || sub.provider_customer_id || "",
+          provider_subscription_id:
+            event.providerSubscriptionId || sub.provider_subscription_id || "",
+          auto_renew: true,
+          last_payment_at: now.toISOString(),
+          last_payment_method: "card",
+          owner_receivable_id: nextReceivableId,
+        })
+        .eq("user_id", sub.user_id);
+
+      await Promise.all([
+        notifyCustomerPaymentApproved({
+          userId: sub.user_id,
+          customerEmail: sub.customer_email,
+          customerName: sub.customer_name,
+          nextDueYmd,
+          methodLabel: "Tarjeta automática (Recurrente)",
+          tagKey: event.eventId,
+        }),
+        notifyOwnerCardPayment({
+          ownerId,
+          ownerEmail: getConfiguredOwnerEmail(),
+          customerName: sub.customer_name || sub.customer_email || "Cliente",
+          customerEmail: sub.customer_email,
+          amountGtq: paidGtq,
+          nextDueYmd,
+          eventId: event.eventId,
+        }),
+      ]);
+    } else if (event.normalizedKind === "payment_failed") {
+      const periodStillValid =
+        sub.current_period_end !== null && Date.parse(sub.current_period_end) > now.getTime();
+      await admin
+        .from("finance_subscriptions")
+        .update({
+          status: periodStillValid ? "active" : "past_due",
+          billing_provider: "recurrente",
+        })
+        .eq("user_id", sub.user_id);
+
+      await notifyCustomerCardPaymentFailed({
+        userId: sub.user_id,
+        customerEmail: sub.customer_email,
+        customerName: sub.customer_name,
+        amountGtq: event.amountGtq ?? sub.price_gtq,
+        eventId: event.eventId,
+      });
+    } else if (event.normalizedKind === "subscription_cancelled") {
+      await admin
+        .from("finance_subscriptions")
+        .update({
+          auto_renew: false,
+        })
+        .eq("user_id", sub.user_id);
+    }
+
+    await admin
+      .from("finance_billing_events")
+      .update({ status: "processed" })
+      .eq("provider", "recurrente")
+      .eq("provider_event_id", event.eventId);
+
+    return { deduplicated: false, handled: true, userId: sub.user_id };
+  } catch (err) {
+    await admin
+      .from("finance_billing_events")
+      .update({
+        status: "failed",
+        error_message: err instanceof Error ? err.message.slice(0, 400) : "unknown",
+      })
+      .eq("provider", "recurrente")
+      .eq("provider_event_id", event.eventId);
+    throw err;
+  }
 }
 
 /**

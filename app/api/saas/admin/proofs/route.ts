@@ -17,6 +17,7 @@ const updateBankSchema = z.object({
   accountNumber: z.string().trim().min(4).max(80),
   accountHolder: z.string().trim().min(2).max(120),
   founderPriceGtq: z.number().positive().max(10_000),
+  cardPriceGtq: z.number().min(0).max(10_000).optional(),
 });
 
 export async function GET() {

@@ -20,6 +20,10 @@ import {
 } from "@/features/finance/engine/weekly-digest";
 import { markRecurringItemPaid } from "@/features/finance/services/finance-repository";
 import { getEligibleFinanceCronUserIds } from "@/features/finance-saas/services/saas-service";
+import { evaluateSubscriptionAccess } from "@/features/finance-saas/utils/access-rules";
+import { notifyCustomerRenewalReminder } from "@/features/finance-saas/services/saas-notifications";
+import type { FinanceSubscription } from "@/features/finance-saas/types";
+import { resolveOwnerUserId } from "@/lib/auth/owner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +83,9 @@ async function claimFinanceReminderSlot(params: {
     | "recurring_due"
     | "debt_due"
     | "receivable_due"
-    | "weekly_recurring_digest";
+    | "weekly_recurring_digest"
+    | "saas_renewal_reminder"
+    | "saas_pending_proof_sla";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -174,8 +180,129 @@ export const POST = handleSchedule(async (metadata) => {
     const eligibleSet = await getEligibleFinanceCronUserIds(candidateUserIds);
     const userIds = candidateUserIds.filter((id) => eligibleSet.has(id));
 
+    let saasRenewalAlertsSent = 0;
+    let saasSlaAlertsSent = 0;
+
+    // 5) SaaS trial & monthly renewal reminders (3 days before and day 0, Guatemala morning window)
+    const gtClock = getLocalClock(now, "America/Guatemala");
+    if (inWindow(gtClock.minutesOfDay, "09:00", 65)) {
+      const [subsRes, staleProofsRes, ownerId] = await Promise.all([
+        admin
+          .from("finance_subscriptions")
+          .select("*")
+          .in("status", ["trialing", "active"])
+          .limit(300),
+        admin
+          .from("finance_payment_proofs")
+          .select("id, user_id, amount_gtq, reference_number, created_at")
+          .eq("status", "pending")
+          .lt("created_at", new Date(now.getTime() - 12 * 3_600_000).toISOString())
+          .limit(50),
+        resolveOwnerUserId(),
+      ]);
+
+      for (const raw of (subsRes.data ?? []) as Array<Record<string, unknown>>) {
+        const sub = raw as unknown as FinanceSubscription;
+        if (sub.auto_renew) continue;
+        const evalRes = evaluateSubscriptionAccess(sub, now);
+        if (
+          !evalRes.hasAiAccess ||
+          (evalRes.effectiveTier !== "trial" && evalRes.effectiveTier !== "paid") ||
+          !evalRes.accessUntil
+        ) {
+          continue;
+        }
+        const accessUntilYmd = evalRes.accessUntil.slice(0, 10);
+        const daysUntil = diffDaysYmd(gtClock.localDate, accessUntilYmd);
+        if (daysUntil !== 3 && daysUntil !== 0) continue;
+
+        const title =
+          daysUntil === 0
+            ? evalRes.effectiveTier === "trial"
+              ? "Hoy termina tu prueba gratis de Colibrí"
+              : "Hoy vence tu mensualidad de Colibrí"
+            : evalRes.effectiveTier === "trial"
+              ? "Tu prueba gratis vence en 3 días"
+              : "Tu Plan Fundador vence en 3 días";
+        const body = `Renueva o activa por Q${Number(sub.price_gtq || 49).toFixed(0)}/mes desde Mi Plan.`;
+
+        const claimed = await claimFinanceReminderSlot({
+          userId: sub.user_id,
+          targetKind: "saas_renewal_reminder",
+          targetId: sub.user_id,
+          cycleKey: accessUntilYmd,
+          daysBefore: daysUntil,
+          title,
+          body,
+          actionUrl: "/finanzas",
+          executionId: metadata.executionId,
+        });
+
+        if (claimed) {
+          await notifyCustomerRenewalReminder({
+            userId: sub.user_id,
+            customerEmail: sub.customer_email,
+            customerName: sub.customer_name,
+            effectiveTier: evalRes.effectiveTier,
+            daysRemaining: daysUntil,
+            accessUntilYmd,
+            priceGtq: Number(sub.price_gtq || 49),
+            tagKey: `${sub.user_id}-${accessUntilYmd}-${daysUntil}`,
+          });
+          saasRenewalAlertsSent += 1;
+        }
+      }
+
+      // 6) Owner SLA alert if any transfer proof has been pending > 12h
+      const staleProofs = (staleProofsRes.data ?? []) as Array<{
+        id: string;
+        amount_gtq: number;
+        reference_number: string;
+      }>;
+      if (ownerId && staleProofs.length > 0) {
+        const title =
+          staleProofs.length === 1
+            ? "1 boleta SaaS lleva +12h por confirmar"
+            : `${staleProofs.length} boletas SaaS llevan +12h por confirmar`;
+        const body =
+          "Revisa las fotos de comprobantes en tu Consola de Suscriptores antes de que venza el pase provisional de 48h.";
+        const claimed = await claimFinanceReminderSlot({
+          userId: ownerId,
+          targetKind: "saas_pending_proof_sla",
+          targetId: ownerId,
+          cycleKey: gtClock.localDate,
+          daysBefore: 0,
+          title,
+          body,
+          actionUrl: "/finanzas?tab=cobrar",
+          executionId: metadata.executionId,
+        });
+        if (claimed && isWebPushConfigured()) {
+          await sendPushToUser(ownerId, {
+            title,
+            body,
+            url: "/finanzas?tab=cobrar",
+            tag: `saas-sla-${gtClock.localDate}`,
+            urgency: "high",
+            actionLabel: "Revisar boletas",
+          }).catch(() => undefined);
+          saasSlaAlertsSent += 1;
+        }
+      }
+    }
+
     if (userIds.length === 0) {
       metric("finance.reminders.swept", 0, { outcome: "empty" });
+      if (saasRenewalAlertsSent > 0) {
+        metric("finance.reminders.sent", saasRenewalAlertsSent, {
+          kind: "saas_renewal_reminder",
+        });
+      }
+      if (saasSlaAlertsSent > 0) {
+        metric("finance.reminders.sent", saasSlaAlertsSent, {
+          kind: "saas_pending_proof_sla",
+        });
+      }
       return;
     }
 
@@ -793,6 +920,16 @@ export const POST = handleSchedule(async (metadata) => {
     }
     if (autoLoggedCount > 0) {
       metric("finance.reminders.auto_logged", autoLoggedCount);
+    }
+    if (saasRenewalAlertsSent > 0) {
+      metric("finance.reminders.sent", saasRenewalAlertsSent, {
+        kind: "saas_renewal_reminder",
+      });
+    }
+    if (saasSlaAlertsSent > 0) {
+      metric("finance.reminders.sent", saasSlaAlertsSent, {
+        kind: "saas_pending_proof_sla",
+      });
     }
   } finally {
     metric(
