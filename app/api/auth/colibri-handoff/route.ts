@@ -3,31 +3,14 @@ import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import {
-  isAllowedAppOrigin,
-  isTrustedSameSiteNavigationOrPost,
-} from "@/lib/security/origins";
+import { resolveColibriChatOrigin } from "@/lib/pwa/app-surface";
+import { isTrustedSameSiteNavigationOrPost } from "@/lib/security/origins";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const DEFAULT_COLIBRI_ORIGIN = "https://colibri-bosque.vercel.app";
-
 function resolveColibriOrigin(): string {
-  const raw = (process.env.NEXT_PUBLIC_COLIBRI_URL || "").trim();
-  if (!raw) return DEFAULT_COLIBRI_ORIGIN;
-  try {
-    const parsed = new URL(raw);
-    if (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      isAllowedAppOrigin(parsed.origin)
-    ) {
-      return parsed.origin;
-    }
-  } catch {
-    // Fall back to default Colibrí origin on invalid env value
-  }
-  return DEFAULT_COLIBRI_ORIGIN;
+  return resolveColibriChatOrigin();
 }
 
 function noStoreRedirect(url: string, status: 303 | 307 = 303): NextResponse {

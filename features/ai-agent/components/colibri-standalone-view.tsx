@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Gauge, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
 import { useCloudStatus, useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import { isColibriHost, isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import {
@@ -23,6 +23,16 @@ import { usePwaInstallState } from "../utils/pwa-install-store";
 
 const LoginScreen = dynamic(
   () => import("@/components/auth/LoginScreen").then((m) => m.LoginScreen),
+  { ssr: false }
+);
+
+const ColibriChatLoginScreen = dynamic(
+  () => import("./ColibriChatLoginScreen").then((m) => m.ColibriChatLoginScreen),
+  { ssr: false }
+);
+
+const ColibriOwnerOnlyNotice = dynamic(
+  () => import("./ColibriOwnerOnlyNotice").then((m) => m.ColibriOwnerOnlyNotice),
   { ssr: false }
 );
 
@@ -45,11 +55,24 @@ const ColibriFinanceLoginScreen = dynamic(
 export function ColibriStandaloneView() {
   const { ready, user, refreshFromCloud } = useData();
   const cloudStatus = useCloudStatus();
-  const { session: saasSession, loading: saasLoading, openPlanModal } = useSaasSession();
+  const {
+    session: saasSession,
+    loading: saasLoading,
+    openPlanModal,
+    refreshSession: refreshSaasSession,
+  } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const isFinanceHostClient = useSyncExternalStore(
     () => () => {},
     () => (typeof window !== "undefined" ? isFinanceHost(window.location.host) : false),
+    () => false
+  );
+  const isColibriChatHostClient = useSyncExternalStore(
+    () => () => {},
+    () =>
+      typeof window !== "undefined"
+        ? isColibriHost(window.location.host) && !isFinanceHost(window.location.host)
+        : false,
     () => false
   );
   const supabaseConfigured = isSupabaseConfigured();
@@ -88,6 +111,9 @@ export function ColibriStandaloneView() {
     if (err === "handoff_failed") {
       return "No se pudo transferir tu sesión automáticamente. Inicia sesión aquí para continuar.";
     }
+    if (err === "callback_failed" || searchParams.get("error") === "auth") {
+      return "No se pudo completar el inicio de sesión. Intenta de nuevo.";
+    }
     return null;
   });
 
@@ -107,7 +133,11 @@ export function ColibriStandaloneView() {
 
   // Clean transient `?install=1` / `?auth_error=...` params from the address bar after hydrating initial state
   useEffect(() => {
-    if (searchParams.get("install") !== "1" && !searchParams.get("auth_error")) {
+    if (
+      searchParams.get("install") !== "1" &&
+      !searchParams.get("auth_error") &&
+      !searchParams.get("error")
+    ) {
       return;
     }
     router.replace(cleanBasePath, { scroll: false });
@@ -234,10 +264,23 @@ export function ColibriStandaloneView() {
   }
 
   if (supabaseConfigured && !user) {
-    return isFinanceHostClient ? (
-      <ColibriFinanceLoginScreen errorHint={authErrorHint} />
-    ) : (
-      <LoginScreen errorHint={authErrorHint} />
+    if (isFinanceHostClient) {
+      return <ColibriFinanceLoginScreen errorHint={authErrorHint} />;
+    }
+    if (isColibriChatHostClient) {
+      return <ColibriChatLoginScreen errorHint={authErrorHint} />;
+    }
+    return <LoginScreen errorHint={authErrorHint} />;
+  }
+
+  // Colibrí chat host is owner-only (fail-closed when the role check could not be confirmed)
+  if (supabaseConfigured && isColibriChatHostClient && !saasSession?.isOwner) {
+    return (
+      <ColibriOwnerOnlyNotice
+        userEmail={user?.email ?? saasSession?.userEmail ?? null}
+        roleCheckFailed={!saasSession}
+        onRetry={refreshSaasSession}
+      />
     );
   }
 

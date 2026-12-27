@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { metric } from "@vercel/functions";
 import { getSupabaseEnv, isSupabaseConfigured } from "@/lib/supabase/config";
+import { resolveAppSurface } from "@/lib/pwa/app-surface";
 import {
   resolveSafeRequestOrigin,
   sanitizeRelativePath,
@@ -19,8 +21,12 @@ export async function GET(request: Request) {
   const origin = resolveSafeRequestOrigin(request);
   const code = searchParams.get("code");
   const next = sanitizeRelativePath(searchParams.get("next"));
+  const surface = resolveAppSurface(
+    request.headers.get("x-forwarded-host") || request.headers.get("host")
+  );
 
   if (!isSupabaseConfigured()) {
+    metric("auth.callback.completed", 1, { surface, outcome: "unconfigured" });
     return safeRedirect(`${origin}/?error=config`);
   }
 
@@ -46,9 +52,14 @@ export async function GET(request: Request) {
 
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.user) {
+      metric("auth.callback.completed", 1, { surface, outcome: "success" });
       return safeRedirect(`${origin}${next}`);
     }
   }
 
-  return safeRedirect(`${origin}/?error=auth`);
+  metric("auth.callback.completed", 1, {
+    surface,
+    outcome: code ? "exchange_failed" : "missing_code",
+  });
+  return safeRedirect(`${origin}/?auth_error=callback_failed&error=auth`);
 }

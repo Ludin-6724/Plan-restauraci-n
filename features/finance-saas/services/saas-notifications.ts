@@ -3,6 +3,7 @@ import { sendEmail, isSmtpConfigured } from "@/lib/email/mailer";
 import { renderColibriTransactionalEmail } from "@/lib/email/saas-email-template";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import { formatMoney } from "@/features/finance/types";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
 import {
   SAAS_CANCEL_REASON_LABELS,
   type SaasCancelEventKind,
@@ -11,11 +12,7 @@ import {
 } from "../types";
 
 function getAppBaseUrl(): string {
-  const configured =
-    (process.env.NEXT_PUBLIC_COLIBRI_URL ?? "").trim() ||
-    (process.env.NEXT_PUBLIC_APP_URL ?? "").trim();
-  if (configured) return configured.replace(/\/$/, "");
-  return "https://finanzas-colibri.vercel.app";
+  return resolveFinanceOrigin();
 }
 
 async function sendEmailSafe(params: {

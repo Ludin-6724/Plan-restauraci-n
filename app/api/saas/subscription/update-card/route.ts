@@ -3,20 +3,19 @@ import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
 import { isRecurrenteConfigured } from "@/features/finance-saas/services/recurrente-client";
 import { startCustomerCardUpdate } from "@/features/finance-saas/services/saas-service";
+import { resolveAppSurface, resolveFinanceOrigin } from "@/lib/pwa/app-surface";
+import { resolveSafeRequestOrigin } from "@/lib/security/origins";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Card update return URLs must always land on Colibrí Finanzas (same host when already there). */
 function resolveOrigin(request: Request): string {
-  const configured =
-    (process.env.NEXT_PUBLIC_COLIBRI_URL ?? "").trim() ||
-    (process.env.NEXT_PUBLIC_APP_URL ?? "").trim();
-  if (configured) return configured.replace(/\/$/, "");
-  try {
-    return new URL(request.url).origin;
-  } catch {
-    return "https://finanzas-colibri.vercel.app";
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
+  if (resolveAppSurface(host) === "finanzas") {
+    return resolveSafeRequestOrigin(request, resolveFinanceOrigin());
   }
+  return resolveFinanceOrigin();
 }
 
 export async function POST(request: Request) {

@@ -1,62 +1,34 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { isColibriHost, isFinanceHost } from "@/lib/pwa/host-manifest";
-
-const BOSQUE_PRIVATE_PATHS = [
-  "/rutina",
-  "/diario",
-  "/palabra",
-  "/panico",
-  "/santidad",
-  "/trading",
-  "/software",
-  "/lecturas",
-  "/verdades",
-  "/ejercicio",
-  "/tablero",
-  "/progreso",
-  "/archivo",
-  "/calendario",
-  "/acompanar",
-];
+import { resolveHostRouting } from "@/lib/pwa/app-surface";
 
 /**
- * Host-based routing for dedicated PWA domains:
- * - On `colibri*` hosts: `/` rewrites internally to `/colibri` (preserving query params).
- * - On `finanzas*` / `NEXT_PUBLIC_FINANCE_HOSTS`: `/` rewrites internally to `/finanzas`,
- *   and Bosque personal routes redirect cleanly to `/finanzas`.
- * - NEVER intercepts `/auth/*`, `/api/*`, `/_next/*`, `/icons/*`, `/sw.js`,
- *   `/colibri/share-target`, or `/manifest.webmanifest`.
- * - Note: true authorization for Bosque vs. Colibrí Finanzas is ALSO enforced server-side
- *   via `BOSQUE_OWNER_EMAIL` regardless of host.
+ * Host-based separation of the three apps served by this deployment:
+ * - Colibrí chat (`colibri*`): `/` rewrites to `/colibri`; every other app page redirects to `/`.
+ * - Colibrí Finanzas (`finanzas*` / `NEXT_PUBLIC_FINANCE_HOSTS`): `/` rewrites to `/finanzas`,
+ *   and Bosque personal routes redirect to `/finanzas`.
+ * - Bosque (`plan-restauraci-n`): untouched.
+ *
+ * NEVER intercepts `/auth/*`, `/api/*`, `/_next/*`, `/icons/*`, `/sw.js`,
+ * `/colibri/share-target`, or `/manifest.webmanifest` (not in the matcher).
+ * Authorization is ALSO enforced server-side via `BOSQUE_OWNER_EMAIL` regardless of host.
  */
 export function proxy(request: NextRequest) {
   const host =
     request.headers.get("x-forwarded-host") || request.headers.get("host");
-  const pathname = request.nextUrl.pathname;
+  const decision = resolveHostRouting(host, request.nextUrl.pathname);
 
-  if (isFinanceHost(host)) {
-    if (pathname === "/") {
-      const url = request.nextUrl.clone();
-      url.pathname = "/finanzas";
-      return NextResponse.rewrite(url);
-    }
-    if (
-      BOSQUE_PRIVATE_PATHS.some(
-        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-      )
-    ) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/finanzas";
-      return NextResponse.redirect(url);
-    }
-    return NextResponse.next();
+  if (decision.type === "rewrite") {
+    const url = request.nextUrl.clone();
+    url.pathname = decision.pathname;
+    return NextResponse.rewrite(url);
   }
 
-  if (isColibriHost(host) && pathname === "/") {
+  if (decision.type === "redirect") {
     const url = request.nextUrl.clone();
-    url.pathname = "/colibri";
-    return NextResponse.rewrite(url);
+    url.pathname = decision.pathname;
+    url.search = "";
+    return NextResponse.redirect(url);
   }
 
   return NextResponse.next();
@@ -80,5 +52,9 @@ export const config = {
     "/archivo/:path*",
     "/calendario/:path*",
     "/acompanar/:path*",
+    "/finanzas/:path*",
+    "/suscriptores/:path*",
+    "/ajustes/:path*",
+    "/pago/:path*",
   ],
 };

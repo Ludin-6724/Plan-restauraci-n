@@ -31,6 +31,7 @@ export function getConfiguredAllowedOrigins(): Set<string> {
   const envCandidates = [
     process.env.NEXT_PUBLIC_APP_URL,
     process.env.NEXT_PUBLIC_COLIBRI_URL,
+    process.env.NEXT_PUBLIC_COLIBRI_CHAT_URL,
     process.env.NEXT_PUBLIC_FINANCE_URL,
     ...(process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
       .split(",")
