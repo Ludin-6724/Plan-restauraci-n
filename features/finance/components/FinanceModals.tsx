@@ -20,7 +20,6 @@ import {
   FINANCE_RECURRING_KIND_LABELS,
   FINANCE_RECURRING_KINDS,
   FINANCE_TX_TYPE_LABELS,
-  FINANCE_TX_TYPES,
   formatAccountDisplayName,
   formatMoney,
   isProductiveAssetType,
@@ -43,18 +42,70 @@ function ModalFrame({
   title,
   subtitle,
   onClose,
+  footer,
   children,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <FinanceModalFrame title={title} subtitle={subtitle} onClose={onClose}>
+    <FinanceModalFrame
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      stickyLayout
+      footer={footer}
+    >
       {children}
     </FinanceModalFrame>
   );
+}
+
+const PRIMARY_TX_TYPES: ReadonlyArray<{ id: FinanceTxType; label: string }> = [
+  { id: "expense", label: "Gasto" },
+  { id: "income", label: "Ingreso" },
+  { id: "transfer", label: "Transferencia" },
+];
+
+const EXTRA_TX_TYPES: readonly FinanceTxType[] = [
+  "card_payment",
+  "debt_payment",
+  "balance_adjustment",
+  "investment_buy",
+  "investment_sell",
+  "investment_yield",
+  "investment_loss",
+  "investment_expense",
+];
+
+function defaultCategoryForTxType(next: FinanceTxType): string {
+  switch (next) {
+    case "expense":
+      return "comida";
+    case "income":
+      return "trabajo_proyecto";
+    case "investment_yield":
+      return "ganancia_inversion";
+    case "card_payment":
+      return "pago_tarjeta";
+    case "debt_payment":
+      return "cuotas_deudas";
+    case "transfer":
+      return "transferencia";
+    case "balance_adjustment":
+      return "ajuste_arqueo";
+    case "investment_buy":
+      return "aporte_inversion";
+    case "investment_sell":
+      return "retiro_inversion";
+    case "investment_loss":
+      return "perdida_inversion";
+    case "investment_expense":
+      return "gasto_inversion";
+  }
 }
 
 export function TransactionFormModal({
@@ -119,6 +170,10 @@ export function TransactionFormModal({
   );
   const [merchant, setMerchant] = useState(initial?.merchant ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
+  const [showMoreTypes, setShowMoreTypes] = useState(
+    Boolean(initial && EXTRA_TX_TYPES.includes(initial.tx_type))
+  );
+  const [savedAnotherBanner, setSavedAnotherBanner] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const activeDebts = debts.filter((d) => d.status === "active" || d.id === debtId);
@@ -129,14 +184,19 @@ export function TransactionFormModal({
     return c.kind === "investment";
   });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const selectTxType = (next: FinanceTxType) => {
+    setTxType(next);
+    setCategorySlug(defaultCategoryForTxType(next));
+  };
+
+  const submitTransaction = async (keepOpen: boolean) => {
     const numAmt = Number(amount);
     if (!Number.isFinite(numAmt) || numAmt <= 0) {
       setErr("Ingresa un monto válido mayor a cero.");
       return;
     }
     setErr(null);
+    setSavedAnotherBanner(null);
     try {
       await onSubmit({
         tx_type: txType,
@@ -151,10 +211,22 @@ export function TransactionFormModal({
         merchant: merchant.trim(),
         description: description.trim(),
       });
-      onClose();
+      if (keepOpen && !initial) {
+        setAmount("");
+        setMerchant("");
+        setDescription("");
+        setSavedAnotherBanner("Guardado. Puedes registrar el siguiente ahora.");
+      } else {
+        onClose();
+      }
     } catch (submitErr) {
       setErr(submitErr instanceof Error ? submitErr.message : "No se pudo guardar.");
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitTransaction(false);
   };
 
   return (
@@ -162,45 +234,109 @@ export function TransactionFormModal({
       title={initial ? "Editar movimiento" : "Nuevo movimiento"}
       subtitle="Los pagos de tarjeta, abonos a deuda y transferencias no duplican gastos del mes."
       onClose={onClose}
-    >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Tipo</span>
-            <select
-              value={txType}
-              onChange={(e) => {
-                const next = e.target.value as FinanceTxType;
-                setTxType(next);
-                if (next === "expense") setCategorySlug("comida");
-                else if (next === "income") setCategorySlug("trabajo_proyecto");
-                else if (next === "investment_yield") setCategorySlug("ganancia_inversion");
-                else if (next === "card_payment") setCategorySlug("pago_tarjeta");
-                else if (next === "debt_payment") setCategorySlug("cuotas_deudas");
-                else if (next === "transfer") setCategorySlug("transferencia");
-                else if (next === "investment_buy") setCategorySlug("aporte_inversion");
-                else setCategorySlug("retiro_inversion");
-              }}
-              className="input-field text-xs"
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
+          >
+            Cancelar
+          </button>
+          {!initial && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void submitTransaction(true)}
+              className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
             >
-              {FINANCE_TX_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {FINANCE_TX_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Fecha</span>
-            <input
-              type="date"
-              value={txDate}
-              onChange={(e) => setTxDate(e.target.value)}
-              className="input-field text-xs font-mono"
-              required
-            />
-          </label>
+              Guardar y otro
+            </button>
+          )}
+          <button
+            type="submit"
+            form="colibri-tx-form"
+            disabled={saving}
+            className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer"
+          >
+            {saving ? "Guardando…" : initial ? "Guardar cambios" : "Registrar"}
+          </button>
         </div>
+      }
+    >
+      <form id="colibri-tx-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted">Tipo de movimiento</span>
+            <button
+              type="button"
+              aria-expanded={showMoreTypes}
+              onClick={() => setShowMoreTypes((v) => !v)}
+              className="inline-flex min-h-9 items-center rounded-lg px-2 text-[11px] font-semibold text-primary-bright hover:bg-hover transition cursor-pointer"
+            >
+              {showMoreTypes ? "Ocultar más tipos" : "Más tipos (pagos, ajustes…)"}
+            </button>
+          </div>
+          <div
+            role="group"
+            aria-label="Tipo principal de movimiento"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface-soft p-1"
+          >
+            {PRIMARY_TX_TYPES.map((opt) => {
+              const active = txType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectTxType(opt.id)}
+                  className={`min-h-11 sm:min-h-9 rounded-lg px-2 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-primary text-on-primary shadow-sm"
+                      : "text-muted hover:text-ink hover:bg-hover"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          {showMoreTypes && (
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-subtle">
+                Otros tipos (pagos de tarjeta, abonos, ajustes e inversiones)
+              </span>
+              <select
+                aria-label="Seleccionar otro tipo de movimiento"
+                value={EXTRA_TX_TYPES.includes(txType) ? txType : ""}
+                onChange={(e) => {
+                  if (e.target.value) selectTxType(e.target.value as FinanceTxType);
+                }}
+                className="input-field text-xs"
+              >
+                <option value="" disabled>
+                  Elegir tipo especializado…
+                </option>
+                {EXTRA_TX_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {FINANCE_TX_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted">Fecha</span>
+          <input
+            type="date"
+            value={txDate}
+            onChange={(e) => setTxDate(e.target.value)}
+            className="input-field text-xs font-mono"
+            required
+          />
+        </label>
 
         <div className="space-y-2">
           <label className="block space-y-1">
@@ -356,16 +492,12 @@ export function TransactionFormModal({
           />
         </label>
 
+        {savedAnotherBanner && (
+          <p role="status" aria-live="polite" className="text-xs font-medium text-success">
+            {savedAnotherBanner}
+          </p>
+        )}
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
-            Cancelar
-          </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
-            {saving ? "Guardando…" : initial ? "Guardar cambios" : "Registrar"}
-          </button>
-        </div>
       </form>
     </ModalFrame>
   );
@@ -879,10 +1011,10 @@ export function AccountFormModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Guardando…" : initial ? "Guardar cambios" : "Guardar"}
           </button>
         </div>
@@ -1208,10 +1340,10 @@ export function RecurringFormModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Guardando…" : "Guardar"}
           </button>
         </div>
@@ -1423,10 +1555,10 @@ export function RecurringPaymentModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Registrando…" : isIncome ? "Confirmar cobro" : "Confirmar pago"}
           </button>
         </div>
@@ -1591,7 +1723,11 @@ export function InvestmentFormModal({
               type="text"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
-              placeholder={isProductive ? "Ej. Taller, Local zona 10" : "IBKR, BI, Binance"}
+              placeholder={
+                isProductive
+                  ? "Ej. Taller, Local zona 10"
+                  : "Ej. Banco Industrial, Broker, Bolsa"
+              }
               className="input-field text-xs"
             />
           </label>
@@ -1728,10 +1864,10 @@ export function InvestmentFormModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Guardando…" : "Guardar"}
           </button>
         </div>
@@ -1881,10 +2017,10 @@ export function FinancePrefsModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Guardando…" : "Guardar"}
           </button>
         </div>
@@ -2119,10 +2255,10 @@ export function DebtFormModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Guardando…" : initial ? "Guardar cambios" : "Guardar deuda"}
           </button>
         </div>
@@ -2340,10 +2476,10 @@ export function DebtPaymentModal({
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
+          <button type="button" onClick={onClose} className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer">
             Cancelar
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
+          <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
             {saving ? "Registrando…" : "Confirmar abono"}
           </button>
         </div>
@@ -2623,14 +2759,14 @@ export function CardPaymentModal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-secondary text-xs !py-2 !px-3.5 cursor-pointer"
+            className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="btn-primary text-xs !py-2 !px-4 cursor-pointer"
+            className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer"
           >
             {saving
               ? "Registrando…"

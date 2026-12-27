@@ -330,13 +330,13 @@ export function ReceivablesSection({
         )}
       </GlassCard>
 
-      {/* Actionable Recurring Receivables Cards (e.g. Membresía de Samy — Granja La Bendición) */}
+      {/* Actionable Recurring Receivables Cards */}
       {showRecurringCards && (
         <div className="space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-primary-bright flex items-center gap-1.5">
             <Repeat size={12} aria-hidden="true" />
             Cuentas por cobrar recurrentes ({recurringIncomes.length})
-          </p>
+          </h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {recurringIncomes.map((inc) => {
               const dueTone =
@@ -359,9 +359,9 @@ export function ReceivablesSection({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h4 className="text-sm font-semibold text-ink truncate">
+                        <h3 className="text-sm font-semibold text-ink truncate">
                           {inc.name}
-                        </h4>
+                        </h3>
                         <span className="rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-bright">
                           {FINANCE_RECURRING_FREQUENCY_LABELS[inc.frequency]}
                           {inc.billing_day ? ` · día ${inc.billing_day}` : ""}
@@ -436,10 +436,12 @@ export function ReceivablesSection({
       {/* Unique One-Time Receivables Cards */}
       {visibleUnique.length > 0 && (
         <div className="space-y-2.5">
-          {showRecurringCards && (
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
+          {showRecurringCards ? (
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
               Cuentas por cobrar únicas ({visibleUnique.length})
-            </p>
+            </h2>
+          ) : (
+            <h2 className="sr-only">Cuentas por cobrar</h2>
           )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {visibleUnique.map((rec) => {
@@ -467,9 +469,9 @@ export function ReceivablesSection({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h4 className="text-sm font-semibold text-ink truncate">
+                        <h3 className="text-sm font-semibold text-ink truncate">
                           {rec.client_name}
-                        </h4>
+                        </h3>
                         <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
                           {FINANCE_RECEIVABLE_CATEGORY_LABELS[rec.category]}
                         </span>
@@ -604,10 +606,10 @@ export function ReceivablesSection({
 
       {closedReceivables.length > 0 && (
         <GlassCard className="space-y-2.5">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-success flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-success flex items-center gap-1.5">
             <Check size={13} aria-hidden="true" />
             Cobros completados ({closedReceivables.length})
-          </h4>
+          </h2>
           <div className="divide-y divide-line">
             {closedReceivables.map((rec) => (
               <div

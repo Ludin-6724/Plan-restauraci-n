@@ -30,6 +30,7 @@ import {
   Download,
   ExternalLink,
   HandCoins,
+  Info,
   Landmark,
   LineChart,
   Mic,
@@ -89,6 +90,7 @@ import { useSaasSession } from "@/features/finance-saas/context/SaasSessionConte
 import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
 import {
   FINANCE_SHELL_ACTION_EVENT,
+  formatShortDateEs,
   resolveFinanceTabParam,
   type FinanceShellAction,
   type FinanceTabId,
@@ -371,7 +373,9 @@ export function FinanceWorkspace() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [weeklyCloseOpen, setWeeklyCloseOpen] = useState(false);
   const [dismissedRitualParam, setDismissedRitualParam] = useState<string | null>(null);
-  const [txSort, setTxSort] = useState<"date_desc" | "amount_desc" | "amount_asc">("date_desc");
+  const [resumenView, setResumenView] = useState<"hoy" | "analisis">("hoy");
+  const [showAllRadar, setShowAllRadar] = useState(false);
+  const [toastPaused, setToastPaused] = useState(false);
   const [showVoiceExamples, setShowVoiceExamples] = useState<boolean | null>(null);
   const quickAddRef = useRef<HTMLDivElement>(null);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
@@ -394,7 +398,7 @@ export function FinanceWorkspace() {
   }, [voiceParam]);
 
   const selectTab = useCallback(
-    (nextTab: FinanceTab) => {
+    (nextTab: FinanceTab, overrides?: Record<string, string | null>) => {
       const params = new URLSearchParams(searchParams.toString());
       if (nextTab === "resumen") {
         params.delete("tab");
@@ -403,8 +407,27 @@ export function FinanceWorkspace() {
       }
       params.delete("subtab");
       params.delete("scanCard");
+      if (overrides) {
+        for (const [k, v] of Object.entries(overrides)) {
+          if (v === null || v === "" || v === "all") params.delete(k);
+          else params.set(k, v);
+        }
+      }
       const qs = params.toString();
       router.push(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
+    },
+    [router, searchParams]
+  );
+
+  const replaceFinanceParams = useCallback(
+    (updates: Record<string, string | null>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [k, v] of Object.entries(updates)) {
+        if (v === null || v === "" || v === "all") params.delete(k);
+        else params.set(k, v);
+      }
+      const qs = params.toString();
+      router.replace(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
     },
     [router, searchParams]
   );
@@ -445,6 +468,7 @@ export function FinanceWorkspace() {
   }, [quickAddOpen]);
 
   // Modal states
+  const [showLibreInfo, setShowLibreInfo] = useState(false);
   const [txModal, setTxModal] = useState<{
     open: boolean;
     editing: FinanceTransaction | null;
@@ -519,36 +543,51 @@ export function FinanceWorkspace() {
   const [quickInvAccountId, setQuickInvAccountId] = useState("");
   const [quickInvNote, setQuickInvNote] = useState("");
 
-  // Movement filters (initialized from URL query params for reload/share fidelity)
-  const [txSearch, setTxSearch] = useState(() => searchParams.get("q") ?? "");
-  const [txTypeFilter, setTxTypeFilter] = useState<string>(
-    () => searchParams.get("type") ?? "all"
-  );
-  const [txAccountFilter, setTxAccountFilter] = useState<string>(
-    () => searchParams.get("account") ?? "all"
-  );
-  const [txCategoryFilter, setTxCategoryFilter] = useState<string>(
-    () => searchParams.get("category") ?? "all"
+  // Movement filters derived reactively from URL query params (Back/Forward & drilldown safe)
+  const txSearch = searchParams.get("q") ?? "";
+  const txTypeFilter = searchParams.get("type") ?? "all";
+  const txAccountFilter = searchParams.get("account") ?? "all";
+  const txCategoryFilter = searchParams.get("category") ?? "all";
+  const rawSort = searchParams.get("sort");
+  const txSort: "date_desc" | "amount_desc" | "amount_asc" =
+    rawSort === "amount_desc" || rawSort === "amount_asc" ? rawSort : "date_desc";
+
+  const hasActiveTxFilters = Boolean(
+    txSearch.trim() ||
+      txTypeFilter !== "all" ||
+      txAccountFilter !== "all" ||
+      txCategoryFilter !== "all" ||
+      txSort !== "date_desc"
   );
 
   const updateTxSearch = (value: string) => {
-    setTxSearch(value);
-    syncFinanceUrlParams({ q: value.trim() ? value : null });
+    replaceFinanceParams({ q: value.trim() ? value : null });
   };
 
   const updateTxTypeFilter = (value: string) => {
-    setTxTypeFilter(value);
-    syncFinanceUrlParams({ type: value === "all" ? null : value });
+    replaceFinanceParams({ type: value === "all" ? null : value });
   };
 
   const updateTxAccountFilter = (value: string) => {
-    setTxAccountFilter(value);
-    syncFinanceUrlParams({ account: value === "all" ? null : value });
+    replaceFinanceParams({ account: value === "all" ? null : value });
   };
 
   const updateTxCategoryFilter = (value: string) => {
-    setTxCategoryFilter(value);
-    syncFinanceUrlParams({ category: value === "all" ? null : value });
+    replaceFinanceParams({ category: value === "all" ? null : value });
+  };
+
+  const updateTxSort = (value: "date_desc" | "amount_desc" | "amount_asc") => {
+    replaceFinanceParams({ sort: value === "date_desc" ? null : value });
+  };
+
+  const clearTxFilters = () => {
+    replaceFinanceParams({
+      q: null,
+      type: null,
+      account: null,
+      category: null,
+      sort: null,
+    });
   };
   const [actionToast, setActionToast] = useState<{
     message: string;
@@ -801,7 +840,7 @@ export function FinanceWorkspace() {
       ) {
         return;
       }
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return;
 
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
@@ -810,12 +849,12 @@ export function FinanceWorkspace() {
         e.preventDefault();
         selectTab("movimientos");
         window.requestAnimationFrame(() => txSearchInputRef.current?.focus());
-      } else if (e.key === "[") {
+      } else if (e.key === "[" && (tab === "resumen" || tab === "movimientos")) {
         e.preventDefault();
         const [y, m] = month.split("-").map(Number);
         const prev = shiftYearMonth(y!, m!, -1);
         selectMonth(`${prev.year}-${String(prev.month).padStart(2, "0")}`);
-      } else if (e.key === "]") {
+      } else if (e.key === "]" && (tab === "resumen" || tab === "movimientos")) {
         e.preventDefault();
         const [y, m] = month.split("-").map(Number);
         const next = shiftYearMonth(y!, m!, 1);
@@ -824,7 +863,7 @@ export function FinanceWorkspace() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [month, selectMonth, selectTab]);
+  }, [month, selectMonth, selectTab, tab]);
 
   const filteredTransactions = useMemo(() => {
     const list = overview?.transactions ?? [];
@@ -894,12 +933,19 @@ export function FinanceWorkspace() {
     };
   }, [filteredTransactions]);
 
+  useEffect(() => {
+    if (!actionToast || toastPaused) return;
+    const delayMs = actionToast.undo ? 8000 : 3500;
+    const msg = actionToast.message;
+    const timer = window.setTimeout(() => {
+      setActionToast((cur) => (cur?.message === msg ? null : cur));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [actionToast, toastPaused]);
+
   const showToast = (message: string, undo?: () => Promise<void>) => {
+    setToastPaused(false);
     setActionToast({ message, undo });
-    window.setTimeout(
-      () => setActionToast((cur) => (cur?.message === message ? null : cur)),
-      undo ? 5500 : 3200
-    );
   };
 
   const shiftMonth = (delta: number) => {
@@ -986,7 +1032,7 @@ export function FinanceWorkspace() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Compact Header: streamlined single strip for SaaS (Shell owns nav & mobile capture); full bar for Bosque owner */}
+      {/* Compact Header: streamlined single strip for SaaS (Shell owns H1, nav & mobile capture); full bar for Bosque owner */}
       {isSaasCustomer ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -996,7 +1042,7 @@ export function FinanceWorkspace() {
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   aria-label="Mes anterior"
-                  className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                  className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
                 </button>
@@ -1013,26 +1059,26 @@ export function FinanceWorkspace() {
                   type="button"
                   onClick={() => shiftMonth(1)}
                   aria-label="Mes siguiente"
-                  className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                  className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                 >
                   <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-ink text-balance">
-                {TABS.find((t) => t.id === tab)?.label ?? "Finanzas"}
-              </h1>
+              <span className="text-xs text-muted truncate">
+                {formatMonthLabelEs(month)}
+              </span>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Desktop quick capture actions (mobile uses center thumb-zone FAB) */}
+            {/* Desktop quick capture shortcuts (secondary to sidebar primary Registrar CTA) */}
             <button
               type="button"
               onClick={() => openColibriForFinance({ voice: true })}
-              className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-on-primary hover:brightness-105 transition cursor-pointer"
+              className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:bg-hover transition cursor-pointer"
             >
-              <Mic size={13} aria-hidden="true" />
+              <Mic size={13} className="text-primary-bright" aria-hidden="true" />
               <span>Dictar</span>
             </button>
 
@@ -1060,7 +1106,7 @@ export function FinanceWorkspace() {
                     type="button"
                     onClick={() => setStoredDisplayCurrency(cur)}
                     aria-pressed={active}
-                    className={`min-h-10 sm:min-h-8 min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-11 sm:min-h-9 min-w-10 sm:min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
                       active
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink hover:bg-hover"
@@ -1313,6 +1359,10 @@ export function FinanceWorkspace() {
         <div
           role="status"
           aria-live="polite"
+          onMouseEnter={() => setToastPaused(true)}
+          onFocus={() => setToastPaused(true)}
+          onMouseLeave={() => setToastPaused(false)}
+          onBlur={() => setToastPaused(false)}
           className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2 text-xs font-medium text-success flex items-center justify-between gap-2"
         >
           <span>{actionToast.message}</span>
@@ -1323,18 +1373,22 @@ export function FinanceWorkspace() {
                 disabled={saving}
                 onClick={async () => {
                   const fn = actionToast.undo;
+                  setToastPaused(false);
                   setActionToast(null);
                   if (fn) await fn();
                 }}
-                className="min-h-9 rounded-lg border border-success-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-primary transition cursor-pointer"
+                className="min-h-11 sm:min-h-9 rounded-lg border border-success-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-primary transition cursor-pointer"
               >
                 Deshacer
               </button>
             )}
             <button
               type="button"
-              onClick={() => setActionToast(null)}
-              className="min-h-9 px-2 text-xs underline cursor-pointer"
+              onClick={() => {
+                setToastPaused(false);
+                setActionToast(null);
+              }}
+              className="min-h-11 sm:min-h-9 px-2.5 text-xs underline cursor-pointer"
             >
               Cerrar
             </button>
@@ -1344,8 +1398,15 @@ export function FinanceWorkspace() {
 
       {error && (
         <div role="alert">
-          <GlassCard className="border-danger-line bg-danger-soft/40 text-xs text-danger-text">
-            {error}
+          <GlassCard className="border-danger-line bg-danger-soft/40 text-xs text-danger-text flex flex-wrap items-center justify-between gap-2.5">
+            <span className="min-w-0 flex-1">{error}</span>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs shrink-0 cursor-pointer"
+            >
+              Reintentar
+            </button>
           </GlassCard>
         </div>
       )}
@@ -1549,17 +1610,29 @@ export function FinanceWorkspace() {
                 Capital actual
               </p>
               {summary && liquidAccounts.length > 0 && (
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                <button
+                  type="button"
+                  aria-expanded={showLibreInfo}
+                  onClick={() => setShowLibreInfo((v) => !v)}
+                  title="Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días"
+                  className={`inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:text-[10px] font-semibold tabular-nums transition cursor-pointer ${
                     summary.projectedFreeLiquidityInBase < 0
                       ? "border-danger-line bg-danger-soft text-danger-text"
                       : "border-success-line bg-success-soft text-success"
                   }`}
                 >
-                  Libre 30d: {fmtDisplay(summary.projectedFreeLiquidityInBase, { compact: true })}
-                </span>
+                  <span>
+                    Libre 30d: {fmtDisplay(summary.projectedFreeLiquidityInBase, { compact: true })}
+                  </span>
+                  <Info size={11} aria-hidden="true" />
+                </button>
               )}
             </div>
+            {showLibreInfo && summary && liquidAccounts.length > 0 && (
+              <p className="rounded-lg border border-line bg-surface-soft/70 px-2.5 py-1.5 text-[11px] text-muted leading-snug">
+                Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.
+              </p>
+            )}
             {loading && !summary ? (
               <div className="space-y-2 pt-1">
                 <div className="h-8 w-36 rounded-lg bg-surface-soft animate-pulse" />
@@ -1574,7 +1647,7 @@ export function FinanceWorkspace() {
                   <button
                     type="button"
                     onClick={() => selectTab("tarjetas")}
-                    className="inline-flex min-h-8 items-center text-[11px] text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center text-xs text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
                   >
                     {liquidAccounts.length === 0
                       ? "Registrar efectivo o cuenta bancaria →"
@@ -1585,8 +1658,8 @@ export function FinanceWorkspace() {
                     onClick={() => selectTab("cobrar")}
                     className={
                       summary && (summary.totalReceivablesInBase ?? 0) > 0
-                        ? "inline-flex min-h-8 items-center gap-1 rounded-full border border-success-line/60 bg-success-soft/50 px-2.5 py-0.5 text-[10px] font-semibold text-success tabular-nums hover:border-success cursor-pointer"
-                        : "inline-flex min-h-8 items-center gap-1 text-[11px] font-medium text-muted hover:text-success hover:underline cursor-pointer"
+                        ? "inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-success-line/60 bg-success-soft/50 px-3 py-0.5 text-[11px] font-semibold text-success tabular-nums hover:border-success cursor-pointer"
+                        : "inline-flex min-h-11 sm:min-h-9 items-center gap-1 text-xs font-medium text-muted hover:text-success hover:underline cursor-pointer"
                     }
                   >
                     <Briefcase size={10} aria-hidden="true" />
@@ -1790,11 +1863,48 @@ export function FinanceWorkspace() {
       {/* TAB 1: RESUMEN (Payment Radar + Visual Charts + Reconciled Coverage + Recent Movements) */}
       {tab === "resumen" && !isDayZeroEmpty && (
         <div
-          id="finance-panel-resumen"
-          role="tabpanel"
-          aria-labelledby="finance-tab-resumen"
+          id={isSaasCustomer ? undefined : "finance-panel-resumen"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-resumen"}
           className="space-y-4"
         >
+          {/* Clean 2-view toggle on SaaS Inicio so "Hoy" stays calm (<=4 modules) and "Análisis" houses deep charts */}
+          {isSaasCustomer && (
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Modo de vista en Inicio"
+                className="inline-flex rounded-xl border border-line bg-surface-soft p-1 gap-1"
+              >
+                {(
+                  [
+                    { id: "hoy", label: "Hoy" },
+                    { id: "analisis", label: "Análisis y gráficas" },
+                  ] as const
+                ).map((mode) => {
+                  const active = resumenView === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setResumenView(mode.id)}
+                      className={`min-h-11 sm:min-h-9 rounded-lg px-3.5 text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? "bg-primary text-on-primary shadow-sm"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {(!isSaasCustomer || resumenView === "hoy") && (
+            <>
           {!loading && overview && (
             <ColibriFinanceOnboardingCard
               userName={saasSession?.userName}
@@ -1832,7 +1942,7 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setWeeklyCloseOpen(true)}
-                className="btn-secondary min-h-10 !py-1.5 !px-3 text-xs font-semibold shrink-0 cursor-pointer"
+                className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs font-semibold shrink-0 cursor-pointer"
               >
                 Revisar en 2 min →
               </button>
@@ -1862,8 +1972,11 @@ export function FinanceWorkspace() {
               </div>
 
               {upcoming.length > 0 && (
+                <>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {upcoming.slice(0, 6).map((ob) => {
+                  {upcoming
+                    .slice(0, isSaasCustomer && !showAllRadar ? 3 : 6)
+                    .map((ob) => {
                     const badgeTone = ob.isPaid
                       ? "border-success-line bg-success-soft text-success"
                       : ob.daysUntil <= 1
@@ -1894,7 +2007,9 @@ export function FinanceWorkspace() {
                                 Mín. ✓
                               </span>
                             )}
-                            <span className="text-[10px] font-mono text-subtle">{ob.dueDate}</span>
+                            <span className="text-[10px] text-subtle">
+                              {formatShortDateEs(ob.dueDate)}
+                            </span>
                           </div>
                           <p className="text-xs font-semibold text-ink truncate">{ob.title}</p>
                           <p className="text-[11px] text-subtle truncate">{ob.subtitle}</p>
@@ -1930,7 +2045,7 @@ export function FinanceWorkspace() {
                                   setScannerModal({ open: true, targetAccount: foundCard });
                                 }}
                                 title="Subir captura actualizada del banco"
-                                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
+                                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
                               >
                                 <Camera size={11} aria-hidden="true" />
                                 Captura
@@ -1969,7 +2084,7 @@ export function FinanceWorkspace() {
                                     }
                                   }
                                 }}
-                                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                               >
                                 <Check size={12} aria-hidden="true" />
                                 {ob.kind === "debt_due"
@@ -1985,6 +2100,20 @@ export function FinanceWorkspace() {
                     );
                   })}
                 </div>
+                {isSaasCustomer && upcoming.length > 3 && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRadar((v) => !v)}
+                      className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                    >
+                      {showAllRadar
+                        ? "Mostrar solo los 3 más próximos"
+                        : `Ver todos los vencimientos (${Math.min(upcoming.length, 6)}) →`}
+                    </button>
+                  </div>
+                )}
+                </>
               )}
             </GlassCard>
           )}
@@ -2005,7 +2134,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => selectTab("cobrar")}
-                  className="text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
                 >
                   Ver todos ({activeReceivablesCount}) →
                 </button>
@@ -2025,7 +2154,7 @@ export function FinanceWorkspace() {
                         </p>
                         <p className="text-[11px] text-subtle truncate">
                           {rec.project_title}
-                          {rec.expected_date ? ` · ${rec.expected_date}` : ""}
+                          {rec.expected_date ? ` · ${formatShortDateEs(rec.expected_date)}` : ""}
                         </p>
                       </div>
                       <div className="text-right shrink-0 space-y-1">
@@ -2035,7 +2164,7 @@ export function FinanceWorkspace() {
                         <button
                           type="button"
                           onClick={() => setReceivableCollectModal(rec)}
-                          className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success hover:opacity-90 cursor-pointer"
+                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success hover:opacity-90 cursor-pointer"
                         >
                           <ArrowDownLeft size={11} aria-hidden="true" />
                           Cobrar
@@ -2046,7 +2175,10 @@ export function FinanceWorkspace() {
               </div>
             </GlassCard>
           )}
+            </>
+          )}
 
+          {(!isSaasCustomer || resumenView === "analisis") ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             {/* 1. Interactive 6-Month Cashflow Chart */}
@@ -2064,16 +2196,14 @@ export function FinanceWorkspace() {
               monthLabel={formatMonthLabelEs(month)}
               fmtDisplay={fmtDisplay}
               onSelectCategory={(slug) => {
-                updateTxCategoryFilter(slug);
-                updateTxTypeFilter("expense");
-                selectTab("movimientos");
+                selectTab("movimientos", { category: slug, type: "expense" });
               }}
             />
 
             {/* 3. Monthly Income by Source */}
             <GlassCard className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink">Ingresos del mes por fuente</h3>
+                <h2 className="text-sm font-semibold text-ink">Ingresos del mes por fuente</h2>
                 <span className="text-xs font-semibold text-success tabular-nums">
                   {summary ? fmtDisplay(summary.monthIncomeInBase, { signed: true }) : "—"}
                 </span>
@@ -2123,14 +2253,15 @@ export function FinanceWorkspace() {
               />
             )}
 
-            {/* 5. Recent transactions snapshot */}
+            {/* 5. Recent transactions snapshot (owner view; SaaS shows this in Hoy) */}
+            {!isSaasCustomer && (
             <GlassCard className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink">Últimos movimientos</h3>
+                <h2 className="text-sm font-semibold text-ink">Últimos movimientos</h2>
                 <button
                   type="button"
                   onClick={() => selectTab("movimientos")}
-                  className="text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                  className="inline-flex min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
                 >
                   Ver todos
                 </button>
@@ -2154,7 +2285,7 @@ export function FinanceWorkspace() {
                               getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
                           </p>
                           <p className="text-[11px] text-subtle truncate">
-                            {tx.tx_date} ·{" "}
+                            {formatShortDateEs(tx.tx_date)} ·{" "}
                             {getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
                             {acc ? ` · ${formatAccountDisplayName(acc)}` : ""}
                           </p>
@@ -2169,8 +2300,10 @@ export function FinanceWorkspace() {
                 </div>
               )}
             </GlassCard>
+            )}
 
-            {/* 6. Collapsible voice-first cheat sheet (auto-collapsed once user has data) */}
+            {/* 6. Collapsible voice-first cheat sheet (owner only; SaaS uses Colibrí IA starters & Help) */}
+            {!isSaasCustomer && (
             <GlassCard className="border-primary/25 space-y-2.5">
               <button
                 type="button"
@@ -2216,17 +2349,105 @@ export function FinanceWorkspace() {
                 </>
               )}
             </GlassCard>
+            )}
           </div>
           </div>
+          ) : (
+            /* SaaS Hoy view: clean recent movements card + quick link to Análisis */
+            <GlassCard className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink">Últimos movimientos</h2>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setResumenView("analisis")}
+                    className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-medium text-muted hover:text-ink cursor-pointer"
+                  >
+                    Ver gráficas →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab("movimientos")}
+                    className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                  >
+                    Ver todos
+                  </button>
+                </div>
+              </div>
+
+              {(overview?.transactions ?? []).length === 0 ? (
+                <div className="py-4 text-center space-y-2">
+                  <p className="text-xs text-subtle">Todavía no hay movimientos este mes.</p>
+                  <button
+                    type="button"
+                    onClick={() => setTxModal({ open: true, editing: null })}
+                    className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    Registrar primer movimiento
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-line">
+                  {overview!.transactions.slice(0, 5).map((tx) => {
+                    const tone = txDirectionTone(tx.tx_type, tx.tags);
+                    const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+                    return (
+                      <div
+                        key={tx.id}
+                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-ink truncate">
+                            {tx.merchant ||
+                              getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
+                          </p>
+                          <p className="text-[11px] text-subtle truncate">
+                            {formatShortDateEs(tx.tx_date)} ·{" "}
+                            {getFinanceCategoryLabel(tx.category_slug, overview?.categories)}
+                            {acc ? ` · ${formatAccountDisplayName(acc)}` : ""}
+                          </p>
+                        </div>
+                        <p className={`font-semibold tabular-nums shrink-0 ${tone.colorClass}`}>
+                          {tone.sign}
+                          {formatMoney(tx.amount, tx.currency)}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </GlassCard>
+          )}
+        </div>
+      )}
+
+      {/* Cold-load skeleton for non-Resumen tabs so users never see blank or false empty states */}
+      {tab !== "resumen" && loading && !overview && (
+        <div className="space-y-4" aria-busy="true" aria-label="Cargando sección">
+          <GlassCard className="space-y-3">
+            <div className="h-5 w-44 rounded bg-surface-soft animate-pulse" />
+            <div className="h-4 w-72 max-w-full rounded bg-surface-soft animate-pulse" />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-2">
+              <div className="h-20 rounded-xl bg-surface-soft animate-pulse" />
+              <div className="h-20 rounded-xl bg-surface-soft animate-pulse" />
+              <div className="h-20 rounded-xl bg-surface-soft animate-pulse" />
+            </div>
+          </GlassCard>
+          <GlassCard className="space-y-2.5">
+            <div className="h-4 w-56 rounded bg-surface-soft animate-pulse" />
+            <div className="h-12 rounded-xl bg-surface-soft animate-pulse" />
+            <div className="h-12 rounded-xl bg-surface-soft animate-pulse" />
+          </GlassCard>
         </div>
       )}
 
       {/* TAB 1B: PLAN Y COACH IA */}
       {tab === "estrategia" && overview && (
         <div
-          id="finance-panel-estrategia"
-          role="tabpanel"
-          aria-labelledby="finance-tab-estrategia"
+          id={isSaasCustomer ? undefined : "finance-panel-estrategia"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-estrategia"}
         >
           <StewardshipPanel
             overview={overview}
@@ -2257,11 +2478,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 2: MOVIMIENTOS */}
-      {tab === "movimientos" && (
+      {tab === "movimientos" && !(loading && !overview) && (
         <div
-          id="finance-panel-movimientos"
-          role="tabpanel"
-          aria-labelledby="finance-tab-movimientos"
+          id={isSaasCustomer ? undefined : "finance-panel-movimientos"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-movimientos"}
         >
         <GlassCard className="space-y-3.5">
           <div className="space-y-2">
@@ -2280,16 +2501,16 @@ export function FinanceWorkspace() {
                 value={txSearch}
                 onChange={(e) => updateTxSearch(e.target.value)}
                 placeholder="Buscar comercio, categoría, tarjeta…"
-                className="input-field !pl-8 !pr-10 !py-2 text-xs"
+                className="input-field min-h-11 sm:min-h-9 !pl-8 !pr-11 !py-2 text-xs"
               />
               {txSearch && (
                 <button
                   type="button"
                   onClick={() => updateTxSearch("")}
                   aria-label="Limpiar búsqueda"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
                 >
-                  <X size={13} aria-hidden="true" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -2300,7 +2521,7 @@ export function FinanceWorkspace() {
                   value={txTypeFilter}
                   onChange={(e) => updateTxTypeFilter(e.target.value)}
                   aria-label="Filtrar por tipo"
-                  className="input-field !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todos los tipos</option>
                   <option value="expense">Gastos</option>
@@ -2313,7 +2534,7 @@ export function FinanceWorkspace() {
                   value={txAccountFilter}
                   onChange={(e) => updateTxAccountFilter(e.target.value)}
                   aria-label="Filtrar por cuenta"
-                  className="input-field !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todas las cuentas</option>
                   {accounts.map((a) => (
@@ -2326,12 +2547,12 @@ export function FinanceWorkspace() {
                 <select
                   value={txSort}
                   onChange={(e) =>
-                    setTxSort(
+                    updateTxSort(
                       e.target.value as "date_desc" | "amount_desc" | "amount_asc"
                     )
                   }
                   aria-label="Ordenar movimientos"
-                  className="input-field !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
                 >
                   <option value="date_desc">Más recientes</option>
                   <option value="amount_desc">Mayor monto</option>
@@ -2344,7 +2565,7 @@ export function FinanceWorkspace() {
                   type="button"
                   disabled={filteredTransactions.length === 0}
                   onClick={() => downloadTransactionsCsv(filteredTransactions, accountMap, month)}
-                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
                   <Download size={13} aria-hidden="true" />
                   CSV
@@ -2352,7 +2573,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => setTxModal({ open: true, editing: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                  className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus size={13} aria-hidden="true" />
                   Nuevo
@@ -2360,22 +2581,36 @@ export function FinanceWorkspace() {
               </div>
             </div>
 
-            {txCategoryFilter !== "all" && (
-              <div className="flex items-center gap-2 pt-0.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/14 pl-2.5 pr-1 py-0.5 text-[11px] font-semibold text-primary-bright">
-                  <span>
-                    Categoría:{" "}
-                    {getFinanceCategoryLabel(txCategoryFilter, overview?.categories)}
-                  </span>
+            {(txCategoryFilter !== "all" || hasActiveTxFilters) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {txCategoryFilter !== "all" && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/14 pl-3 pr-1 py-0.5 text-[11px] font-semibold text-primary-bright">
+                      <span>
+                        Categoría:{" "}
+                        {getFinanceCategoryLabel(txCategoryFilter, overview?.categories)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateTxCategoryFilter("all")}
+                        aria-label="Quitar filtro de categoría"
+                        className="inline-flex min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+                {hasActiveTxFilters && (
                   <button
                     type="button"
-                    onClick={() => updateTxCategoryFilter("all")}
-                    aria-label="Quitar filtro de categoría"
-                    className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-full hover:bg-primary/20 cursor-pointer"
+                    onClick={clearTxFilters}
+                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition cursor-pointer"
                   >
                     <X size={12} aria-hidden="true" />
+                    Limpiar filtros
                   </button>
-                </span>
+                )}
               </div>
             )}
 
@@ -2404,12 +2639,53 @@ export function FinanceWorkspace() {
           </div>
 
           {filteredTransactions.length === 0 ? (
-            <p className="py-8 text-center text-xs text-subtle">
-              No hay movimientos que coincidan con el filtro en {formatMonthLabelEs(month)}.
-            </p>
+            <div className="py-8 text-center space-y-3">
+              <p className="text-xs text-subtle">
+                {hasActiveTxFilters
+                  ? `No hay movimientos que coincidan con tus filtros en ${formatMonthLabelEs(month)}.`
+                  : `Todavía no has registrado movimientos en ${formatMonthLabelEs(month)}.`}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {hasActiveTxFilters ? (
+                  <button
+                    type="button"
+                    onClick={clearTxFilters}
+                    className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold cursor-pointer"
+                  >
+                    Limpiar filtros
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openColibriForFinance({ voice: true })}
+                      className="btn-primary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Mic size={13} aria-hidden="true" />
+                      Dictar gasto o ingreso
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTxModal({ open: true, editing: null })}
+                      className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                      Registrar manual
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="divide-y divide-line">
-              {filteredTransactions.map((tx) => {
+              {filteredTransactions.map((tx, idx) => {
+                const prevTx = idx > 0 ? filteredTransactions[idx - 1] : null;
+                const showDateHeader =
+                  txSort === "date_desc" && (!prevTx || prevTx.tx_date !== tx.tx_date);
+                const dateGroupLabel =
+                  tx.tx_date === today
+                    ? "Hoy"
+                    : formatShortDateEs(tx.tx_date);
                 const tone = txDirectionTone(tx.tx_type, tx.tags);
                 const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
                 const cpAcc = tx.counterparty_account_id
@@ -2417,10 +2693,15 @@ export function FinanceWorkspace() {
                   : null;
                 const catName = getFinanceCategoryLabel(tx.category_slug, overview?.categories);
                 return (
-                  <div
-                    key={tx.id}
-                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
+                  <div key={tx.id}>
+                    {showDateHeader && (
+                      <div className="bg-surface-soft/55 px-2.5 py-1 text-[11px] font-semibold text-subtle rounded-lg mt-2 first:mt-0">
+                        {dateGroupLabel}
+                      </div>
+                    )}
+                    <div
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <span
                         className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${tone.badgeClass}`}
@@ -2508,6 +2789,7 @@ export function FinanceWorkspace() {
                       />
                     </div>
                   </div>
+                  </div>
                 );
               })}
             </div>
@@ -2517,11 +2799,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 3: CAPITAL Y TARJETAS */}
-      {tab === "tarjetas" && (
+      {tab === "tarjetas" && !(loading && !overview) && (
         <div
-          id="finance-panel-tarjetas"
-          role="tabpanel"
-          aria-labelledby="finance-tab-tarjetas"
+          id={isSaasCustomer ? undefined : "finance-panel-tarjetas"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-tarjetas"}
           className="space-y-5"
         >
           {/* Section A: Capital Actual (Liquidez: cuentas bancarias, ahorros y efectivo) */}
@@ -2544,7 +2826,7 @@ export function FinanceWorkspace() {
                 onClick={() =>
                   setAccountModal({ open: true, editing: null, defaultType: "checking" })
                 }
-                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus size={14} />
                 Agregar capital / cuenta
@@ -2746,7 +3028,7 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
               >
                 <Camera size={14} />
                 Subir captura
@@ -2756,7 +3038,7 @@ export function FinanceWorkspace() {
                 onClick={() =>
                   setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
                 }
-                className="btn-secondary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <CreditCard size={14} />
                 Agregar tarjeta
@@ -2919,10 +3201,10 @@ export function FinanceWorkspace() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <CreditCard size={16} className="text-primary-bright shrink-0" />
-                          <h4 className="text-sm font-semibold text-ink truncate">
+                          <CreditCard size={16} className="text-primary-bright shrink-0" aria-hidden="true" />
+                          <h3 className="text-sm font-semibold text-ink truncate">
                             {formatAccountDisplayName(card)}
-                          </h4>
+                          </h3>
                           {statusPill && (
                             <span
                               className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusPill.cls}`}
@@ -3125,7 +3407,7 @@ export function FinanceWorkspace() {
                         <button
                           type="button"
                           onClick={() => setScannerModal({ open: true, targetAccount: card })}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-primary/50 transition cursor-pointer"
+                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-primary/50 transition cursor-pointer"
                         >
                           <Camera size={12} aria-hidden="true" />
                           Captura
@@ -3143,7 +3425,7 @@ export function FinanceWorkspace() {
                                     initialTier: "minimum",
                                   })
                                 }
-                                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
+                                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
                               >
                                 Mínimo
                               </button>
@@ -3157,7 +3439,7 @@ export function FinanceWorkspace() {
                                   initialTier: "full",
                                 })
                               }
-                              className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                             >
                               <Check size={12} aria-hidden="true" />
                               Pagar Contado
@@ -3178,7 +3460,7 @@ export function FinanceWorkspace() {
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
                   <Landmark size={15} className="text-primary-bright" />
-                  Cuentas de inversión / efectivo en broker
+                  Cuentas de inversión / efectivo en plataforma
                 </h3>
               </div>
               <div className="divide-y divide-line">
@@ -3226,11 +3508,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB: POR COBRAR (PRÓXIMOS INGRESOS — ÚNICOS Y RECURRENTES, SEPARADO DE DEUDAS) */}
-      {tab === "cobrar" && (
+      {tab === "cobrar" && !(loading && !overview) && (
         <div
-          id="finance-panel-cobrar"
-          role="tabpanel"
-          aria-labelledby="finance-tab-cobrar"
+          id={isSaasCustomer ? undefined : "finance-panel-cobrar"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-cobrar"}
           className="space-y-4"
         >
           {isOwner && (
@@ -3279,11 +3561,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 4: DEUDAS GENERALES (SOLO LO QUE DEBES PAGAR A OTROS) */}
-      {tab === "deudas" && (
+      {tab === "deudas" && !(loading && !overview) && (
         <div
-          id="finance-panel-deudas"
-          role="tabpanel"
-          aria-labelledby="finance-tab-deudas"
+          id={isSaasCustomer ? undefined : "finance-panel-deudas"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-deudas"}
           className="space-y-4"
         >
           {/* Consolidated Total Debt & Native Currency Breakdown */}
@@ -3401,7 +3683,7 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
               >
                 <Camera size={14} />
                 Subir captura
@@ -3409,7 +3691,7 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setDebtModal({ open: true, editing: null })}
-                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus size={14} />
                 Nueva deuda general
@@ -3418,12 +3700,24 @@ export function FinanceWorkspace() {
           </div>
 
           {activeDebts.length === 0 && legacyLoanAccounts.length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-2">
-              <HandCoins size={24} className="mx-auto text-subtle" />
-              <p className="text-sm font-medium text-ink">Sin deudas generales activas</p>
-              <p className="text-xs text-subtle max-w-md mx-auto">
-                Registra lo que le debes a personas, préstamos personales o facturas atrasadas (o dile a Colibrí: «Le debo Q2,500 a Carlos»). Cada abono se descuenta de tu capital actual y se refleja en tu flujo de caja.
-              </p>
+            <GlassCard className="text-center py-8 space-y-3">
+              <HandCoins size={24} className="mx-auto text-subtle" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-ink">Sin deudas generales activas</p>
+                <p className="text-xs text-subtle max-w-md mx-auto">
+                  Registra lo que le debes a personas, préstamos personales o facturas atrasadas (o dile a Colibrí: «Le debo Q2,500 a Carlos»). Cada abono se descuenta de tu capital actual.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setDebtModal({ open: true, editing: null })}
+                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Registrar deuda
+                </button>
+              </div>
             </GlassCard>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -3452,9 +3746,9 @@ export function FinanceWorkspace() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <h4 className="text-sm font-semibold text-ink truncate">
+                          <h3 className="text-sm font-semibold text-ink truncate">
                             {debt.creditor}
-                          </h4>
+                          </h3>
                           <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
                             {FINANCE_DEBT_CATEGORY_LABELS[debt.category]}
                           </span>
@@ -3548,7 +3842,7 @@ export function FinanceWorkspace() {
                           type="button"
                           disabled={saving}
                           onClick={() => setDebtPaymentModal({ debt, prefillFull: false })}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                         >
                           <HandCoins size={13} aria-hidden="true" />
                           Abonar
@@ -3557,7 +3851,7 @@ export function FinanceWorkspace() {
                           type="button"
                           disabled={saving}
                           onClick={() => setDebtPaymentModal({ debt, prefillFull: true })}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-xl border border-success-line bg-success-soft px-2.5 py-1.5 text-xs font-semibold text-success hover:opacity-90 transition cursor-pointer"
+                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-success-line bg-success-soft px-2.5 py-1.5 text-xs font-semibold text-success hover:opacity-90 transition cursor-pointer"
                         >
                           <Check size={13} aria-hidden="true" />
                           Liquidar
@@ -3572,9 +3866,9 @@ export function FinanceWorkspace() {
 
           {legacyLoanAccounts.length > 0 && (
             <GlassCard className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">
                 Préstamos registrados como cuenta
-              </h4>
+              </h3>
               <div className="divide-y divide-line">
                 {legacyLoanAccounts.map((acc) => (
                   <div
@@ -3619,9 +3913,9 @@ export function FinanceWorkspace() {
 
           {settledDebts.length > 0 && (
             <GlassCard className="space-y-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-success">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-success">
                 Deudas liquidadas ({settledDebts.length})
-              </h4>
+              </h3>
               <div className="divide-y divide-line">
                 {settledDebts.map((debt) => (
                   <div
@@ -3654,11 +3948,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 4: SUSCRIPCIONES Y CUOTAS */}
-      {tab === "suscripciones" && (
+      {tab === "suscripciones" && !(loading && !overview) && (
         <div
-          id="finance-panel-suscripciones"
-          role="tabpanel"
-          aria-labelledby="finance-tab-suscripciones"
+          id={isSaasCustomer ? undefined : "finance-panel-suscripciones"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-suscripciones"}
         >
         <GlassCard className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3692,7 +3986,7 @@ export function FinanceWorkspace() {
             <button
               type="button"
               onClick={() => setRecurringModal({ open: true, editing: null })}
-              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus size={14} />
               Nuevo gasto recurrente
@@ -3700,12 +3994,24 @@ export function FinanceWorkspace() {
           </div>
 
           {(overview?.recurring ?? []).length === 0 ? (
-            <div className="py-8 text-center space-y-2">
-              <Repeat size={24} className="mx-auto text-subtle" />
-              <p className="text-sm font-medium text-ink">Sin gastos recurrentes</p>
-              <p className="text-xs text-subtle">
-                Di a Colibrí: «Registra alquiler Q3,500 fijo el día 1 y energía eléctrica variable el 15».
-              </p>
+            <div className="py-8 text-center space-y-3">
+              <Repeat size={24} className="mx-auto text-subtle" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-ink">Sin compromisos recurrentes</p>
+                <p className="text-xs text-subtle">
+                  Di a Colibrí: «Registra alquiler Q3,500 fijo el día 1 y energía eléctrica variable el 15».
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setRecurringModal({ open: true, editing: null })}
+                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Nuevo compromiso recurrente
+                </button>
+              </div>
             </div>
           ) : (
             <div className="divide-y divide-line">
@@ -3800,7 +4106,7 @@ export function FinanceWorkspace() {
                           type="button"
                           disabled={saving}
                           onClick={() => setRecurringPaymentModal(rec)}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                         >
                           <Check size={12} aria-hidden="true" />
                           {isVar ? "Registrar monto" : "Pagar"}
@@ -3850,11 +4156,11 @@ export function FinanceWorkspace() {
       )}
 
       {/* TAB 5: INVERSIONES */}
-      {tab === "inversiones" && (
+      {tab === "inversiones" && !(loading && !overview) && (
         <div
-          id="finance-panel-inversiones"
-          role="tabpanel"
-          aria-labelledby="finance-tab-inversiones"
+          id={isSaasCustomer ? undefined : "finance-panel-inversiones"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-inversiones"}
           className="space-y-4"
         >
           {/* Live Bridge Card to /trading (IBKR Options — owner only) */}
@@ -3966,7 +4272,7 @@ export function FinanceWorkspace() {
             <button
               type="button"
               onClick={() => setInvestmentModal({ open: true, editing: null })}
-              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus size={14} />
               Nueva inversión
@@ -4113,12 +4419,24 @@ export function FinanceWorkspace() {
           })()}
 
           {(overview?.investments ?? []).length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-2">
-              <TrendingUp size={24} className="mx-auto text-subtle" />
-              <p className="text-sm font-medium text-ink">Sin posiciones registradas aún</p>
-              <p className="text-xs text-subtle max-w-md mx-auto">
-                Registra tu capital en USD y ve la conversión en Quetzales al instante, o dile a Colibrí: «Metí 1,000 dólares en inversiones» y luego «Esta semana en inversiones me generó 400 de ganancia» o «150 de pérdida».
-              </p>
+            <GlassCard className="text-center py-8 space-y-3">
+              <TrendingUp size={24} className="mx-auto text-subtle" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-ink">Sin posiciones registradas aún</p>
+                <p className="text-xs text-subtle max-w-md mx-auto">
+                  Registra tus ahorros productivos, fondos, ETFs o negocios en Q o US$ para seguir su rendimiento y retorno acumulado.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setInvestmentModal({ open: true, editing: null })}
+                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Agregar inversión
+                </button>
+              </div>
             </GlassCard>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -4129,7 +4447,7 @@ export function FinanceWorkspace() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h4 className="text-sm font-semibold text-ink truncate">{inv.name}</h4>
+                          <h3 className="text-sm font-semibold text-ink truncate">{inv.name}</h3>
                           {inv.ticker && (
                             <span className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary-bright">
                               {inv.ticker}
@@ -4265,7 +4583,7 @@ export function FinanceWorkspace() {
                           );
                           setQuickInvNote("");
                         }}
-                        className="min-h-10 sm:min-h-8 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success cursor-pointer"
+                        className="min-h-11 sm:min-h-9 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success cursor-pointer"
                       >
                         {inv.isProductive ? "+ Ingreso" : "+ Ganancia"}
                       </button>
@@ -4278,7 +4596,7 @@ export function FinanceWorkspace() {
                             setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
                             setQuickInvNote("");
                           }}
-                          className="min-h-10 sm:min-h-8 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
+                          className="min-h-11 sm:min-h-9 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
                         >
                           − Gasto
                         </button>
@@ -4291,7 +4609,7 @@ export function FinanceWorkspace() {
                             setQuickInvAccountId("");
                             setQuickInvNote("");
                           }}
-                          className="min-h-10 sm:min-h-8 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
+                          className="min-h-11 sm:min-h-9 rounded-lg border border-danger-line bg-danger-soft px-2.5 py-1 text-[11px] font-semibold text-danger-text cursor-pointer"
                         >
                           − Pérdida
                         </button>
@@ -4304,7 +4622,7 @@ export function FinanceWorkspace() {
                           setQuickInvAccountId(inv.account_id ?? "");
                           setQuickInvNote("");
                         }}
-                        className="min-h-10 sm:min-h-8 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
+                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
                         + Aporte
                       </button>
@@ -4316,7 +4634,7 @@ export function FinanceWorkspace() {
                           setQuickInvAccountId(inv.account_id ?? liquidAccounts[0]?.id ?? "");
                           setQuickInvNote("");
                         }}
-                        className="min-h-10 sm:min-h-8 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
+                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
                       >
                         {inv.isProductive ? "− Retiro / Venta" : "− Retiro"}
                       </button>
@@ -4328,7 +4646,7 @@ export function FinanceWorkspace() {
                           setQuickInvAccountId("");
                           setQuickInvNote("");
                         }}
-                        className="min-h-10 sm:min-h-8 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink cursor-pointer"
+                        className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted hover:text-ink cursor-pointer"
                       >
                         Valor actual
                       </button>
@@ -4352,9 +4670,9 @@ export function FinanceWorkspace() {
             return (
               <GlassCard className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">
                     Flujo de inversiones en {formatMonthLabelEs(month)}
-                  </h4>
+                  </h3>
                   <span className="text-[11px] text-subtle">{invTxs.length} registros</span>
                 </div>
                 <div className="divide-y divide-line">
@@ -4770,6 +5088,7 @@ export function FinanceWorkspace() {
           defaultRecurring={receivableModal.defaultRecurring}
           accounts={accounts}
           baseCurrency={baseCur}
+          fxRates={fxRates}
           today={today}
           saving={saving}
           onClose={() => setReceivableModal({ open: false, editing: null })}

@@ -99,10 +99,10 @@ export function WeeklyCloseDrawer({
         {/* 1. Upcoming 7d summary */}
         <section className="rounded-2xl border border-line bg-surface-soft/45 p-3.5 space-y-1.5 tabular-nums">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
               <CalendarClock size={14} className="text-primary-bright" aria-hidden="true" />
               Pagos próximos 7 días
-            </h4>
+            </h3>
             <span className="text-xs font-bold text-ink">
               {fmtDisplay(brief.upcoming7d.contado.totalInBase)}
             </span>
@@ -121,10 +121,10 @@ export function WeeklyCloseDrawer({
 
         {/* 2. Variable bills to confirm */}
         <section className="space-y-2">
-          <h4 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+          <h3 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
             <Repeat size={14} className="text-warning" aria-hidden="true" />
             Gastos variables por confirmar ({brief.pendingVariableBills7d.length})
-          </h4>
+          </h3>
           {brief.pendingVariableBills7d.length === 0 ? (
             <p className="rounded-xl border border-line bg-surface-soft/30 px-3 py-2.5 text-xs text-muted inline-flex items-center gap-2 w-full">
               <CheckCircle2 size={14} className="text-success shrink-0" aria-hidden="true" />
@@ -155,7 +155,7 @@ export function WeeklyCloseDrawer({
                           onClose();
                           onPayRecurring(fullRec);
                         }}
-                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition shrink-0 cursor-pointer"
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition shrink-0 cursor-pointer"
                       >
                         <Check size={13} aria-hidden="true" />
                         Confirmar monto
@@ -170,10 +170,10 @@ export function WeeklyCloseDrawer({
 
         {/* 3. Expected receivables */}
         <section className="space-y-2">
-          <h4 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+          <h3 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
             <ArrowDownLeft size={14} className="text-success" aria-hidden="true" />
             Cobros esperados esta semana ({brief.pendingReceivables7d.length})
-          </h4>
+          </h3>
           {brief.pendingReceivables7d.length === 0 ? (
             <p className="rounded-xl border border-line bg-surface-soft/30 px-3 py-2.5 text-xs text-muted inline-flex items-center gap-2 w-full">
               <CheckCircle2 size={14} className="text-success shrink-0" aria-hidden="true" />
@@ -208,7 +208,7 @@ export function WeeklyCloseDrawer({
                           onClose();
                           onCollectReceivable(fullRec);
                         }}
-                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-success-line bg-success-soft px-3 text-xs font-semibold text-success hover:opacity-90 transition shrink-0 cursor-pointer"
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-success-line bg-success-soft px-3 text-xs font-semibold text-success hover:opacity-90 transition shrink-0 cursor-pointer"
                       >
                         Cobrar
                       </button>
@@ -222,10 +222,10 @@ export function WeeklyCloseDrawer({
 
         {/* 4. Liquid accounts balance verification */}
         <section className="space-y-2">
-          <h4 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+          <h3 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
             <Wallet size={14} className="text-primary-bright" aria-hidden="true" />
             Saldos líquidos a confirmar ({brief.liquidAccounts.length})
-          </h4>
+          </h3>
           {brief.liquidAccounts.length === 0 ? (
             <p className="text-xs text-subtle">Aún no tienes cuentas líquidas registradas.</p>
           ) : (
@@ -250,7 +250,7 @@ export function WeeklyCloseDrawer({
                           onClose();
                           onAdjustAccount(fullAcc);
                         }}
-                        className="inline-flex min-h-10 items-center rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong transition shrink-0 cursor-pointer"
+                        className="inline-flex min-h-11 sm:min-h-9 items-center rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong transition shrink-0 cursor-pointer"
                       >
                         Ajustar saldo
                       </button>

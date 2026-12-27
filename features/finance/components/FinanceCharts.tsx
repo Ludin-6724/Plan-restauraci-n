@@ -89,9 +89,9 @@ export function MonthlyCashflowChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <BarChart3 size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-ink truncate">
+          <h2 className="text-sm font-semibold text-ink truncate">
             Flujo de los últimos 6 meses
-          </h3>
+          </h2>
         </div>
         <div
           className="flex flex-wrap items-center gap-3 text-[11px] text-muted"
@@ -312,7 +312,7 @@ export function MonthlyCashflowChart({
                 <button
                   type="button"
                   onClick={() => onSelectMonth(activePoint.month)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-3 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                 >
                   Ver mes
                   <ArrowRight size={11} aria-hidden="true" />
@@ -340,7 +340,7 @@ export function MonthlyCashflowChart({
                   onDoubleClick={() => {
                     if (pt.month !== activeMonth) onSelectMonth(pt.month);
                   }}
-                  className={`min-h-10 sm:min-h-8 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                  className={`min-h-11 sm:min-h-9 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
                     isSelected
                       ? "border-primary bg-primary/16 text-primary-bright font-semibold"
                       : "border-line bg-surface-soft/35 text-muted hover:text-ink"
@@ -447,9 +447,9 @@ export function ExpenseCategoryDonut({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <PieChart size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-ink truncate">
+          <h2 className="text-sm font-semibold text-ink truncate">
             Distribución de gastos
-          </h3>
+          </h2>
         </div>
         <span className="text-xs font-semibold text-muted tabular-nums shrink-0">
           {fmtDisplay(totalExpenseInBase)}
@@ -578,7 +578,7 @@ export function ExpenseCategoryDonut({
                   onBlur={() => setActiveSlug(null)}
                   onClick={() => onSelectCategory(slice.slug)}
                   title={`Ver movimientos de ${slice.name}`}
-                  className={`w-full min-h-10 sm:min-h-8 rounded-xl border px-2.5 py-1.5 text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                  className={`w-full min-h-11 sm:min-h-9 rounded-xl border px-2.5 py-1.5 text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${
                     isFocused
                       ? "border-primary/50 bg-primary/10"
                       : "border-transparent hover:border-line hover:bg-surface-soft/45"
@@ -660,9 +660,9 @@ export function WealthAndCoverageCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Scale size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-ink truncate">
+          <h2 className="text-sm font-semibold text-ink truncate">
             Balance patrimonial y cobertura
-          </h3>
+          </h2>
         </div>
         <span
           className={`text-xs font-bold tabular-nums ${
@@ -716,7 +716,7 @@ export function WealthAndCoverageCard({
             <button
               type="button"
               onClick={() => onNavigateTab("tarjetas")}
-              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
             >
               <span
                 className="h-2 w-2 rounded-full"
@@ -728,7 +728,7 @@ export function WealthAndCoverageCard({
             <button
               type="button"
               onClick={() => onNavigateTab("inversiones")}
-              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
             >
               <span
                 className="h-2 w-2 rounded-full"
@@ -781,7 +781,7 @@ export function WealthAndCoverageCard({
             <button
               type="button"
               onClick={() => onNavigateTab("tarjetas")}
-              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
             >
               <span
                 className="h-2 w-2 rounded-full"
@@ -793,7 +793,7 @@ export function WealthAndCoverageCard({
             <button
               type="button"
               onClick={() => onNavigateTab("deudas")}
-              className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-transparent px-2 hover:border-line hover:bg-hover hover:text-ink transition cursor-pointer"
             >
               <span
                 className="h-2 w-2 rounded-full"
@@ -825,7 +825,7 @@ export function WealthAndCoverageCard({
                     type="button"
                     aria-pressed={horizon === days}
                     onClick={() => setHorizon(days)}
-                    className={`min-h-8 sm:min-h-7 rounded-md px-2.5 transition cursor-pointer ${
+                    className={`min-h-11 sm:min-h-9 rounded-md px-2.5 transition cursor-pointer ${
                       horizon === days
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink"
@@ -852,7 +852,7 @@ export function WealthAndCoverageCard({
                       type="button"
                       aria-pressed={coverageMode === opt.id}
                       onClick={() => setCoverageMode(opt.id)}
-                      className={`min-h-8 sm:min-h-7 rounded-md px-2.5 transition cursor-pointer ${
+                      className={`min-h-11 sm:min-h-9 rounded-md px-2.5 transition cursor-pointer ${
                         coverageMode === opt.id
                           ? "bg-primary text-on-primary"
                           : "text-muted hover:text-ink"

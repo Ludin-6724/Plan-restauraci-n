@@ -95,8 +95,9 @@ export function IncomeAutopilotModal({
         incomeAmountInBase,
         sourceAccountId: initialSourceAccountId ?? null,
         includeGiving,
+        isSaasCustomer,
       }),
-    [overview, incomeAmountInBase, initialSourceAccountId, includeGiving]
+    [overview, incomeAmountInBase, initialSourceAccountId, includeGiving, isSaasCustomer]
   );
 
   const [sourceAccountId, setSourceAccountId] = useState<string>(

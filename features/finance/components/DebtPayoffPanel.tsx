@@ -105,12 +105,15 @@ export function DebtPayoffPanel({
     <GlassCard className="border-warning-line/45 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
-          <h3 className="text-sm sm:text-base font-bold text-ink flex items-center gap-1.5">
+          <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-1.5">
             <TrendingDown size={15} className="text-warning shrink-0" aria-hidden="true" />
             ¿Cuándo quedas en cero y cuánto ahorras en intereses?
-          </h3>
+          </h2>
           <p className="text-xs text-subtle">
-            Simula cuánto acortas el camino al agregar un abono extra mensual sobre tus mínimos actuales ({fmtDisplay(sim.totalMinimumMonthlyInBase)}/mes).
+            Simula cuánto acortas el camino al agregar un abono extra mensual sobre tus mínimos actuales ({fmtDisplay(sim.totalMinimumMonthlyInBase)}/mes).{" "}
+            <span className="text-muted">
+              Avalancha prioriza la tasa más alta; Bola de nieve liquida primero el saldo menor.
+            </span>
           </p>
         </div>
 
@@ -130,7 +133,7 @@ export function DebtPayoffPanel({
               type="button"
               aria-pressed={strategy === opt.id}
               onClick={() => setStrategy(opt.id)}
-              className={`min-h-10 sm:min-h-8 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                 strategy === opt.id
                   ? "bg-primary text-on-primary"
                   : "text-muted hover:text-ink"
@@ -235,7 +238,7 @@ export function DebtPayoffPanel({
           </p>
           <p className="text-base sm:text-lg font-bold text-ink">
             {sim.cardFreeMonths === 0
-              ? "Ya en Q0"
+              ? `Ya en ${fmtDisplay(0)}`
               : sim.cardFreeYm
                 ? formatYmShortEs(sim.cardFreeYm)
                 : ">10 años"}

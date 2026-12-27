@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { CurrencyToggle } from "./CurrencyToggle";
 import { FinanceModalFrame } from "./FinanceModalFrame";
 import {
-  COMMON_CURRENCIES,
   FINANCE_RECEIVABLE_CATEGORIES,
   FINANCE_RECEIVABLE_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCIES,
@@ -21,12 +21,14 @@ function ReceivableModalFrame({
   title,
   subtitle,
   onClose,
+  footer,
   children,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
-  children: React.ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
 }) {
   return (
     <FinanceModalFrame
@@ -34,6 +36,7 @@ function ReceivableModalFrame({
       subtitle={subtitle}
       onClose={onClose}
       stickyLayout
+      footer={footer}
     >
       {children}
     </FinanceModalFrame>
@@ -46,6 +49,7 @@ export function ReceivableFormModal({
   defaultRecurring = false,
   accounts = [],
   baseCurrency,
+  fxRates = { USD: 7.75 },
   today,
   saving,
   onClose,
@@ -57,6 +61,7 @@ export function ReceivableFormModal({
   defaultRecurring?: boolean;
   accounts?: FinanceAccountWithCycle[];
   baseCurrency: string;
+  fxRates?: Record<string, number>;
   today?: string;
   saving: boolean;
   onClose: () => void;
@@ -175,8 +180,27 @@ export function ReceivableFormModal({
           : "Dinero que va a entrar a tu favor. Al cobrarlo, se suma a tu capital y activa tu Plan de Reparto."
       }
       onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="colibri-receivable-form"
+            disabled={saving}
+            className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer"
+          >
+            {saving ? "Guardando…" : initial ? "Guardar cambios" : "Guardar por cobrar"}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+      <form id="colibri-receivable-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
         {/* Unique vs Recurring toggle (new items only) */}
         {!initial && onSubmitRecurring && (
           <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
@@ -184,7 +208,7 @@ export function ReceivableFormModal({
               type="button"
               aria-pressed={!isRecurringMode}
               onClick={() => setIsRecurringMode(false)}
-              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                 !isRecurringMode
                   ? "bg-primary text-on-primary shadow-sm"
                   : "text-muted hover:text-ink hover:bg-hover"
@@ -196,7 +220,7 @@ export function ReceivableFormModal({
               type="button"
               aria-pressed={isRecurringMode}
               onClick={() => setIsRecurringMode(true)}
-              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                 isRecurringMode
                   ? "bg-primary text-on-primary shadow-sm"
                   : "text-muted hover:text-ink hover:bg-hover"
@@ -216,7 +240,7 @@ export function ReceivableFormModal({
               onClick={() => {
                 if (isOwedToMeMode) setCategory("project");
               }}
-              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                 !isOwedToMeMode
                   ? "bg-primary text-on-primary shadow-sm"
                   : "text-muted hover:text-ink hover:bg-hover"
@@ -230,7 +254,7 @@ export function ReceivableFormModal({
               onClick={() => {
                 if (!isOwedToMeMode) setCategory("personal_loan");
               }}
-              className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                 isOwedToMeMode
                   ? "bg-primary text-on-primary shadow-sm"
                   : "text-muted hover:text-ink hover:bg-hover"
@@ -256,7 +280,7 @@ export function ReceivableFormModal({
               placeholder={
                 !isRecurringMode && isOwedToMeMode
                   ? "Ej. Carlos, familiar o amigo"
-                  : "Ej. Granja La Bendición, cliente X"
+                  : "Ej. Cliente ABC, Estudio Diseño"
               }
               className="input-field text-xs"
             />
@@ -308,10 +332,10 @@ export function ReceivableFormModal({
             onChange={(e) => setProjectTitle(e.target.value)}
             placeholder={
               isRecurringMode
-                ? "Ej. Membresía de Samy, soporte mensual"
+                ? "Ej. Iguala mensual, soporte o alquiler"
                 : isOwedToMeMode
                   ? "Ej. Préstamo personal, reembolso de compra"
-                  : "Ej. Desarrollo app móvil · Entrega fase 2"
+                  : "Ej. Proyecto o servicio · Entrega fase 2"
             }
             className="input-field text-xs"
           />
@@ -350,44 +374,42 @@ export function ReceivableFormModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Monto total</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0.01"
-              required
-              value={originalAmount}
-              onChange={(e) => setOriginalAmount(e.target.value)}
-              placeholder="3500.00"
-              className="input-field text-xs tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Fecha esperada</span>
-            <input
-              type="date"
-              value={expectedDate}
-              onChange={(e) => setExpectedDate(e.target.value)}
-              className="input-field text-xs tabular-nums"
-            />
-          </label>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Monto total</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                required
+                value={originalAmount}
+                onChange={(e) => setOriginalAmount(e.target.value)}
+                placeholder="3500.00"
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">Fecha esperada</span>
+              <input
+                type="date"
+                value={expectedDate}
+                onChange={(e) => setExpectedDate(e.target.value)}
+                className="input-field text-xs tabular-nums"
+              />
+            </label>
+          </div>
+          <CurrencyToggle
+            label="Moneda"
+            value={currency}
+            onChange={setCurrency}
+            amount={Number(originalAmount) || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={initial?.currency ?? null}
+            onConvertAmount={initial ? (v) => setOriginalAmount(String(v)) : undefined}
+          />
         </div>
 
         {initial && (
@@ -417,15 +439,6 @@ export function ReceivableFormModal({
         </label>
 
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
-            Cancelar
-          </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
-            {saving ? "Guardando…" : initial ? "Guardar cambios" : "Guardar por cobrar"}
-          </button>
-        </div>
       </form>
     </ReceivableModalFrame>
   );
@@ -521,8 +534,27 @@ export function ReceivableCollectionModal({
       title={`Registrar cobro · ${receivable.client_name}`}
       subtitle={`${receivable.project_title} · Pendiente ${formatMoney(receivable.remaining_amount, receivable.currency)}`}
       onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary min-h-11 sm:min-h-9 text-xs !py-2 !px-3.5 cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="colibri-receivable-collect-form"
+            disabled={saving}
+            className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer"
+          >
+            {saving ? "Registrando…" : "Confirmar cobro"}
+          </button>
+        </div>
+      }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+      <form id="colibri-receivable-collect-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
         {/* Quick Full vs Partial Collection Pills */}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
           {[
@@ -547,7 +579,7 @@ export function ReceivableCollectionModal({
                   setAmount(String(preset.val));
                 }}
                 aria-pressed={active}
-                className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                   active
                     ? "bg-primary text-on-primary shadow-sm"
                     : "text-muted hover:text-ink hover:bg-hover"
@@ -559,8 +591,8 @@ export function ReceivableCollectionModal({
           })}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <label className="col-span-2 space-y-1">
+        <div className="space-y-2.5">
+          <label className="block space-y-1">
             <span className="text-xs font-medium text-muted">Monto recibido</span>
             <input
               type="number"
@@ -573,20 +605,16 @@ export function ReceivableCollectionModal({
               className="input-field text-sm font-bold tabular-nums"
             />
           </label>
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">Moneda</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="input-field text-xs"
-            >
-              {COMMON_CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CurrencyToggle
+            label="Moneda"
+            value={currency}
+            onChange={setCurrency}
+            amount={validAmt || null}
+            baseCurrency={baseCurrency}
+            fxRates={fxRates}
+            originalCurrency={receivable.currency}
+            onConvertAmount={(v) => setAmount(String(v))}
+          />
         </div>
 
         <label className="block space-y-1">
@@ -644,15 +672,6 @@ export function ReceivableCollectionModal({
         </label>
 
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-line">
-          <button type="button" onClick={onClose} className="btn-secondary text-xs !py-2 !px-3.5">
-            Cancelar
-          </button>
-          <button type="submit" disabled={saving} className="btn-primary text-xs !py-2 !px-4">
-            {saving ? "Registrando…" : "Confirmar cobro"}
-          </button>
-        </div>
       </form>
     </ReceivableModalFrame>
   );

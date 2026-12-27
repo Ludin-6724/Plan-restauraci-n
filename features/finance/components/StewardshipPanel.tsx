@@ -68,7 +68,24 @@ export interface StewardshipPanelProps {
 
 type PlanSubView = "ruta" | "reparto" | "deudas";
 
-const QUICK_INCOME_PRESETS = [500, 1500, 3500, 5000, 10000];
+const QUICK_INCOME_PRESETS_GTQ = [500, 1500, 3500, 5000, 10000];
+const QUICK_INCOME_PRESETS_USD = [100, 250, 500, 1000, 2500];
+
+function formatCoachDateLocal(iso: string): string {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso.slice(0, 16).replace("T", " ");
+    return new Intl.DateTimeFormat("es-GT", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(dt);
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+}
 
 export function StewardshipPanel({
   overview,
@@ -88,7 +105,10 @@ export function StewardshipPanel({
   onToast,
 }: StewardshipPanelProps) {
   const baseCur = overview.preferences.base_currency || "GTQ";
-  const snapshot = useMemo(() => computeStewardshipSnapshot(overview), [overview]);
+  const snapshot = useMemo(
+    () => computeStewardshipSnapshot(overview, { isSaasCustomer }),
+    [overview, isSaasCustomer]
+  );
   const stageOrder = useMemo(
     () => getStewardshipStageOrder(isSaasCustomer),
     [isSaasCustomer]
@@ -110,15 +130,16 @@ export function StewardshipPanel({
   const [showHistory, setShowHistory] = useState(false);
 
   // Live Income Allocation Simulator state
-  const [simAmount, setSimAmount] = useState("2500");
-  const [simCur, setSimCur] = useState<"GTQ" | "USD">("GTQ");
+  const initialInputCur: "GTQ" | "USD" = displayCur === "USD" ? "USD" : "GTQ";
+  const [simAmount, setSimAmount] = useState(initialInputCur === "USD" ? "500" : "2500");
+  const [simCur, setSimCur] = useState<"GTQ" | "USD">(initialInputCur);
   const [simIsNewIncome, setSimIsNewIncome] = useState(
     (overview.preferences.giving_pct ?? (isSaasCustomer ? 0 : 10)) > 0
   );
 
   // Live Spend Guard state
   const [spendAmount, setSpendAmount] = useState("");
-  const [spendCur, setSpendCur] = useState<"GTQ" | "USD">("GTQ");
+  const [spendCur, setSpendCur] = useState<"GTQ" | "USD">(initialInputCur);
   const [spendIsProductive, setSpendIsProductive] = useState(false);
 
   // Stewardship preferences quick form
@@ -161,8 +182,9 @@ export function StewardshipPanel({
     () =>
       simulateIncomeAllocation(overview, simAmountInBase, {
         isNewIncome: simIsNewIncome,
+        isSaasCustomer,
       }),
-    [overview, simAmountInBase, simIsNewIncome]
+    [overview, simAmountInBase, simIsNewIncome, isSaasCustomer]
   );
 
   const spendAmountInBase = useMemo(() => {
@@ -176,9 +198,10 @@ export function StewardshipPanel({
       spendAmountInBase > 0
         ? evaluateSpendDecision(overview, spendAmountInBase, {
             isBusinessProductive: spendIsProductive,
+            isSaasCustomer,
           })
         : null,
-    [overview, spendAmountInBase, spendIsProductive]
+    [overview, spendAmountInBase, spendIsProductive, isSaasCustomer]
   );
 
   const handleRunCoach = async () => {
@@ -233,7 +256,7 @@ export function StewardshipPanel({
         <div
           role="tablist"
           aria-label="Vistas de Plan IA"
-          className="inline-flex rounded-xl border border-line bg-surface-soft p-1 gap-1"
+          className="grid grid-cols-3 w-full sm:inline-flex sm:w-auto max-w-full rounded-xl border border-line bg-surface-soft p-1 gap-1"
         >
           {(
             [
@@ -261,13 +284,15 @@ export function StewardshipPanel({
                   if (e.key === "ArrowRight") nextIdx = (idx + 1) % arr.length;
                   else if (e.key === "ArrowLeft")
                     nextIdx = (idx - 1 + arr.length) % arr.length;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = arr.length - 1;
                   if (nextIdx !== null) {
                     e.preventDefault();
                     setSubView(arr[nextIdx]!.id);
                     subTabRefs.current[nextIdx]?.focus();
                   }
                 }}
-                className={`min-h-10 sm:min-h-8 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition cursor-pointer truncate ${
                   active
                     ? "bg-primary text-on-primary shadow-sm"
                     : "text-muted hover:text-ink"
@@ -308,7 +333,7 @@ export function StewardshipPanel({
             <button
               type="button"
               onClick={onAskColibri}
-              className="btn-secondary !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Mic size={13} />
               Preguntar a Colibrí
@@ -317,7 +342,7 @@ export function StewardshipPanel({
               type="button"
               disabled={runningCoach}
               onClick={() => void handleRunCoach()}
-              className="btn-primary !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {runningCoach ? (
                 <>
@@ -372,8 +397,8 @@ export function StewardshipPanel({
             {snapshot.nextStageMilestone}
           </span>
           <span className="text-[11px] text-subtle inline-flex items-center gap-1">
-            <CalendarClock size={12} />
-            Workflow automático:{" "}
+            <CalendarClock size={12} aria-hidden="true" />
+            {isSaasCustomer ? "Resumen automático:" : "Workflow automático:"}{" "}
             <strong className="text-ink">
               {autoScheduleEnabled ? "Lun y Jue · 7:30 a.m." : "Pausado"}
             </strong>
@@ -385,15 +410,17 @@ export function StewardshipPanel({
       <GlassCard className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="text-sm font-semibold text-ink flex items-center gap-1.5">
-              <Sparkles size={14} className="text-primary-bright" />
+            <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+              <Sparkles size={14} className="text-primary-bright" aria-hidden="true" />
               Último diagnóstico del Coach IA
-            </h4>
+            </h3>
             <p className="text-[11px] text-subtle">
               {latestReport
-                ? `Generado el ${latestReport.created_at.slice(0, 16).replace("T", " ")} UTC (${
+                ? `Generado el ${formatCoachDateLocal(latestReport.created_at)} (${
                     latestReport.trigger_kind === "scheduled"
-                      ? "Workflow automático"
+                      ? isSaasCustomer
+                        ? "Resumen automático"
+                        : "Workflow automático"
                       : latestReport.trigger_kind === "income_event"
                         ? "Por ingreso nuevo"
                         : "Manual"
@@ -574,9 +601,9 @@ export function StewardshipPanel({
         {/* Left: Waterfall Income Allocation Simulator */}
         <GlassCard className="lg:col-span-7 space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-ink">
+            <h2 className="text-sm font-semibold text-ink">
               Simulador: «Me ingresó dinero, ¿cómo lo reparto?»
-            </h3>
+            </h2>
             <p className="text-xs text-subtle">
               Escribe lo que esperas cobrar o lo que acaba de ingresar para ver el orden exacto sin caer en mora ni descuidar tu sustento.
             </p>
@@ -594,7 +621,7 @@ export function StewardshipPanel({
                   type="button"
                   aria-pressed={simCur === cur}
                   onClick={() => setSimCur(cur)}
-                  className={`min-h-9 sm:min-h-7 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                     simCur === cur
                       ? "bg-primary text-on-primary"
                       : "text-muted hover:text-ink"
@@ -615,20 +642,21 @@ export function StewardshipPanel({
               placeholder="Ej. 2500"
               className="input-field !w-36 !py-1.5 text-sm font-bold tabular-nums"
             />
-            <div className="flex flex-wrap gap-1">
-              {QUICK_INCOME_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setSimCur("GTQ");
-                    setSimAmount(String(preset));
-                  }}
-                  className="min-h-9 sm:min-h-7 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-xs font-medium text-muted hover:border-primary/50 hover:text-ink tabular-nums cursor-pointer"
-                >
-                  Q{preset.toLocaleString("es-GT")}
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-1.5">
+              {(simCur === "USD" ? QUICK_INCOME_PRESETS_USD : QUICK_INCOME_PRESETS_GTQ).map(
+                (preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSimAmount(String(preset))}
+                    className="min-h-11 sm:min-h-9 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-xs font-medium text-muted hover:border-primary/50 hover:text-ink tabular-nums cursor-pointer"
+                  >
+                    {simCur === "USD"
+                      ? `$${preset.toLocaleString("en-US")}`
+                      : `Q${preset.toLocaleString("es-GT")}`}
+                  </button>
+                )
+              )}
             </div>
           </div>
 
@@ -695,7 +723,7 @@ export function StewardshipPanel({
                               step.bucket === "card_minimum" ? "minimum" : "full"
                             )
                           }
-                          className="rounded-lg border border-primary/40 bg-primary/12 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          className="min-h-11 sm:min-h-9 rounded-lg border border-primary/40 bg-primary/12 px-3 py-1 text-xs sm:text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                         >
                           Pagar
                         </button>
@@ -704,7 +732,7 @@ export function StewardshipPanel({
                         <button
                           type="button"
                           onClick={() => onOpenDebtPayment(matchedDebt)}
-                          className="rounded-lg border border-primary/40 bg-primary/12 px-2 py-1 text-[10px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          className="min-h-11 sm:min-h-9 rounded-lg border border-primary/40 bg-primary/12 px-3 py-1 text-xs sm:text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                         >
                           Abonar
                         </button>
@@ -721,7 +749,7 @@ export function StewardshipPanel({
               <button
                 type="button"
                 onClick={() => onOpenAutopilot(simAmountInBase)}
-                className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles size={13} aria-hidden="true" />
                 Aplicar este reparto en 1 toque
@@ -735,9 +763,9 @@ export function StewardshipPanel({
           {/* Spend Guard */}
           <GlassCard className="space-y-3">
             <div>
-              <h3 className="text-sm font-semibold text-ink">
+              <h2 className="text-sm font-semibold text-ink">
                 Filtro rápido: «¿Puedo hacer este gasto?»
-              </h3>
+              </h2>
               <p className="text-xs text-subtle">
                 Compara el gasto contra tu capital actual ({fmtDisplay(snapshot.liquidAssetsInBase)}) y compromisos obligatorios de los próximos 14 días ({fmtDisplay(snapshot.obligations14dInBase)}).
               </p>
@@ -755,7 +783,7 @@ export function StewardshipPanel({
                     type="button"
                     aria-pressed={spendCur === cur}
                     onClick={() => setSpendCur(cur)}
-                    className={`min-h-9 sm:min-h-7 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                    className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-1 transition cursor-pointer ${
                       spendCur === cur
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink"
@@ -853,11 +881,11 @@ export function StewardshipPanel({
           className="w-full min-h-11 flex items-center justify-between gap-2 text-left cursor-pointer"
         >
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-ink">
+            <h2 className="text-sm font-semibold text-ink">
               {isSaasCustomer
                 ? "Reglas de tu plan y diagnóstico automático"
                 : "Reglas de mayordomía y workflow automático"}
-            </h3>
+            </h2>
             <p className="text-xs text-subtle">
               Esenciales {fmtDisplay(overview.preferences.monthly_essential_expenses ?? 2500)}/mes ·{" "}
               {isSaasCustomer ? "Apartado" : "Diezmo"}{" "}
@@ -940,12 +968,16 @@ export function StewardshipPanel({
                 onChange={(e) => setAutoScheduleEnabled(e.target.checked)}
                 className="rounded border-line"
               />
-              <span>Workflow Lun/Jue activo</span>
+              <span>
+                {isSaasCustomer
+                  ? "Resumen automático Lun/Jue activo"
+                  : "Workflow Lun/Jue activo"}
+              </span>
             </label>
             <button
               type="submit"
               disabled={saving}
-              className="btn-primary !py-2 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Check size={13} />
               Guardar reglas

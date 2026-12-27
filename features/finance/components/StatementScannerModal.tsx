@@ -341,6 +341,12 @@ export function StatementScannerModal({
       return;
     }
 
+    const unnamed = toApply.find((r) => !r.name.trim() && !r.institution.trim());
+    if (unnamed) {
+      setError("Ingresa un nombre o banco para cada registro seleccionado antes de confirmar.");
+      return;
+    }
+
     setError(null);
     setApplying(true);
     const capturedIso = new Date().toISOString();
@@ -580,7 +586,8 @@ export function StatementScannerModal({
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-ink">
-                    Selecciona 1 a {MAX_SCAN_IMAGES} capturas o pega (Cmd+V / Ctrl+V)
+                    Selecciona 1 a {MAX_SCAN_IMAGES} capturas
+                    <span className="hidden sm:inline"> o pega (Cmd+V / Ctrl+V)</span>
                   </p>
                   <p className="text-xs text-subtle">
                     En celular puedes elegir varias capturas a la vez (parte superior e inferior) para fusionarlas en una sola tarjeta.
@@ -613,7 +620,7 @@ export function StatementScannerModal({
                   <button
                     type="button"
                     onClick={resetAllCaptures}
-                    className="text-[11px] font-medium text-muted hover:text-danger-text cursor-pointer"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-muted hover:text-danger-text hover:bg-hover transition cursor-pointer"
                   >
                     Quitar todas
                   </button>

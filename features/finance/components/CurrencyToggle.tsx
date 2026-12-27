@@ -99,7 +99,7 @@ export function CurrencyToggle({
               type="button"
               onClick={() => onChange(cur.code)}
               aria-pressed={active}
-              className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 active
                   ? "bg-primary text-on-primary shadow-sm"
                   : "text-muted hover:text-ink hover:bg-hover"
@@ -116,7 +116,7 @@ export function CurrencyToggle({
           onChange={(e) => {
             if (e.target.value) onChange(e.target.value);
           }}
-          className={`rounded-lg px-1.5 py-1.5 text-[11px] font-semibold bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer ${
+          className={`min-h-11 sm:min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-semibold bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer ${
             isExtra ? "bg-primary text-on-primary" : "text-subtle hover:text-ink"
           }`}
         >
@@ -147,7 +147,7 @@ export function CurrencyToggle({
                 onConvertAmount?.(convertedCandidate);
                 setConversionSourceCur(value);
               }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
             >
               <ArrowLeftRight size={10} aria-hidden="true" />
               Convertir a {formatMoney(convertedCandidate, value)}

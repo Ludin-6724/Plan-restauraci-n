@@ -132,14 +132,14 @@ export function FinanceModalFrame({
         >
           <div className="shrink-0 flex items-start justify-between gap-2 border-b border-line px-5 pt-4 pb-3">
             <div className="min-w-0">
-              <h3
+              <h2
                 id={headingId}
                 ref={headingRef}
                 tabIndex={-1}
                 className="text-base font-semibold text-ink focus:outline-none"
               >
                 {title}
-              </h3>
+              </h2>
               {subtitle && (
                 <p className="text-xs text-subtle mt-0.5 leading-relaxed">{subtitle}</p>
               )}
@@ -168,14 +168,14 @@ export function FinanceModalFrame({
         >
           <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
             <div className="min-w-0">
-              <h3
+              <h2
                 id={headingId}
                 ref={headingRef}
                 tabIndex={-1}
                 className="text-base font-semibold text-ink focus:outline-none"
               >
                 {title}
-              </h3>
+              </h2>
               {subtitle && (
                 <p className="text-xs text-subtle mt-0.5 leading-relaxed">{subtitle}</p>
               )}
