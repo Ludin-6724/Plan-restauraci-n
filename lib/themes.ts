@@ -350,30 +350,30 @@ export const THEMES: ThemeDef[] = [
     },
   },
   {
-    /* Same id as the former teal "Blanco" so saved preferences migrate for free. */
+    /* Same id as the former "Blanco" so saved preferences migrate for free. */
     id: "blanco",
     label: "Papel",
     description:
-      "Blanco limpio tipo Notion: tinta cálida, bordes finos y cero ruido. Ideal para leer y escribir.",
-    swatch: ["#ffffff", "#37352f", "#155ea8"],
-    themeColor: "#ffffff",
+      "Piedra clara arquitectónica con tarjetas limpias y acento esmeralda mineral sobrio.",
+    swatch: ["#f6f7f8", "#11161c", "#0f6b52"],
+    themeColor: "#f6f7f8",
     mode: "light",
     style: "flat",
     vars: {
-      "--forest-deep": "#ffffff",
-      "--forest-mid": "#f7f7f5",
-      "--forest-leaf": "#155ea8",
-      "--forest-light": "#155ea8",
+      "--forest-deep": "#f6f7f8",
+      "--forest-mid": "#eff1f3",
+      "--forest-leaf": "#0f6b52",
+      "--forest-light": "#0f6b52",
       "--surface": "#ffffff",
       "--surface-raised": "#ffffff",
-      "--surface-soft": "#f7f7f5",
-      "--glass-border": "rgba(55, 53, 47, 0.12)",
-      "--text": "#37352f",
-      "--text-muted": "#5f5e5a",
-      "--text-subtle": "#6e6d69",
-      "--primary": "#155ea8",
-      "--primary-bright": "#155ea8",
-      "--line": "rgba(55, 53, 47, 0.1)",
+      "--surface-soft": "#ebeff2",
+      "--glass-border": "rgba(17, 22, 28, 0.1)",
+      "--text": "#11161c",
+      "--text-muted": "#4a5460",
+      "--text-subtle": "#55606e",
+      "--primary": "#0f6b52",
+      "--primary-bright": "#0f6b52",
+      "--line": "rgba(17, 22, 28, 0.085)",
     },
   },
   {
@@ -406,42 +406,42 @@ export const THEMES: ThemeDef[] = [
     id: "grafito",
     label: "Grafito",
     description:
-      "Negro neutro tipo Antigravity: superficies carbón, contraste alto y un solo acento azul suave.",
-    swatch: ["#0e0e10", "#ececee", "#8ab4f8"],
-    themeColor: "#0e0e10",
+      "Carbón arquitectónico con capas definidas y acento esmeralda mineral sereno.",
+    swatch: ["#0d0f12", "#f0f2f5", "#38b892"],
+    themeColor: "#0d0f12",
     mode: "dark",
     style: "flat",
     vars: {
-      "--forest-deep": "#0e0e10",
-      "--forest-mid": "#161618",
-      "--forest-leaf": "#8ab4f8",
-      "--forest-light": "#aecbfa",
-      "--surface": "#161618",
-      "--surface-raised": "#1c1c1f",
-      "--surface-soft": "#232327",
-      "--glass-border": "rgba(255, 255, 255, 0.09)",
-      "--text": "#ececee",
-      "--text-muted": "#a0a0a8",
-      "--text-subtle": "#8b8b94",
-      "--primary": "#8ab4f8",
-      "--primary-bright": "#aecbfa",
-      "--line": "rgba(255, 255, 255, 0.08)",
+      "--forest-deep": "#0d0f12",
+      "--forest-mid": "#111419",
+      "--forest-leaf": "#38b892",
+      "--forest-light": "#5cccb0",
+      "--surface": "#14171c",
+      "--surface-raised": "#1b1f26",
+      "--surface-soft": "#222730",
+      "--glass-border": "rgba(240, 242, 245, 0.095)",
+      "--text": "#f0f2f5",
+      "--text-muted": "#9da6b2",
+      "--text-subtle": "#8f99a7",
+      "--primary": "#38b892",
+      "--primary-bright": "#5cccb0",
+      "--line": "rgba(240, 242, 245, 0.08)",
     },
   },
   {
     id: "obsidiana",
     label: "Obsidiana",
     description:
-      "Negro profundo OLED con acento jade sereno. Máxima nitidez nocturna y mínima fatiga visual.",
-    swatch: ["#090a0b", "#f1f3f5", "#34d399"],
+      "Negro profundo OLED con acento mineral sobrio. Máxima nitidez nocturna y mínima fatiga visual.",
+    swatch: ["#090a0b", "#f1f3f5", "#2fb388"],
     themeColor: "#090a0b",
     mode: "dark",
     style: "flat",
     vars: {
       "--forest-deep": "#090a0b",
       "--forest-mid": "#101214",
-      "--forest-leaf": "#34d399",
-      "--forest-light": "#6ee7b7",
+      "--forest-leaf": "#2fb388",
+      "--forest-light": "#5ec9a6",
       "--surface": "#121417",
       "--surface-raised": "#171a1e",
       "--surface-soft": "#1e2227",
@@ -449,8 +449,8 @@ export const THEMES: ThemeDef[] = [
       "--text": "#f1f3f5",
       "--text-muted": "#a1a8b0",
       "--text-subtle": "#8b939c",
-      "--primary": "#34d399",
-      "--primary-bright": "#6ee7b7",
+      "--primary": "#2fb388",
+      "--primary-bright": "#5ec9a6",
       "--line": "rgba(255, 255, 255, 0.08)",
     },
   },
@@ -626,15 +626,15 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--card-blur": isFlat ? "none" : "blur(20px) saturate(1.08)",
     "--card-shadow": isFlat
       ? isLight
-        ? "0 1px 2px rgba(15, 15, 15, 0.04)"
-        : "none"
+        ? "0 1px 2px rgba(17, 22, 28, 0.045), 0 1px 3px rgba(17, 22, 28, 0.025)"
+        : "inset 0 1px 0 rgba(255, 255, 255, 0.04)"
       : isLight
         ? "0 8px 28px rgba(15, 15, 15, 0.08)"
         : "inset 0 1px 0 rgba(245, 250, 247, 0.08), 0 12px 38px rgba(0, 0, 0, 0.34)",
     "--card-shadow-hover": isFlat
       ? isLight
-        ? "0 2px 8px rgba(15, 15, 15, 0.08)"
-        : "0 0 0 1px rgba(255, 255, 255, 0.06)"
+        ? "0 2px 8px rgba(17, 22, 28, 0.075)"
+        : "inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.06)"
       : "0 16px 44px rgba(0, 0, 0, 0.4)",
     "--pop-shadow": isLight ? "0 12px 40px rgba(15, 15, 15, 0.14)" : "0 16px 48px rgba(0, 0, 0, 0.5)",
     "--radius-card": isFlat ? "0.75rem" : "1.25rem",

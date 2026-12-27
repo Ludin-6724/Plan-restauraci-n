@@ -112,7 +112,7 @@ export async function generateViewport(): Promise<Viewport> {
   const host = await getRequestHost();
   const financeHost = isFinanceHost(host);
   return {
-    themeColor: financeHost ? "#ffffff" : "#071a12",
+    themeColor: financeHost ? "#f6f7f8" : "#071a12",
     width: "device-width",
     initialScale: 1,
     interactiveWidget: "resizes-content",

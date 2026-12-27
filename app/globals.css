@@ -1807,9 +1807,13 @@ html[data-theme-style="flat"] .btn-primary {
 }
 
 html[data-theme-style="flat"] .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.07);
   transform: none;
   box-shadow: none;
+}
+
+html[data-theme-style="flat"][data-theme-mode="light"] .btn-primary:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 html[data-theme-style="flat"] a > .glass-card:hover,

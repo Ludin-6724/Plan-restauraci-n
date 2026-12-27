@@ -162,7 +162,7 @@ export function ColibriSaasShell({
     if (!access || access.effectiveTier === "trial") {
       return {
         short: `Prueba · ${access?.daysRemaining ?? 0}d`,
-        tone: "border-primary/40 bg-primary/12 text-primary-bright",
+        tone: "border-line bg-surface-soft text-ink",
         needsAction: true,
       };
     }
@@ -444,16 +444,16 @@ export function ColibriSaasShell({
                 {statusMeta.short}
               </button>
 
-              {/* Desktop canonical Colibrí AI trigger (no floating mascot overlap) */}
+              {/* Desktop canonical Colibrí AI trigger (quiet editorial command style) */}
               <button
                 type="button"
                 onClick={() => openColibriForFinance({ voice: false })}
                 aria-label="Abrir asistente Colibrí (Cmd+K)"
-                className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
               >
-                <ColibriMark size={14} />
+                <ColibriMark size={14} className="text-primary-bright" />
                 <span>Colibrí</span>
-                <kbd className="rounded border border-primary/25 bg-canvas/60 px-1 text-[10px] font-mono">
+                <kbd className="rounded border border-line bg-surface-soft px-1 text-[10px] font-mono text-muted">
                   ⌘K
                 </kbd>
               </button>

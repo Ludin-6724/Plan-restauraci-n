@@ -322,7 +322,7 @@ export function StewardshipPanel({
           className="space-y-4"
         >
       {/* 1. 6-Stage Roadmap Card */}
-      <GlassCard className="border-primary/35 space-y-3.5">
+      <GlassCard className="space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-0.5">
             <h2 className="text-base sm:text-lg font-bold text-ink flex items-center gap-1.5">
