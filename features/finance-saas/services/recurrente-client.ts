@@ -42,10 +42,9 @@ export interface RecurrenteEventSecurityResult {
 }
 
 export function isRecurrenteConfigured(): boolean {
-  const pub = (process.env.RECURRENTE_PUBLIC_KEY ?? "").trim();
   const sec = (process.env.RECURRENTE_SECRET_KEY ?? "").trim();
   const webhook = (process.env.RECURRENTE_WEBHOOK_SECRET ?? "").trim();
-  return Boolean(pub && sec && webhook);
+  return Boolean(sec && webhook);
 }
 
 /**
@@ -406,15 +405,15 @@ export function validateRecurrenteEventSecurity(params: {
 function getRecurrenteAuthHeaders(): Record<string, string> {
   const publicKey = (process.env.RECURRENTE_PUBLIC_KEY ?? "").trim();
   const secretKey = (process.env.RECURRENTE_SECRET_KEY ?? "").trim();
-  if (!publicKey || !secretKey) {
+  if (!secretKey) {
     throw new Error(
       "El pago automático con tarjeta aún no está habilitado. Usa transferencia bancaria local (0% comisión)."
     );
   }
   return {
     "Content-Type": "application/json",
-    "X-PUBLIC-KEY": publicKey,
     "X-SECRET-KEY": secretKey,
+    ...(publicKey ? { "X-PUBLIC-KEY": publicKey } : {}),
   };
 }
 
