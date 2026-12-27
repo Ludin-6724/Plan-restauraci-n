@@ -190,9 +190,17 @@ export function notifyFinanceUpdated() {
   window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
 }
 
+export type GuidedOnboardingStep = "liquid" | "card" | "obligations";
+
+export interface GuidedOnboardingLaunch {
+  startStep: GuidedOnboardingStep;
+  userName?: string;
+}
+
 export function openColibriForFinance(options?: {
   voice?: boolean;
   autoSendPrompt?: string;
+  guidedOnboarding?: GuidedOnboardingLaunch;
 }) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -200,6 +208,9 @@ export function openColibriForFinance(options?: {
       detail: {
         voice: Boolean(options?.voice),
         ...(options?.autoSendPrompt ? { autoSendPrompt: options.autoSendPrompt } : {}),
+        ...(options?.guidedOnboarding
+          ? { guidedOnboarding: options.guidedOnboarding }
+          : {}),
       },
     })
   );

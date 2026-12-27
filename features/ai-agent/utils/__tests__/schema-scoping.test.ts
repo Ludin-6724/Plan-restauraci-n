@@ -464,6 +464,8 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(saasRules).toContain("Colibrí Finanzas");
     expect(saasRules).toContain("FINANCE_TX");
     expect(saasRules).toContain("FINANCE_ACCOUNT");
+    expect(saasRules).toContain("ONBOARDING GUIADO");
+    expect(saasRules).toContain("last4");
     expect(saasRules).not.toMatch(/Bosque de Restauración/i);
     expect(saasRules).not.toMatch(/IBKR|TRADING_EXPOSURE|operar opciones/i);
     expect(saasRules).not.toMatch(/WORD_CAPTURE|pasaje bíblico|santuario_nocturno|mayordomía/i);

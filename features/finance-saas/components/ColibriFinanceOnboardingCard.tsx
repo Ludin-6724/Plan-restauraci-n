@@ -10,6 +10,8 @@ import {
   X,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
+import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
+import { ColibriMark } from "./ColibriMark";
 
 const DISMISS_KEY = "colibri-onboarding-dismissed:v1";
 const DISMISS_EVENT = "colibri:onboarding-dismissed";
@@ -43,6 +45,7 @@ export function ColibriFinanceOnboardingCard({
   hasObligation = false,
   hasTransaction = false,
   isEmptyWorkspace = false,
+  onStartGuidedOnboarding,
   onStartVoiceCapture,
   onOpenScanner,
   onOpenNewAccount,
@@ -52,6 +55,7 @@ export function ColibriFinanceOnboardingCard({
   hasObligation?: boolean;
   hasTransaction?: boolean;
   isEmptyWorkspace?: boolean;
+  onStartGuidedOnboarding: (step: GuidedOnboardingStep, voice?: boolean) => void;
   onStartVoiceCapture: () => void;
   onOpenScanner: () => void;
   onOpenNewAccount: () => void;
@@ -61,6 +65,12 @@ export function ColibriFinanceOnboardingCard({
     readDismissed,
     readDismissedServer
   );
+
+  const nextGuidedStep: GuidedOnboardingStep = !hasLiquidAccount
+    ? "liquid"
+    : !hasObligation
+      ? "card"
+      : "obligations";
 
   const steps = [
     {
@@ -75,8 +85,8 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "cards",
       done: hasObligation,
-      title: "Sube una captura de tu tarjeta o banco",
-      detail: "Sin contraseñas: el OCR detecta saldos en Q y US$, corte y Pago Contado.",
+      title: "Agrega tus tarjetas o sube una captura",
+      detail: "Dile a Colibrí el banco, últimos 4 dígitos y deuda actual — o sube una captura bancaria.",
       cta: "Escanear captura",
       icon: Camera,
       onClick: onOpenScanner,
@@ -84,8 +94,8 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "voice",
       done: hasTransaction,
-      title: "Dicta tu primer gasto o ingreso",
-      detail: "Toca el micrófono y prueba decir «Gasté Q45 en almuerzo».",
+      title: "Registra tu primer movimiento o gasto fijo",
+      detail: "Dicta o escribe por ejemplo «Gasté Q45 en almuerzo» o «Pago Q3,000 de alquiler el día 1».",
       cta: "Dictar ahora",
       icon: Mic,
       onClick: onStartVoiceCapture,
@@ -106,8 +116,14 @@ export function ColibriFinanceOnboardingCard({
     }
   };
 
+  const guidedLabel = !hasLiquidAccount
+    ? "Configurar guiado con Colibrí (2 min)"
+    : !hasObligation
+      ? "Agregar tarjetas con Colibrí"
+      : "Completar configuración con Colibrí";
+
   return (
-    <GlassCard className="border-primary/35 bg-surface-raised space-y-4">
+    <GlassCard className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-base sm:text-lg font-semibold tracking-tight text-ink text-balance">
@@ -116,7 +132,7 @@ export function ColibriFinanceOnboardingCard({
               : "Bienvenido a Colibrí Finanzas. Configura tu punto de partida."}
           </h2>
           <p className="text-xs sm:text-sm text-muted leading-relaxed">
-            Completa estos 3 pasos rápidos para ver tu liquidez libre a 30 días sin llenar hojas de cálculo.
+            Deja que Colibrí te guíe paso a paso por chat o voz — te preguntará tu saldo, tarjetas (últimos 4 dígitos y deuda) y compromisos para dejar todo listo al instante.
           </p>
         </div>
 
@@ -137,6 +153,42 @@ export function ColibriFinanceOnboardingCard({
         </div>
       </div>
 
+      {/* Primary Guided Setup Action Strip */}
+      <div className="rounded-xl border border-line bg-surface-soft/55 p-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-primary-bright">
+            <ColibriMark size={17} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-ink">
+              Configuración asistida en conversación
+            </p>
+            <p className="text-xs text-muted">
+              Sin formularios largos: responde 3 preguntas y Colibrí crea tus cuentas y tarjetas.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onStartGuidedOnboarding(nextGuidedStep, false)}
+            className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ColibriMark size={14} />
+            <span>{guidedLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onStartGuidedOnboarding(nextGuidedStep, true)}
+            aria-label="Iniciar configuración guiada por voz"
+            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Mic size={13} aria-hidden="true" />
+            <span>Por voz</span>
+          </button>
+        </div>
+      </div>
+
       {/* Slim progress indicator */}
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
         <div
@@ -145,24 +197,24 @@ export function ColibriFinanceOnboardingCard({
         />
       </div>
 
-      {/* 3 focused actionable checklist rows */}
-      <div className="divide-y divide-line rounded-2xl border border-line bg-surface-soft/35 overflow-hidden">
+      {/* 3 focused manual / shortcut checklist rows */}
+      <div className="divide-y divide-line rounded-xl border border-line bg-surface-raised overflow-hidden">
         {steps.map((step) => {
           const Icon = step.icon;
           return (
             <div
               key={step.id}
               className={`p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
-                step.done ? "opacity-70" : ""
+                step.done ? "opacity-65" : ""
               }`}
             >
               <div className="flex items-start gap-3 min-w-0">
                 <span
                   aria-hidden="true"
-                  className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                  className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                     step.done
                       ? "border-success-line bg-success-soft text-success"
-                      : "border-primary/35 bg-primary/12 text-primary-bright"
+                      : "border-line bg-surface-soft text-muted"
                   }`}
                 >
                   {step.done ? <Check size={15} /> : <Icon size={15} />}
@@ -185,11 +237,7 @@ export function ColibriFinanceOnboardingCard({
                 <button
                   type="button"
                   onClick={step.onClick}
-                  className={`${
-                    step.id === "liquid" && !hasLiquidAccount
-                      ? "btn-primary"
-                      : "btn-secondary"
-                  } min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer`}
+                  className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {step.id === "cards" ? (
                     <CreditCard size={13} aria-hidden="true" />

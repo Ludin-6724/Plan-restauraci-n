@@ -20,6 +20,7 @@ import {
   ArrowDown,
   ArrowDownLeft,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   CreditCard,
   ExternalLink,
@@ -31,6 +32,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
 import { todayISO } from "@/lib/plan-calendar";
 import type {
   AiRequestUsageMeta,
@@ -163,6 +165,11 @@ export interface BosqueAiAssistantProps {
   isOpen: boolean;
   autoListenToken: number;
   autoPromptRequest?: { token: number; prompt: string } | null;
+  guidedOnboardingRequest?: {
+    token: number;
+    startStep: GuidedOnboardingStep;
+    userName?: string;
+  } | null;
   onCloseModal: () => void;
   onActivitiesMutated: () => Promise<void>;
   /** Optional imperative handle for header reset, shared media, and voice handoff. */
@@ -322,6 +329,24 @@ function applyLocalPatchToOperation(
   return op;
 }
 
+function buildGuidedOnboardingPrompt(
+  step: GuidedOnboardingStep | "done",
+  userName?: string
+): string {
+  const firstName = userName?.trim().split(/\s+/)[0];
+  const greeting = firstName ? `¡Hola, ${firstName}!` : "¡Hola!";
+  if (step === "liquid") {
+    return `${greeting} Vamos a dejar tu panel listo en 3 pasos rápidos.\n\n**Paso 1 de 3 · Dinero disponible:** ¿En qué banco o efectivo manejas tu dinero principal y cuánto saldo tienes hoy?\n*(Por ejemplo: «Tengo Q4,500 en Banrural» o «Tengo Q600 en efectivo»)*`;
+  }
+  if (step === "card") {
+    return `**Paso 2 de 3 · Tarjetas de crédito:** ¿Usas tarjeta de crédito? Dime el **banco**, los **últimos 4 dígitos** y **cuánto debes hoy** (y si quieres, tu día de corte y pago) — o pega una captura de tu banca en línea.`;
+  }
+  if (step === "obligations") {
+    return `**Paso 3 de 3 · Compromisos del mes:** ¿Tienes algún gasto fijo importante (como alquiler, luz o internet) o alguna deuda personal que quieras llevar aquí? Dímelo o toca **Ver mi panel completo**.`;
+  }
+  return "¡Listo! Tu punto de partida ya está configurado en **Colibrí Finanzas**. Toca **Ver mi panel completo** para revisar tu liquidez libre a 30 días.";
+}
+
 const EMPTY_CATALOGS: AgentContextCatalogs = {
   today: "",
   trades: [],
@@ -337,6 +362,7 @@ export function BosqueAiAssistant({
   isOpen,
   autoListenToken,
   autoPromptRequest,
+  guidedOnboardingRequest,
   onCloseModal,
   onActivitiesMutated,
   apiRef,
@@ -384,6 +410,8 @@ export function BosqueAiAssistant({
   const [batchConfirming, setBatchConfirming] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
+  const [guidedStep, setGuidedStep] = useState<GuidedOnboardingStep | "done" | null>(null);
+  const [guidedCardAdded, setGuidedCardAdded] = useState(false);
 
   // Hydrate cross-device thread from Supabase when user session is ready
   useEffect(() => {
@@ -598,6 +626,37 @@ export function BosqueAiAssistant({
           onUsageReported?.(payload.advisorUsage);
         }
 
+        const nextGuidedMessages: PersistedChatMessage[] = [];
+        if (guidedStep === "liquid" && op.operation_type === "FINANCE_ACCOUNT") {
+          const savedIsCard =
+            op.finance_account_data?.account_type === "credit_card" ||
+            Boolean(op.finance_account_data?.last4);
+          if (!savedIsCard) {
+            setGuidedStep("card");
+            nextGuidedMessages.push({
+              id: makeId(),
+              kind: "assistant",
+              text: `Cuenta guardada.\n\n${buildGuidedOnboardingPrompt("card")}`,
+            });
+          }
+        } else if (guidedStep === "card" && op.operation_type === "FINANCE_ACCOUNT") {
+          setGuidedCardAdded(true);
+          nextGuidedMessages.push({
+            id: makeId(),
+            kind: "assistant",
+            text: "Tarjeta registrada en tu panel. ¿Quieres agregar **otra tarjeta de crédito** (dime banco, últimos 4 dígitos y deuda actual) o pasamos al **Paso 3 · Compromisos del mes**?",
+          });
+        } else if (
+          guidedStep === "obligations" &&
+          (op.operation_type === "FINANCE_RECURRING" || op.operation_type === "FINANCE_DEBT")
+        ) {
+          nextGuidedMessages.push({
+            id: makeId(),
+            kind: "assistant",
+            text: "Compromiso guardado. ¿Agregamos otro gasto fijo/deuda o vemos tu panel ya actualizado?",
+          });
+        }
+
         setMessages((prev) => [
           ...prev.map((m) =>
             m.id === draftMsgId && m.kind === "draft"
@@ -613,6 +672,7 @@ export function BosqueAiAssistant({
             undoTarget: payload.undoTarget!,
             domainHref: payload.domainHref,
           },
+          ...nextGuidedMessages,
         ]);
 
         if (payload.domainRefresh) {
@@ -636,7 +696,7 @@ export function BosqueAiAssistant({
         setExecutingId(null);
       }
     },
-    [messages, notifyDomainUpdated, onUsageReported]
+    [guidedStep, messages, notifyDomainUpdated, onUsageReported]
   );
 
   const handleConfirmAllReady = useCallback(async () => {
@@ -1196,6 +1256,57 @@ export function BosqueAiAssistant({
     return () => window.clearTimeout(timer);
   }, [isOpen, autoPromptRequest, sendMessage]);
 
+  const lastHandledGuidedTokenRef = useRef(0);
+  useEffect(() => {
+    if (!isOpen || !guidedOnboardingRequest) return;
+    if (guidedOnboardingRequest.token === lastHandledGuidedTokenRef.current) return;
+    lastHandledGuidedTokenRef.current = guidedOnboardingRequest.token;
+    const { startStep, userName } = guidedOnboardingRequest;
+    const timer = window.setTimeout(() => {
+      localEditedRef.current = true;
+      setGuidedStep(startStep);
+      setGuidedCardAdded(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: makeId(),
+          kind: "assistant",
+          text: buildGuidedOnboardingPrompt(startStep, userName),
+        },
+      ]);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, guidedOnboardingRequest]);
+
+  const handleAdvanceGuidedStep = useCallback(
+    (nextStep: GuidedOnboardingStep | "done") => {
+      localEditedRef.current = true;
+      setGuidedStep(nextStep);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: makeId(),
+          kind: "assistant",
+          text: buildGuidedOnboardingPrompt(nextStep),
+        },
+      ]);
+    },
+    []
+  );
+
+  const handlePrefillComposer = useCallback((text: string) => {
+    setInputText(text);
+    window.requestAnimationFrame(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>(
+        "textarea[data-chat-composer]"
+      );
+      if (textarea) {
+        textarea.focus();
+        textarea.setSelectionRange(text.length, text.length);
+      }
+    });
+  }, []);
+
   const handleToggleVoice = useCallback(() => {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       try {
@@ -1223,6 +1334,8 @@ export function BosqueAiAssistant({
     setPendingImages([]);
     setVoiceError(null);
     setLastUsage(null);
+    setGuidedStep(null);
+    setGuidedCardAdded(false);
   }, [speech, userId]);
 
   useImperativeHandle(
@@ -1686,6 +1799,48 @@ export function BosqueAiAssistant({
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
+      {/* Compact Guided Onboarding Step Progress Strip */}
+      {guidedStep && (
+        <div className="shrink-0 border-b border-line bg-surface-soft/55 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {(
+              [
+                { id: "liquid", label: "1. Saldo" },
+                { id: "card", label: "2. Tarjetas" },
+                { id: "obligations", label: "3. Compromisos" },
+              ] as const
+            ).map((item, idx) => {
+              const order = { liquid: 0, card: 1, obligations: 2, done: 3 } as const;
+              const currentIdx = order[guidedStep];
+              const isDone = idx < currentIdx;
+              const isActive = idx === currentIdx;
+              return (
+                <span
+                  key={item.id}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                    isActive
+                      ? "bg-primary text-on-primary"
+                      : isDone
+                        ? "bg-success-soft text-success"
+                        : "bg-surface-raised text-subtle border border-line"
+                  }`}
+                >
+                  {isDone && <Check size={10} aria-hidden="true" />}
+                  <span>{item.label}</span>
+                </span>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => setGuidedStep(null)}
+            className="inline-flex min-h-9 sm:min-h-7 items-center rounded-lg px-2 text-[11px] font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+          >
+            Salir de guía
+          </button>
+        </div>
+      )}
+
       {/* Scrollable Chat Thread (`data-sheet-scroll` enables pull-down-to-close at scrollTop=0) */}
       <div
         ref={scrollRef}
@@ -1875,6 +2030,100 @@ export function BosqueAiAssistant({
               if (textToSend) void sendMessage(textToSend);
             }}
           />
+        )}
+
+        {/* Contextual Guided Onboarding Quick-Reply Chips (zero AI quota to skip/advance) */}
+        {guidedStep && !isAnalyzing && openDraftMessages.length === 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+            {guidedStep === "liquid" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handlePrefillComposer("Tengo Q en mi cuenta ")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Cuenta bancaria…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrefillComposer("Tengo Q en efectivo")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Efectivo…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdvanceGuidedStep("card")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-soft px-3 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                >
+                  Pasar a tarjetas →
+                </button>
+              </>
+            )}
+
+            {guidedStep === "card" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handlePrefillComposer("Tengo tarjeta  terminación  y debo Q")
+                  }
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  {guidedCardAdded ? "Agregar otra tarjeta…" : "Escribir tarjeta y deuda…"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdvanceGuidedStep("obligations")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-soft px-3 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                >
+                  {guidedCardAdded ? "Pasar a compromisos →" : "No tengo tarjetas →"}
+                </button>
+              </>
+            )}
+
+            {guidedStep === "obligations" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handlePrefillComposer("Pago Q de  cada día ")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Gasto fijo…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrefillComposer("Le debo Q a ")}
+                  className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                >
+                  Deuda personal…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuidedStep(null);
+                    onCloseModal();
+                  }}
+                  className="btn-primary min-h-11 sm:min-h-8 !py-1 !px-3.5 text-xs font-semibold cursor-pointer"
+                >
+                  Ver mi panel completo
+                </button>
+              </>
+            )}
+
+            {guidedStep === "done" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGuidedStep(null);
+                  onCloseModal();
+                }}
+                className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-4 text-xs font-semibold cursor-pointer"
+              >
+                Ver mi panel completo
+              </button>
+            )}
+          </div>
         )}
 
         <ChatComposer

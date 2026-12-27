@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Gauge, Mic, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
+import type {
+  GuidedOnboardingLaunch,
+  GuidedOnboardingStep,
+} from "@/features/finance/hooks/use-finance-overview";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import { AgentModalHost } from "./agent-modal-host";
 import {
@@ -133,6 +137,11 @@ export function AiAgentShellLauncher({
   const [autoPromptRequest, setAutoPromptRequest] = useState<{
     token: number;
     prompt: string;
+  } | null>(null);
+  const [guidedOnboardingRequest, setGuidedOnboardingRequest] = useState<{
+    token: number;
+    startStep: GuidedOnboardingStep;
+    userName?: string;
   } | null>(null);
   const [hasMessages, setHasMessages] = useState(false);
   const [hasUndoableReceipts, setHasUndoableReceipts] = useState(false);
@@ -301,7 +310,11 @@ export function AiAgentShellLauncher({
     };
     const onOpenColibri = (evt: Event) => {
       const detail = (
-        evt as CustomEvent<{ voice?: boolean; autoSendPrompt?: string }>
+        evt as CustomEvent<{
+          voice?: boolean;
+          autoSendPrompt?: string;
+          guidedOnboarding?: GuidedOnboardingLaunch;
+        }>
       ).detail;
       setHasOpened(true);
       setIsOpen(true);
@@ -313,6 +326,14 @@ export function AiAgentShellLauncher({
         setAutoPromptRequest((prev) => ({
           token: (prev?.token ?? 0) + 1,
           prompt,
+        }));
+      }
+      if (detail?.guidedOnboarding) {
+        const launch = detail.guidedOnboarding;
+        setGuidedOnboardingRequest((prev) => ({
+          token: (prev?.token ?? 0) + 1,
+          startStep: launch.startStep,
+          userName: launch.userName,
         }));
       }
     };
@@ -585,6 +606,7 @@ export function AiAgentShellLauncher({
             isOpen={modalOpen}
             autoListenToken={autoListenToken}
             autoPromptRequest={autoPromptRequest}
+            guidedOnboardingRequest={guidedOnboardingRequest}
             onCloseModal={handleClose}
             onActivitiesMutated={refreshFromCloud}
             apiRef={assistantApiRef}

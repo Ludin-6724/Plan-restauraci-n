@@ -1592,6 +1592,15 @@ export function FinanceWorkspace() {
             creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
           }
           hasTransaction={(overview?.transactions.length ?? 0) > 0}
+          onStartGuidedOnboarding={(startStep, voice) =>
+            openColibriForFinance({
+              voice: Boolean(voice),
+              guidedOnboarding: {
+                startStep,
+                userName: saasSession?.userName,
+              },
+            })
+          }
           onStartVoiceCapture={() => openColibriForFinance({ voice: true })}
           onOpenScanner={() => setScannerModal({ open: true, targetAccount: null })}
           onOpenNewAccount={() =>
@@ -1604,10 +1613,10 @@ export function FinanceWorkspace() {
       {tab === "resumen" && !isDayZeroEmpty && (
       <div className="space-y-2.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <GlassCard className="border-primary/30 space-y-1.5 !p-4 h-full">
+          <GlassCard className="space-y-1.5 !p-4 h-full">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] uppercase tracking-wider text-primary-bright font-semibold flex items-center gap-1.5">
-                <Wallet size={13} aria-hidden="true" />
+              <p className="text-xs font-medium text-muted flex items-center gap-1.5">
+                <Wallet size={13} className="text-primary-bright" aria-hidden="true" />
                 Capital actual
               </p>
               {summary && liquidAccounts.length > 0 && (
@@ -1679,11 +1688,11 @@ export function FinanceWorkspace() {
 
           <GlassCard className="space-y-1.5 !p-4">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] uppercase tracking-wider text-subtle font-semibold">
+              <p className="text-xs font-medium text-muted">
                 Flujo de {formatMonthLabelEs(month)}
               </p>
               {summary && summary.monthDebtPaymentsInBase > 0 && (
-                <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-muted tabular-nums">
+                <span className="text-[11px] font-medium text-subtle tabular-nums">
                   Abonos −{fmtDisplay(summary.monthDebtPaymentsInBase, { compact: true })}
                 </span>
               )}
@@ -1727,16 +1736,16 @@ export function FinanceWorkspace() {
             onClick={() => selectTab("deudas")}
             className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
           >
-            <GlassCard className="space-y-1 !p-3 h-full transition group-hover:border-primary/50">
+            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
               <div className="flex items-center justify-between gap-1">
-                <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                <p className="text-xs font-medium text-muted">
                   Deudas totales
                 </p>
                 <span className="inline-flex items-center gap-0.5 shrink-0">
                   <HandCoins size={12} className="text-warning" aria-hidden="true" />
                   <ChevronRight
                     size={12}
-                    className="text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary-bright"
+                    className="text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
                     aria-hidden="true"
                   />
                 </span>
@@ -1753,7 +1762,7 @@ export function FinanceWorkspace() {
                     {summary ? fmtDisplay(summary.totalDebtInBase) : fmtDisplay(0)}
                   </p>
                   {summary && (
-                    <p className="text-[10px] text-muted tabular-nums truncate">
+                    <p className="text-[11px] text-subtle tabular-nums truncate">
                       Tarj. {fmtDisplay(summary.totalCardDebtInBase, { compact: true })} · Gen.{" "}
                       {fmtDisplay(summary.totalGeneralDebtInBase, { compact: true })}
                     </p>
@@ -1768,14 +1777,14 @@ export function FinanceWorkspace() {
             onClick={() => selectTab("movimientos")}
             className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
           >
-            <GlassCard className="space-y-1 !p-3 h-full transition group-hover:border-primary/50">
+            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
               <div className="flex items-center justify-between gap-1">
-                <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                <p className="text-xs font-medium text-muted">
                   Gastos del mes
                 </p>
                 <ChevronRight
                   size={12}
-                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-bright"
+                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
                   aria-hidden="true"
                 />
               </div>
@@ -1787,7 +1796,7 @@ export function FinanceWorkspace() {
                     {summary ? fmtDisplay(summary.monthExpenseInBase) : fmtDisplay(0)}
                   </p>
                   {summary && (
-                    <p className="text-[10px] text-muted tabular-nums truncate">
+                    <p className="text-[11px] text-subtle tabular-nums truncate">
                       Fijos/mes: {fmtDisplay(summary.monthlyRecurringExpensesInBase, { compact: true })}
                     </p>
                   )}
@@ -1801,14 +1810,14 @@ export function FinanceWorkspace() {
             onClick={() => selectTab("inversiones")}
             className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
           >
-            <GlassCard className="space-y-1 !p-3 h-full transition group-hover:border-primary/50">
+            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
               <div className="flex items-center justify-between gap-1">
-                <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+                <p className="text-xs font-medium text-muted">
                   Inversiones
                 </p>
                 <ChevronRight
                   size={12}
-                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-bright"
+                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
                   aria-hidden="true"
                 />
               </div>
@@ -1816,7 +1825,7 @@ export function FinanceWorkspace() {
                 <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
               ) : (
                 <>
-                  <p className="text-base sm:text-lg font-bold text-primary-bright tabular-nums">
+                  <p className="text-base sm:text-lg font-bold text-ink tabular-nums">
                     {summary
                       ? fmtDisplay(
                           summary.totalInvestmentsValueInBase +
@@ -1827,7 +1836,7 @@ export function FinanceWorkspace() {
                       : fmtDisplay(0)}
                   </p>
                   {summary && (
-                    <p className="text-[10px] text-muted tabular-nums truncate">
+                    <p className="text-[11px] text-subtle tabular-nums truncate">
                       Retorno:{" "}
                       {fmtDisplay(summary.totalInvestmentsReturnInBase, {
                         signed: true,
@@ -1840,8 +1849,8 @@ export function FinanceWorkspace() {
             </GlassCard>
           </button>
 
-          <GlassCard className="space-y-1 !p-3">
-            <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
+          <GlassCard className="space-y-1 !p-3.5">
+            <p className="text-xs font-medium text-muted">
               Patrimonio neto
             </p>
             {loading && !summary ? (
@@ -1918,6 +1927,15 @@ export function FinanceWorkspace() {
                 creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
               }
               hasTransaction={(overview.transactions ?? []).length > 0}
+              onStartGuidedOnboarding={(startStep, voice) =>
+                openColibriForFinance({
+                  voice: Boolean(voice),
+                  guidedOnboarding: {
+                    startStep,
+                    userName: saasSession?.userName,
+                  },
+                })
+              }
               onStartVoiceCapture={() => openColibriForFinance({ voice: true })}
               onOpenScanner={() =>
                 setScannerModal({ open: true, targetAccount: null })
@@ -1934,13 +1952,13 @@ export function FinanceWorkspace() {
 
           {/* Contextual Deterministic Weekly Close Card (zero AI quota) */}
           {hasWeeklyCloseAttention && (
-            <div className="rounded-2xl border border-primary/35 bg-primary/8 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-xl border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
                   <CalendarCheck2 size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
                   <span>Cierre semanal sugerido</span>
                 </p>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   Tienes gastos variables o cobros próximos a confirmar esta semana.
                 </p>
               </div>
@@ -1955,23 +1973,23 @@ export function FinanceWorkspace() {
           )}
 
           {(upcoming.length > 0 || overview?.bestCardToday) && (
-            <GlassCard className="border-primary/35 space-y-3 !p-4">
+            <GlassCard className="space-y-3 !p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Bell size={15} className="text-primary-bright" aria-hidden="true" />
+                  <Bell size={15} className="text-muted" aria-hidden="true" />
                   <h2 className="text-sm font-semibold text-ink">
                     Radar de pagos y tarjetas (próximos 30 días)
                   </h2>
                 </div>
                 {overview?.bestCardToday && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-medium text-primary-bright">
-                    <CreditCard size={12} aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted">
+                    <CreditCard size={12} className="text-primary-bright" aria-hidden="true" />
                     Mejor tarjeta hoy:{" "}
                     <strong className="text-ink">
                       {overview.bestCardToday.name}
                       {overview.bestCardToday.last4 ? ` ••••${overview.bestCardToday.last4}` : ""}
                     </strong>{" "}
-                    ({overview.bestCardToday.daysOfFinancing}d financiamiento)
+                    ({overview.bestCardToday.daysOfFinancing}d)
                   </span>
                 )}
               </div>
@@ -2743,9 +2761,6 @@ export function FinanceWorkspace() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                        {tx.currency}
-                      </span>
                       <div className="text-right tabular-nums">
                         <p className={`font-bold ${tone.colorClass}`}>
                           {tone.sign}
@@ -2812,7 +2827,7 @@ export function FinanceWorkspace() {
           className="space-y-5"
         >
           {/* Section A: Capital Actual (Liquidez: cuentas bancarias, ahorros y efectivo) */}
-          <GlassCard className="border-primary/30 space-y-3">
+          <GlassCard className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
@@ -2863,7 +2878,7 @@ export function FinanceWorkspace() {
                     setQuickBalanceValue("");
                     setQuickBalanceNote("");
                   }}
-                  className="rounded-xl border border-primary/40 bg-primary/8 p-3 space-y-2.5"
+                  className="rounded-xl border border-line-strong bg-surface-soft/75 p-3 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-ink">
@@ -2970,7 +2985,7 @@ export function FinanceWorkspace() {
                           {formatAccountDisplayName(acc)}
                         </p>
                         {acc.is_default && (
-                          <span className="rounded-full bg-primary/14 px-2 py-0.5 text-[10px] font-semibold text-primary-bright">
+                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-muted">
                             Principal
                           </span>
                         )}
@@ -2983,9 +2998,6 @@ export function FinanceWorkspace() {
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="font-bold text-ink tabular-nums text-sm">
                         {formatMoney(acc.current_balance, acc.currency)}
-                      </span>
-                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                        {acc.currency}
                       </span>
                       <button
                         type="button"
@@ -3033,9 +3045,9 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Camera size={14} />
+                <Camera size={14} aria-hidden="true" />
                 Subir captura
               </button>
               <button
@@ -3688,9 +3700,9 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Camera size={14} />
+                <Camera size={14} aria-hidden="true" />
                 Subir captura
               </button>
               <button

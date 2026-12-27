@@ -2520,7 +2520,18 @@ export function buildBosqueActionDraft(
           creditCards,
           { preferCreditCards: true }
         );
-        if (byName.account && (!d?.last4 || !byName.account.last4 || byName.account.last4 === d.last4)) {
+        const incomingInst = normalizeVoiceText(d?.institution ?? "");
+        const matchedInst = normalizeVoiceText(byName.account?.institution ?? "");
+        const institutionConflicts =
+          incomingInst.length >= 2 &&
+          matchedInst.length >= 2 &&
+          !incomingInst.includes(matchedInst) &&
+          !matchedInst.includes(incomingInst);
+        if (
+          byName.account &&
+          !institutionConflicts &&
+          (!d?.last4 || !byName.account.last4 || byName.account.last4 === d.last4)
+        ) {
           existingCard = byName.account;
         }
       }
@@ -2549,6 +2560,25 @@ export function buildBosqueActionDraft(
           (isCardAccount
             ? "¿Qué nombre o banco tiene la tarjeta?"
             : "¿Qué nombre tiene la cuenta bancaria?");
+      }
+
+      if (accType === "credit_card" && !existingCard) {
+        if (d?.current_balance === null || d?.current_balance === undefined) {
+          missingFields.add("current_balance");
+          fallbackQuestion =
+            fallbackQuestion ||
+            (!d?.last4
+              ? "¿Cuánto debes hoy en esta tarjeta y cuáles son sus últimos 4 dígitos?"
+              : "¿Cuánto debes hoy en esta tarjeta?");
+        } else if (
+          !d?.last4 &&
+          op.missing_fields.includes("last4")
+        ) {
+          missingFields.add("last4");
+          fallbackQuestion =
+            fallbackQuestion ||
+            "¿Cuáles son los últimos 4 dígitos de tu tarjeta? (Si prefieres, puedes escribir «sin dígitos»).";
+        }
       }
 
       title = derivedName

@@ -22,11 +22,13 @@ import { usePwaInstallState } from "@/features/ai-agent/utils/pwa-install-store"
 import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import type { ThemeId } from "@/lib/types";
+import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import {
   dispatchFinanceShellAction,
   getColibriSupportLinks,
 } from "../navigation";
 import type { SaasSessionPayload } from "../types";
+import { ColibriMark } from "./ColibriMark";
 
 const IN_APP_FAQS = [
   {
@@ -204,6 +206,38 @@ export function ColibriAccountSheet({
                 </span>
                 <span className="block text-[11px] text-subtle truncate">
                   Moneda base, tipo de cambio USD y avisos diarios
+                </span>
+              </span>
+            </span>
+            <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              window.requestAnimationFrame(() =>
+                openColibriForFinance({
+                  voice: false,
+                  guidedOnboarding: {
+                    startStep: "card",
+                    userName: session.userName,
+                  },
+                })
+              );
+            }}
+            className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-3 min-w-0">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-soft text-primary-bright">
+                <ColibriMark size={16} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-ink">
+                  Asistente de configuración guiada
+                </span>
+                <span className="block text-[11px] text-subtle truncate">
+                  Agrega cuentas, tarjetas y fijos conversando con Colibrí
                 </span>
               </span>
             </span>

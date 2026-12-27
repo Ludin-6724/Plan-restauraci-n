@@ -247,12 +247,26 @@ MULTIMODAL FINANCIERO: Clasifica cualquier imagen financiera según su contenido
 CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos técnicos ni menciones módulos ajenos a Colibrí Finanzas). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
-const SAAS_FINANCE_AGENT_RULES = FINANCE_AGENT_RULES
-  .replace(/ASESORÍA DE MAYORDOMÍA/g, "ASESORÍA FINANCIERA")
-  .replace(/¿ya puedo invertir\/operar opciones\?/g, "¿ya puedo invertir?")
-  .replace(/hacer ARQUEO DE CAJA/g, "hacer AJUSTE DE SALDO")
-  .replace(/\(ARQUEO DE CAJA\)/g, "(AJUSTE DE SALDO)")
-  .replace(/haz el arqueo de caja/g, "ajusta el saldo real");
+const SAAS_GUIDED_ONBOARDING_RULES = `
+ONBOARDING GUIADO DE CONFIGURACIÓN INICIAL (cuando veas FINANCE_ONBOARDING_STATE o el usuario esté configurando sus cuentas/tarjetas):
+- Guía al usuario en un tono humano, calmado y práctico — 1 pregunta concreta a la vez.
+- CUENTA BANCARIA O EFECTIVO: cuando indique su banco/efectivo y saldo (ej. "tengo Q4,500 en Banrural"), emite FINANCE_ACCOUNT (sub_action="CREATE", account_type="checking"|"savings"|"cash", name, institution, currency, current_balance, state="READY") listo para confirmar y ejecutar.
+- TARJETA DE CRÉDITO NUEVA (FINANCE_ACCOUNT sub_action="CREATE", account_type="credit_card"):
+  * Si el usuario menciona una tarjeta (ej. "tengo una Visa del BI") pero NO indicó todavía **cuánto debe hoy (current_balance)** o los **últimos 4 dígitos (last4)**, emite igualmente FINANCE_ACCOUNT con lo que ya dio, pon state="MISSING_DATA", incluye los campos faltantes en missing_fields ("current_balance" y/o "last4") y pregunta en 1 oración directa: "¿Cuáles son los últimos 4 dígitos de tu tarjeta y cuánto debes hoy?".
+  * Si el usuario aclara que no recuerda o no quiere poner los 4 dígitos ("sin dígitos", "no los tengo a mano"), deja last4=null y emite state="READY" en cuanto tenga nombre/banco y deuda actual (incluso 0 si está al día).
+  * Si el usuario indica banco, últimos 4 dígitos y deuda actual (ej. "BI 4532, debo Q3,200, corta el 15 y pago el 5"), emite directamente state="READY" con name, institution, last4="4532", current_balance=3200, cut_off_day=15, payment_due_day=5.
+- Si responde "no tengo tarjetas", "saltar" o "por ahora no", responde breve en CONVERSATION confirmando y sin crear operaciones.
+`.trim();
+
+const SAAS_FINANCE_AGENT_RULES = [
+  FINANCE_AGENT_RULES
+    .replace(/ASESORÍA DE MAYORDOMÍA/g, "ASESORÍA FINANCIERA")
+    .replace(/¿ya puedo invertir\/operar opciones\?/g, "¿ya puedo invertir?")
+    .replace(/hacer ARQUEO DE CAJA/g, "hacer AJUSTE DE SALDO")
+    .replace(/\(ARQUEO DE CAJA\)/g, "(AJUSTE DE SALDO)")
+    .replace(/haz el arqueo de caja/g, "ajusta el saldo real"),
+  SAAS_GUIDED_ONBOARDING_RULES,
+].join("\n");
 
 /**
  * 100% STATIC FULL PREFIX (kept for backwards compatibility & compactOverview turns).

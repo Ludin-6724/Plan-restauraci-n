@@ -686,6 +686,25 @@ export async function hydrateAgentContext(params: {
       `FINANCE_STEWARDSHIP: stage=${stewardship.stage.stageNumber}/6 (${stewardship.stage.shortTitle}) | essential_month=${formatMoney(stewardship.monthlyEssentialExpenses, baseCur)} | oxygen_floor_15d=${formatMoney(stewardship.essentialReserveTargetInBase, baseCur)} | emergency_target=${formatMoney(stewardship.emergencyFundTargetInBase, baseCur)}${givingPart} | obligations_14d=${formatMoney(stewardship.obligations14dInBase, baseCur)} | free_margin_14d=${formatMoney(stewardship.freeCashAbove14dInBase, baseCur)} | overlimit_cards=${stewardship.hasOverLimitCards}${interestPart}${investingGatePart} | next_milestone="${stewardship.nextStageMilestone}"${topQueueCompact ? ` | payment_queue=[${topQueueCompact}]` : ""}`
     );
 
+    if (isSaasCustomer) {
+      const liquidCount = financeOverview.accounts.filter(
+        (a) =>
+          a.account_type === "cash" ||
+          a.account_type === "checking" ||
+          a.account_type === "savings"
+      ).length;
+      const cardCount = financeOverview.accounts.filter(
+        (a) => a.account_type === "credit_card"
+      ).length;
+      const debtCount = financeOverview.debts.length;
+      const recCount = financeOverview.recurring.length;
+      if (liquidCount === 0 || cardCount === 0 || (debtCount === 0 && recCount === 0)) {
+        summaryLines.push(
+          `FINANCE_ONBOARDING_STATE: liquid_accounts=${liquidCount} | credit_cards=${cardCount} | debts=${debtCount} | recurring=${recCount}`
+        );
+      }
+    }
+
     if (
       !isSaasCustomer &&
       (financeOverview.tradingBridge.openTradesCount > 0 ||
