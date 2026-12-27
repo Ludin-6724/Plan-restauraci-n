@@ -9,15 +9,18 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  ExternalLink,
   FileText,
   Loader2,
   MessageCircle,
+  Receipt,
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
-import type { FinancePaymentProof, SaasSessionPayload } from "../types";
+import type { SaasCustomerBillingRecord, SaasSessionPayload } from "../types";
+import { CustomerReceiptModal } from "./CustomerReceiptModal";
 
 function QuotaMeter({
   label,
@@ -69,7 +72,9 @@ export function SubscriptionPlanModal({
   onStartTransfer: () => void;
   onSessionChanged?: () => void;
 }) {
-  const [history, setHistory] = useState<FinancePaymentProof[]>([]);
+  const [history, setHistory] = useState<SaasCustomerBillingRecord[]>([]);
+  const [selectedReceipt, setSelectedReceipt] =
+    useState<SaasCustomerBillingRecord | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -84,20 +89,22 @@ export function SubscriptionPlanModal({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/saas/payment-proofs", { cache: "no-store" });
+        const res = await fetch("/api/saas/billing-history", { cache: "no-store" });
         if (!res.ok) {
-          throw new Error("No se pudo cargar tu historial de comprobantes.");
+          throw new Error("No se pudo cargar tu historial de facturación.");
         }
-        const body = (await res.json()) as { proofs?: FinancePaymentProof[] };
-        if (!cancelled && Array.isArray(body.proofs)) {
-          setHistory(body.proofs);
+        const body = (await res.json()) as {
+          records?: SaasCustomerBillingRecord[];
+        };
+        if (!cancelled && Array.isArray(body.records)) {
+          setHistory(body.records);
         }
       } catch (err) {
         if (!cancelled) {
           setHistoryError(
             err instanceof Error
               ? err.message
-              : "No se pudo cargar tu historial de comprobantes."
+              : "No se pudo cargar tu historial de facturación."
           );
         }
       } finally {
@@ -453,11 +460,16 @@ export function SubscriptionPlanModal({
           </section>
         )}
 
-        {/* Payment Proof History */}
+        {/* Unified Billing History (Card + Bank Transfers + FEL Invoices) */}
         <section className="space-y-2.5 border-t border-line pt-4">
-          <h3 className="text-xs font-semibold text-ink">
-            Historial de comprobantes
-          </h3>
+          <div className="space-y-0.5">
+            <h3 className="text-xs font-semibold text-ink">
+              Facturación y comprobantes
+            </h3>
+            <p className="text-[11px] text-subtle">
+              Tus cobros con tarjeta y transferencias llegan a tu correo y quedan guardados aquí con recibo descargable y enlace a Factura FEL cuando aplique.
+            </p>
+          </div>
           {loadingHistory ? (
             <div className="space-y-2 animate-pulse">
               <div className="h-12 rounded-xl bg-surface-soft" />
@@ -479,46 +491,73 @@ export function SubscriptionPlanModal({
             </div>
           ) : history.length === 0 ? (
             <p className="text-xs text-subtle">
-              Todavía no has enviado comprobantes de transferencia.
+              Todavía no tienes pagos o comprobantes registrados.
             </p>
           ) : (
             <ul className="space-y-2">
-              {history.slice(0, 6).map((p) => (
+              {history.slice(0, 10).map((rec) => (
                 <li
-                  key={p.id}
-                  className="rounded-xl border border-line bg-surface-soft/45 px-3.5 py-2.5 space-y-1.5 text-xs"
+                  key={`${rec.source}:${rec.id}`}
+                  className="rounded-xl border border-line bg-surface-soft/45 px-3.5 py-2.5 space-y-2 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold text-ink truncate">
-                        {p.bank_name || "Transferencia"} · Boleta #{p.reference_number}
+                        {rec.methodLabel} · {rec.reference}
                       </p>
                       <p className="text-[11px] text-subtle tabular-nums">
-                        Q{p.amount_gtq.toFixed(2)} · {formatShortDateEs(p.created_at)}
+                        Q{rec.amountGtq.toFixed(2)} · {formatShortDateEs(rec.createdAt)}
+                        {rec.receiptNumber ? ` · #${rec.receiptNumber}` : ""}
                       </p>
                     </div>
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        p.status === "approved"
+                        rec.status === "paid"
                           ? "border-success-line bg-success-soft text-success"
-                          : p.status === "rejected"
+                          : rec.status === "rejected" || rec.status === "failed"
                             ? "border-danger-line bg-danger-soft text-danger-text"
                             : "border-warning-line bg-warning-soft text-warning"
                       }`}
                     >
-                      {p.status === "approved"
+                      {rec.status === "paid"
                         ? "Confirmado"
-                        : p.status === "rejected"
+                        : rec.status === "rejected"
                           ? "Rechazado"
-                          : "En revisión"}
+                          : rec.status === "failed"
+                            ? "Rechazado por banco"
+                            : "En revisión"}
                     </span>
                   </div>
 
-                  {p.status === "rejected" && (
+                  {rec.status === "paid" && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {rec.taxInvoiceUrl && (
+                        <a
+                          href={rec.taxInvoiceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 text-[11px] font-semibold text-success"
+                        >
+                          <ExternalLink size={11} aria-hidden="true" />
+                          <span>Factura FEL (PDF)</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReceipt(rec)}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-[11px] font-medium text-ink hover:border-line-strong transition cursor-pointer"
+                      >
+                        <Receipt size={11} aria-hidden="true" />
+                        <span>Ver recibo / PDF</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {rec.status === "rejected" && (
                     <div className="rounded-lg border border-danger-line/60 bg-danger-soft/50 px-2.5 py-2 text-[11px] text-danger-text space-y-1.5">
                       <p>
-                        {p.notes?.trim()
-                          ? `Motivo: ${p.notes.trim()}`
+                        {rec.notes?.trim()
+                          ? `Motivo: ${rec.notes.trim()}`
                           : "No pudimos confirmar este depósito. Sube una captura más nítida o contáctanos."}
                       </p>
                       <button
@@ -530,11 +569,24 @@ export function SubscriptionPlanModal({
                       </button>
                     </div>
                   )}
+
+                  {rec.status === "failed" && rec.notes && (
+                    <p className="text-[11px] text-danger-text">{rec.notes}</p>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </section>
+
+        {selectedReceipt && (
+          <CustomerReceiptModal
+            record={selectedReceipt}
+            customerName={session.userName}
+            customerEmail={session.userEmail}
+            onClose={() => setSelectedReceipt(null)}
+          />
+        )}
 
         {/* Support Contact Strip */}
         {support.hasAny && (

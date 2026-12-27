@@ -120,14 +120,6 @@ const CategoryBudgetsModal = dynamic(
   { ssr: false }
 );
 
-const SaasOwnerInboxPanel = dynamic(
-  () =>
-    import("@/features/finance-saas/components/SaasOwnerInboxPanel").then(
-      (m) => m.SaasOwnerInboxPanel
-    ),
-  { ssr: false }
-);
-
 const TransactionFormModal = dynamic(
   () => import("./FinanceModals").then((m) => m.TransactionFormModal),
   { ssr: false }
@@ -1540,25 +1532,30 @@ export function FinanceWorkspace() {
         </div>
       )}
 
-      {/* Owner alert: pending SaaS transfer proofs waiting for confirmation */}
-      {isOwner && (saasSession?.pendingProofsCount ?? 0) > 0 && tab !== "cobrar" && (
-        <div className="rounded-xl border border-warning-line bg-warning-soft/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-warning">
-            Tienes {saasSession?.pendingProofsCount}{" "}
-            {saasSession?.pendingProofsCount === 1
-              ? "comprobante SaaS por confirmar"
-              : "comprobantes SaaS por confirmar"}
-            .
-          </span>
-          <button
-            type="button"
-            onClick={() => selectTab("cobrar")}
-            className="rounded-lg border border-warning-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
-          >
-            Revisar en Por cobrar →
-          </button>
-        </div>
-      )}
+      {/* Owner alert: pending SaaS transfer proofs or unclaimed card payments */}
+      {isOwner &&
+        ((saasSession?.pendingProofsCount ?? 0) > 0 ||
+          (saasSession?.unclaimedPaymentsCount ?? 0) > 0) && (
+          <div className="rounded-xl border border-warning-line bg-warning-soft/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-warning">
+              Tienes{" "}
+              {(saasSession?.pendingProofsCount ?? 0) +
+                (saasSession?.unclaimedPaymentsCount ?? 0)}{" "}
+              {(saasSession?.pendingProofsCount ?? 0) +
+                (saasSession?.unclaimedPaymentsCount ?? 0) ===
+              1
+                ? "cobro SaaS pendiente de revisar"
+                : "cobros SaaS pendientes de revisar"}
+              .
+            </span>
+            <Link
+              href="/suscriptores"
+              className="rounded-lg border border-warning-line bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary transition"
+            >
+              Abrir Suscriptores →
+            </Link>
+          </div>
+        )}
 
       {/* Customer notice: expired trial/plan — manual tracking remains 100% available */}
       {isSaasCustomer && saasSession?.access && !saasSession.access.hasAiAccess && (
@@ -3728,16 +3725,6 @@ export function FinanceWorkspace() {
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-cobrar"}
           className="space-y-4"
         >
-          {isOwner && (
-            <SaasOwnerInboxPanel
-              liquidAccounts={liquidAccounts}
-              onMutated={() => {
-                void refresh();
-                void refreshSaasSession();
-              }}
-              onToast={(msg) => showToast(msg)}
-            />
-          )}
           <ReceivablesSection
             receivables={receivables}
             recurringIncomes={recurringIncomes}

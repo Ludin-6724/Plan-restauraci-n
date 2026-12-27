@@ -312,14 +312,14 @@ export const POST = handleSchedule(async (metadata) => {
           daysBefore: 0,
           title,
           body,
-          actionUrl: "/finanzas?tab=cobrar",
+          actionUrl: "/suscriptores",
           executionId: metadata.executionId,
         });
         if (claimed && isWebPushConfigured()) {
           await sendPushToUser(ownerId, {
             title,
             body,
-            url: "/finanzas?tab=cobrar",
+            url: "/suscriptores",
             tag: `saas-sla-${gtClock.localDate}`,
             urgency: "high",
             actionLabel: "Revisar boletas",

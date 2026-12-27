@@ -14,9 +14,11 @@ const uuidSchema = z.string().uuid();
 const manageSchema = z.object({
   action: z.enum([
     "grant_days",
+    "grant_courtesy",
     "extend_trial",
     "suspend",
     "reactivate",
+    "cancel_auto_renew",
     "update_details",
   ]),
   days: z.number().int().min(1).max(365).optional(),
@@ -26,6 +28,11 @@ const manageSchema = z.object({
   priceGtq: z.number().min(0).max(10_000).optional(),
   planCode: z.enum(FINANCE_SAAS_PLAN_CODES).optional(),
   adminNotes: z.string().max(600).optional(),
+  currentPeriodEnd: z.string().max(40).nullable().optional(),
+  trialEndsAt: z.string().max(40).nullable().optional(),
+  monthlyChatLimit: z.number().int().min(0).max(5000).optional(),
+  monthlyOcrLimit: z.number().int().min(0).max(1000).optional(),
+  monthlyCoachLimit: z.number().int().min(0).max(500).optional(),
 });
 
 export async function POST(
@@ -85,6 +92,11 @@ export async function POST(
       priceGtq: parsed.data.priceGtq,
       planCode: parsed.data.planCode,
       adminNotes: parsed.data.adminNotes,
+      currentPeriodEnd: parsed.data.currentPeriodEnd,
+      trialEndsAt: parsed.data.trialEndsAt,
+      monthlyChatLimit: parsed.data.monthlyChatLimit,
+      monthlyOcrLimit: parsed.data.monthlyOcrLimit,
+      monthlyCoachLimit: parsed.data.monthlyCoachLimit,
     });
 
     outcome = "success";

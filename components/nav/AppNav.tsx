@@ -25,10 +25,12 @@ import {
   Sunrise,
   TreePine,
   TrendingUp,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
 import { useCloudStatus, useData } from "@/lib/data-context";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import {
   META_SECTIONS,
   REGISTER_SECTIONS,
@@ -49,6 +51,7 @@ export type NavItem = {
   /** Short hint shown in navigation lists */
   hint?: string;
   spiritual?: boolean;
+  badgeCount?: number;
 };
 
 type NavGroup = {
@@ -284,6 +287,11 @@ export function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { data } = useData();
+  const { session: saasSession } = useSaasSession();
+  const isSaasOwner = Boolean(saasSession?.isOwner);
+  const saasAlertCount =
+    (saasSession?.pendingProofsCount ?? 0) +
+    (saasSession?.unclaimedPaymentsCount ?? 0);
   const open = useSyncExternalStore(
     subscribeSidebarOpen,
     getSidebarOpenClient,
@@ -327,10 +335,23 @@ export function AppNav() {
     [flatRegisterTasks]
   );
 
-  const menuTasks = useMemo(
-    () => flatRegisterTasks.filter((item) => item.href !== "/finanzas"),
-    [flatRegisterTasks]
-  );
+  const menuTasks = useMemo(() => {
+    const base = flatRegisterTasks.filter((item) => item.href !== "/finanzas");
+    if (!isSaasOwner) return base;
+    return [
+      {
+        href: "/suscriptores",
+        label: "Suscriptores",
+        icon: Users,
+        hint:
+          saasAlertCount > 0
+            ? `${saasAlertCount} pendiente${saasAlertCount === 1 ? "" : "s"}`
+            : "Clientes y cobros SaaS",
+        badgeCount: saasAlertCount,
+      },
+      ...base,
+    ];
+  }, [flatRegisterTasks, isSaasOwner, saasAlertCount]);
 
   // Prefetch daily high-traffic routes on mount
   useEffect(() => {
@@ -481,6 +502,18 @@ export function AppNav() {
             <DesktopLink item={HOME} pathname={pathname} />
             <DesktopLink item={RUTINA} pathname={pathname} />
             <DesktopLink item={NAV_BY_HREF["/finanzas"]} pathname={pathname} />
+            {isSaasOwner && (
+              <DesktopLink
+                item={{
+                  href: "/suscriptores",
+                  label: "Suscriptores",
+                  icon: Users,
+                  hint: "Admin Colibrí Finanzas",
+                  badgeCount: saasAlertCount,
+                }}
+                pathname={pathname}
+              />
+            )}
             <DesktopLink
               item={{ ...NAV_BY_HREF["/software"], label: purposeLabel }}
               pathname={pathname}
@@ -668,7 +701,12 @@ function DesktopLink({ item, pathname }: { item: NavItem; pathname: string }) {
         aria-hidden="true"
         className={item.spiritual ? "text-spiritual" : active ? "text-primary-bright" : ""}
       />
-      {item.label}
+      <span className="flex-1 truncate">{item.label}</span>
+      {item.badgeCount && item.badgeCount > 0 ? (
+        <span className="rounded-full border border-warning-line bg-warning-soft px-1.5 py-0.5 text-[10px] font-bold leading-none text-warning tabular-nums">
+          {item.badgeCount}
+        </span>
+      ) : null}
     </Link>
   );
 }

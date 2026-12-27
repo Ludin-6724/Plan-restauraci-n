@@ -80,6 +80,8 @@ export interface FinancePaymentProof {
   receipt_storage_path?: string;
   destination_hint?: string;
   amount_mismatch?: boolean;
+  tax_invoice_url?: string;
+  receipt_number?: string;
   status: PaymentProofStatus;
   reviewed_at: string | null;
   notes: string;
@@ -114,6 +116,59 @@ export interface SaasSubscriberAdminView extends FinanceSubscription {
   approved_proofs_count: number;
 }
 
+export type SaasBillingEventStatus =
+  | "received"
+  | "processed"
+  | "ignored"
+  | "failed"
+  | "unclaimed"
+  | "claimed";
+
+export interface SaasBillingEventAdminView {
+  id: string;
+  provider: "recurrente" | "stripe";
+  provider_event_id: string;
+  provider_intent_id: string;
+  event_type: string;
+  user_id: string | null;
+  customer_email: string;
+  customer_name: string;
+  provider_subscription_id: string;
+  provider_customer_id: string;
+  amount_gtq: number | null;
+  currency: string;
+  status: SaasBillingEventStatus;
+  tax_invoice_url: string;
+  receipt_number: string;
+  error_message: string;
+  claimed_by_user_id: string | null;
+  claimed_at: string | null;
+  created_at: string;
+}
+
+export interface SaasSystemHealthStatus {
+  recurrenteConfigured: boolean;
+  webhookConfigured: boolean;
+  bankConfigured: boolean;
+  smtpConfigured: boolean;
+  webPushConfigured: boolean;
+  ownerEmailConfigured: boolean;
+}
+
+export interface SaasCustomerBillingRecord {
+  id: string;
+  source: "card" | "transfer";
+  receiptNumber: string;
+  reference: string;
+  methodLabel: string;
+  amountGtq: number;
+  currency: string;
+  status: "paid" | "pending" | "rejected" | "failed";
+  createdAt: string;
+  taxInvoiceUrl: string | null;
+  notes: string;
+}
+
 export interface SaasDashboardSummary {
   totalSubscribers: number;
   activePaidCount: number;
@@ -123,7 +178,10 @@ export interface SaasDashboardSummary {
   expiringSoonCount: number;
   expiredCount: number;
   pendingProofsCount: number;
+  unclaimedPaymentsCount: number;
+  failedPaymentsCount30d: number;
   activeMrrGtq: number;
+  collectedThisMonthGtq: number;
 }
 
 export interface SaasBankTransferDetails {
@@ -171,4 +229,5 @@ export interface SaasSessionPayload {
   quota: AiQuotaUsageSnapshot | null;
   bankDetails: SaasBankTransferDetails;
   pendingProofsCount: number;
+  unclaimedPaymentsCount?: number;
 }

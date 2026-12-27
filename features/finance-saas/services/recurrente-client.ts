@@ -26,6 +26,8 @@ export interface ParsedRecurrenteWebhookEvent {
   customerEmail: string | null;
   providerCustomerId: string;
   providerSubscriptionId: string;
+  providerIntentId: string;
+  taxInvoiceUrl: string;
   paymentMethodId: string;
   productId: string;
   priceId: string;
@@ -242,6 +244,31 @@ export function parseRecurrenteWebhookPayload(
       ["data", "subscription", "id"],
     ]) ?? "";
 
+  const rawIntentId =
+    readNestedString(payload, [
+      ["payment_intent", "id"],
+      ["intent", "id"],
+      ["payment_intent_id"],
+      ["intent_id"],
+      ["data", "payment_intent", "id"],
+      ["data", "intent", "id"],
+    ]) ?? "";
+  const providerIntentId =
+    rawIntentId ||
+    (/^(pa_|pi_|in_)/i.test(eventId) ? eventId : "");
+
+  const taxInvoiceUrl =
+    readNestedString(payload, [
+      ["tax_invoice_url"],
+      ["payment_intent", "tax_invoice_url"],
+      ["intent", "tax_invoice_url"],
+      ["checkout", "tax_invoice_url"],
+      ["data", "tax_invoice_url"],
+      ["data", "payment_intent", "tax_invoice_url"],
+      ["invoice_url"],
+      ["receipt_url"],
+    ]) ?? "";
+
   const paymentMethodId =
     readNestedString(payload, [
       ["payment_method_id"],
@@ -339,6 +366,8 @@ export function parseRecurrenteWebhookPayload(
     customerEmail,
     providerCustomerId,
     providerSubscriptionId,
+    providerIntentId,
+    taxInvoiceUrl,
     paymentMethodId,
     productId,
     priceId,
@@ -624,5 +653,56 @@ export async function updateRecurrenteSubscriptionPaymentMethod(
         errBody?.message ||
         `No se pudo vincular la nueva tarjeta en Recurrente (HTTP ${res.status}).`
     );
+  }
+}
+
+/**
+ * Fetches `tax_invoice_url` (Guatemala SAT FEL PDF) from Recurrente for a payment intent.
+ * Recurrente certifies FEL asynchronously (~1-2s after payment), so webhook payloads can
+ * initially carry `tax_invoice_url: null`.
+ */
+export async function fetchRecurrenteIntentInvoiceUrl(
+  intentId: string
+): Promise<string | null> {
+  const cleanId = intentId.trim();
+  if (!cleanId || !isRecurrenteConfigured()) return null;
+
+  try {
+    const headers = getRecurrenteAuthHeaders();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(
+      `${RECURRENTE_API_BASE}/intents/${encodeURIComponent(cleanId)}`,
+      {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+      }
+    ).finally(() => clearTimeout(timer));
+
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) return null;
+
+    const url = readNestedString(body, [
+      ["tax_invoice_url"],
+      ["payment_intent", "tax_invoice_url"],
+      ["data", "tax_invoice_url"],
+      ["invoice_url"],
+      ["receipt_url"],
+    ]);
+    if (!url) return null;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.toString().slice(0, 500);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }

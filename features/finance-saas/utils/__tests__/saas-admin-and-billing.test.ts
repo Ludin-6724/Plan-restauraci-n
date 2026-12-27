@@ -1,11 +1,22 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { FinancePaymentProof, FinanceSubscription } from "../../types";
+import type {
+  FinancePaymentProof,
+  FinanceSubscription,
+  SaasBillingEventAdminView,
+} from "../../types";
 import {
   buildWhatsAppRenewalUrl,
   computeSaasSubscriberMetrics,
   isPaymentAmountShort,
 } from "../saas-admin-metrics";
+import {
+  buildPaymentsLedgerCsv,
+  buildSaasReceiptNumber,
+  buildSubscribersCsv,
+  escapeCsvCell,
+  normalizeSafeInvoiceUrl,
+} from "../saas-csv";
 import {
   parseRecurrenteWebhookPayload,
   validateRecurrenteEventSecurity,
@@ -310,5 +321,130 @@ describe("Recurrente Svix webhook signature & payload parser", () => {
         minExpectedAmountGtq: 49,
       })
     ).toEqual({ allowed: false, action: "reject", reason: "amount_below_plan_minimum" });
+  });
+
+  it("extracts providerIntentId and taxInvoiceUrl from Recurrente payloads", () => {
+    const withFel = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_intent_abc99",
+        event_type: "payment_intent.succeeded",
+        amount_in_cents: 10000,
+        tax_invoice_url: "https://fel.infile.com.gt/dte/12345.pdf",
+      },
+      "msg_fel_1"
+    );
+    expect(withFel.providerIntentId).toBe("pa_intent_abc99");
+    expect(withFel.taxInvoiceUrl).toBe("https://fel.infile.com.gt/dte/12345.pdf");
+  });
+});
+
+describe("saas-csv, receipts & billing summary", () => {
+  it("generates deterministic receipt numbers and validates safe invoice URLs", () => {
+    expect(
+      buildSaasReceiptNumber(new Date("2026-12-27T00:00:00.000Z"), "evt_abc-123456")
+    ).toBe("COL-202612-123456");
+
+    expect(normalizeSafeInvoiceUrl("https://fel.sat.gob.gt/pdf/1")).toBe(
+      "https://fel.sat.gob.gt/pdf/1"
+    );
+    expect(normalizeSafeInvoiceUrl("javascript:alert(1)")).toBe("");
+    expect(normalizeSafeInvoiceUrl("not-a-url")).toBe("");
+  });
+
+  it("escapes CSV cells and blocks spreadsheet formula injection", () => {
+    expect(escapeCsvCell("=CMD|' /C calc'!A0")).toBe("'=CMD|' /C calc'!A0");
+    expect(escapeCsvCell("+50255551234")).toBe("'+50255551234");
+    expect(escapeCsvCell('Nota con "comillas", y coma')).toBe(
+      '"Nota con ""comillas"", y coma"'
+    );
+  });
+
+  it("computes collectedThisMonthGtq, unclaimedPaymentsCount, courtesy Q0 MRR, and exports CSV", () => {
+    const now = new Date("2026-12-27T12:00:00.000Z");
+    const courtesy = makeSub({
+      user_id: "u-courtesy",
+      price_gtq: 0,
+      status: "active",
+      current_period_end: "2027-01-27T00:00:00.000Z",
+    });
+    const paid = makeSub({
+      user_id: "u-paid",
+      price_gtq: 100,
+      status: "active",
+      auto_renew: true,
+      current_period_end: "2027-01-27T00:00:00.000Z",
+    });
+    const events: SaasBillingEventAdminView[] = [
+      {
+        id: "ev-1",
+        provider: "recurrente",
+        provider_event_id: "pa_1",
+        provider_intent_id: "pa_1",
+        event_type: "payment_intent.succeeded",
+        user_id: "u-paid",
+        customer_email: "paid@ejemplo.com",
+        customer_name: "Cliente Pagado",
+        provider_subscription_id: "sub_1",
+        provider_customer_id: "cus_1",
+        amount_gtq: 100,
+        currency: "GTQ",
+        status: "processed",
+        tax_invoice_url: "https://fel.example.com/1.pdf",
+        receipt_number: "COL-202612-000PA1",
+        error_message: "",
+        claimed_by_user_id: null,
+        claimed_at: null,
+        created_at: "2026-12-26T15:00:00.000Z",
+      },
+      {
+        id: "ev-2",
+        provider: "recurrente",
+        provider_event_id: "pa_2",
+        provider_intent_id: "pa_2",
+        event_type: "payment_intent.succeeded",
+        user_id: null,
+        customer_email: "otro@ejemplo.com",
+        customer_name: "",
+        provider_subscription_id: "",
+        provider_customer_id: "",
+        amount_gtq: 100,
+        currency: "GTQ",
+        status: "unclaimed",
+        tax_invoice_url: "",
+        receipt_number: "COL-202612-000PA2",
+        error_message: "",
+        claimed_by_user_id: null,
+        claimed_at: null,
+        created_at: "2026-12-27T01:00:00.000Z",
+      },
+    ];
+
+    const { subscriberViews, summary } = computeSaasSubscriberMetrics({
+      subscribers: [courtesy, paid],
+      proofs: [
+        makeProof({
+          id: "p-ok",
+          user_id: "u-paid",
+          amount_gtq: 100,
+          status: "approved",
+          reviewed_at: "2026-12-20T12:00:00.000Z",
+        }),
+      ],
+      billingEvents: events,
+      now,
+    });
+
+    // Courtesy user at Q0 must NOT inflate MRR to Q100
+    expect(summary.activeMrrGtq).toBe(100);
+    expect(summary.unclaimedPaymentsCount).toBe(1);
+    expect(summary.collectedThisMonthGtq).toBe(300);
+
+    const subsCsv = buildSubscribersCsv(subscriberViews);
+    expect(subsCsv).toContain("Tarifa mensual (GTQ)");
+    expect(subsCsv).toContain("0.00");
+
+    const ledgerCsv = buildPaymentsLedgerCsv({ proofs: [], billingEvents: events });
+    expect(ledgerCsv).toContain("COL-202612-000PA1");
+    expect(ledgerCsv).toContain("https://fel.example.com/1.pdf");
   });
 });

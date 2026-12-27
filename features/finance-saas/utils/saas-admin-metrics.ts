@@ -2,6 +2,7 @@ import {
   DEFAULT_FOUNDER_PRICE_GTQ,
   type FinancePaymentProof,
   type FinanceSubscription,
+  type SaasBillingEventAdminView,
   type SaasDashboardSummary,
   type SaasSubscriberAdminView,
   type SaasSubscriberMonthlyUsage,
@@ -26,6 +27,7 @@ export function isPaymentAmountShort(
 export function computeSaasSubscriberMetrics(params: {
   subscribers: FinanceSubscription[];
   proofs: FinancePaymentProof[];
+  billingEvents?: SaasBillingEventAdminView[];
   usageByUser?: Map<string, SaasSubscriberMonthlyUsage>;
   now?: Date;
 }): {
@@ -34,10 +36,19 @@ export function computeSaasSubscriberMetrics(params: {
 } {
   const now = params.now ?? new Date();
   const usageMap = params.usageByUser ?? new Map<string, SaasSubscriberMonthlyUsage>();
+  const billingEvents = params.billingEvents ?? [];
+
+  const currentMonthKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Guatemala",
+    year: "numeric",
+    month: "2-digit",
+  }).format(now);
+  const thirtyDaysAgoMs = now.getTime() - 30 * 86_400_000;
 
   const pendingByUser = new Map<string, number>();
   const approvedByUser = new Map<string, number>();
   let totalPendingProofs = 0;
+  let collectedThisMonthGtq = 0;
 
   for (const p of params.proofs) {
     if (p.status === "pending") {
@@ -45,6 +56,35 @@ export function computeSaasSubscriberMetrics(params: {
       pendingByUser.set(p.user_id, (pendingByUser.get(p.user_id) ?? 0) + 1);
     } else if (p.status === "approved") {
       approvedByUser.set(p.user_id, (approvedByUser.get(p.user_id) ?? 0) + 1);
+      const stamp = p.reviewed_at || p.created_at;
+      if (stamp && stamp.slice(0, 7) === currentMonthKey) {
+        collectedThisMonthGtq += Number(p.amount_gtq || 0);
+      }
+    }
+  }
+
+  let unclaimedPaymentsCount = 0;
+  let failedPaymentsCount30d = 0;
+  for (const ev of billingEvents) {
+    if (ev.status === "unclaimed") {
+      unclaimedPaymentsCount += 1;
+    }
+    const isSucceededCard =
+      (ev.status === "processed" || ev.status === "claimed" || ev.status === "unclaimed") &&
+      (ev.event_type.includes("succeeded") || ev.event_type === "checkout.completed");
+    if (isSucceededCard && ev.amount_gtq && ev.amount_gtq > 0) {
+      if (ev.user_id && (ev.status === "processed" || ev.status === "claimed")) {
+        approvedByUser.set(ev.user_id, (approvedByUser.get(ev.user_id) ?? 0) + 1);
+      }
+      if (ev.created_at.slice(0, 7) === currentMonthKey) {
+        collectedThisMonthGtq += Number(ev.amount_gtq);
+      }
+    }
+    if (
+      (ev.status === "failed" || ev.event_type.includes("failed")) &&
+      Date.parse(ev.created_at) >= thirtyDaysAgoMs
+    ) {
+      failedPaymentsCount30d += 1;
     }
   }
 
@@ -65,7 +105,7 @@ export function computeSaasSubscriberMetrics(params: {
 
     if (evalAccess.effectiveTier === "paid") {
       activePaidCount += 1;
-      activeMrrGtq += Number(sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ);
+      activeMrrGtq += Number(sub.price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ);
       if (sub.auto_renew) autoRenewCardCount += 1;
     } else if (evalAccess.effectiveTier === "provisional") {
       provisionalCount += 1;
@@ -124,7 +164,10 @@ export function computeSaasSubscriberMetrics(params: {
       expiringSoonCount,
       expiredCount,
       pendingProofsCount: totalPendingProofs,
+      unclaimedPaymentsCount,
+      failedPaymentsCount30d,
       activeMrrGtq: Math.round(activeMrrGtq * 100) / 100,
+      collectedThisMonthGtq: Math.round(collectedThisMonthGtq * 100) / 100,
     },
   };
 }

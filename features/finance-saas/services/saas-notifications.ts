@@ -67,7 +67,7 @@ export async function notifyOwnerNewSignup(params: {
       ? sendPushToUser(params.ownerId, {
           title,
           body,
-          url: "/finanzas?tab=cobrar",
+          url: "/suscriptores",
           tag: `saas-signup-${params.customerId}`,
           urgency: "normal",
           actionLabel: "Ver clientes",
@@ -82,8 +82,8 @@ export async function notifyOwnerNewSignup(params: {
         `Plan asignado: Prueba gratuita de 14 días (vence ${params.expectedDate}).`,
         `Precio fundador configurado: ${formatMoney(params.priceGtq, "GTQ")}/mes.`,
       ],
-      ctaLabel: "Abrir Consola de Suscriptores",
-      ctaPath: "/finanzas?tab=cobrar",
+      ctaLabel: "Abrir Panel de Suscriptores",
+      ctaPath: "/suscriptores",
     }),
   ]);
 }
@@ -110,7 +110,7 @@ export async function notifyOwnerNewProof(params: {
       ? sendPushToUser(params.ownerId, {
           title,
           body,
-          url: "/finanzas?tab=cobrar",
+          url: "/suscriptores",
           tag: `saas-proof-${params.proofId}`,
           urgency: "high",
           actionLabel: "Revisar boleta",
@@ -124,10 +124,10 @@ export async function notifyOwnerNewProof(params: {
         `Cliente: ${params.customerName} (${params.customerEmail || "sin correo"})`,
         `Banco: ${params.bankName} · Boleta #${params.referenceNumber}`,
         `Monto leído: ${formatMoney(params.amountGtq, "GTQ")}${mismatchNote}`,
-        "El cliente tiene un pase provisional de 48 horas. Abre tu consola para ver la foto del comprobante y confirmar el pago en 1 clic.",
+        "El cliente tiene un pase provisional de 48 horas. Abre tu panel para ver la foto del comprobante y confirmar el pago en 1 clic.",
       ],
       ctaLabel: "Ver foto y confirmar pago",
-      ctaPath: "/finanzas?tab=cobrar",
+      ctaPath: "/suscriptores",
     }),
   ]);
 }
@@ -149,7 +149,7 @@ export async function notifyOwnerCardPayment(params: {
       ? sendPushToUser(params.ownerId, {
           title,
           body,
-          url: "/finanzas?tab=cobrar",
+          url: "/suscriptores",
           tag: `saas-card-paid-${params.eventId}`,
           urgency: "normal",
           actionLabel: "Ver clientes",
@@ -164,8 +164,8 @@ export async function notifyOwnerCardPayment(params: {
         `Monto acreditado: ${formatMoney(params.amountGtq, "GTQ")} vía tarjeta automática (Recurrente).`,
         `Suscripción activa automáticamente hasta ${params.nextDueYmd} e ingreso registrado en tus finanzas.`,
       ],
-      ctaLabel: "Ver Consola de Suscriptores",
-      ctaPath: "/finanzas?tab=cobrar",
+      ctaLabel: "Abrir Panel de Suscriptores",
+      ctaPath: "/suscriptores",
     }),
   ]);
 }
@@ -177,9 +177,23 @@ export async function notifyCustomerPaymentApproved(params: {
   nextDueYmd: string;
   methodLabel: string;
   tagKey: string;
+  amountGtq?: number;
+  receiptNumber?: string;
+  taxInvoiceUrl?: string | null;
 }): Promise<void> {
   const title = "Pago confirmado · Colibrí Finanzas";
   const body = `Tu plan está activo hasta el ${params.nextDueYmd} (${params.methodLabel}) con cuota completa de Colibrí IA.`;
+  const emailLines = [
+    `Método: ${params.methodLabel}.`,
+    ...(params.amountGtq && params.amountGtq > 0
+      ? [`Monto registrado: ${formatMoney(params.amountGtq, "GTQ")}.`]
+      : []),
+    ...(params.receiptNumber ? [`Comprobante: #${params.receiptNumber}.`] : []),
+    `Tu Plan Fundador de Colibrí Finanzas está activo hasta el ${params.nextDueYmd}, incluyendo registro por voz, escaneo OCR bancario y Coach IA.`,
+    ...(params.taxInvoiceUrl
+      ? [`Tu factura electrónica FEL está disponible aquí: ${params.taxInvoiceUrl}`]
+      : ["Puedes consultar y descargar tu comprobante en cualquier momento desde «Mi Plan → Facturación y comprobantes»."]),
+  ];
 
   await Promise.all([
     isWebPushConfigured()
@@ -194,12 +208,9 @@ export async function notifyCustomerPaymentApproved(params: {
       : Promise.resolve(),
     sendEmailSafe({
       to: params.customerEmail,
-      subject: "Pago confirmado · Tu Plan Fundador está activo",
+      subject: "Pago confirmado · Comprobante de tu Plan Fundador",
       headline: `Hola ${params.customerName || ""}, tu pago fue confirmado`,
-      bodyLines: [
-        `Método: ${params.methodLabel}.`,
-        `Tu Plan Fundador de Colibrí Finanzas está activo hasta el ${params.nextDueYmd}, incluyendo registro por voz, escaneo OCR bancario y Coach IA.`,
-      ],
+      bodyLines: emailLines,
       ctaLabel: "Abrir Colibrí Finanzas",
       ctaPath: "/finanzas",
     }),
@@ -345,10 +356,10 @@ export async function notifyOwnerUnclaimedCardPayment(params: {
       ? sendPushToUser(params.ownerId, {
           title,
           body,
-          url: "/finanzas?tab=cobrar",
+          url: "/suscriptores",
           tag: `saas-unclaimed-${params.eventId}`,
           urgency: "high",
-          actionLabel: "Ver clientes",
+          actionLabel: "Vincular pago",
         }).catch(() => undefined)
       : Promise.resolve(),
     sendEmailSafe({
@@ -358,10 +369,10 @@ export async function notifyOwnerUnclaimedCardPayment(params: {
       bodyLines: [
         body,
         `Evento Recurrente: ${params.eventId}.`,
-        "Si el cliente usa otro correo dentro de Colibrí, puedes activarle sus 30 días desde tu Consola de Suscriptores.",
+        "Si el cliente usa otro correo dentro de Colibrí, puedes asignarle el pago y activarle sus 30 días en 1 clic desde tu Panel de Suscriptores.",
       ],
-      ctaLabel: "Abrir Consola de Suscriptores",
-      ctaPath: "/finanzas?tab=cobrar",
+      ctaLabel: "Abrir Panel de Suscriptores",
+      ctaPath: "/suscriptores",
     }),
   ]);
 }
