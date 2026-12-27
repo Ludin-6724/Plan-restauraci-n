@@ -213,6 +213,7 @@ export interface SaasSubscriberMonthlyUsage {
 
 export interface SaasSubscriberAdminView extends FinanceSubscription {
   effective_tier: "trial" | "provisional" | "paid" | "expired";
+  is_suspended: boolean;
   has_ai_access: boolean;
   days_remaining: number;
   hours_remaining: number;
@@ -333,6 +334,7 @@ export interface SaasDashboardSummary {
   provisionalCount: number;
   expiringSoonCount: number;
   expiredCount: number;
+  suspendedCount: number;
   pendingProofsCount: number;
   unclaimedPaymentsCount: number;
   failedPaymentsCount30d: number;

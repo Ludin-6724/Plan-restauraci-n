@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/owner";
 import {
   createFinanceReceivable,
+  deleteFinanceReceivable,
   getFinanceReceivableById,
   getOrCreateRecurrenteHoldingAccount,
   getOrInitFinancePreferences,
@@ -54,6 +55,7 @@ import { computeTransferReferenceHash } from "../utils/receipt-hash";
 import {
   computeSaasSubscriberMetrics,
   isPaymentAmountShort,
+  validateSuspendedSubscriberDeletion,
 } from "../utils/saas-admin-metrics";
 import {
   buildSaasReceiptNumber,
@@ -1416,6 +1418,7 @@ export async function manageSubscriberAsOwner(params: {
     | "update_details";
   days?: number;
   recordIncome?: boolean;
+  isInvoiced?: boolean;
   amountGtq?: number;
   toAccountId?: string | null;
   priceGtq?: number;
@@ -1693,6 +1696,8 @@ export async function manageSubscriberAsOwner(params: {
           tx_date: todayGt,
           to_account_id: params.toAccountId ?? null,
           notes,
+          is_invoiced: Boolean(params.isInvoiced),
+          invoice_source: params.isInvoiced ? "subscription" : undefined,
           source: "MANUAL",
         });
         recordedIncomeAmountGtq = chargeAmount;
@@ -1753,6 +1758,118 @@ export async function manageSubscriberAsOwner(params: {
   return {
     subscription: mapSubscription(data as Record<string, unknown>),
     recordedIncomeAmountGtq,
+  };
+}
+
+/**
+ * Permanently deletes a suspended subscriber's Supabase Auth account (cascading user-owned tables),
+ * cleans up uploaded receipt proof files and uncollected lead receivables, while preserving
+ * `finance_billing_events` (via ON DELETE SET NULL) for SAT/Recurrente accounting auditability.
+ */
+export async function deleteSuspendedSubscriberAsOwner(params: {
+  ownerUserId: string;
+  targetUserId: string;
+  confirmEmail?: string;
+}): Promise<{
+  deletedUserId: string;
+  deletedEmail: string;
+  cleanedStorageFiles: number;
+  removedPendingReceivable: boolean;
+}> {
+  const sub = await getFinanceSubscriptionByUserId(params.targetUserId);
+  if (!sub) {
+    throw new Error("No se encontró la suscripción del cliente.");
+  }
+
+  const admin = createAdminClient();
+  const { data: proofRows, error: proofsError } = await admin
+    .from("finance_payment_proofs")
+    .select("id, status, receipt_storage_path")
+    .eq("user_id", sub.user_id)
+    .limit(200);
+
+  if (proofsError) {
+    throw new Error(
+      `No se pudieron verificar los comprobantes del cliente: ${proofsError.message}`
+    );
+  }
+
+  const proofs = (proofRows ?? []) as Array<{
+    id?: string;
+    status?: string;
+    receipt_storage_path?: string | null;
+  }>;
+  const pendingProofsCount = proofs.filter((p) => p.status === "pending").length;
+
+  const eligibility = validateSuspendedSubscriberDeletion({
+    subscription: sub,
+    ownerUserId: params.ownerUserId,
+    ownerEmail: getConfiguredOwnerEmail(),
+    pendingProofsCount,
+  });
+  if (!eligibility.allowed) {
+    throw new Error(eligibility.reason);
+  }
+
+  const cleanConfirm = (params.confirmEmail ?? "").trim().toLowerCase();
+  const cleanSubEmail = (sub.customer_email ?? "").trim().toLowerCase();
+  if (cleanConfirm && cleanSubEmail && cleanConfirm !== cleanSubEmail) {
+    throw new Error(
+      "El correo de confirmación no coincide con el cliente seleccionado."
+    );
+  }
+
+  // 1) Best-effort cleanup of uploaded transfer receipt images in Storage
+  const storagePaths = [
+    ...new Set(
+      proofs
+        .map((p) => (p.receipt_storage_path ?? "").trim())
+        .filter((p) => p.length > 0)
+    ),
+  ];
+  let cleanedStorageFiles = 0;
+  if (storagePaths.length > 0) {
+    try {
+      const { error: rmErr } = await admin.storage
+        .from(SAAS_PROOF_BUCKET)
+        .remove(storagePaths);
+      if (!rmErr) cleanedStorageFiles = storagePaths.length;
+    } catch {
+      // non-fatal storage cleanup
+    }
+  }
+
+  // 2) Remove owner's lead receivable ONLY if still completely uncollected
+  let removedPendingReceivable = false;
+  if (sub.owner_receivable_id) {
+    try {
+      const rec = await getFinanceReceivableById(
+        params.ownerUserId,
+        sub.owner_receivable_id
+      );
+      if (rec && rec.status !== "collected" && Number(rec.received_amount ?? 0) === 0) {
+        await deleteFinanceReceivable(params.ownerUserId, rec.id);
+        removedPendingReceivable = true;
+      }
+    } catch {
+      // non-fatal receivable cleanup
+    }
+  }
+
+  // 3) Permanently delete auth user (Postgres ON DELETE CASCADE cleans user tables;
+  //    finance_billing_events keeps audit records with user_id = NULL)
+  const { error: deleteAuthErr } = await admin.auth.admin.deleteUser(sub.user_id);
+  if (deleteAuthErr) {
+    throw new Error(
+      `No se pudo eliminar la cuenta del usuario: ${deleteAuthErr.message}`
+    );
+  }
+
+  return {
+    deletedUserId: sub.user_id,
+    deletedEmail: sub.customer_email,
+    cleanedStorageFiles,
+    removedPendingReceivable,
   };
 }
 

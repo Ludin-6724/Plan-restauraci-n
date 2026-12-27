@@ -9,6 +9,8 @@ import {
   buildWhatsAppRenewalUrl,
   computeSaasSubscriberMetrics,
   isPaymentAmountShort,
+  pickDefaultSaasBankAccountId,
+  validateSuspendedSubscriberDeletion,
 } from "../saas-admin-metrics";
 import {
   buildPaymentsLedgerCsv,
@@ -132,6 +134,158 @@ describe("saas-admin-metrics", () => {
     expect(url.startsWith("https://wa.me/?text=")).toBe(true);
     expect(decodeURIComponent(url)).toContain("Hola Ana");
     expect(decodeURIComponent(url)).toContain("Q49/mes");
+  });
+
+  it("excludes suspended subscribers from expiredCount and sorts them after active and trial users", () => {
+    const suspendedSub = makeSub({
+      user_id: "u-suspended",
+      plan_code: "suspended",
+      status: "cancelled",
+      current_period_end: null,
+      trial_ends_at: "2026-12-01T00:00:00.000Z",
+      created_at: "2026-12-26T00:00:00.000Z",
+    });
+    const trialSub = makeSub({
+      user_id: "u-trial",
+      plan_code: "trial",
+      status: "trialing",
+      current_period_end: null,
+      trial_ends_at: "2027-01-10T00:00:00.000Z",
+      created_at: "2026-12-25T00:00:00.000Z",
+    });
+    const activeSub = makeSub({
+      user_id: "u-paid",
+      plan_code: "founder",
+      status: "active",
+      current_period_end: "2027-01-20T00:00:00.000Z",
+      created_at: "2026-12-20T00:00:00.000Z",
+    });
+
+    const { subscriberViews, summary } = computeSaasSubscriberMetrics({
+      subscribers: [suspendedSub, activeSub, trialSub],
+      proofs: [],
+      now,
+    });
+
+    expect(summary.suspendedCount).toBe(1);
+    expect(summary.expiredCount).toBe(0);
+    expect(summary.trialingCount).toBe(1);
+    expect(summary.activePaidCount).toBe(1);
+
+    // Trial and Active appear before Suspended
+    expect(subscriberViews.map((s) => s.user_id)).toEqual([
+      "u-trial",
+      "u-paid",
+      "u-suspended",
+    ]);
+    expect(subscriberViews[2]?.is_suspended).toBe(true);
+  });
+
+  it("enforces all 4 safety guards before permanently deleting a suspended subscriber", () => {
+    const baseSub = makeSub({
+      user_id: "u-target",
+      plan_code: "suspended",
+      status: "cancelled",
+      customer_email: "prueba@ejemplo.com",
+      auto_renew: false,
+    });
+
+    // Clean suspended account -> allowed
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: baseSub,
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 0,
+      })
+    ).toEqual({ allowed: true });
+
+    // Owner self-delete by user_id -> blocked
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: { ...baseSub, user_id: "u-owner" },
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 0,
+      })
+    ).toMatchObject({ allowed: false, code: "cannot_delete_owner" });
+
+    // Owner self-delete by email -> blocked
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: { ...baseSub, customer_email: "OWNER@bosque.app" },
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 0,
+      })
+    ).toMatchObject({ allowed: false, code: "cannot_delete_owner" });
+
+    // Non-suspended account -> blocked
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: { ...baseSub, plan_code: "trial" },
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 0,
+      })
+    ).toMatchObject({ allowed: false, code: "not_suspended" });
+
+    // Active auto_renew -> blocked
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: { ...baseSub, auto_renew: true },
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 0,
+      })
+    ).toMatchObject({ allowed: false, code: "active_auto_renew" });
+
+    // Pending transfer proof -> blocked
+    expect(
+      validateSuspendedSubscriberDeletion({
+        subscription: baseSub,
+        ownerUserId: "u-owner",
+        ownerEmail: "owner@bosque.app",
+        pendingProofsCount: 1,
+      })
+    ).toMatchObject({ allowed: false, code: "pending_proofs" });
+  });
+
+  it("picks the configured transfer bank account instead of Cash or Cuenta Recurrente", () => {
+    const accounts = [
+      { id: "acc-cash", name: "Efectivo", account_type: "cash", institution: "" },
+      {
+        id: "acc-rec",
+        name: "Cuenta Recurrente",
+        account_type: "checking",
+        institution: "Recurrente",
+      },
+      {
+        id: "acc-sav",
+        name: "Ahorros Banrural",
+        account_type: "savings",
+        institution: "Banrural",
+      },
+      {
+        id: "acc-bi",
+        name: "Monetaria BI",
+        account_type: "checking",
+        institution: "Banco Industrial",
+      },
+    ];
+
+    expect(pickDefaultSaasBankAccountId(accounts, "Banco Industrial")).toBe("acc-bi");
+    expect(pickDefaultSaasBankAccountId(accounts, "Banrural")).toBe("acc-sav");
+    expect(pickDefaultSaasBankAccountId(accounts, "")).toBe("acc-bi");
+    expect(
+      pickDefaultSaasBankAccountId(
+        [
+          { id: "acc-cash", name: "Efectivo", account_type: "cash" },
+          { id: "acc-rec", name: "Cuenta Recurrente", account_type: "checking", institution: "Recurrente" },
+        ],
+        ""
+      )
+    ).toBe("acc-cash");
   });
 });
 

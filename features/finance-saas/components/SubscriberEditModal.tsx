@@ -12,6 +12,7 @@ import {
   PlayCircle,
   RefreshCw,
   Save,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { PrimaryButton, TextInput } from "@/components/ui/Glass";
@@ -33,6 +34,7 @@ export function SubscriberEditModal({
   onClose,
   onSaved,
   onToast,
+  onRequestDelete,
 }: {
   subscriber: SaasSubscriberAdminView;
   proofs: FinancePaymentProofWithCustomer[];
@@ -41,6 +43,7 @@ export function SubscriberEditModal({
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   onToast: (msg: string) => void;
+  onRequestDelete?: (subscriber: SaasSubscriberAdminView) => void;
 }) {
   const [priceGtq, setPriceGtq] = useState(String(subscriber.price_gtq ?? 100));
   const [periodEndYmd, setPeriodEndYmd] = useState(
@@ -534,6 +537,28 @@ export function SubscriberEditModal({
             </ul>
           )}
         </section>
+
+        {/* Danger Zone: Permanent Deletion (Suspended Accounts Only) */}
+        {isSuspended && onRequestDelete && (
+          <section className="rounded-2xl border border-danger-line/70 bg-danger-soft/25 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-semibold text-danger-text">
+                Zona de peligro
+              </p>
+              <p className="text-[11px] text-muted">
+                Elimina permanentemente este usuario suspendido y sus datos de prueba.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onRequestDelete(subscriber)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-semibold text-danger-text hover:opacity-90 transition cursor-pointer shrink-0"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>Eliminar cuenta</span>
+            </button>
+          </section>
+        )}
       </div>
     </FinanceModalFrame>
   );

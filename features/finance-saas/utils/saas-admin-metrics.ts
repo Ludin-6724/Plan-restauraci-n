@@ -12,9 +12,123 @@ import {
   type SaasSubscriberAdminView,
   type SaasSubscriberMonthlyUsage,
 } from "../types";
-import { evaluateSubscriptionAccess } from "./access-rules";
+import { evaluateSubscriptionAccess, matchesOwnerEmail } from "./access-rules";
 
 export const EXPIRING_SOON_DAYS = 3;
+
+export type SuspendedDeletionEligibility =
+  | { allowed: true }
+  | {
+      allowed: false;
+      code:
+        | "not_suspended"
+        | "cannot_delete_owner"
+        | "active_auto_renew"
+        | "pending_proofs";
+      reason: string;
+    };
+
+/**
+ * Pure server-side eligibility guard for permanently deleting a suspended subscriber account.
+ */
+export function validateSuspendedSubscriberDeletion(params: {
+  subscription: Pick<
+    FinanceSubscription,
+    "user_id" | "plan_code" | "customer_email" | "auto_renew"
+  >;
+  ownerUserId: string;
+  ownerEmail?: string | null;
+  pendingProofsCount: number;
+}): SuspendedDeletionEligibility {
+  if (
+    params.subscription.user_id === params.ownerUserId ||
+    matchesOwnerEmail(params.subscription.customer_email, params.ownerEmail)
+  ) {
+    return {
+      allowed: false,
+      code: "cannot_delete_owner",
+      reason: "No puedes eliminar la cuenta del propietario.",
+    };
+  }
+
+  if (params.subscription.plan_code !== "suspended") {
+    return {
+      allowed: false,
+      code: "not_suspended",
+      reason:
+        "Solo se pueden eliminar cuentas en estado Suspendido. Pausa el acceso primero.",
+    };
+  }
+
+  if (params.subscription.auto_renew) {
+    return {
+      allowed: false,
+      code: "active_auto_renew",
+      reason:
+        "Este cliente aún tiene cobro automático con tarjeta activo. Cancela la tarjeta en Recurrente antes de eliminar la cuenta.",
+    };
+  }
+
+  if (params.pendingProofsCount > 0) {
+    return {
+      allowed: false,
+      code: "pending_proofs",
+      reason:
+        "Este cliente tiene boletas de transferencia pendientes de revisión. Resuélvelas antes de eliminar la cuenta.",
+    };
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * Picks the smartest default liquid account for manual/transfer SaaS deposits:
+ * prefers the owner's configured transfer bank (e.g. Monetaria BI) over Cash or Cuenta Recurrente.
+ */
+export function pickDefaultSaasBankAccountId(
+  accounts: ReadonlyArray<{
+    id: string;
+    name: string;
+    account_type: string;
+    institution?: string | null;
+    is_active?: boolean;
+  }>,
+  preferredBankName?: string | null
+): string {
+  const active = accounts.filter((a) => a.is_active !== false);
+  if (active.length === 0) return "";
+
+  const isRecurrente = (a: { name: string; institution?: string | null }) => {
+    const haystack = `${a.name} ${a.institution ?? ""}`.toLowerCase();
+    return haystack.includes("recurrente");
+  };
+
+  const nonRecurrente = active.filter((a) => !isRecurrente(a));
+  const cleanBank = (preferredBankName ?? "").trim().toLowerCase();
+
+  if (cleanBank) {
+    const tokens = cleanBank
+      .split(/\s+/)
+      .filter((t) => t.length >= 2 && t !== "banco" && t !== "de");
+    const bankMatch = nonRecurrente.find((a) => {
+      if (a.account_type !== "checking" && a.account_type !== "savings") {
+        return false;
+      }
+      const haystack = `${a.name} ${a.institution ?? ""}`.toLowerCase();
+      if (haystack.includes(cleanBank)) return true;
+      return tokens.length > 0 && tokens.some((t) => haystack.includes(t));
+    });
+    if (bankMatch) return bankMatch.id;
+  }
+
+  const checking = nonRecurrente.find((a) => a.account_type === "checking");
+  if (checking) return checking.id;
+
+  const nonCash = nonRecurrente.find((a) => a.account_type !== "cash");
+  if (nonCash) return nonCash.id;
+
+  return nonRecurrente[0]?.id ?? active[0]?.id ?? "";
+}
 
 export function isPaymentAmountShort(
   paidGtq: number,
@@ -180,16 +294,21 @@ export function computeSaasSubscriberMetrics(params: {
   let provisionalCount = 0;
   let expiringSoonCount = 0;
   let expiredCount = 0;
+  let suspendedCount = 0;
   let activeMrrGtq = 0;
 
   const subscriberViews: SaasSubscriberAdminView[] = params.subscribers.map((sub) => {
+    const isSuspended = sub.plan_code === "suspended";
     const evalAccess = evaluateSubscriptionAccess(sub, now);
     const expiringSoon =
+      !isSuspended &&
       evalAccess.hasAiAccess &&
       evalAccess.daysRemaining <= EXPIRING_SOON_DAYS &&
       !sub.auto_renew;
 
-    if (evalAccess.effectiveTier === "paid") {
+    if (isSuspended) {
+      suspendedCount += 1;
+    } else if (evalAccess.effectiveTier === "paid") {
       activePaidCount += 1;
       activeMrrGtq += Number(sub.price_gtq ?? DEFAULT_FOUNDER_PRICE_GTQ);
       if (sub.auto_renew) autoRenewCardCount += 1;
@@ -211,6 +330,7 @@ export function computeSaasSubscriberMetrics(params: {
     return {
       ...sub,
       effective_tier: evalAccess.effectiveTier,
+      is_suspended: isSuspended,
       has_ai_access: evalAccess.hasAiAccess,
       days_remaining: evalAccess.daysRemaining,
       hours_remaining: evalAccess.hoursRemaining,
@@ -226,9 +346,10 @@ export function computeSaasSubscriberMetrics(params: {
     };
   });
 
-  // Sort by operational urgency: pending proofs -> expiring soon -> expired -> active -> trial
+  // Sort by operational urgency: pending proofs -> expiring soon -> expired -> provisional -> trial -> paid -> suspended
   const tierPriority = (s: SaasSubscriberAdminView): number => {
     if (s.pending_proofs_count > 0) return 0;
+    if (s.is_suspended) return 6;
     if (s.expiring_soon) return 1;
     if (s.effective_tier === "expired") return 2;
     if (s.effective_tier === "provisional") return 3;
@@ -254,6 +375,7 @@ export function computeSaasSubscriberMetrics(params: {
       provisionalCount,
       expiringSoonCount,
       expiredCount,
+      suspendedCount,
       pendingProofsCount: totalPendingProofs,
       unclaimedPaymentsCount,
       failedPaymentsCount30d,
