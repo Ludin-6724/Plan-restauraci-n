@@ -1,9 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { DataProvider } from "@/lib/data-context";
-import { ForestBackground } from "@/components/forest/ForestBackground";
 import { ThemeEffect } from "@/components/theme/ThemeEffect";
 import { PwaRegistrar } from "@/components/pwa/PwaRegistrar";
 import { UndoToastProvider } from "@/components/ui/UndoToast";
@@ -12,6 +12,14 @@ import {
   SaasSessionProvider,
   useSaasSession,
 } from "@/features/finance-saas/context/SaasSessionContext";
+
+const ForestBackground = dynamic(
+  () =>
+    import("@/components/forest/ForestBackground").then(
+      (m) => m.ForestBackground
+    ),
+  { ssr: false }
+);
 
 const noopSubscribe = () => () => {};
 

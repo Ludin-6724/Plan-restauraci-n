@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  STEWARDSHIP_STAGES,
   computeStewardshipSnapshot,
   evaluateSpendDecision,
+  getStewardshipStageForAudience,
+  getStewardshipStageOrder,
   simulateIncomeAllocation,
 } from "../stewardship-engine";
 import { computeCreditCardCycle } from "../billing-cycle";
@@ -387,5 +390,29 @@ describe("stewardship-engine", () => {
     });
     expect(alloc.steps.some((s) => s.targetId === "rec-var-1")).toBe(false);
     expect(alloc.totalAllocatedInBase).toBe(2000);
+  });
+
+  it("adapts stewardship stage copy for SaaS customers without leaking options-trading jargon", () => {
+    const ownerStage6 = getStewardshipStageForAudience(
+      STEWARDSHIP_STAGES.OPTIONS_TRADING_READY,
+      false
+    );
+    const saasStage6 = getStewardshipStageForAudience(
+      STEWARDSHIP_STAGES.OPTIONS_TRADING_READY,
+      true
+    );
+
+    expect(ownerStage6.title).toContain("Opciones");
+    expect(saasStage6.title).not.toMatch(/trading|opciones|derivados|ibkr/i);
+    expect(saasStage6.goalSummary).not.toMatch(/trading|opciones|derivados|ibkr/i);
+    expect(getStewardshipStageOrder(true)).toHaveLength(6);
+    expect(
+      getStewardshipStageOrder(true).every(
+        (st) =>
+          !/trading|opciones|derivados|ibkr/i.test(
+            `${st.title} ${st.shortTitle} ${st.goalSummary}`
+          )
+      )
+    ).toBe(true);
   });
 });

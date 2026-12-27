@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveOwnerUserId } from "@/lib/auth/owner";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
 import {
   DEFAULT_FINANCE_CATEGORIES,
@@ -345,6 +346,9 @@ export async function getOrInitFinancePreferences(
     return mapPreferences(userId, data as Record<string, unknown>);
   }
 
+  const ownerId = await resolveOwnerUserId();
+  const isNonOwnerSaas = Boolean(ownerId && ownerId !== userId);
+
   const { data: inserted } = await admin
     .from("finance_preferences")
     .upsert(
@@ -355,9 +359,10 @@ export async function getOrInitFinancePreferences(
         reminder_hour_local: "08:30",
         default_card_reminder_days: [5, 2, 0],
         default_sub_reminder_days: [1, 0],
-        sync_due_dates_to_calendar: true,
+        sync_due_dates_to_calendar: !isNonOwnerSaas,
         weekly_digest_enabled: true,
         weekly_digest_day: 1,
+        giving_pct: isNonOwnerSaas ? 0 : 10,
       },
       { onConflict: "user_id" }
     )

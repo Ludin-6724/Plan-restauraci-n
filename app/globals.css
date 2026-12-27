@@ -1577,18 +1577,17 @@ select.input-field option {
   }
 }
 
-/* Asegurar que botones y enlaces reciban clics */
-button,
-a,
-input,
-textarea,
-select,
-label,
-[role="button"] {
-  position: relative;
-  z-index: 1;
-  pointer-events: auto;
-  touch-action: manipulation;
+/* Ensure interactive elements respond crisply on touch without overriding Tailwind v4 @layer utilities */
+@layer base {
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  label,
+  [role="button"] {
+    touch-action: manipulation;
+  }
 }
 
 /* Evitar que animaciones bloqueen interacción en desktop */
@@ -1764,7 +1763,8 @@ html[data-theme-style="flat"] .forest-root {
 html[data-theme-style="flat"] .desktop-sidebar,
 html[data-theme-style="flat"] .mobile-bottom-nav,
 html[data-theme-style="flat"] .mobile-sheet,
-html[data-theme-style="flat"] .glass-btn {
+html[data-theme-style="flat"] .glass-btn,
+html[data-theme-style="flat"] .colibri-topbar {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

@@ -74,13 +74,23 @@ export function useResolvedTheme(): ThemeDef {
     isFinanceHostClient || (pathname?.startsWith("/finanzas") ?? false);
   const savedTheme = data.profile.settings.theme;
   const isSaasCustomer = Boolean(user && saasSession && !saasSession.isOwner);
+  const metadataTheme =
+    typeof user?.user_metadata?.colibri_theme === "string"
+      ? (user.user_metadata.colibri_theme as typeof savedTheme)
+      : undefined;
 
   if (!user && isFinanceSurface) {
     return getTheme(financeLandingTheme, prefersDark);
   }
 
-  if (isSaasCustomer && (!savedTheme || savedTheme === "bosque")) {
-    return getTheme(financeLandingTheme, prefersDark);
+  if (isSaasCustomer) {
+    const effectiveSaasPref =
+      savedTheme && savedTheme !== "bosque"
+        ? savedTheme
+        : metadataTheme && metadataTheme !== "bosque"
+          ? metadataTheme
+          : financeLandingTheme;
+    return getTheme(effectiveSaasPref, prefersDark);
   }
 
   return getTheme(savedTheme, prefersDark);

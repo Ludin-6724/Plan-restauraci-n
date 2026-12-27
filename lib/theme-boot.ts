@@ -52,10 +52,17 @@ export function writeFinanceLandingTheme(id: FinanceLandingThemeId) {
   window.dispatchEvent(new CustomEvent(FINANCE_THEME_EVENT, { detail: id }));
 }
 
+const CONFIGURED_FINANCE_HOSTS = (process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
+  .split(",")
+  .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").split(":")[0] ?? "")
+  .filter(Boolean);
+
 /** Inline, render-blocking script body. Must stay ES5-safe and never throw. */
-export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostname||"").toLowerCase();var pt=(window.location.pathname||"").toLowerCase();var isFinHost=h.indexOf("finanzas")===0;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var s=JSON.parse(localStorage.getItem(${JSON.stringify(
+export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostname||"").toLowerCase();var pt=(window.location.pathname||"").toLowerCase();var fh=${JSON.stringify(
+  CONFIGURED_FINANCE_HOSTS
+)};var isFinHost=h.indexOf("finanzas")===0||fh.indexOf(h)!==-1;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var s=JSON.parse(localStorage.getItem(${JSON.stringify(
   THEME_STORAGE_KEY
-)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&p.id==="bosque"){p=null;}}if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
+)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id==="bosque"||p.style==="immersive")){p=null;}}if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
   FINANCE_LANDING_THEME_KEY
 )});p=fp==="grafito"?${JSON.stringify(GRAFITO_PAYLOAD)}:${JSON.stringify(
   PAPEL_PAYLOAD

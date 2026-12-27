@@ -29,13 +29,17 @@ describe.each(THEMES.map((t) => [t.id, t] as const))("theme %s — WCAG contrast
     expect(contrastRatio(v["--on-primary"], v["--primary"])).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("accent text (primary-bright) passes AA on cards", () => {
+  it("accent text (primary-bright) passes AA on cards and primary-tinted pills", () => {
     expect(contrastRatio(v["--primary-bright"], surfaces.card)).toBeGreaterThanOrEqual(4.5);
+    const softPrimaryBg = solid(v["--acc-14"], surfaces.card);
+    expect(contrastRatio(v["--primary-bright"], softPrimaryBg)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(["success", "warning", "info"] as const)("%s text passes AA on its soft badge", (s) => {
-    const bg = solid(v[`--${s}-soft`], surfaces.card);
-    expect(contrastRatio(v[`--${s}`], bg)).toBeGreaterThanOrEqual(4.5);
+  it.each(["success", "warning", "info"] as const)("%s text passes AA on its soft badge (card and canvas)", (s) => {
+    const bgCard = solid(v[`--${s}-soft`], surfaces.card);
+    const bgCanvas = solid(v[`--${s}-soft`], surfaces.canvas);
+    expect(contrastRatio(v[`--${s}`], bgCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(v[`--${s}`], bgCanvas)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("danger text passes AA on its soft badge", () => {

@@ -64,6 +64,7 @@ import {
   syncCustomRoutineItemNow,
 } from "./supabase/cloud";
 import { getUser, onAuthChange } from "./supabase/auth";
+import { isFinanceHost } from "./pwa/host-manifest";
 import type { User } from "@supabase/supabase-js";
 
 interface DataContextValue {
@@ -271,7 +272,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setCloudStatus("syncing");
     hydrated.current = false;
 
+    const isFinanceSurfaceClient =
+      typeof window !== "undefined" &&
+      (isFinanceHost(window.location.host) ||
+        window.location.pathname === "/finanzas" ||
+        window.location.pathname.startsWith("/finanzas/"));
+
     // 1) Pintado instantáneo desde local (solo si es de este user y ya tiene plan)
+    //    En superficies Colibrí Finanzas no bloqueamos el primer pintado esperando el snapshot de Bosque.
     const localRaw = loadData(u.id, { claimLegacy: true });
     const localOwned =
       localRaw.owner_user_id && localRaw.owner_user_id !== u.id ? null : localRaw;
@@ -284,6 +292,20 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setData(painted);
       // La UI ya puede trabajar mientras llega la nube
       hydrated.current = true;
+    } else if (isFinanceSurfaceClient) {
+      const quickBase = applyDerivedSync(
+        { ...(localOwned ?? freshUserData(u.id)), owner_user_id: u.id },
+        todayISO()
+      );
+      painted = quickBase;
+      dataRef.current = quickBase;
+      setData(quickBase);
+      hydrated.current = true;
+      // On dedicated finance hosts, skip Bosque's app_snapshots round-trip entirely.
+      if (typeof window !== "undefined" && isFinanceHost(window.location.host)) {
+        setCloudStatus("saved");
+        return;
+      }
     } else {
       dataRef.current = null;
       setData(null);
@@ -453,12 +475,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [schedulePersist]
   );
 
-  const value = useMemo<DataContextValue | null>(() => {
-    if (!data) return null;
+  const [bootFallback] = useState<AppData>(() => freshUserData(null));
+
+  const value = useMemo<DataContextValue>(() => {
+    const activeData = data ?? bootFallback;
 
     return {
-      data,
-      ready: true,
+      data: activeData,
+      ready: data !== null,
       user,
       cloudStatus,
 
@@ -1342,7 +1366,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         }));
       },
 
-      exportJson: () => exportDataJson(data),
+      exportJson: () => exportDataJson(data ?? bootFallback),
       importJson: (json) => {
         const uid = userIdRef.current;
         const next = applyDerivedSync(importDataJson(json, uid), todayISO());
@@ -1480,18 +1504,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         // no-op liviano: el score de hoy se calcula en dashboard al vuelo
       },
     };
-  }, [data, commit, user, cloudStatus]);
-
-  // `value` is a memoized context object; the compiler conservatively taints it
-  // because its callbacks use refs internally for persistence.
-  // eslint-disable-next-line react-hooks/refs
-  if (!value) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-muted bg-canvas">
-        Cargando el bosque…
-      </div>
-    );
-  }
+  }, [data, bootFallback, commit, user, cloudStatus]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

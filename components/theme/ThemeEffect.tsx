@@ -2,8 +2,12 @@
 
 import { useEffect } from "react";
 import { useData } from "@/lib/data-context";
-import { AUTO_THEME, getTheme, getThemePayload } from "@/lib/themes";
-import { applyThemePayload, writeThemeMirror } from "@/lib/theme-boot";
+import { AUTO_THEME, getTheme, getThemePayload, themeMode } from "@/lib/themes";
+import {
+  applyThemePayload,
+  FINANCE_LANDING_THEME_KEY,
+  writeThemeMirror,
+} from "@/lib/theme-boot";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { useResolvedTheme } from "./use-resolved-theme";
 
@@ -31,6 +35,17 @@ export function ThemeEffect() {
       isSaasCustomer && (!preference || preference === "bosque")
         ? theme.id
         : preference;
+
+    if (isSaasCustomer) {
+      try {
+        window.localStorage.setItem(
+          FINANCE_LANDING_THEME_KEY,
+          themeMode(theme) === "dark" ? "grafito" : "blanco"
+        );
+      } catch {
+        /* ignore restricted storage */
+      }
+    }
 
     writeThemeMirror(
       effectivePref === "auto"

@@ -190,7 +190,7 @@ export function buildWebManifestForHost(
           name: "Dictar movimiento",
           short_name: "Dictar",
           description: "Registra un gasto o ingreso dictando a Colibrí",
-          url: "/finanzas?source=shortcut",
+          url: "/finanzas?voice=1&source=shortcut",
           icons: [
             {
               src: "/icons/colibri-voice-96.png?v=3",

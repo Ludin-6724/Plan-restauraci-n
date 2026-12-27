@@ -77,16 +77,25 @@ self.addEventListener("fetch", (event) => {
 const DEFAULT_BOSQUE_ORIGIN = "https://plan-restauraci-n.vercel.app";
 const DEFAULT_COLIBRI_ORIGIN = "https://colibri-bosque.vercel.app";
 const ALLOWED_PROJECT_ORIGIN_RE =
-  /^https:\/\/(?:plan-restauraci-n|colibri-bosque)(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+  /^https:\/\/(?:plan-restauraci-n|colibri-bosque|finanzas[a-z0-9-]*)(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+
+function isFinanceOriginHost() {
+  return self.location.hostname.toLowerCase().startsWith("finanzas");
+}
+
+function isColibriOriginHost() {
+  return self.location.hostname.toLowerCase().startsWith("colibri");
+}
 
 function resolveSafeNotificationUrl(rawCanonicalUrl, rawTargetPath) {
+  const defaultPath = isFinanceOriginHost() ? "/finanzas" : "/rutina";
   const safePath =
     typeof rawTargetPath === "string" &&
     rawTargetPath.startsWith("/") &&
     !rawTargetPath.startsWith("//") &&
     !rawTargetPath.includes("\\")
       ? rawTargetPath
-      : "/rutina";
+      : defaultPath;
 
   if (typeof rawCanonicalUrl === "string" && /^https?:\/\//i.test(rawCanonicalUrl)) {
     try {
@@ -101,22 +110,32 @@ function resolveSafeNotificationUrl(rawCanonicalUrl, rawTargetPath) {
         return parsed.href;
       }
     } catch {
-      // Fall back to canonical Bosque origin below
+      // Fall back to safe origin below
     }
   }
 
-  return new URL(safePath, DEFAULT_BOSQUE_ORIGIN).href;
+  return new URL(safePath, isFinanceOriginHost() ? self.location.origin : DEFAULT_BOSQUE_ORIGIN).href;
 }
 
 self.addEventListener("push", (event) => {
-  let payload = {
-    title: "Bosque de Restauración",
-    body: "Tienes una actualización en tu rutina compartida.",
-    url: "/rutina",
-    canonicalUrl: "",
-    tag: "bosque-routine",
-    actionLabel: "Abrir",
-  };
+  const isFinanceOrigin = isFinanceOriginHost();
+  let payload = isFinanceOrigin
+    ? {
+        title: "Colibrí Finanzas",
+        body: "Tienes un recordatorio financiero pendiente.",
+        url: "/finanzas",
+        canonicalUrl: "",
+        tag: "colibri-finance",
+        actionLabel: "Abrir",
+      }
+    : {
+        title: "Bosque de Restauración",
+        body: "Tienes una actualización en tu rutina compartida.",
+        url: "/rutina",
+        canonicalUrl: "",
+        tag: "bosque-routine",
+        actionLabel: "Abrir",
+      };
 
   if (event.data) {
     try {
@@ -127,14 +146,17 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  const isColibriOrigin = self.location.hostname.toLowerCase().startsWith("colibri");
-  const icon = isColibriOrigin ? "/icons/colibri-192.png?v=3" : "/icons/bosque-192.png?v=3";
+  const icon =
+    isColibriOriginHost() || isFinanceOrigin
+      ? "/icons/colibri-192.png?v=3"
+      : "/icons/bosque-192.png?v=3";
+  const fallbackPath = isFinanceOrigin ? "/finanzas" : "/rutina";
   const targetPath =
     typeof payload.url === "string" &&
     payload.url.startsWith("/") &&
     !payload.url.startsWith("//")
       ? payload.url
-      : "/rutina";
+      : fallbackPath;
   const canonicalUrl = resolveSafeNotificationUrl(payload.canonicalUrl, targetPath);
 
   event.waitUntil(
@@ -142,7 +164,7 @@ self.addEventListener("push", (event) => {
       body: payload.body,
       icon,
       badge: icon,
-      tag: payload.tag || "bosque-routine",
+      tag: payload.tag || (isFinanceOrigin ? "colibri-finance" : "bosque-routine"),
       renotify: true,
       vibrate: [180, 90, 180],
       actions: [
@@ -162,15 +184,16 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
+  const fallbackPath = isFinanceOriginHost() ? "/finanzas" : "/rutina";
   const targetPath =
     typeof data.url === "string" &&
     data.url.startsWith("/") &&
     !data.url.startsWith("//")
       ? data.url
-      : "/rutina";
+      : fallbackPath;
   const canonicalUrl = resolveSafeNotificationUrl(data.canonicalUrl, targetPath);
 
-  const isColibriOrigin = self.location.hostname.toLowerCase().startsWith("colibri");
+  const isColibriOrigin = isColibriOriginHost();
   const isColibriRoute = targetPath === "/" || targetPath.startsWith("/colibri");
 
   event.waitUntil(

@@ -74,6 +74,48 @@ export const STEWARDSHIP_STAGE_ORDER: StewardshipStageMeta[] = [
   STEWARDSHIP_STAGES.OPTIONS_TRADING_READY,
 ];
 
+const SAAS_STAGE_6: StewardshipStageMeta = {
+  code: "OPTIONS_TRADING_READY",
+  stageNumber: 6,
+  title: "Etapa 6 · Libertad Financiera y Patrimonio",
+  shortTitle: "Libertad",
+  goalSummary:
+    "Deudas en cero, fondo de tranquilidad completo e inversión base activa: enfocado en hacer crecer patrimonio y flujo libre sostenible.",
+};
+
+const SAAS_STAGE_4: StewardshipStageMeta = {
+  ...STEWARDSHIP_STAGES.EMERGENCY_BUFFER,
+  goalSummary:
+    "Construir 3 a 6 meses de gastos esenciales en líquido para que imprevistos o meses bajos nunca te devuelvan a la deuda.",
+};
+
+const SAAS_STAGE_5: StewardshipStageMeta = {
+  ...STEWARDSHIP_STAGES.WEALTH_BUILDING,
+  shortTitle: "Inversión Base",
+  goalSummary:
+    "Hacer crecer tu patrimonio con interés compuesto en ahorro productivo, inversiones o activos que generen rendimiento.",
+};
+
+/** Returns customer-facing stage metadata free of owner-only Bosque/trading references. */
+export function getStewardshipStageForAudience(
+  stage: StewardshipStageMeta,
+  isSaasCustomer: boolean
+): StewardshipStageMeta {
+  if (!isSaasCustomer) return stage;
+  if (stage.code === "OPTIONS_TRADING_READY") return SAAS_STAGE_6;
+  if (stage.code === "EMERGENCY_BUFFER") return SAAS_STAGE_4;
+  if (stage.code === "WEALTH_BUILDING") return SAAS_STAGE_5;
+  return stage;
+}
+
+export function getStewardshipStageOrder(
+  isSaasCustomer: boolean
+): StewardshipStageMeta[] {
+  return STEWARDSHIP_STAGE_ORDER.map((s) =>
+    getStewardshipStageForAudience(s, isSaasCustomer)
+  );
+}
+
 function cardOverlimitInBase(
   card: FinanceOverviewPayload["accounts"][number],
   baseCur: string,

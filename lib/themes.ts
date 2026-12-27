@@ -355,15 +355,15 @@ export const THEMES: ThemeDef[] = [
     label: "Papel",
     description:
       "Blanco limpio tipo Notion: tinta cálida, bordes finos y cero ruido. Ideal para leer y escribir.",
-    swatch: ["#ffffff", "#37352f", "#1a6dc0"],
+    swatch: ["#ffffff", "#37352f", "#155ea8"],
     themeColor: "#ffffff",
     mode: "light",
     style: "flat",
     vars: {
       "--forest-deep": "#ffffff",
       "--forest-mid": "#f7f7f5",
-      "--forest-leaf": "#1a6dc0",
-      "--forest-light": "#1a6dc0",
+      "--forest-leaf": "#155ea8",
+      "--forest-light": "#155ea8",
       "--surface": "#ffffff",
       "--surface-raised": "#ffffff",
       "--surface-soft": "#f7f7f5",
@@ -371,8 +371,8 @@ export const THEMES: ThemeDef[] = [
       "--text": "#37352f",
       "--text-muted": "#5f5e5a",
       "--text-subtle": "#6e6d69",
-      "--primary": "#1a6dc0",
-      "--primary-bright": "#1a6dc0",
+      "--primary": "#155ea8",
+      "--primary-bright": "#155ea8",
       "--line": "rgba(55, 53, 47, 0.1)",
     },
   },
@@ -580,7 +580,7 @@ function pickOnColor(bg: string, dark: string): string {
 
 const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
-  light: { success: "#1e7a46", warning: "#975a00", danger: "#b4232c", info: "#1c6aa6", spiritual: "#8a5a00" },
+  light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
 } as const;
 
 /** Solid status fills keep white text at ≥ 5:1 in every theme. */

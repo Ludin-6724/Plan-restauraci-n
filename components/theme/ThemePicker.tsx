@@ -3,6 +3,8 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { AUTO_THEME, getTheme, THEMES, themeMode, themeStyle, type ThemeDef } from "@/lib/themes";
+import { saveColibriThemeMetadata } from "@/lib/supabase/auth";
+import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { ThemeId } from "@/lib/types";
 import { useResolvedTheme } from "./use-resolved-theme";
 
@@ -165,13 +167,18 @@ export function ThemePickerCompact({
   onPicked?: () => void;
 } = {}) {
   const { data, updateSettings } = useData();
+  const { session: saasSession } = useSaasSession();
   const resolvedTheme = useResolvedTheme();
+  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const saved = data.profile.settings.theme ?? "bosque";
   const active: ThemeId =
     saved === "auto" ? "auto" : saved === "bosque" && resolvedTheme.id !== "bosque" ? resolvedTheme.id : saved;
 
   const pick = (theme: ThemeId) => {
     updateSettings({ theme });
+    if (isSaasCustomer) {
+      void saveColibriThemeMetadata(theme);
+    }
     onPicked?.();
   };
 

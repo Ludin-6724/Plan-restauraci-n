@@ -30,7 +30,7 @@ import { usePwaInstallState } from "../utils/pwa-install-store";
  */
 export function ColibriStandaloneView() {
   const { ready, user, cloudStatus, refreshFromCloud } = useData();
-  const { session: saasSession } = useSaasSession();
+  const { session: saasSession, loading: saasLoading } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const isFinanceHostClient = useSyncExternalStore(
     () => () => {},
@@ -65,7 +65,9 @@ export function ColibriStandaloneView() {
   const [authErrorHint] = useState<string | null>(() => {
     const err = searchParams.get("auth_error");
     if (err === "expired") {
-      return "El enlace de acceso ya fue utilizado o expiró. Vuelve a abrir Colibrí desde Bosque o inicia sesión aquí.";
+      return isFinanceHostClient
+        ? "El enlace de acceso ya fue utilizado o expiró. Inicia sesión aquí para continuar en Colibrí Finanzas."
+        : "El enlace de acceso ya fue utilizado o expiró. Vuelve a abrir Colibrí desde Bosque o inicia sesión aquí.";
     }
     if (err === "handoff_failed") {
       return "No se pudo transferir tu sesión automáticamente. Inicia sesión aquí para continuar.";
@@ -189,7 +191,7 @@ export function ColibriStandaloneView() {
     }));
   }, []);
 
-  if (!ready) {
+  if (!ready || (supabaseConfigured && user && saasLoading)) {
     return (
       <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10">
         <HummingbirdMascot size={64} animated flying facing="right" />
@@ -205,6 +207,9 @@ export function ColibriStandaloneView() {
       <LoginScreen errorHint={authErrorHint} />
     );
   }
+
+  // Fail-closed: if authenticated and role check failed on finance host, treat as SaaS finance context
+  const effectiveIsSaas = isSaasCustomer || (isFinanceHostClient && !saasSession?.isOwner);
 
   const shouldShowInstallBanner =
     !isStandalone &&
@@ -227,7 +232,7 @@ export function ColibriStandaloneView() {
             <p className="text-[11px] text-subtle truncate">
               {cloudStatus === "syncing"
                 ? "Sincronizando…"
-                : isSaasCustomer
+                : effectiveIsSaas
                   ? "Finanzas personales · Voz y capturas"
                   : "Tickets IBKR · Recordatorios · Actividades"}
             </p>
@@ -235,12 +240,12 @@ export function ColibriStandaloneView() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {isSaasCustomer ? (
+          {effectiveIsSaas ? (
             <Link
               href="/finanzas"
-              className="inline-flex h-8 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:text-primary-bright transition"
             >
-              <Wallet size={12} aria-hidden="true" />
+              <Wallet size={13} aria-hidden="true" />
               <span>Finanzas</span>
             </Link>
           ) : (
@@ -257,13 +262,13 @@ export function ColibriStandaloneView() {
               onClick={handleResetThreadClick}
               aria-label={confirmReset ? "Confirmar limpiar conversación" : "Nueva conversación"}
               title={confirmReset ? "Toca otra vez para limpiar" : "Nueva charla"}
-              className={`inline-flex h-8 items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-medium transition ${
+              className={`inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition cursor-pointer ${
                 confirmReset
                   ? "border-warning-line bg-warning-soft text-warning"
-                  : "w-8 border-line bg-surface-soft text-muted hover:border-primary hover:text-ink"
+                  : "min-w-11 sm:min-w-9 border-line bg-surface-soft text-muted hover:border-primary hover:text-ink"
               }`}
             >
-              <RotateCcw size={13} aria-hidden="true" />
+              <RotateCcw size={14} aria-hidden="true" />
               {confirmReset && <span>¿Limpiar?</span>}
             </button>
           )}

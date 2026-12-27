@@ -101,3 +101,14 @@ export function onAuthChange(cb: (user: User | null) => void) {
   });
   return () => data.subscription.unsubscribe();
 }
+
+/** Persists a SaaS customer's UI theme choice across devices via Supabase user_metadata. */
+export async function saveColibriThemeMetadata(theme: string): Promise<void> {
+  const sb = tryCreateClient();
+  if (!sb) return;
+  try {
+    await sb.auth.updateUser({ data: { colibri_theme: theme } });
+  } catch {
+    /* localStorage mirror remains authoritative locally */
+  }
+}
