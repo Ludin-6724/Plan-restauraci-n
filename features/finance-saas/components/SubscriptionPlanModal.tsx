@@ -1,0 +1,329 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+  Sparkles,
+} from "lucide-react";
+import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+import { getColibriSupportLinks } from "../navigation";
+import type { FinancePaymentProof, SaasSessionPayload } from "../types";
+
+function QuotaMeter({
+  label,
+  used,
+  limit,
+}: {
+  label: string;
+  used: number;
+  limit: number;
+}) {
+  const safeLimit = Math.max(1, limit);
+  const pct = Math.min(100, Math.round((used / safeLimit) * 100));
+  const isHigh = pct >= 85;
+  const remaining = Math.max(0, limit - used);
+
+  return (
+    <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 tabular-nums">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-ink">{label}</span>
+        <span className={isHigh ? "font-semibold text-warning" : "text-muted"}>
+          {used} / {limit}
+        </span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+        <div
+          className={`h-full rounded-full transition-[width] duration-300 ${
+            pct >= 100 ? "bg-danger-solid" : isHigh ? "bg-warning" : "bg-primary"
+          }`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <p className="text-[11px] text-subtle">
+        {remaining === 0
+          ? "Límite mensual alcanzado"
+          : `${remaining} ${remaining === 1 ? "disponible" : "disponibles"} este mes`}
+      </p>
+    </div>
+  );
+}
+
+export function SubscriptionPlanModal({
+  session,
+  onClose,
+  onStartTransfer,
+}: {
+  session: SaasSessionPayload;
+  onClose: () => void;
+  onStartTransfer: () => void;
+}) {
+  const [history, setHistory] = useState<FinancePaymentProof[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/saas/payment-proofs", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = (await res.json()) as { proofs?: FinancePaymentProof[] };
+        if (!cancelled && Array.isArray(body.proofs)) {
+          setHistory(body.proofs);
+        }
+      } catch {
+        /* ignore history errors */
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const access = session.access;
+  const quota = session.quota;
+  const price = session.bankDetails.founderPriceGtq;
+  const support = getColibriSupportLinks(
+    `Hola, tengo una consulta sobre mi plan en Colibrí Finanzas (${session.userEmail}).`
+  );
+
+  const tierInfo = (() => {
+    if (!access || access.effectiveTier === "trial") {
+      return {
+        badge: "Prueba gratis",
+        tone: "border-primary/40 bg-primary/12 text-primary-bright",
+        headline: `Te quedan ${access?.daysRemaining ?? 0} días de prueba`,
+        detail: `Al terminar, tus datos y el registro manual siguen siendo tuyos. Activa Plan Fundador (Q${price}/mes) por transferencia local sin comisión para mantener voz y OCR.`,
+        ctaLabel: `Activar Plan Fundador (Q${price}/mes)`,
+        isPrimaryCta: true,
+      };
+    }
+    if (access.effectiveTier === "paid") {
+      return {
+        badge: "Plan Fundador activo",
+        tone: "border-success-line bg-success-soft text-success",
+        headline: `Suscripción activa · ${access.daysRemaining} días restantes`,
+        detail: access.accessUntil
+          ? `Vigente hasta el ${access.accessUntil.slice(0, 10)}. Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`
+          : `Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`,
+        ctaLabel: "Renovar o adelantar mes por transferencia",
+        isPrimaryCta: false,
+      };
+    }
+    if (access.effectiveTier === "provisional") {
+      return {
+        badge: "Pase provisional 48h",
+        tone: "border-warning-line bg-warning-soft text-warning",
+        headline: `Comprobante en verificación (${access.hoursRemaining}h de acceso)`,
+        detail:
+          "Tu acceso completo con IA está activo mientras confirmamos el depósito bancario. Recibirás confirmación automática.",
+        ctaLabel: "Subir otro comprobante",
+        isPrimaryCta: false,
+      };
+    }
+    return {
+      badge: "Plan vencido",
+      tone: "border-danger-line bg-danger-soft text-danger-text",
+      headline: "Tus datos siguen disponibles en modo manual",
+      detail:
+        access.reason ||
+        `Reactiva voz, escaneo OCR bancario y Coach IA por Q${price}/mes mediante transferencia local (0% comisión).`,
+      ctaLabel: `Reactivar Plan Fundador (Q${price}/mes)`,
+      isPrimaryCta: true,
+    };
+  })();
+
+  return (
+    <FinanceModalFrame
+      title="Mi Plan y Cuotas IA"
+      subtitle="Estado de tu suscripción, consumo mensual e historial de pagos."
+      onClose={onClose}
+      stickyLayout
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-secondary min-h-11 px-4 text-xs cursor-pointer"
+          >
+            Cerrar
+          </button>
+          <button
+            type="button"
+            onClick={onStartTransfer}
+            className={`${
+              tierInfo.isPrimaryCta ? "btn-primary" : "btn-secondary"
+            } min-h-11 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
+          >
+            {tierInfo.isPrimaryCta && <Sparkles size={14} aria-hidden="true" />}
+            <span>{tierInfo.ctaLabel}</span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* Subscription Tier Summary */}
+        <section className="rounded-2xl border border-line bg-surface-soft/50 p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tierInfo.tone}`}
+            >
+              {access?.effectiveTier === "paid" ? (
+                <CheckCircle2 size={13} aria-hidden="true" />
+              ) : access?.effectiveTier === "provisional" ? (
+                <Clock size={13} aria-hidden="true" />
+              ) : access?.effectiveTier === "expired" ? (
+                <AlertCircle size={13} aria-hidden="true" />
+              ) : (
+                <Sparkles size={13} aria-hidden="true" />
+              )}
+              {tierInfo.badge}
+            </span>
+            {quota && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-subtle tabular-nums">
+                <CalendarClock size={12} aria-hidden="true" />
+                Reinicio: {quota.resetsAt.slice(0, 10)}
+              </span>
+            )}
+          </div>
+          <p className="text-sm font-semibold text-ink">{tierInfo.headline}</p>
+          <p className="text-xs text-muted leading-relaxed">{tierInfo.detail}</p>
+        </section>
+
+        {/* Monthly AI Quotas */}
+        {quota && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-ink">
+                Consumo mensual de Colibrí IA
+              </h4>
+              <span className="text-[11px] text-subtle">
+                Registro manual siempre ilimitado
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <QuotaMeter
+                label="Voz y Chat IA"
+                used={quota.chatUsed}
+                limit={quota.chatLimit}
+              />
+              <QuotaMeter
+                label="OCR Bancario"
+                used={quota.ocrUsed}
+                limit={quota.ocrLimit}
+              />
+              <QuotaMeter
+                label="Coach IA"
+                used={quota.coachUsed}
+                limit={quota.coachLimit}
+              />
+            </div>
+          </section>
+        )}
+
+        {/* Payment Proof History */}
+        <section className="space-y-2.5 border-t border-line pt-4">
+          <h4 className="text-xs font-semibold text-ink">
+            Historial de comprobantes
+          </h4>
+          {loadingHistory ? (
+            <div className="space-y-2 animate-pulse">
+              <div className="h-12 rounded-xl bg-surface-soft" />
+            </div>
+          ) : history.length === 0 ? (
+            <p className="text-xs text-subtle">
+              Todavía no has enviado comprobantes de transferencia.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {history.slice(0, 6).map((p) => (
+                <li
+                  key={p.id}
+                  className="rounded-xl border border-line bg-surface-soft/45 px-3.5 py-2.5 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">
+                        {p.bank_name || "Transferencia"} · Boleta #{p.reference_number}
+                      </p>
+                      <p className="text-[11px] text-subtle tabular-nums">
+                        Q{p.amount_gtq.toFixed(2)} · {p.created_at.slice(0, 10)}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        p.status === "approved"
+                          ? "border-success-line bg-success-soft text-success"
+                          : p.status === "rejected"
+                            ? "border-danger-line bg-danger-soft text-danger-text"
+                            : "border-warning-line bg-warning-soft text-warning"
+                      }`}
+                    >
+                      {p.status === "approved"
+                        ? "Confirmado"
+                        : p.status === "rejected"
+                          ? "Rechazado"
+                          : "En revisión"}
+                    </span>
+                  </div>
+
+                  {p.status === "rejected" && (
+                    <div className="rounded-lg border border-danger-line/60 bg-danger-soft/50 px-2.5 py-2 text-[11px] text-danger-text space-y-1.5">
+                      <p>
+                        {p.notes?.trim()
+                          ? `Motivo: ${p.notes.trim()}`
+                          : "No pudimos confirmar este depósito. Sube una captura más nítida o contáctanos."}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={onStartTransfer}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-danger-line bg-surface-raised px-2.5 text-[11px] font-semibold text-ink hover:border-primary transition cursor-pointer"
+                      >
+                        Subir nuevo comprobante →
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Support Contact Strip */}
+        {support.hasAny && (
+          <div className="rounded-xl border border-line bg-surface-soft/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-muted">¿Necesitas ayuda con tu suscripción o un depósito?</span>
+            <div className="flex items-center gap-2">
+              {support.whatsappUrl && (
+                <a
+                  href={support.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition"
+                >
+                  <MessageCircle size={13} aria-hidden="true" />
+                  WhatsApp
+                </a>
+              )}
+              {support.emailUrl && (
+                <a
+                  href={support.emailUrl}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/40 transition"
+                >
+                  Correo
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </FinanceModalFrame>
+  );
+}

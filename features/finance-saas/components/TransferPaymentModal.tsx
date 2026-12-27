@@ -1,21 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
+  ArrowLeft,
   Camera,
-  Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Copy,
   Landmark,
   Loader2,
+  MessageCircle,
   ShieldCheck,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { compressImageForVision } from "@/features/ai-agent/utils/image-compressor";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+import { getColibriSupportLinks } from "../navigation";
 import type {
   AiQuotaUsageSnapshot,
-  FinancePaymentProof,
   SaasBankTransferDetails,
   SubscriptionAccessEvaluation,
 } from "../types";
@@ -23,49 +27,35 @@ import type {
 export function TransferPaymentModal({
   bankDetails,
   access,
-  quota,
   onClose,
+  onBackToPlan,
   onSubmitted,
 }: {
   bankDetails: SaasBankTransferDetails;
   access: SubscriptionAccessEvaluation | null;
   quota: AiQuotaUsageSnapshot | null;
   onClose: () => void;
+  onBackToPlan?: () => void;
   onSubmitted: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
-  const [bankName, setBankName] = useState(bankDetails.bankName || "");
+  const [bankName, setBankName] = useState("");
   const [amountGtq, setAmountGtq] = useState(
     String(bankDetails.founderPriceGtq || 49)
   );
   const [referenceNumber, setReferenceNumber] = useState("");
   const [transferDate, setTransferDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [manualOpen, setManualOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [history, setHistory] = useState<FinancePaymentProof[]>([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/saas/payment-proofs", { cache: "no-store" });
-        if (!res.ok) return;
-        const body = (await res.json()) as { proofs?: FinancePaymentProof[] };
-        if (!cancelled && Array.isArray(body.proofs)) {
-          setHistory(body.proofs);
-        }
-      } catch {
-        // Ignore history fetch errors
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const support = getColibriSupportLinks(
+    `Hola, quiero activar mi Plan Fundador (Q${bankDetails.founderPriceGtq}/mes) en Colibrí Finanzas por transferencia bancaria.`
+  );
 
   const handleCopyAccount = async () => {
     if (!bankDetails.accountNumber) return;
@@ -93,9 +83,11 @@ export function TransferPaymentModal({
     }
   };
 
+  const canSubmit = Boolean(imageDataUrl || referenceNumber.trim());
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!imageDataUrl && !referenceNumber.trim()) {
+    if (!canSubmit) {
       setError("Sube la captura de tu transferencia o ingresa el número de boleta.");
       return;
     }
@@ -121,7 +113,6 @@ export function TransferPaymentModal({
       const body = (await res.json().catch(() => null)) as {
         error?: string;
         message?: string;
-        proof?: FinancePaymentProof;
         extracted?: {
           bankName?: string;
           amountGtq?: number | null;
@@ -132,6 +123,7 @@ export function TransferPaymentModal({
 
       if (!res.ok) {
         if (body?.extracted) {
+          setManualOpen(true);
           if (body.extracted.bankName) setBankName(body.extracted.bankName);
           if (body.extracted.amountGtq) setAmountGtq(String(body.extracted.amountGtq));
           if (body.extracted.transferDate) setTransferDate(body.extracted.transferDate);
@@ -141,11 +133,9 @@ export function TransferPaymentModal({
         throw new Error(body?.error || "No se pudo validar el comprobante.");
       }
 
-      if (body?.proof) {
-        setHistory((prev) => [body.proof!, ...prev]);
-      }
       setImageDataUrl(null);
       setReferenceNumber("");
+      setBankName("");
       setNotes("");
       setSuccessMsg(
         body?.message ||
@@ -161,65 +151,38 @@ export function TransferPaymentModal({
 
   return (
     <FinanceModalFrame
-      title="Activar Colibrí Finanzas por transferencia"
-      subtitle={`Plan Fundador Q${bankDetails.founderPriceGtq}/mes · Sin comisión de tarjeta · Pase inmediato de 48h al subir tu boleta.`}
+      title={
+        access?.effectiveTier === "paid"
+          ? "Renovar Plan Fundador por transferencia"
+          : "Activar Plan Fundador por transferencia"
+      }
+      subtitle={`Q${bankDetails.founderPriceGtq}/mes · 0% comisión de tarjeta · Pase inmediato de 48h al subir tu boleta.`}
       onClose={onClose}
       stickyLayout
     >
       <div className="space-y-4">
-        {/* Current plan & monthly quota */}
-        {access && quota && (
-          <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-ink">
-                Estado actual:{" "}
-                <strong className="text-primary-bright">
-                  {access.effectiveTier === "paid"
-                    ? `Activo (${access.daysRemaining}d restantes)`
-                    : access.effectiveTier === "provisional"
-                      ? `En verificación (${access.hoursRemaining}h de pase provisional)`
-                      : access.effectiveTier === "trial"
-                        ? `Prueba gratis (${access.daysRemaining}d restantes)`
-                        : "Vencido (solo modo manual)"}
-                </strong>
-              </span>
-              <span className="text-[11px] text-subtle tabular-nums">
-                Reinicio: {quota.resetsAt.slice(0, 10)}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 tabular-nums">
-              <div className="rounded-lg border border-line bg-surface-raised px-2 py-1.5">
-                <p className="text-[10px] text-subtle">Colibrí Chat</p>
-                <p className="font-semibold text-ink">
-                  {quota.chatUsed}/{quota.chatLimit}
-                </p>
-              </div>
-              <div className="rounded-lg border border-line bg-surface-raised px-2 py-1.5">
-                <p className="text-[10px] text-subtle">OCR Bancario</p>
-                <p className="font-semibold text-ink">
-                  {quota.ocrUsed}/{quota.ocrLimit}
-                </p>
-              </div>
-              <div className="rounded-lg border border-line bg-surface-raised px-2 py-1.5">
-                <p className="text-[10px] text-subtle">Coach IA</p>
-                <p className="font-semibold text-ink">
-                  {quota.coachUsed}/{quota.coachLimit}
-                </p>
-              </div>
-            </div>
-          </div>
+        {onBackToPlan && (
+          <button
+            type="button"
+            onClick={onBackToPlan}
+            className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>Volver a Mi Plan y Cuotas</span>
+          </button>
         )}
 
-        {/* Bank transfer instructions */}
-        <div className="rounded-xl border border-primary/35 bg-primary/8 p-3.5 space-y-2">
+        {/* Step 1: Bank transfer instructions */}
+        <section className="rounded-2xl border border-primary/35 bg-primary/8 p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <Landmark size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
-            <span>Datos para transferencia local (Guatemala · 0% comisión)</span>
+            <span>1. Transfiere Q{bankDetails.founderPriceGtq}.00 (Guatemala · 0% comisión)</span>
           </div>
+
           {bankDetails.isConfigured ? (
-            <div className="space-y-1 text-xs">
+            <div className="space-y-1.5 text-xs">
               <p className="text-muted">
-                Banco: <strong className="text-ink">{bankDetails.bankName}</strong> (
+                Banco destino: <strong className="text-ink">{bankDetails.bankName}</strong> (
                 {bankDetails.accountType})
               </p>
               <p className="text-muted">
@@ -232,189 +195,246 @@ export function TransferPaymentModal({
                 <button
                   type="button"
                   onClick={() => void handleCopyAccount()}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/45 bg-surface-raised px-2.5 py-1 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-surface-raised px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
                 >
                   {copiedAccount ? (
-                    <ClipboardCheck size={13} aria-hidden="true" />
+                    <ClipboardCheck size={14} aria-hidden="true" />
                   ) : (
-                    <Copy size={13} aria-hidden="true" />
+                    <Copy size={14} aria-hidden="true" />
                   )}
-                  {copiedAccount ? "Copiada" : "Copiar cuenta"}
+                  {copiedAccount ? "Cuenta copiada" : "Copiar cuenta"}
                 </button>
               </div>
-              <p className="text-[11px] text-subtle pt-1">
-                Monto sugerido: <strong className="text-ink">Q{bankDetails.founderPriceGtq}.00</strong>{" "}
-                (mensual fundador).
-              </p>
             </div>
           ) : (
-            <p className="text-xs text-muted">
-              Solicita el número de cuenta por WhatsApp al administrador y luego sube aquí tu captura
-              de transferencia para recibir tu pase inmediato de 48h.
-            </p>
+            <div className="space-y-2.5 text-xs text-muted">
+              <p className="leading-relaxed">
+                Los datos de cuenta bancaria aún se están configurando. Escríbenos para recibir el número
+                de cuenta al instante y luego sube aquí tu captura para activar tu pase de 48h.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {support.whatsappUrl && (
+                  <a
+                    href={support.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-primary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <MessageCircle size={14} aria-hidden="true" />
+                    Solicitar cuenta por WhatsApp
+                  </a>
+                )}
+                {support.emailUrl && (
+                  <a
+                    href={support.emailUrl}
+                    className="btn-secondary min-h-11 px-4 text-xs inline-flex items-center gap-1.5"
+                  >
+                    Solicitar por correo
+                  </a>
+                )}
+              </div>
+            </div>
           )}
-        </div>
+        </section>
 
-        {/* Receipt upload + OCR form */}
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        {/* Step 2: Receipt upload + preview + collapsible manual override */}
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <input
             ref={fileRef}
             type="file"
             accept="image/png,image/jpeg,image/webp"
             className="hidden"
-            onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              void handleFileChange(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
           />
 
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-muted">
-              Captura del comprobante (el OCR lee banco, monto y boleta)
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-ink">
+              2. Sube la captura de tu boleta (lectura automática OCR)
             </span>
+
+            {imageDataUrl ? (
+              <div className="rounded-2xl border border-primary/40 bg-surface-soft/50 p-3 flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imageDataUrl}
+                  alt="Vista previa del comprobante de transferencia"
+                  className="h-20 w-20 shrink-0 rounded-xl border border-line object-cover bg-surface-raised"
+                />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="text-xs font-semibold text-ink">
+                    Captura lista para validar
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-primary/50 transition cursor-pointer"
+                    >
+                      <Upload size={13} aria-hidden="true" />
+                      Cambiar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageDataUrl(null)}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-danger-line bg-danger-soft px-3 text-xs font-medium text-danger-text hover:opacity-90 transition cursor-pointer"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      Quitar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="w-full min-h-14 rounded-2xl border border-dashed border-primary/45 bg-surface-soft/50 px-4 py-4 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Upload size={16} aria-hidden="true" />
+                <span>Seleccionar captura de transferencia (PNG, JPG o WEBP)</span>
+              </button>
+            )}
+          </div>
+
+          {/* Collapsible manual entry / correction & note */}
+          <div className="rounded-xl border border-line bg-surface-soft/35 overflow-hidden">
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
-              className="w-full min-h-12 rounded-xl border border-dashed border-primary/45 bg-surface-soft/50 px-3 py-3 text-xs font-semibold text-primary-bright hover:bg-primary/10 transition flex items-center justify-center gap-2 cursor-pointer"
+              aria-expanded={manualOpen}
+              onClick={() => setManualOpen((v) => !v)}
+              className="w-full min-h-11 px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
             >
-              {imageDataUrl ? (
-                <>
-                  <Check size={15} className="text-success" aria-hidden="true" />
-                  <span>Captura cargada · Toca para cambiar imagen</span>
-                </>
+              <span>Ingresar datos manualmente o agregar una nota (opcional)</span>
+              {manualOpen ? (
+                <ChevronUp size={15} aria-hidden="true" />
               ) : (
-                <>
-                  <Upload size={15} aria-hidden="true" />
-                  <span>Subir captura de transferencia (PNG, JPG o WEBP)</span>
-                </>
+                <ChevronDown size={15} aria-hidden="true" />
               )}
             </button>
-          </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="text-xs text-muted">Monto (Q) · opcional si subes captura</span>
-              <input
-                type="number"
-                name="transfer-amount"
-                autoComplete="off"
-                inputMode="decimal"
-                step="0.01"
-                min="1"
-                value={amountGtq}
-                onChange={(e) => setAmountGtq(e.target.value)}
-                placeholder="49.00…"
-                className="input-field text-xs tabular-nums"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs text-muted">No. de boleta / referencia (opcional)</span>
-              <input
-                type="text"
-                name="transfer-reference"
-                autoComplete="off"
-                value={referenceNumber}
-                onChange={(e) => setReferenceNumber(e.target.value)}
-                placeholder="El OCR lo llena automáticamente…"
-                className="input-field text-xs font-mono"
-              />
-            </label>
-          </div>
+            {manualOpen && (
+              <div className="border-t border-line px-3.5 py-3 space-y-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted">No. de boleta / autorización</span>
+                    <input
+                      type="text"
+                      name="transfer-reference"
+                      autoComplete="off"
+                      value={referenceNumber}
+                      onChange={(e) => setReferenceNumber(e.target.value)}
+                      placeholder="Ej. 8493021…"
+                      className="input-field text-xs font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted">Monto transferido (Q)</span>
+                    <input
+                      type="number"
+                      name="transfer-amount"
+                      autoComplete="off"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="1"
+                      value={amountGtq}
+                      onChange={(e) => setAmountGtq(e.target.value)}
+                      placeholder="49.00…"
+                      className="input-field text-xs tabular-nums"
+                    />
+                  </label>
+                </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="text-xs text-muted">Banco emisor (opcional)</span>
-              <input
-                type="text"
-                name="transfer-bank"
-                autoComplete="off"
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                placeholder="Ej. Banco Industrial, Banrural…"
-                className="input-field text-xs"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs text-muted">Fecha de transferencia (opcional)</span>
-              <input
-                type="date"
-                name="transfer-date"
-                value={transferDate}
-                onChange={(e) => setTransferDate(e.target.value)}
-                className="input-field text-xs font-mono"
-              />
-            </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted">Tu banco emisor</span>
+                    <input
+                      type="text"
+                      name="transfer-bank"
+                      autoComplete="off"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="Ej. Banco Industrial, Banrural, BAC…"
+                      className="input-field text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs text-muted">Fecha de transferencia</span>
+                    <input
+                      type="date"
+                      name="transfer-date"
+                      value={transferDate}
+                      onChange={(e) => setTransferDate(e.target.value)}
+                      className="input-field text-xs font-mono"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted">
+                    Nota para verificación (ej. si pagaste desde la cuenta de otra persona)
+                  </span>
+                  <input
+                    type="text"
+                    name="transfer-notes"
+                    autoComplete="off"
+                    maxLength={280}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Ej. Transferido desde cuenta de María López…"
+                    className="input-field text-xs"
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
           {error && (
-            <div className="rounded-xl border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-text">
+            <div
+              role="alert"
+              className="rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-danger-text"
+            >
               {error}
             </div>
           )}
 
           {successMsg && (
-            <div className="rounded-xl border border-success-line bg-success-soft px-3 py-2 text-xs text-success flex items-start gap-2">
-              <ShieldCheck size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs text-success flex items-start gap-2"
+            >
+              <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{successMsg}</span>
             </div>
           )}
 
+          {!canSubmit && !successMsg && (
+            <p className="text-[11px] text-subtle text-center">
+              Sube tu captura arriba o abre los datos manuales para ingresar el número de boleta.
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={submitting || (!imageDataUrl && !referenceNumber.trim())}
-            className="btn-primary w-full min-h-11 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            disabled={submitting || !canSubmit}
+            className="btn-primary w-full min-h-12 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {submitting ? (
               <>
-                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
                 <span>Validando comprobante con OCR…</span>
               </>
             ) : (
               <>
-                <Camera size={14} aria-hidden="true" />
+                <Camera size={15} aria-hidden="true" />
                 <span>Enviar comprobante y activar pase 48h</span>
               </>
             )}
           </button>
         </form>
-
-        {/* Customer proof history */}
-        {history.length > 0 && (
-          <div className="space-y-2 border-t border-line pt-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
-              Tus comprobantes enviados
-            </p>
-            <ul className="space-y-1.5">
-              {history.slice(0, 5).map((p) => (
-                <li
-                  key={p.id}
-                  className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink truncate">
-                      {p.bank_name} · Boleta #{p.reference_number}
-                    </p>
-                    <p className="text-[11px] text-subtle tabular-nums">
-                      Q{p.amount_gtq.toFixed(2)} · {p.created_at.slice(0, 10)}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      p.status === "approved"
-                        ? "border-success-line bg-success-soft text-success"
-                        : p.status === "rejected"
-                          ? "border-danger-line bg-danger-soft text-danger-text"
-                          : "border-warning-line bg-warning-soft text-warning"
-                    }`}
-                  >
-                    {p.status === "approved"
-                      ? "Confirmado"
-                      : p.status === "rejected"
-                        ? "Rechazado"
-                        : "En revisión"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
     </FinanceModalFrame>
   );

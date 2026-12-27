@@ -9,14 +9,33 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import { useData } from "@/lib/data-context";
 import type { SaasSessionPayload } from "../types";
-import { TransferPaymentModal } from "../components/TransferPaymentModal";
+
+const SubscriptionPlanModal = dynamic(
+  () =>
+    import("../components/SubscriptionPlanModal").then(
+      (m) => m.SubscriptionPlanModal
+    ),
+  { ssr: false }
+);
+
+const TransferPaymentModal = dynamic(
+  () =>
+    import("../components/TransferPaymentModal").then(
+      (m) => m.TransferPaymentModal
+    ),
+  { ssr: false }
+);
 
 interface SaasSessionContextValue {
   session: SaasSessionPayload | null;
   loading: boolean;
   refreshSession: () => Promise<void>;
+  /** Opens read-only "Mi Plan y Cuotas" overview modal (with CTA to activate/renew). */
+  openPlanModal: () => void;
+  /** Opens the transfer proof checkout modal directly. */
   openPaymentModal: () => void;
 }
 
@@ -24,16 +43,17 @@ const SaasSessionContext = createContext<SaasSessionContextValue>({
   session: null,
   loading: false,
   refreshSession: async () => {},
+  openPlanModal: () => {},
   openPaymentModal: () => {},
 });
 
 export function SaasSessionProvider({ children }: { children: ReactNode }) {
-  const { user, ready } = useData();
+  const { user } = useData();
   const userId = user?.id ?? null;
 
   const [fetchedForUserId, setFetchedForUserId] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<SaasSessionPayload | null>(null);
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<"none" | "plan" | "payment">("none");
 
   const loadForCurrentUser = useCallback(async (uid: string) => {
     try {
@@ -52,8 +72,9 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Starts immediately once Supabase userId is known — never waits for Bosque DataProvider.ready.
   useEffect(() => {
-    if (!ready || !userId) return;
+    if (!userId) return;
     let cancelled = false;
     (async () => {
       try {
@@ -77,7 +98,7 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [ready, userId]);
+  }, [userId]);
 
   const refreshSession = useCallback(async () => {
     if (!userId) return;
@@ -85,10 +106,14 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
   }, [userId, loadForCurrentUser]);
 
   const effectiveSession = userId && fetchedForUserId === userId ? sessionState : null;
-  const loading = Boolean(ready && userId && fetchedForUserId !== userId);
+  const loading = Boolean(userId && fetchedForUserId !== userId);
+
+  const openPlanModal = useCallback(() => {
+    setActiveModal("plan");
+  }, []);
 
   const openPaymentModal = useCallback(() => {
-    setPaymentModalOpen(true);
+    setActiveModal("payment");
   }, []);
 
   const value = useMemo(
@@ -96,20 +121,29 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
       session: effectiveSession,
       loading,
       refreshSession,
+      openPlanModal,
       openPaymentModal,
     }),
-    [effectiveSession, loading, refreshSession, openPaymentModal]
+    [effectiveSession, loading, refreshSession, openPlanModal, openPaymentModal]
   );
 
   return (
     <SaasSessionContext.Provider value={value}>
       {children}
-      {paymentModalOpen && effectiveSession && !effectiveSession.isOwner && (
+      {activeModal === "plan" && effectiveSession && !effectiveSession.isOwner && (
+        <SubscriptionPlanModal
+          session={effectiveSession}
+          onClose={() => setActiveModal("none")}
+          onStartTransfer={() => setActiveModal("payment")}
+        />
+      )}
+      {activeModal === "payment" && effectiveSession && !effectiveSession.isOwner && (
         <TransferPaymentModal
           bankDetails={effectiveSession.bankDetails}
           access={effectiveSession.access}
           quota={effectiveSession.quota}
-          onClose={() => setPaymentModalOpen(false)}
+          onClose={() => setActiveModal("none")}
+          onBackToPlan={() => setActiveModal("plan")}
           onSubmitted={() => void refreshSession()}
         />
       )}

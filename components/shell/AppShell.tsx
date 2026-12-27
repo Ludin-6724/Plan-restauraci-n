@@ -1,36 +1,72 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   Suspense,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  Bird,
-  HeartPulse,
-  LogOut,
-  Palette,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { HeartPulse, RefreshCw } from "lucide-react";
 import { useData } from "@/lib/data-context";
-import { Onboarding } from "@/components/onboarding/Onboarding";
-import { AppNav } from "@/components/nav/AppNav";
-import { ForestAudio } from "@/components/forest/ForestAudio";
-import { LoginScreen } from "@/components/auth/LoginScreen";
-import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
-import { NotificationBell } from "@/features/notifications/components/NotificationBell";
-import { AiAgentShellLauncher } from "@/features/ai-agent/components/ai-agent-shell-launcher";
-import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
-import type { SaasSessionPayload } from "@/features/finance-saas/types";
+
+const ColibriSaasShell = dynamic(
+  () =>
+    import("@/features/finance-saas/components/ColibriSaasShell").then(
+      (m) => m.ColibriSaasShell
+    ),
+  { ssr: true }
+);
+
+const ColibriFinanceLoginScreen = dynamic(
+  () =>
+    import("@/features/finance-saas/components/ColibriFinanceLoginScreen").then(
+      (m) => m.ColibriFinanceLoginScreen
+    ),
+  { ssr: true }
+);
+
+const LoginScreen = dynamic(
+  () => import("@/components/auth/LoginScreen").then((m) => m.LoginScreen),
+  { ssr: false }
+);
+
+const Onboarding = dynamic(
+  () => import("@/components/onboarding/Onboarding").then((m) => m.Onboarding),
+  { ssr: false }
+);
+
+const AppNav = dynamic(
+  () => import("@/components/nav/AppNav").then((m) => m.AppNav),
+  { ssr: false }
+);
+
+const ForestAudio = dynamic(
+  () => import("@/components/forest/ForestAudio").then((m) => m.ForestAudio),
+  { ssr: false }
+);
+
+const NotificationBell = dynamic(
+  () =>
+    import("@/features/notifications/components/NotificationBell").then(
+      (m) => m.NotificationBell
+    ),
+  { ssr: false }
+);
+
+const AiAgentShellLauncher = dynamic(
+  () =>
+    import("@/features/ai-agent/components/ai-agent-shell-launcher").then(
+      (m) => m.AiAgentShellLauncher
+    ),
+  { ssr: false }
+);
 
 const noopSubscribe = () => () => {};
 
@@ -54,222 +90,38 @@ function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
   return null;
 }
 
-function ColibriSaasShell({
-  session,
-  onOpenPaymentModal,
-  children,
-}: {
-  session: SaasSessionPayload;
-  onOpenPaymentModal: () => void;
-  children: React.ReactNode;
-}) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const themeMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const isFinanceRoute = pathname === "/finanzas" || pathname?.startsWith("/finanzas/");
-
-  useEffect(() => {
-    if (!isFinanceRoute) {
-      router.replace("/finanzas");
-    }
-  }, [isFinanceRoute, router]);
-
-  useEffect(() => {
-    if (!themeMenuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
-        setThemeMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setThemeMenuOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [themeMenuOpen]);
-
-  const access = session.access;
-  const quota = session.quota;
-
-  const statusPill = (() => {
-    if (!access) {
-      return {
-        label: "Prueba",
-        tone: "border-line bg-surface-soft text-muted",
-      };
-    }
-    if (access.effectiveTier === "paid") {
-      return {
-        label: `Fundador · ${access.daysRemaining}d`,
-        tone: "border-success-line bg-success-soft text-success",
-      };
-    }
-    if (access.effectiveTier === "provisional") {
-      return {
-        label: `Revisión · ${access.hoursRemaining}h`,
-        tone: "border-warning-line bg-warning-soft text-warning",
-      };
-    }
-    if (access.effectiveTier === "trial") {
-      return {
-        label: `Prueba · ${access.daysRemaining}d`,
-        tone: "border-primary/40 bg-primary/12 text-primary-bright",
-      };
-    }
-    return {
-      label: "Plan vencido",
-      tone: "border-danger-line bg-danger-soft text-danger-text",
-    };
-  })();
-
-  const quotaTitle = quota
-    ? `Colibrí IA este mes: ${quota.chatUsed}/${quota.chatLimit} chats · ${quota.ocrUsed}/${quota.ocrLimit} OCR`
-    : "Ver estado de suscripción y cuotas";
-
-  const handleOpenColibri = () => {
-    window.dispatchEvent(new CustomEvent("bosque:open-colibri"));
-  };
-
-  const handleSignOut = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  };
-
+function ColibriBootSkeleton() {
   return (
-    <>
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[90] focus:rounded-xl focus:border focus:border-primary focus:bg-surface-raised focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-ink focus:shadow-lg"
-      >
-        Saltar al contenido principal
-      </a>
-
-      <header className="sticky top-0 z-40 border-b border-line bg-surface-raised/92 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3.5 sm:px-6 py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/14 text-primary-bright">
-              <Bird size={18} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <span className="block text-sm font-semibold tracking-tight text-ink truncate">
-                Colibrí Finanzas
-              </span>
-              {quota && (
-                <span className="hidden sm:block text-[10px] text-subtle tabular-nums truncate">
-                  IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} OCR
-                </span>
-              )}
-            </div>
+    <div
+      className="min-h-[100dvh] bg-canvas text-ink relative z-10"
+      role="status"
+      aria-live="polite"
+      aria-label="Cargando Colibrí Finanzas"
+    >
+      <div className="border-b border-line px-4 sm:px-6 h-13 flex items-center justify-between max-w-6xl mx-auto">
+        <div className="h-5 w-32 rounded-lg bg-surface-soft animate-pulse" />
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-20 rounded-full bg-surface-soft animate-pulse" />
+          <div className="h-9 w-9 rounded-full bg-surface-soft animate-pulse" />
+        </div>
+      </div>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="h-28 rounded-2xl border border-line bg-surface-1 p-4 space-y-2.5">
+            <div className="h-3 w-28 rounded bg-surface-soft animate-pulse" />
+            <div className="h-8 w-40 rounded-lg bg-surface-soft animate-pulse" />
+            <div className="h-3 w-36 rounded bg-surface-soft animate-pulse" />
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenPaymentModal}
-              title={quotaTitle}
-              className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition hover:brightness-105 cursor-pointer ${statusPill.tone}`}
-            >
-              <span>{statusPill.label}</span>
-            </button>
-
-            {access?.effectiveTier !== "paid" && (
-              <button
-                type="button"
-                onClick={onOpenPaymentModal}
-                className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Sparkles size={13} aria-hidden="true" />
-                <span className="hidden sm:inline">Activar plan</span>
-                <span className="sm:hidden">Activar</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleOpenColibri}
-              aria-label="Abrir asistente Colibrí"
-              title="Dictar o preguntar a Colibrí (⌘K)"
-              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-primary/45 bg-primary/12 px-2.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-            >
-              <Bird size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Colibrí</span>
-            </button>
-
-            <div className="relative" ref={themeMenuRef}>
-              <button
-                type="button"
-                onClick={() => setThemeMenuOpen((prev) => !prev)}
-                aria-expanded={themeMenuOpen}
-                aria-haspopup="dialog"
-                aria-label="Cambiar tema visual"
-                title="Cambiar tema visual"
-                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
-              >
-                <Palette size={15} aria-hidden="true" />
-              </button>
-              {themeMenuOpen && (
-                <div
-                  role="dialog"
-                  aria-label="Selector de tema"
-                  className="absolute right-0 top-full mt-2 z-50 w-64 rounded-2xl border border-line bg-surface-raised p-3 shadow-2xl space-y-2"
-                >
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">
-                    Apariencia
-                  </p>
-                  <ThemePickerCompact
-                    minimalistOnly
-                    onPicked={() => setThemeMenuOpen(false)}
-                  />
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              disabled={signingOut}
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
-              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:border-danger-line hover:text-danger-text transition disabled:opacity-50 cursor-pointer"
-            >
-              <LogOut size={15} aria-hidden="true" />
-            </button>
+          <div className="h-28 rounded-2xl border border-line bg-surface-1 p-4 space-y-2.5">
+            <div className="h-3 w-32 rounded bg-surface-soft animate-pulse" />
+            <div className="h-8 w-36 rounded-lg bg-surface-soft animate-pulse" />
+            <div className="h-3 w-44 rounded bg-surface-soft animate-pulse" />
           </div>
         </div>
-      </header>
-
-      <AiAgentShellLauncher />
-
-      <main
-        id="main-content"
-        className="relative z-10 mx-auto w-full max-w-6xl px-3.5 sm:px-6 pt-4 pb-12"
-      >
-        {isFinanceRoute ? (
-          children
-        ) : (
-          <div
-            className="min-h-[60vh] flex flex-col items-center justify-center gap-2 text-xs text-subtle"
-            role="status"
-            aria-live="polite"
-          >
-            <Bird size={24} className="text-primary-bright animate-pulse" aria-hidden="true" />
-            <span>Abriendo Colibrí Finanzas…</span>
-          </div>
-        )}
-      </main>
-    </>
+        <div className="h-44 rounded-2xl border border-line bg-surface-1 animate-pulse" />
+        <p className="text-center text-xs text-subtle">Cargando Colibrí Finanzas…</p>
+      </div>
+    </div>
   );
 }
 
@@ -279,6 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     session: saasSession,
     loading: saasLoading,
     refreshSession,
+    openPlanModal,
     openPaymentModal,
   } = useSaasSession();
   const supabaseConfigured = isSupabaseConfigured();
@@ -295,7 +148,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isFinanceHostClient || (pathname?.startsWith("/finanzas") ?? false);
 
   const panicActive = pathname?.startsWith("/panico") ?? false;
-  // Bible study, reading library, and trading use wide layout; calendar uses full viewport width
   const fullWidth = pathname?.startsWith("/calendario") ?? false;
   const wide =
     (pathname?.startsWith("/palabra") ||
@@ -328,28 +180,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!ready || (supabaseConfigured && user && saasLoading)) {
     return (
-      <div
-        className="min-h-screen flex items-center justify-center px-4 relative z-10"
-        role="status"
-        aria-live="polite"
-        aria-label="Cargando tu espacio"
-      >
+      <>
         <Suspense fallback={null}>
           <AuthErrorFromUrl onError={setAuthError} />
         </Suspense>
-        <div className="w-full max-w-md space-y-4">
-          <div className="h-7 w-40 rounded-lg bg-surface-soft animate-pulse" />
-          <div className="rounded-2xl border border-line bg-surface-1 p-5 space-y-3">
-            <div className="h-4 w-2/3 rounded bg-surface-soft animate-pulse" />
-            <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
-            <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
-            <div className="h-10 w-5/6 rounded-xl bg-surface-soft animate-pulse" />
+        {isFinanceSurface ? (
+          <ColibriBootSkeleton />
+        ) : (
+          <div
+            className="min-h-screen flex items-center justify-center px-4 relative z-10"
+            role="status"
+            aria-live="polite"
+            aria-label="Cargando tu espacio"
+          >
+            <div className="w-full max-w-md space-y-4">
+              <div className="h-7 w-40 rounded-lg bg-surface-soft animate-pulse" />
+              <div className="rounded-2xl border border-line bg-surface-1 p-5 space-y-3">
+                <div className="h-4 w-2/3 rounded bg-surface-soft animate-pulse" />
+                <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
+                <div className="h-10 w-full rounded-xl bg-surface-soft animate-pulse" />
+                <div className="h-10 w-5/6 rounded-xl bg-surface-soft animate-pulse" />
+              </div>
+              <p className="text-center text-xs text-subtle">Preparando tu día…</p>
+            </div>
           </div>
-          <p className="text-center text-xs text-subtle">
-            {isFinanceSurface ? "Cargando Colibrí Finanzas…" : "Preparando tu día…"}
-          </p>
-        </div>
-      </div>
+        )}
+      </>
     );
   }
 
@@ -373,7 +229,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (supabaseConfigured && user && !saasSession) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 relative z-10">
-        <div className="w-full max-w-sm rounded-2xl border border-line bg-surface-raised p-6 text-center space-y-4 shadow-xl">
+        <div
+          role="alert"
+          className="w-full max-w-sm rounded-2xl border border-line bg-surface-raised p-6 text-center space-y-4 shadow-xl"
+        >
           <p className="text-sm font-semibold text-ink">
             No se pudo verificar tu sesión
           </p>
@@ -387,7 +246,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               disabled={retryingSaas}
               className="btn-primary min-h-11 !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <RefreshCw size={14} className={retryingSaas ? "animate-spin" : ""} aria-hidden="true" />
+              <RefreshCw
+                size={14}
+                className={retryingSaas ? "animate-spin" : ""}
+                aria-hidden="true"
+              />
               <span>{retryingSaas ? "Verificando…" : "Reintentar"}</span>
             </button>
             <button
@@ -406,12 +269,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Authenticated non-owner customer -> dedicated Colibrí Finanzas SaaS shell (never mounts Bosque)
   if (supabaseConfigured && user && saasSession && !saasSession.isOwner) {
     return (
-      <ColibriSaasShell
-        session={saasSession}
-        onOpenPaymentModal={openPaymentModal}
-      >
-        {children}
-      </ColibriSaasShell>
+      <Suspense fallback={<ColibriBootSkeleton />}>
+        <ColibriSaasShell
+          session={saasSession}
+          onOpenPlanModal={openPlanModal}
+          onOpenPaymentModal={openPaymentModal}
+        >
+          {children}
+        </ColibriSaasShell>
+      </Suspense>
     );
   }
 
