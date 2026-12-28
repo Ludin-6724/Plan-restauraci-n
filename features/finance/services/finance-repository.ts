@@ -4,6 +4,7 @@ import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/cal
 import {
   DEFAULT_FINANCE_CATEGORIES,
   FINANCE_INVOICE_SOURCES,
+  ONBOARDING_GOALS,
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
@@ -30,6 +31,7 @@ import {
   type FinanceInvestmentWithMetrics,
   type FinanceOverviewPayload,
   type FinancePreferences,
+  type OnboardingGoal,
   type FinanceRecurringAmountMode,
   type FinanceRecurringFrequency,
   type FinanceRecurringItem,
@@ -139,6 +141,15 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
   const rawInvoiceMode = String(row?.recurrente_invoice_mode ?? "all_card_charges");
   const recurrenteInvoiceMode: RecurrenteInvoiceMode =
     rawInvoiceMode === "only_with_fel" ? "only_with_fel" : "all_card_charges";
+  const rawGoal = row?.onboarding_goal ? String(row.onboarding_goal).trim() : "";
+  const onboardingGoal: OnboardingGoal | null = (
+    ONBOARDING_GOALS as readonly string[]
+  ).includes(rawGoal)
+    ? (rawGoal as OnboardingGoal)
+    : null;
+  const rawTourVersion = nullableNum(row?.onboarding_tour_version);
+  const onboardingTourVersion =
+    rawTourVersion !== null && rawTourVersion >= 1 ? Math.round(rawTourVersion) : null;
 
   return {
     user_id: userId,
@@ -181,6 +192,17 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
       ? String(row.recurrente_holding_account_id)
       : null,
     recurrente_invoice_mode: recurrenteInvoiceMode,
+    onboarding_tour_version: onboardingTourVersion,
+    onboarding_tour_completed_at: row?.onboarding_tour_completed_at
+      ? String(row.onboarding_tour_completed_at)
+      : null,
+    onboarding_goal: onboardingGoal,
+    onboarding_free_chat_used_at: row?.onboarding_free_chat_used_at
+      ? String(row.onboarding_free_chat_used_at)
+      : null,
+    onboarding_free_ocr_used_at: row?.onboarding_free_ocr_used_at
+      ? String(row.onboarding_free_ocr_used_at)
+      : null,
     created_at: row?.created_at ? String(row.created_at) : undefined,
     updated_at: row?.updated_at ? String(row.updated_at) : undefined,
   };
@@ -461,6 +483,9 @@ export async function updateFinancePreferences(
     sat_reminder_days: number[];
     recurrente_holding_account_id: string | null;
     recurrente_invoice_mode: RecurrenteInvoiceMode;
+    onboarding_tour_version: number | null;
+    onboarding_tour_completed_at: string | null;
+    onboarding_goal: OnboardingGoal | null;
   }>
 ): Promise<FinancePreferences> {
   const current = await getOrInitFinancePreferences(userId);
@@ -540,6 +565,18 @@ export async function updateFinancePreferences(
           patch.recurrente_invoice_mode ??
           current.recurrente_invoice_mode ??
           "all_card_charges",
+        onboarding_tour_version:
+          patch.onboarding_tour_version !== undefined
+            ? patch.onboarding_tour_version
+            : (current.onboarding_tour_version ?? null),
+        onboarding_tour_completed_at:
+          patch.onboarding_tour_completed_at !== undefined
+            ? patch.onboarding_tour_completed_at
+            : (current.onboarding_tour_completed_at ?? null),
+        onboarding_goal:
+          patch.onboarding_goal !== undefined
+            ? patch.onboarding_goal
+            : (current.onboarding_goal ?? null),
       },
       { onConflict: "user_id" }
     )
@@ -550,6 +587,42 @@ export async function updateFinancePreferences(
     throw new Error(`No se pudieron actualizar las preferencias financieras: ${error?.message ?? "error"}`);
   }
   return mapPreferences(userId, data as Record<string, unknown>);
+}
+
+/**
+ * Atomically claims a one-time onboarding quota exemption (at most 1 chat/photo/voice
+ * turn + 1 statement OCR scan per user, and strictly only before the welcome tour is completed).
+ */
+export async function claimOnboardingQuotaExemption(
+  userId: string,
+  kind: "chat" | "ocr"
+): Promise<boolean> {
+  const prefs = await getOrInitFinancePreferences(userId);
+  if (prefs.onboarding_tour_completed_at) {
+    return false;
+  }
+  const col =
+    kind === "ocr"
+      ? "onboarding_free_ocr_used_at"
+      : "onboarding_free_chat_used_at";
+  if (prefs[col]) {
+    return false;
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_preferences")
+    .update({ [col]: new Date().toISOString() })
+    .eq("user_id", userId)
+    .is("onboarding_tour_completed_at", null)
+    .is(col, null)
+    .select("user_id")
+    .maybeSingle();
+
+  if (error || !data) {
+    return false;
+  }
+  return true;
 }
 
 /**

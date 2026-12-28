@@ -1,4 +1,5 @@
 import "server-only";
+import { metric } from "@vercel/functions";
 import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import type { AgentContextScope } from "@/features/ai-agent/utils/context-scope";
 import type { BosqueOperationType } from "@/features/ai-agent/types/bosque-operations";
@@ -11,6 +12,7 @@ import {
   ensureCustomerSubscriptionAndLead,
   getMonthlyAiUsageCounts,
 } from "@/features/finance-saas/services/saas-service";
+import { claimOnboardingQuotaExemption } from "@/features/finance/services/finance-repository";
 
 export const FINANCE_SAAS_ALLOWED_OPERATIONS = new Set<BosqueOperationType>([
   "FINANCE_TX",
@@ -78,10 +80,11 @@ export async function assertAiQuota(params: {
   email?: string | null;
   displayName?: string | null;
   feature: MeteredAiFeature;
-}): Promise<{ isOwner: boolean }> {
+  source?: "default" | "onboarding";
+}): Promise<{ isOwner: boolean; onboardingExempt: boolean }> {
   const isOwner = isBosqueOwnerEmail(params.email, { allowWhenUnconfigured: true });
   if (isOwner) {
-    return { isOwner: true };
+    return { isOwner: true, onboardingExempt: false };
   }
 
   const sub = await ensureCustomerSubscriptionAndLead({
@@ -92,6 +95,25 @@ export async function assertAiQuota(params: {
 
   const now = new Date();
   const access = evaluateSubscriptionAccess(sub, now);
+
+  if (
+    access.hasAiAccess &&
+    params.source === "onboarding" &&
+    (params.feature === "colibri_chat" || params.feature === "finance_statement_ocr")
+  ) {
+    const claimed = await claimOnboardingQuotaExemption(
+      params.userId,
+      params.feature === "finance_statement_ocr" ? "ocr" : "chat"
+    );
+    if (claimed) {
+      metric("finance.onboarding.free_capture", 1, {
+        feature: params.feature,
+        outcome: "claimed",
+      });
+      return { isOwner: false, onboardingExempt: true };
+    }
+  }
+
   const usage = await getMonthlyAiUsageCounts(params.userId, now);
 
   const decision = evaluateQuotaDecision({
@@ -114,5 +136,5 @@ export async function assertAiQuota(params: {
     });
   }
 
-  return { isOwner: false };
+  return { isOwner: false, onboardingExempt: false };
 }

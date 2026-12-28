@@ -92,6 +92,10 @@ function readCachedEntry(cacheKey: string): CacheEntry | null {
   return null;
 }
 
+export function subscribeLatestFinanceOverview(cb: () => void): () => void {
+  return subscribeOverviewStore(cb);
+}
+
 export function getCachedLatestFinanceOverview(
   userId: string | null | undefined
 ): FinanceOverviewPayload | null {
@@ -210,6 +214,7 @@ export interface GuidedOnboardingLaunch {
 export function openColibriForFinance(options?: {
   voice?: boolean;
   camera?: boolean;
+  onboardingCapture?: boolean;
   autoSendPrompt?: string;
   guidedOnboarding?: GuidedOnboardingLaunch;
 }) {
@@ -219,6 +224,7 @@ export function openColibriForFinance(options?: {
       detail: {
         voice: Boolean(options?.voice),
         camera: Boolean(options?.camera),
+        onboardingCapture: Boolean(options?.onboardingCapture),
         ...(options?.autoSendPrompt ? { autoSendPrompt: options.autoSendPrompt } : {}),
         ...(options?.guidedOnboarding
           ? { guidedOnboarding: options.guidedOnboarding }

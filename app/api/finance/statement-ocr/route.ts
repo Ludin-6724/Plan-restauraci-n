@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseAndValidateImageDataUrl } from "@/lib/security/image-validation";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { AiQuotaError, assertAiQuota } from "@/features/ai-agent/services/quota-guard";
+import { ONBOARDING_FREE_ACTION_PREFIX } from "@/features/finance-saas/services/saas-service";
 import {
   getOrInitFinancePreferences,
   listFinanceAccounts,
@@ -178,7 +179,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
 
-    await assertAiQuota({
+    const body = (await request.json().catch(() => null)) as {
+      imageDataUrls?: unknown;
+      imageDataUrl?: unknown;
+      targetAccountId?: unknown;
+      hintText?: unknown;
+      source?: unknown;
+    } | null;
+
+    const requestedSource =
+      body?.source === "onboarding" ? "onboarding" : "default";
+
+    const { onboardingExempt } = await assertAiQuota({
       userId: user.id,
       email: user.email,
       displayName:
@@ -186,14 +198,8 @@ export async function POST(request: Request) {
           ? user.user_metadata.full_name
           : null,
       feature: "finance_statement_ocr",
+      source: requestedSource,
     });
-
-    const body = (await request.json().catch(() => null)) as {
-      imageDataUrls?: unknown;
-      imageDataUrl?: unknown;
-      targetAccountId?: unknown;
-      hintText?: unknown;
-    } | null;
 
     const rawUrls: string[] = [];
     if (body && Array.isArray(body.imageDataUrls)) {
@@ -271,7 +277,9 @@ export async function POST(request: Request) {
         userId: uid,
         status: "ok",
         featureSource: "finance_statement_ocr",
-        conversationAction: "FINANCE_STATEMENT_OCR",
+        conversationAction: onboardingExempt
+          ? `${ONBOARDING_FREE_ACTION_PREFIX}FINANCE_STATEMENT_OCR`
+          : "FINANCE_STATEMENT_OCR",
         operationsCount: visionRes.extracted.items.length,
         usage: usageMeta,
         hasImage: true,

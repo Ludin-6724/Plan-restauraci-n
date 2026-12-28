@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import {
+  ONBOARDING_GOALS,
   RECURRENTE_INVOICE_MODES,
   SAT_TAX_REGIMES,
 } from "@/features/finance/types";
@@ -37,6 +38,9 @@ const patchPrefsSchema = z.object({
   sat_reminder_days: z.array(z.number().int().min(1).max(31)).max(6).optional(),
   recurrente_holding_account_id: z.string().uuid().nullable().optional(),
   recurrente_invoice_mode: z.enum(RECURRENTE_INVOICE_MODES).optional(),
+  onboarding_tour_version: z.number().int().min(1).max(100).nullable().optional(),
+  onboarding_tour_completed_at: z.string().datetime().nullable().optional(),
+  onboarding_goal: z.enum(ONBOARDING_GOALS).nullable().optional(),
 });
 
 export async function GET() {
@@ -87,6 +91,15 @@ export async function PATCH(request: Request) {
     const preferences = await updateFinancePreferences(user.id, parsed.data);
     outcome = "success";
     metric("finance.preferences.updated", 1, { outcome: "success" });
+    if (
+      parsed.data.onboarding_tour_completed_at !== undefined ||
+      parsed.data.onboarding_goal !== undefined
+    ) {
+      metric("finance.onboarding.tour_updated", 1, {
+        completed: String(Boolean(parsed.data.onboarding_tour_completed_at)),
+        goal: parsed.data.onboarding_goal ?? "unset",
+      });
+    }
     return NextResponse.json({ preferences });
   } catch (err) {
     metric("finance.preferences.updated", 1, { outcome: "error" });

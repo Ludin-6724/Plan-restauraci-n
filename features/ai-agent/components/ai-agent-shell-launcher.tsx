@@ -158,6 +158,7 @@ export function AiAgentShellLauncher({
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
   const [autoCameraToken, setAutoCameraToken] = useState(0);
+  const [onboardingCaptureToken, setOnboardingCaptureToken] = useState(0);
   const [autoPromptRequest, setAutoPromptRequest] = useState<{
     token: number;
     prompt: string;
@@ -337,6 +338,7 @@ export function AiAgentShellLauncher({
         evt as CustomEvent<{
           voice?: boolean;
           camera?: boolean;
+          onboardingCapture?: boolean;
           autoSendPrompt?: string;
           guidedOnboarding?: GuidedOnboardingLaunch;
         }>
@@ -348,6 +350,9 @@ export function AiAgentShellLauncher({
       }
       if (detail?.camera) {
         setAutoCameraToken((n) => n + 1);
+      }
+      if (detail?.onboardingCapture) {
+        setOnboardingCaptureToken((n) => n + 1);
       }
       const prompt = detail?.autoSendPrompt?.trim();
       if (prompt) {
@@ -639,6 +644,7 @@ export function AiAgentShellLauncher({
             isOpen={modalOpen}
             autoListenToken={autoListenToken}
             autoCameraToken={autoCameraToken}
+            onboardingCaptureToken={onboardingCaptureToken}
             autoPromptRequest={autoPromptRequest}
             guidedOnboardingRequest={guidedOnboardingRequest}
             onCloseModal={handleClose}

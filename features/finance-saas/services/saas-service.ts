@@ -228,6 +228,45 @@ export function getMonthBoundariesUtc(now: Date = new Date()): {
   };
 }
 
+export const ONBOARDING_FREE_ACTION_PREFIX = "ONBOARDING_FREE:";
+
+export function countBillableMonthlyAiUsage(
+  rows: ReadonlyArray<{
+    feature_source?: string | null;
+    conversation_action?: string | null;
+  }>
+): { chatUsed: number; ocrUsed: number; coachUsed: number } {
+  let chatUsed = 0;
+  let ocrUsed = 0;
+  let coachUsed = 0;
+  let exemptedChat = 0;
+  let exemptedOcr = 0;
+
+  for (const row of rows) {
+    const src = row.feature_source ?? "colibri_chat";
+    const isOnboardingFree = Boolean(
+      row.conversation_action?.startsWith(ONBOARDING_FREE_ACTION_PREFIX)
+    );
+    if (src === "colibri_chat") {
+      if (isOnboardingFree && exemptedChat < 1) {
+        exemptedChat += 1;
+      } else {
+        chatUsed += 1;
+      }
+    } else if (src === "finance_statement_ocr") {
+      if (isOnboardingFree && exemptedOcr < 1) {
+        exemptedOcr += 1;
+      } else {
+        ocrUsed += 1;
+      }
+    } else if (src === "finance_stewardship_coach") {
+      coachUsed += 1;
+    }
+  }
+
+  return { chatUsed, ocrUsed, coachUsed };
+}
+
 export async function getMonthlyAiUsageCounts(
   userId: string,
   now: Date = new Date()
@@ -242,21 +281,18 @@ export async function getMonthlyAiUsageCounts(
   const admin = createAdminClient();
   const { data } = await admin
     .from("ai_usage_logs")
-    .select("feature_source")
+    .select("feature_source, conversation_action")
     .eq("user_id", userId)
     .eq("status", "ok")
     .gte("created_at", monthStartIso)
     .limit(2000);
 
-  let chatUsed = 0;
-  let ocrUsed = 0;
-  let coachUsed = 0;
-  for (const row of (data ?? []) as Array<{ feature_source?: string }>) {
-    const src = row.feature_source ?? "colibri_chat";
-    if (src === "colibri_chat") chatUsed += 1;
-    else if (src === "finance_statement_ocr") ocrUsed += 1;
-    else if (src === "finance_stewardship_coach") coachUsed += 1;
-  }
+  const { chatUsed, ocrUsed, coachUsed } = countBillableMonthlyAiUsage(
+    (data ?? []) as Array<{
+      feature_source?: string | null;
+      conversation_action?: string | null;
+    }>
+  );
 
   return { monthKey, resetsAt: resetsAtIso, chatUsed, ocrUsed, coachUsed };
 }

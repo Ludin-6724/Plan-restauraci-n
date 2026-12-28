@@ -28,6 +28,7 @@ import {
   isAutoExecutableOperation,
 } from "@/features/ai-agent/utils/map-to-domain";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
+import { ONBOARDING_FREE_ACTION_PREFIX } from "@/features/finance-saas/services/saas-service";
 import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
 import {
   AiQuotaError,
@@ -85,6 +86,7 @@ const requestBodySchema = z.object({
     .max(MAX_IMAGES_PER_TURN)
     .optional()
     .default([]),
+  source: z.enum(["default", "onboarding"]).optional().default("default"),
 });
 
 function parseImageDataUrl(
@@ -122,11 +124,22 @@ export async function POST(request: Request) {
           ? user.user_metadata.name
           : null;
 
-    const { isOwner } = await assertAiQuota({
+    const rawBody = await request.json().catch(() => null);
+    const parsedBody = requestBodySchema.safeParse(rawBody);
+    if (!parsedBody.success) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "Solicitud inválida.", issues: parsedBody.error.issues },
+        { status: 400 }
+      );
+    }
+
+    const { isOwner, onboardingExempt } = await assertAiQuota({
       userId: user.id,
       email: user.email,
       displayName,
       feature: "colibri_chat",
+      source: parsedBody.data.source,
     });
 
     if (await isDailyAiQuotaExceeded(user.id)) {
@@ -137,16 +150,6 @@ export async function POST(request: Request) {
             "Alcanzaste el límite diario de solicitudes al asistente IA. Intenta de nuevo mañana.",
         },
         { status: 429 }
-      );
-    }
-
-    const rawBody = await request.json().catch(() => null);
-    const parsedBody = requestBodySchema.safeParse(rawBody);
-    if (!parsedBody.success) {
-      outcome = "bad_request";
-      return NextResponse.json(
-        { error: "Solicitud inválida.", issues: parsedBody.error.issues },
-        { status: 400 }
       );
     }
 
@@ -363,7 +366,9 @@ export async function POST(request: Request) {
         userId: uid,
         status: "ok",
         featureSource: "colibri_chat",
-        conversationAction: result.data.conversation_action,
+        conversationAction: onboardingExempt
+          ? `${ONBOARDING_FREE_ACTION_PREFIX}${result.data.conversation_action}`
+          : result.data.conversation_action,
         operationsCount: result.data.operations.length,
         usage: result.usage,
         hasImage,

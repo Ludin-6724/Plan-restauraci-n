@@ -580,6 +580,9 @@ export function getFinanceCategoryLabel(
   return FINANCE_CATEGORY_MAP.get(slug)?.name ?? slug.replace(/_/g, " ");
 }
 
+export const ONBOARDING_GOALS = ["spending", "debt", "grow", "explore"] as const;
+export type OnboardingGoal = (typeof ONBOARDING_GOALS)[number];
+
 export interface FinancePreferences {
   user_id: string;
   base_currency: string;
@@ -601,6 +604,11 @@ export interface FinancePreferences {
   sat_reminder_days?: number[];
   recurrente_holding_account_id?: string | null;
   recurrente_invoice_mode?: RecurrenteInvoiceMode;
+  onboarding_tour_version?: number | null;
+  onboarding_tour_completed_at?: string | null;
+  onboarding_goal?: OnboardingGoal | null;
+  onboarding_free_chat_used_at?: string | null;
+  onboarding_free_ocr_used_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }

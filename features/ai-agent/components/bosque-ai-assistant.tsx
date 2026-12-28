@@ -183,6 +183,7 @@ export interface BosqueAiAssistantProps {
   isOpen: boolean;
   autoListenToken: number;
   autoCameraToken?: number;
+  onboardingCaptureToken?: number;
   autoPromptRequest?: { token: number; prompt: string } | null;
   guidedOnboardingRequest?: {
     token: number;
@@ -363,6 +364,7 @@ export function BosqueAiAssistant({
   isOpen,
   autoListenToken,
   autoCameraToken = 0,
+  onboardingCaptureToken = 0,
   autoPromptRequest,
   guidedOnboardingRequest,
   onCloseModal,
@@ -987,6 +989,13 @@ export function BosqueAiAssistant({
           ? openDraftMessages.findIndex((m) => m.id === resolvedActiveDraftId)
           : null;
 
+        const useOnboardingSource =
+          onboardingCaptureToken > 0 &&
+          onboardingCaptureToken !== consumedOnboardingCaptureTokenRef.current;
+        if (useOnboardingSource) {
+          consumedOnboardingCaptureTokenRef.current = onboardingCaptureToken;
+        }
+
         const res = await fetch("/api/ai/parse-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1000,6 +1009,7 @@ export function BosqueAiAssistant({
             clientTimezoneOffsetMin: new Date().getTimezoneOffset(),
             imageDataUrl: imagesToSend[0] ?? null,
             imageDataUrls: imagesToSend,
+            ...(useOnboardingSource ? { source: "onboarding" } : {}),
           }),
         });
 
@@ -1275,6 +1285,7 @@ export function BosqueAiAssistant({
       isSaasCustomer,
       notifyDomainUpdated,
       onUsageReported,
+      onboardingCaptureToken,
       openDraftMessages,
       pendingImages,
       refreshSaasSession,
@@ -1315,6 +1326,7 @@ export function BosqueAiAssistant({
   }, [isOpen, autoPromptRequest, sendMessage]);
 
   const lastHandledAutoCameraTokenRef = useRef(0);
+  const consumedOnboardingCaptureTokenRef = useRef(0);
   useEffect(() => {
     if (!isOpen || !autoCameraToken) return;
     if (autoCameraToken === lastHandledAutoCameraTokenRef.current) return;
