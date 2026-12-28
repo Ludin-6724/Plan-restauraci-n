@@ -20,6 +20,7 @@ import { consumeSharedColibriPayload } from "../utils/share-payload";
 import { compressImageForVision } from "../utils/image-compressor";
 import { MAX_COMPRESSED_IMAGE_BYTES } from "@/components/media/camera-capture-utils";
 import { usePwaInstallState } from "../utils/pwa-install-store";
+import { useMobileKeyboardViewport } from "../hooks/use-mobile-keyboard-viewport";
 
 const LoginScreen = dynamic(
   () => import("@/components/auth/LoginScreen").then((m) => m.LoginScreen),
@@ -80,8 +81,22 @@ export function ColibriStandaloneView() {
   const pathname = usePathname();
   const router = useRouter();
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const assistantApiRef = useRef<BosqueAiAssistantHandle | null>(null);
   const voiceColdStartRef = useRef(searchParams.get("voice") === "1");
+
+  const isChatRendered = Boolean(
+    ready &&
+      !(supabaseConfigured && user && saasLoading) &&
+      !(supabaseConfigured && !user) &&
+      !(supabaseConfigured && isColibriChatHostClient && !saasSession?.isOwner)
+  );
+
+  useMobileKeyboardViewport({
+    ref: rootRef,
+    active: isChatRendered,
+    variant: "fullscreen",
+  });
 
   const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
     usePwaInstallState();
@@ -294,7 +309,10 @@ export function ColibriStandaloneView() {
     (installRequested || canPromptNative);
 
   return (
-    <div className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas md:border-x md:border-line/70">
+    <div
+      ref={rootRef}
+      className="relative z-20 mx-auto flex h-[100dvh] w-full max-w-2xl flex-col bg-canvas md:border-x md:border-line/70"
+    >
       <a
         href="#colibri-chat-main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[90] focus:rounded-xl focus:border focus:border-primary focus:bg-canvas focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-ink"

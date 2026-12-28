@@ -1566,6 +1566,27 @@ export function BosqueAiAssistant({
     [extractClipboardImages, handleSelectImageFiles]
   );
 
+  // Desktop lazy-mount focus handoff: if AgentModalHost opened while this dynamic chunk was still loading,
+  // focus stays on the modal heading; promote it cleanly to the composer without stealing user focus.
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined" || window.innerWidth < 1024) return;
+    const active = document.activeElement;
+    const isFallbackFocus =
+      !active ||
+      active === document.body ||
+      active.hasAttribute("data-agent-modal-heading");
+    if (!isFallbackFocus) return;
+    const frameId = window.requestAnimationFrame(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>(
+        "textarea[data-chat-composer]"
+      );
+      if (textarea && textarea.offsetParent !== null) {
+        textarea.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isOpen]);
+
   // Global window paste support while Colibrí is open (works even if textarea isn't focused)
   useEffect(() => {
     if (!isOpen) return;
@@ -1982,7 +2003,7 @@ export function BosqueAiAssistant({
         aria-label="Conversación con Colibrí"
         data-sheet-scroll
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3"
+        className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3"
       >
         {messages.length === 0 ? (
           <div className="py-5 space-y-4 text-center">
@@ -2078,7 +2099,7 @@ export function BosqueAiAssistant({
 
       {/* Multi-Draft Queue Bar (shown only when 2+ active drafts are open) */}
       {openDraftMessages.length >= 2 && (
-        <div className="border-t border-line bg-surface-raised/85 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 border-t border-line bg-surface-raised/85 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-subtle">
               <Layers size={11} aria-hidden="true" />
@@ -2132,7 +2153,7 @@ export function BosqueAiAssistant({
       )}
 
       {/* Composer Footer */}
-      <div className="border-t border-line bg-surface-raised/95 px-3 py-2.5 space-y-2 safe-bottom">
+      <div className="shrink-0 border-t border-line bg-surface-raised/95 px-3 py-2.5 space-y-2 safe-bottom">
         {/* Contextual Thumb-Zone Follow-Up Chips */}
         {contextualChips.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
@@ -2355,6 +2376,8 @@ export function BosqueAiAssistant({
           voiceError={voiceError}
           isCompressingImages={isCompressingImages}
           actionsRef={composerActionsRef}
+          onCancelVoiceForTyping={() => speech.stopListening(true)}
+          onComposerFocus={() => scrollToBottom(false)}
         />
 
         {lastUsage && isColibriDebugEnabled() && (

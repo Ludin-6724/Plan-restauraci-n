@@ -51,6 +51,10 @@ interface ChatComposerProps {
   voiceError: string | null;
   isCompressingImages?: boolean;
   actionsRef?: RefObject<ChatComposerHandle | null>;
+  /** Stops active speech recognition if the user starts typing manually. */
+  onCancelVoiceForTyping?: () => void;
+  /** Fired when the textarea receives focus so hosts can keep the composer visible. */
+  onComposerFocus?: () => void;
 }
 
 /**
@@ -73,6 +77,8 @@ export function ChatComposer({
   voiceError,
   isCompressingImages = false,
   actionsRef,
+  onCancelVoiceForTyping,
+  onComposerFocus,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,14 +113,20 @@ export function ChatComposer({
     [openCamera, openGallery]
   );
 
+  const resizeTextarea = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el || el.offsetParent === null) return;
+    el.style.height = "auto";
+    const scrollHeight = el.scrollHeight;
+    const nextHeight = Math.min(112, Math.max(40, scrollHeight));
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = scrollHeight > 112 ? "auto" : "hidden";
+  }, []);
+
   // Auto-resize height up to 4 lines without layout thrash
   useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const nextHeight = Math.min(112, Math.max(40, el.scrollHeight));
-    el.style.height = `${nextHeight}px`;
-  }, [value]);
+    resizeTextarea();
+  }, [value, resizeTextarea]);
 
   const canSend =
     !disabled &&
@@ -225,7 +237,7 @@ export function ChatComposer({
           e.preventDefault();
           if (canSend) onSubmit();
         }}
-        className={`flex items-end gap-1 rounded-2xl border p-1.5 transition ${
+        className={`flex flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-1 rounded-2xl border p-2 sm:p-1.5 transition ${
           isListening
             ? "border-danger-line bg-danger-soft"
             : dragging
@@ -233,27 +245,6 @@ export function ChatComposer({
               : "border-line bg-surface-soft/55 focus-within:border-line-strong focus-within:bg-surface-raised focus-within:ring-1 focus-within:ring-line-strong"
         }`}
       >
-        <button
-          type="button"
-          onClick={openGallery}
-          disabled={disabled || isCompressingImages || atImageLimit}
-          aria-label="Adjuntar hasta 4 imágenes desde galería"
-          title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
-          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-        >
-          <ImagePlus size={17} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={openCamera}
-          disabled={disabled || isCompressingImages || atImageLimit}
-          aria-label="Tomar foto con la cámara"
-          title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
-          className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-        >
-          <Camera size={17} aria-hidden="true" />
-        </button>
-
         {/* Gallery / screenshot multi-select input */}
         <input
           ref={fileInputRef}
@@ -287,7 +278,16 @@ export function ChatComposer({
           aria-label="Mensaje para Colibrí"
           rows={1}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            if (isListening) {
+              onCancelVoiceForTyping?.();
+            }
+            onChange(e.target.value);
+          }}
+          onFocus={() => {
+            onComposerFocus?.();
+            window.requestAnimationFrame(resizeTextarea);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -299,52 +299,79 @@ export function ChatComposer({
               ? "Escuchando… habla ahora"
               : "Escribe, dicta o sube una foto…"
           }
-          className="min-h-[40px] max-h-[112px] flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
+          className="order-1 sm:order-2 min-h-[40px] max-h-[112px] w-full min-w-0 sm:flex-1 resize-none bg-transparent py-1.5 sm:py-2 px-1 text-base sm:text-sm text-ink [-webkit-text-fill-color:currentColor] caret-primary placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
         />
 
-        {speechSupported ? (
-          <button
-            type="button"
-            onClick={onToggleVoice}
-            aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
-            className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
-              isListening
-                ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
-                : canSend
-                  ? "border-transparent text-muted hover:bg-surface-raised hover:text-ink"
-                  : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
-            }`}
-          >
-            {isListening ? (
-              <MicOff size={16} aria-hidden="true" />
-            ) : (
-              <Mic size={16} aria-hidden="true" />
-            )}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setUnsupportedVoiceNotice((v) => !v)}
-            aria-label="Dictado por voz no disponible en este navegador"
-            title="Dictado por voz no soportado en este navegador"
-            className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-subtle hover:bg-surface-raised hover:text-muted transition cursor-pointer"
-          >
-            <MicOff size={16} aria-hidden="true" />
-          </button>
-        )}
+        <div className="order-2 flex items-center justify-between gap-1 sm:contents">
+          <div className="flex items-center gap-1 sm:order-1 sm:shrink-0">
+            <button
+              type="button"
+              onClick={openGallery}
+              disabled={disabled || isCompressingImages || atImageLimit}
+              aria-label="Adjuntar hasta 4 imágenes desde galería"
+              title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
+              className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <ImagePlus size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={openCamera}
+              disabled={disabled || isCompressingImages || atImageLimit}
+              aria-label="Tomar foto con la cámara"
+              title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
+              className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <Camera size={17} aria-hidden="true" />
+            </button>
+          </div>
 
-        <button
-          type="submit"
-          disabled={!canSend}
-          aria-label="Enviar mensaje"
-          className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
-            canSend
-              ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
-              : "border border-line/60 bg-surface-raised/60 text-subtle opacity-50 cursor-not-allowed"
-          }`}
-        >
-          <ArrowUp size={17} aria-hidden="true" />
-        </button>
+          <div className="flex items-center gap-1 sm:order-3 sm:shrink-0">
+            {speechSupported ? (
+              <button
+                type="button"
+                onClick={onToggleVoice}
+                aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
+                className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
+                  isListening
+                    ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
+                    : canSend
+                      ? "border-transparent text-muted hover:bg-surface-raised hover:text-ink"
+                      : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
+                }`}
+              >
+                {isListening ? (
+                  <MicOff size={16} aria-hidden="true" />
+                ) : (
+                  <Mic size={16} aria-hidden="true" />
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setUnsupportedVoiceNotice((v) => !v)}
+                aria-label="Dictado por voz no disponible en este navegador"
+                title="Dictado por voz no soportado en este navegador"
+                className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-subtle hover:bg-surface-raised hover:text-muted transition cursor-pointer"
+              >
+                <MicOff size={16} aria-hidden="true" />
+              </button>
+            )}
+
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label="Enviar mensaje"
+              className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
+                canSend
+                  ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
+                  : "border border-line/60 bg-surface-raised/60 text-subtle opacity-50 cursor-not-allowed"
+              }`}
+            >
+              <ArrowUp size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </form>
 
       {cameraModalOpen && (

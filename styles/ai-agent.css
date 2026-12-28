@@ -275,3 +275,8 @@ dialog::backdrop {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Collapse iOS home-indicator inset while the mobile virtual keyboard is open */
+[data-keyboard-open="true"] .safe-bottom {
+  padding-bottom: 0;
+}

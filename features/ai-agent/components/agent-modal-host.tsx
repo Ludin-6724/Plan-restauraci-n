@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useMobileKeyboardViewport } from "../hooks/use-mobile-keyboard-viewport";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 
 export interface AgentModalHostProps {
@@ -67,6 +68,13 @@ export function AgentModalHost({
 
   const headingId = useId();
   const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  // Synchronize mobile <dialog> bounds with visualViewport so the virtual keyboard never covers ChatComposer
+  useMobileKeyboardViewport({
+    ref: dialogRef,
+    active: isOpen,
+    variant: "sheet",
+  });
   const clearDialogDragStyles = useCallback(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -276,12 +284,12 @@ export function AgentModalHost({
 
   const handleDialogTouchStart = (e: React.TouchEvent<HTMLDialogElement>) => {
     if (e.touches.length !== 1) return;
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.dataset.keyboardOpen === "true") return;
     const target = e.target as HTMLElement;
-    if (target.closest("[data-sheet-header], input, select, textarea, button")) {
+    if (target.closest("[data-sheet-header], form, input, select, textarea, button")) {
       return;
     }
-    const dialog = dialogRef.current;
-    if (!dialog) return;
     const scrollEl =
       dialog.querySelector<HTMLElement>("[data-sheet-scroll]") ?? dialog;
     if (scrollEl.scrollTop > 1) return;
@@ -414,6 +422,7 @@ export function AgentModalHost({
               <h2
                 id={headingId}
                 ref={headingRef}
+                data-agent-modal-heading
                 tabIndex={-1}
                 className="text-sm sm:text-base font-bold tracking-tight text-ink truncate focus:outline-none"
               >
