@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../styles/ai-agent.css";
+@import "../styles/colibri-landing.css";
 
 /* Tailwind v4: bind `dark:` to the APP theme (data-theme-mode), not the OS preference. */
 @custom-variant dark (&:where([data-theme-mode="dark"], [data-theme-mode="dark"] *));
