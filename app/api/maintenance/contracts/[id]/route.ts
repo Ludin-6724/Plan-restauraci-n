@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import { CLIENT_MAINTENANCE_CURRENCIES } from "@/features/client-maintenance/types";
 import {
+  deleteMaintenanceContractForOwner,
   findMaintenanceContractById,
   listMaintenanceEventsByContract,
   rotateMaintenanceContractTokenForOwner,
@@ -21,6 +22,8 @@ const patchContractSchema = z.object({
   client_name: z.string().trim().min(1).max(120).optional(),
   project_name: z.string().trim().min(1).max(160).optional(),
   client_email: z.string().trim().email().max(254).optional().or(z.literal("")),
+  client_phone: z.string().trim().max(32).optional(),
+  client_nit: z.string().trim().max(32).optional(),
   amount: z.number().positive().max(1_000_000).optional(),
   billing_interval_days: z.number().int().min(7).max(365).optional(),
   currency: z.enum(CLIENT_MAINTENANCE_CURRENCIES).optional(),
@@ -238,6 +241,67 @@ export async function POST(
       "client_maintenance.contracts.duration_ms",
       Math.round(performance.now() - startedAt),
       { action: "rotate_token", outcome }
+    );
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const startedAt = performance.now();
+  let outcome = "error";
+
+  try {
+    const auth = await requireOwner();
+    if (!auth.ok) {
+      outcome = "unauthorized";
+      return auth.response;
+    }
+
+    const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "ID de contrato inválido." },
+        { status: 400 }
+      );
+    }
+
+    const body = (await request.json().catch(() => null)) as {
+      delete_pending_receivable?: boolean;
+    } | null;
+
+    const result = await deleteMaintenanceContractForOwner(auth.user.id, id, {
+      deletePendingReceivable: body?.delete_pending_receivable ?? true,
+    });
+    outcome = "success";
+    metric("client_maintenance.contracts.mutated", 1, {
+      action: "delete",
+      outcome: "success",
+    });
+
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    metric("client_maintenance.contracts.mutated", 1, {
+      action: "delete",
+      outcome: "error",
+    });
+    const msg =
+      err instanceof Error ? err.message : "No se pudo eliminar el contrato.";
+    const status = msg.includes("No se encontró")
+      ? 404
+      : msg.includes("Primero cancela") || msg.includes("Cancélalo")
+        ? 409
+        : 500;
+    return NextResponse.json({ error: msg }, { status });
+  } finally {
+    metric(
+      "client_maintenance.contracts.duration_ms",
+      Math.round(performance.now() - startedAt),
+      { action: "delete", outcome }
     );
   }
 }

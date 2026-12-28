@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -126,9 +127,12 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
   const [confirmAction, setConfirmAction] = useState<
     | { type: "rotate_contract"; contract: ClientMaintenanceContract }
     | { type: "cancel_contract"; contract: ClientMaintenanceContract }
+    | { type: "delete_contract"; contract: ClientMaintenanceContract }
     | { type: "rotate_app"; app: ExternalBillingApp }
+    | { type: "delete_app"; app: ExternalBillingApp }
     | null
   >(null);
+  const [deletePendingReceivable, setDeletePendingReceivable] = useState(true);
 
   const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -348,6 +352,64 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
     }
   };
 
+  const handleDeleteContract = async (contract: ClientMaintenanceContract) => {
+    setBusyId(`delete:${contract.id}`);
+    setConfirmAction(null);
+    try {
+      const res = await fetch(`/api/maintenance/contracts/${contract.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          delete_pending_receivable: deletePendingReceivable,
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        deletedPendingReceivable?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(body?.error || "No se pudo eliminar el contrato.");
+      }
+      onToast(
+        body?.deletedPendingReceivable
+          ? "Contrato y cuenta por cobrar pendiente eliminados."
+          : "Contrato eliminado."
+      );
+      void loadData(true);
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "Error al eliminar el contrato."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteApp = async (app: ExternalBillingApp) => {
+    setBusyId(`delete_app:${app.id}`);
+    setConfirmAction(null);
+    try {
+      const res = await fetch(`/api/maintenance/apps/${app.id}`, {
+        method: "DELETE",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(body?.error || "No se pudo eliminar la app.");
+      }
+      onToast(`App «${app.display_name}» eliminada.`);
+      if (appFilter === app.id) setAppFilter("all");
+      void loadData(true);
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "Error al eliminar la app."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const copyText = async (value: string, key: "secret" | "env") => {
     try {
       await navigator.clipboard.writeText(value);
@@ -496,6 +558,19 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                         <KeyRound size={11} aria-hidden="true" />
                         Rotar llave
                       </button>
+                      {!app.active && count === 0 && (
+                        <button
+                          type="button"
+                          disabled={appBusy}
+                          onClick={() =>
+                            setConfirmAction({ type: "delete_app", app })
+                          }
+                          className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-danger-line bg-danger-soft/60 px-2 text-[11px] font-medium text-danger-text cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 size={11} aria-hidden="true" />
+                          Eliminar
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -671,7 +746,12 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         <ul className="space-y-2.5">
           {filteredContracts.map((c) => {
             const isBusy =
-              busyId === `rotate:${c.id}` || busyId === `cancel:${c.id}`;
+              busyId === `rotate:${c.id}` ||
+              busyId === `cancel:${c.id}` ||
+              busyId === `delete:${c.id}`;
+            const canDelete =
+              c.status === "cancelled" ||
+              (c.status === "pending_activation" && !c.last_payment_at);
             const parentApp = c.app_id ? appById.get(c.app_id) : null;
             return (
               <li
@@ -802,6 +882,20 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                     >
                       <XCircle size={13} aria-hidden="true" />
                       Cancelar
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setDeletePendingReceivable(true);
+                        setConfirmAction({ type: "delete_contract", contract: c });
+                      }}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-danger-line bg-danger-soft px-2.5 text-xs font-semibold text-danger-text cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      Eliminar
                     </button>
                   )}
                 </div>
@@ -972,12 +1066,17 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           title={
             confirmAction.type === "rotate_app"
               ? "¿Rotar llave API de la app SaaS?"
-              : confirmAction.type === "rotate_contract"
-                ? "¿Rotar token del contrato?"
-                : "¿Cancelar contrato?"
+              : confirmAction.type === "delete_app"
+                ? "¿Eliminar app SaaS desconectada?"
+                : confirmAction.type === "rotate_contract"
+                  ? "¿Rotar token del contrato?"
+                  : confirmAction.type === "delete_contract"
+                    ? "¿Eliminar contrato permanentemente?"
+                    : "¿Cancelar contrato?"
           }
           subtitle={
-            confirmAction.type === "rotate_app"
+            confirmAction.type === "rotate_app" ||
+            confirmAction.type === "delete_app"
               ? `${confirmAction.app.display_name} (${confirmAction.app.slug})`
               : `${confirmAction.contract.client_name} · ${confirmAction.contract.project_name}`
           }
@@ -997,34 +1096,67 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                 onClick={() => {
                   if (confirmAction.type === "rotate_app") {
                     void handleRotateAppKey(confirmAction.app);
+                  } else if (confirmAction.type === "delete_app") {
+                    void handleDeleteApp(confirmAction.app);
                   } else if (confirmAction.type === "rotate_contract") {
                     void handleRotateContractToken(confirmAction.contract);
+                  } else if (confirmAction.type === "delete_contract") {
+                    void handleDeleteContract(confirmAction.contract);
                   } else {
                     void handleCancelContract(confirmAction.contract);
                   }
                 }}
                 className={`min-h-9 rounded-xl px-3.5 text-xs font-semibold cursor-pointer ${
-                  confirmAction.type === "cancel_contract"
+                  confirmAction.type === "cancel_contract" ||
+                  confirmAction.type === "delete_contract" ||
+                  confirmAction.type === "delete_app"
                     ? "border border-danger-line bg-danger-soft text-danger-text"
                     : "btn-primary"
                 }`}
               >
                 {confirmAction.type === "cancel_contract"
                   ? "Sí, cancelar contrato"
-                  : "Sí, rotar ahora"}
+                  : confirmAction.type === "delete_contract"
+                    ? "Sí, eliminar contrato"
+                    : confirmAction.type === "delete_app"
+                      ? "Sí, eliminar app"
+                      : "Sí, rotar ahora"}
               </button>
             </div>
           }
         >
-          <p className="text-xs text-muted leading-relaxed">
-            {confirmAction.type === "rotate_app"
-              ? "La llave anterior dejará de funcionar de inmediato para todos los tenants de esta app hasta actualizar BOSQUE_BILLING_APP_KEY en Vercel."
-              : confirmAction.type === "rotate_contract"
-                ? "El token anterior dejará de funcionar de inmediato. Tendrás que actualizar BOSQUE_MAINTENANCE_TOKEN en la app del cliente."
-                : confirmAction.contract.provider_subscription_id
-                  ? "Se cancelará la suscripción automática en Recurrente y el contrato pasará a estado Cancelado."
-                  : "El contrato pasará a estado Cancelado y ya no podrá iniciar nuevos checkouts."}
-          </p>
+          <div className="space-y-3 text-xs text-muted leading-relaxed">
+            <p>
+              {confirmAction.type === "rotate_app"
+                ? "La llave anterior dejará de funcionar de inmediato para todos los tenants de esta app hasta actualizar BOSQUE_BILLING_APP_KEY en Vercel."
+                : confirmAction.type === "delete_app"
+                  ? "Se eliminará esta app SaaS desconectada de forma permanente."
+                  : confirmAction.type === "rotate_contract"
+                    ? "El token anterior dejará de funcionar de inmediato. Tendrás que actualizar BOSQUE_MAINTENANCE_TOKEN en la app del cliente."
+                    : confirmAction.type === "delete_contract"
+                      ? "Se borrará este registro de contrato. Los ingresos y eventos contables ya pagados (si existen) se conservan intactos."
+                      : confirmAction.contract.provider_subscription_id
+                        ? "Se cancelará la suscripción automática en Recurrente y el contrato pasará a estado Cancelado."
+                        : "El contrato pasará a estado Cancelado y ya no podrá iniciar nuevos checkouts."}
+            </p>
+            {confirmAction.type === "delete_contract" &&
+              confirmAction.contract.current_receivable_id && (
+                <label className="flex items-center gap-2 rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deletePendingReceivable}
+                    onChange={(e) =>
+                      setDeletePendingReceivable(e.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-line"
+                  />
+                  <span>
+                    También eliminar su cuenta por cobrar pendiente en Finanzas
+                    (si no tiene abonos).
+                  </span>
+                </label>
+              )}
+          </div>
         </FinanceModalFrame>
       )}
 

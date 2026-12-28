@@ -81,6 +81,9 @@ import {
   validateRecurrenteEventSecurity,
   type ParsedRecurrenteWebhookEvent,
 } from "./recurrente-client";
+import { listSatInvoicesBySaasUser } from "@/features/sat-invoices/services/sat-invoices-repository";
+import { buildInvoiceDownloadUrl } from "@/features/sat-invoices/utils/sat-invoice-rules";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
 
 const SAAS_PROOF_BUCKET = "saas-payment-proofs";
 
@@ -124,6 +127,8 @@ function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
     monthly_coach_limit: Number(row.monthly_coach_limit ?? PLAN_AI_LIMITS.trial.coach),
     customer_email: String(row.customer_email ?? ""),
     customer_name: String(row.customer_name ?? ""),
+    customer_phone: String(row.customer_phone ?? ""),
+    customer_nit: String(row.customer_nit ?? "CF") || "CF",
     owner_receivable_id:
       typeof row.owner_receivable_id === "string" ? row.owner_receivable_id : null,
     billing_provider: billingProvider,
@@ -1460,6 +1465,8 @@ export async function manageSubscriberAsOwner(params: {
   priceGtq?: number;
   planCode?: FinanceSaasPlanCode;
   adminNotes?: string;
+  customerPhone?: string;
+  customerNit?: string;
   currentPeriodEnd?: string | null;
   trialEndsAt?: string | null;
   monthlyChatLimit?: number;
@@ -1631,6 +1638,13 @@ export async function manageSubscriberAsOwner(params: {
     }
     if (params.adminNotes !== undefined) {
       patch.admin_notes = params.adminNotes.trim().slice(0, 600);
+    }
+    if (params.customerPhone !== undefined) {
+      patch.customer_phone = params.customerPhone.trim().slice(0, 32);
+    }
+    if (params.customerNit !== undefined) {
+      patch.customer_nit =
+        params.customerNit.trim().toUpperCase().slice(0, 32) || "CF";
     }
     if (params.currentPeriodEnd !== undefined) {
       if (params.currentPeriodEnd === null || params.currentPeriodEnd === "") {
@@ -2860,7 +2874,7 @@ export async function listCustomerBillingHistory(
   userId: string
 ): Promise<SaasCustomerBillingRecord[]> {
   const admin = createAdminClient();
-  const [proofsRes, eventsRes] = await Promise.all([
+  const [proofsRes, eventsRes, satInvoices] = await Promise.all([
     admin
       .from("finance_payment_proofs")
       .select("*")
@@ -2874,6 +2888,7 @@ export async function listCustomerBillingHistory(
       .in("status", ["processed", "claimed", "failed"])
       .order("created_at", { ascending: false })
       .limit(24),
+    listSatInvoicesBySaasUser(userId),
   ]);
 
   const rawProofs = ((proofsRes.data ?? []) as Array<Record<string, unknown>>).map(
@@ -2972,6 +2987,38 @@ export async function listCustomerBillingHistory(
       notes: isFailed
         ? String(ev.error_message ?? "") || "Cobro con tarjeta rechazado por el banco."
         : "",
+    });
+  }
+
+  // Merge uploaded SAT FEL invoices (fills any missing links and exposes manual/admin-uploaded PDFs)
+  const origin = resolveFinanceOrigin();
+  const seenRecordIds = new Set(records.map((r) => r.id));
+  for (const inv of satInvoices) {
+    const dlUrl =
+      inv.storage_path || inv.external_url
+        ? buildInvoiceDownloadUrl(origin, inv.share_token)
+        : null;
+    if (inv.source_record_id && seenRecordIds.has(inv.source_record_id)) {
+      const match = records.find((r) => r.id === inv.source_record_id);
+      if (match && !match.taxInvoiceUrl && dlUrl) {
+        match.taxInvoiceUrl = dlUrl;
+      }
+      continue;
+    }
+    records.push({
+      id: inv.id,
+      source: "transfer",
+      receiptNumber: inv.dte_number || `FEL-${inv.period_month}`,
+      reference: inv.dte_number
+        ? `DTE ${inv.dte_number}`
+        : inv.project_label || "Factura SAT (FEL)",
+      methodLabel: "Factura SAT (FEL)",
+      amountGtq: inv.amount,
+      currency: inv.currency,
+      status: "paid",
+      createdAt: `${inv.issue_date}T12:00:00.000Z`,
+      taxInvoiceUrl: dlUrl,
+      notes: inv.notes || "",
     });
   }
 

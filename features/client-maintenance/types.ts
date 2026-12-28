@@ -91,6 +91,8 @@ export interface ClientMaintenanceContract {
   client_name: string;
   project_name: string;
   client_email: string;
+  client_phone: string;
+  client_nit: string;
   amount: number;
   billing_interval_days: number;
   currency: ClientMaintenanceCurrency;

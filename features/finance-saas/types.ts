@@ -159,6 +159,8 @@ export interface FinanceSubscription {
   monthly_coach_limit: number;
   customer_email: string;
   customer_name: string;
+  customer_phone?: string;
+  customer_nit?: string;
   owner_receivable_id: string | null;
   billing_provider?: FinanceSaasBillingProvider;
   provider_customer_id?: string;

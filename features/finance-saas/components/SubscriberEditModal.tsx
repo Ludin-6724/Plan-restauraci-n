@@ -52,6 +52,8 @@ export function SubscriberEditModal({
   const [chatLimit, setChatLimit] = useState(String(subscriber.monthly_chat_limit));
   const [ocrLimit, setOcrLimit] = useState(String(subscriber.monthly_ocr_limit));
   const [coachLimit, setCoachLimit] = useState(String(subscriber.monthly_coach_limit));
+  const [customerPhone, setCustomerPhone] = useState(subscriber.customer_phone ?? "");
+  const [customerNit, setCustomerNit] = useState(subscriber.customer_nit ?? "CF");
   const [adminNotes, setAdminNotes] = useState(subscriber.admin_notes ?? "");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +166,8 @@ export function SubscriberEditModal({
         monthlyChatLimit: Math.max(0, Math.round(Number(chatLimit) || 0)),
         monthlyOcrLimit: Math.max(0, Math.round(Number(ocrLimit) || 0)),
         monthlyCoachLimit: Math.max(0, Math.round(Number(coachLimit) || 0)),
+        customerPhone: customerPhone.trim(),
+        customerNit: customerNit.trim().toUpperCase() || "CF",
         adminNotes: adminNotes.trim(),
       },
       `Ficha de ${subscriber.customer_name || subscriber.customer_email} actualizada.`
@@ -390,6 +394,23 @@ export function SubscriberEditModal({
                 onChange={setCoachLimit}
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <TextInput
+              label="WhatsApp (para envío de facturas FEL)"
+              type="tel"
+              value={customerPhone}
+              onChange={setCustomerPhone}
+              placeholder="502 5555-1234"
+            />
+            <TextInput
+              label="NIT SAT (por defecto CF)"
+              type="text"
+              value={customerNit}
+              onChange={setCustomerNit}
+              placeholder="CF o 1234567-8"
+            />
           </div>
 
           <label className="block space-y-1 text-xs">

@@ -11,6 +11,7 @@ import {
   ChevronDown,
   CreditCard,
   Download,
+  FileText,
   Landmark,
   MessageCircle,
   RefreshCw,
@@ -71,12 +72,29 @@ const MaintenanceTab = dynamic(
   }
 );
 
+const SatInvoicesTab = dynamic(
+  () =>
+    import("@/features/sat-invoices/components/SatInvoicesTab").then(
+      (mod) => mod.SatInvoicesTab
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-2.5" aria-busy="true">
+        <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
+        <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
+      </div>
+    ),
+  }
+);
+
 type ConsoleTab =
   | "subscribers"
   | "proofs"
   | "card"
   | "cancellations"
-  | "maintenance";
+  | "maintenance"
+  | "invoices";
 
 function triggerCsvDownload(filename: string, csvContent: string) {
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -121,6 +139,9 @@ export function SaasAdminConsole({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ConsoleTab>("subscribers");
   const [initialTabChosen, setInitialTabChosen] = useState(false);
+  const [pendingFelCount, setPendingFelCount] = useState<number | undefined>(
+    undefined
+  );
 
   const [subSearch, setSubSearch] = useState("");
   const [subFilter, setSubFilter] = useState<SubscriberFilter>("all");
@@ -968,6 +989,17 @@ export function SaasAdminConsole({
               icon={Wrench}
               label="Mantenimientos"
             />
+            <TabButton
+              active={activeTab === "invoices"}
+              onClick={() => {
+                setActiveTab("invoices");
+                setActiveDrilldown(null);
+              }}
+              icon={FileText}
+              label="Facturas SAT"
+              count={pendingFelCount}
+              highlight={(pendingFelCount ?? 0) > 0}
+            />
           </div>
         </div>
 
@@ -1038,6 +1070,13 @@ export function SaasAdminConsole({
         )}
 
         {activeTab === "maintenance" && <MaintenanceTab onToast={onToast} />}
+
+        {activeTab === "invoices" && (
+          <SatInvoicesTab
+            onToast={onToast}
+            onPendingCountChange={setPendingFelCount}
+          />
+        )}
       </GlassCard>
 
       {/* RECEIPT PHOTO LIGHTBOX MODAL */}

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isBosqueOwnerEmail } from "@/lib/auth/owner";
 import { CLIENT_MAINTENANCE_CURRENCIES } from "@/features/client-maintenance/types";
 import {
+  deleteExternalBillingAppForOwner,
   rotateExternalBillingAppKeyForOwner,
   updateExternalBillingAppForOwner,
 } from "@/features/client-maintenance/services/billing-hub-service";
@@ -170,6 +171,52 @@ export async function POST(
       "billing_hub.apps.duration_ms",
       Math.round(performance.now() - startedAt),
       { action: "rotate_key", outcome }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const startedAt = performance.now();
+  let outcome = "error";
+
+  try {
+    const auth = await requireOwner();
+    if (!auth.ok) {
+      outcome = "unauthorized";
+      return auth.response;
+    }
+
+    const { id } = await context.params;
+    if (!uuidSchema.safeParse(id).success) {
+      outcome = "bad_request";
+      return NextResponse.json({ error: "ID de app inválido." }, { status: 400 });
+    }
+
+    const result = await deleteExternalBillingAppForOwner(auth.user.id, id);
+    outcome = "success";
+    metric("billing_hub.apps.mutated", 1, { action: "delete", outcome: "success" });
+
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    metric("billing_hub.apps.mutated", 1, { action: "delete", outcome: "error" });
+    const msg =
+      err instanceof Error ? err.message : "No se pudo eliminar la app.";
+    const status = msg.includes("No se encontró")
+      ? 404
+      : msg.includes("Desactiva") || msg.includes("todavía tiene")
+        ? 409
+        : 500;
+    return NextResponse.json({ error: msg }, { status });
+  } finally {
+    metric(
+      "billing_hub.apps.duration_ms",
+      Math.round(performance.now() - startedAt),
+      { action: "delete", outcome }
     );
   }
 }

@@ -41,7 +41,11 @@ import {
   DEFAULT_FOUNDER_PRICE_GTQ,
   type FinanceSubscription,
 } from "@/features/finance-saas/types";
-import { resolveOwnerUserId } from "@/lib/auth/owner";
+import { getConfiguredOwnerEmail, resolveOwnerUserId } from "@/lib/auth/owner";
+import { isSmtpConfigured, sendEmail } from "@/lib/email/mailer";
+import { renderColibriTransactionalEmail } from "@/lib/email/saas-email-template";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
+import { listPendingFelPaymentsForOwner } from "@/features/sat-invoices/services/sat-invoices-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -105,7 +109,8 @@ async function claimFinanceReminderSlot(params: {
     | "saas_renewal_reminder"
     | "saas_pending_proof_sla"
     | "saas_auto_renew_notice"
-    | "sat_tax_declaration";
+    | "sat_tax_declaration"
+    | "sat_pending_fel";
   targetId: string;
   cycleKey: string;
   daysBefore: number;
@@ -956,11 +961,15 @@ export const POST = handleSchedule(async (metadata) => {
       }
 
       // 5) Guatemala SAT monthly tax declaration reminders (end-of-month + pending previous month)
+      //    plus throttled owner alerts when paid charges are still missing a SAT FEL upload.
       const satPref = satPrefsByUser.get(userId);
+      const satOwnerId = await resolveOwnerUserId();
+      const isSatOwner = Boolean(satOwnerId && userId === satOwnerId);
+
       if (satPref && satPref.sat_tax_enabled) {
         const currentMonth = clock.localDate.slice(0, 7);
         const prevMonth = getPreviousPeriodMonth(currentMonth);
-        const [declRes, txRes, accRes] = await Promise.all([
+        const [declRes, txRes, accRes, curPendingFel, prevPendingFel] = await Promise.all([
           admin
             .from("finance_sat_declarations")
             .select("*")
@@ -981,6 +990,12 @@ export const POST = handleSchedule(async (metadata) => {
             .select("id, name, institution, account_type, currency, current_balance, is_active")
             .eq("user_id", userId)
             .eq("is_active", true),
+          isSatOwner
+            ? listPendingFelPaymentsForOwner(userId, currentMonth).catch(() => [])
+            : Promise.resolve([]),
+          isSatOwner
+            ? listPendingFelPaymentsForOwner(userId, prevMonth).catch(() => [])
+            : Promise.resolve([]),
         ]);
 
         const declMap = new Map(
@@ -1081,10 +1096,18 @@ export const POST = handleSchedule(async (metadata) => {
               `Otros ${formatMoney(targetSummary.invoicedOtherGtq, "GTQ")}`
             );
           }
+          const pendingFelForPeriod =
+            trigger.kind === "previous_month_pending"
+              ? prevPendingFel.length
+              : curPendingFel.length;
+          const pendingFelHint =
+            pendingFelForPeriod > 0
+              ? ` · ${pendingFelForPeriod} cobro(s) sin FEL subida`
+              : "";
           const body =
             targetSummary.totalInvoicedGtq > 0
-              ? `Facturado: ${formatMoney(targetSummary.totalInvoicedGtq, "GTQ")} (${breakdownParts.join(" + ")}) → Impuesto est. (${ratePct}%): ${formatMoney(targetSummary.estimatedTaxGtq, "GTQ")}${recHint}.`
-              : `Sin facturas registradas en ${periodLabel}. Recuerda presentar declaración a cero en Declaraguate si corresponde${recHint}.`;
+              ? `Facturado: ${formatMoney(targetSummary.totalInvoicedGtq, "GTQ")} (${breakdownParts.join(" + ")}) → Impuesto est. (${ratePct}%): ${formatMoney(targetSummary.estimatedTaxGtq, "GTQ")}${pendingFelHint}${recHint}.`
+              : `Sin facturas registradas en ${periodLabel}. Recuerda presentar declaración a cero en Declaraguate si corresponde${pendingFelHint}${recHint}.`;
 
           const actionUrl = "/finanzas?tab=resumen&sat=1";
           const claimed = await claimFinanceReminderSlot({
@@ -1114,7 +1137,65 @@ export const POST = handleSchedule(async (metadata) => {
                 actionLabel: "Revisar SAT",
               }).catch(() => undefined);
             }
+            const ownerEmail = isSatOwner ? getConfiguredOwnerEmail() : null;
+            if (ownerEmail && isSmtpConfigured()) {
+              const baseUrl = resolveFinanceOrigin();
+              const { html, text } = renderColibriTransactionalEmail({
+                headline: title,
+                bodyLines: [
+                  body,
+                  ...(pendingFelForPeriod > 0
+                    ? [
+                        `Tienes ${pendingFelForPeriod} pago(s) cobrados en ${periodLabel} pendientes de subir su factura SAT (FEL) en /suscriptores.`,
+                      ]
+                    : []),
+                ],
+                ctaLabel: "Revisar y declarar SAT",
+                ctaUrl: `${baseUrl}${actionUrl}`,
+              });
+              await sendEmail({
+                to: ownerEmail,
+                subject: title,
+                text,
+                html,
+              }).catch(() => undefined);
+            }
             satTaxAlertsSent += 1;
+          }
+        }
+
+        // Throttled owner reminder (max once every 2 days) when paid charges >24h old still miss a FEL upload
+        if (isSatOwner) {
+          const agedPendingFel = curPendingFel.filter(
+            (item) => item.issue_date < clock.localDate
+          );
+          if (agedPendingFel.length > 0) {
+            const dayNum = Number(clock.localDate.slice(8, 10)) || 1;
+            const bucketSlot = Math.floor(dayNum / 2);
+            const felTitle = `Facturas SAT pendientes de subir (${agedPendingFel.length})`;
+            const felBody = `Tienes ${agedPendingFel.length} pago(s) confirmados sin factura FEL archivada. Súbelas en Suscriptores → Facturas SAT para enviarlas a tus clientes y tener listo tu mes fiscal.`;
+            const claimedFel = await claimFinanceReminderSlot({
+              userId,
+              targetKind: "sat_pending_fel",
+              targetId: userId,
+              cycleKey: currentMonth,
+              daysBefore: bucketSlot,
+              title: felTitle,
+              body: felBody,
+              actionUrl: "/suscriptores",
+              executionId: metadata.executionId,
+            });
+            if (claimedFel && pushConfigured) {
+              await sendPushToUser(userId, {
+                title: felTitle,
+                body: felBody,
+                url: "/suscriptores",
+                tag: `fin-sat-fel-${currentMonth}-${bucketSlot}`,
+                urgency: "normal",
+                actionLabel: "Subir FEL",
+              }).catch(() => undefined);
+              satTaxAlertsSent += 1;
+            }
           }
         }
       }

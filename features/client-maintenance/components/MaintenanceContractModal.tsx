@@ -31,6 +31,8 @@ export function MaintenanceContractModal({
   const [clientName, setClientName] = useState(contract?.client_name ?? "");
   const [projectName, setProjectName] = useState(contract?.project_name ?? "");
   const [clientEmail, setClientEmail] = useState(contract?.client_email ?? "");
+  const [clientPhone, setClientPhone] = useState(contract?.client_phone ?? "");
+  const [clientNit, setClientNit] = useState(contract?.client_nit ?? "CF");
   const [amount, setAmount] = useState(
     String(contract?.amount ?? DEFAULT_MAINTENANCE_AMOUNT)
   );
@@ -84,6 +86,8 @@ export function MaintenanceContractModal({
         client_name: clientName.trim(),
         project_name: projectName.trim(),
         client_email: clientEmail.trim(),
+        client_phone: clientPhone.trim(),
+        client_nit: clientNit.trim().toUpperCase() || "CF",
         amount: Math.round(parsedAmount * 100) / 100,
         billing_interval_days: parsedDays,
         currency,
@@ -289,6 +293,36 @@ export function MaintenanceContractModal({
               value={clientEmail}
               onChange={(e) => setClientEmail(e.target.value)}
               placeholder="cliente@dominio.com"
+              className="w-full min-h-10 rounded-xl border border-line bg-surface-soft px-3 text-xs text-ink placeholder:text-subtle focus:border-line-strong focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="space-y-1 block">
+            <span className="text-[11px] font-medium text-muted">
+              WhatsApp (opcional)
+            </span>
+            <input
+              type="tel"
+              maxLength={32}
+              value={clientPhone}
+              onChange={(e) => setClientPhone(e.target.value)}
+              placeholder="502 5555-1234"
+              className="w-full min-h-10 rounded-xl border border-line bg-surface-soft px-3 text-xs text-ink placeholder:text-subtle focus:border-line-strong focus:outline-none"
+            />
+          </label>
+
+          <label className="space-y-1 block">
+            <span className="text-[11px] font-medium text-muted">
+              NIT SAT (por defecto CF)
+            </span>
+            <input
+              type="text"
+              maxLength={32}
+              value={clientNit}
+              onChange={(e) => setClientNit(e.target.value)}
+              placeholder="CF o 1234567-8"
               className="w-full min-h-10 rounded-xl border border-line bg-surface-soft px-3 text-xs text-ink placeholder:text-subtle focus:border-line-strong focus:outline-none"
             />
           </label>

@@ -94,6 +94,28 @@ Creates a Recurrente recurring card checkout (**Q250 every 30 days**) bound to t
 }
 ```
 
+### `GET /api/billing-hub/tenants/:tenantId/invoices`
+Returns the SAT FEL invoices archived in Bosque for this specific tenant so the farm owner can view and download their official PDFs right inside `/mantenimiento`.
+
+**200 Response**
+```json
+{
+  "invoices": [
+    {
+      "id": "uuid",
+      "issue_date": "2026-12-28",
+      "period_month": "2026-12",
+      "amount": 250,
+      "currency": "GTQ",
+      "dte_number": "A1B2C3D4-...",
+      "project_label": "Granja La Bendición",
+      "file_name": "fel-dic-2026.pdf",
+      "download_url": "https://plan-restauraci-n.vercel.app/api/invoices/download/fel_..."
+    }
+  ]
+}
+```
+
 ---
 
 ## 3. Ready-to-Paste Prompt for the Granja La Bendición Agent
@@ -156,4 +178,19 @@ Create a new migration adding billing sync & grandfathering columns to `public.f
 ### Verification
 - Update and expand unit tests for the new per-farm Bosque client, access-gate logic (exempt, active, active trial, expired trial, past_due), and canonical URLs.
 - Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` until 100% green.
+```
+
+---
+
+## 4. Follow-Up Prompt: Display SAT FEL Invoices Inside Granja's `/mantenimiento`
+
+Once the multi-tenant refactor above is done, paste this short prompt to show each farm's downloadable SAT FEL PDFs inside `/mantenimiento`:
+
+```text
+Add a "Facturas SAT (FEL)" section inside `/mantenimiento` so each farm owner/admin can view and download their official SAT invoices archived in Bosque.
+
+1. In `src/features/maintenance/services/bosque-client.ts`, add `fetchBosqueTenantInvoices(tenantId)` calling `GET ${BOSQUE_MAINTENANCE_API_URL}/api/billing-hub/tenants/${encodeURIComponent(tenantId)}/invoices` with `Authorization: Bearer ${BOSQUE_BILLING_APP_KEY}` and `cache: "no-store"`.
+2. Add a server proxy route `GET /api/mantenimiento/invoices` protected by `requireRole(["owner", "admin"])` with `Cache-Control: no-store` returning `{ invoices }` for `ctx.farm.id`.
+3. In `maintenance-status-view.tsx`, display a clean "Historial de facturas SAT (FEL)" card listing each invoice (period, issue date, DTE number if present, amount) with a "Descargar PDF" external link (`target="_blank" rel="noopener noreferrer"`). Show a subtle empty state if no invoices have been uploaded yet.
+4. Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 ```

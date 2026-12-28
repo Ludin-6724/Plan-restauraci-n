@@ -23,6 +23,8 @@ const createContractSchema = z.object({
   client_name: z.string().trim().min(1).max(120),
   project_name: z.string().trim().min(1).max(160),
   client_email: z.string().trim().email().max(254).optional().or(z.literal("")),
+  client_phone: z.string().trim().max(32).optional().default(""),
+  client_nit: z.string().trim().max(32).optional().default("CF"),
   amount: z.number().positive().max(1_000_000).default(DEFAULT_MAINTENANCE_AMOUNT),
   billing_interval_days: z
     .number()

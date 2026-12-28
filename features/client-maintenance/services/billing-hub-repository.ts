@@ -191,3 +191,31 @@ export async function findContractByAppAndTenant(
   if (error || !data?.id) return null;
   return findMaintenanceContractById(String(data.id));
 }
+
+export async function countNonCancelledContractsByApp(
+  appId: string
+): Promise<number> {
+  const admin = createAdminClient();
+  const { count, error } = await admin
+    .from("client_maintenance_contracts")
+    .select("id", { count: "exact", head: true })
+    .eq("app_id", appId)
+    .neq("status", "cancelled");
+
+  if (error) {
+    throw new Error(`Could not count app contracts: ${error.message}`);
+  }
+  return count ?? 0;
+}
+
+export async function deleteExternalBillingAppRow(appId: string): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("external_billing_apps")
+    .delete()
+    .eq("id", appId);
+
+  if (error) {
+    throw new Error(`Could not delete external billing app: ${error.message}`);
+  }
+}

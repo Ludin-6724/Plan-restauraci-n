@@ -23,6 +23,8 @@ function makeContract(
     client_name: "Cliente Demo",
     project_name: "App Demo",
     client_email: "cliente@demo.com",
+    client_phone: "",
+    client_nit: "CF",
     amount: 250,
     billing_interval_days: 30,
     currency: "GTQ",

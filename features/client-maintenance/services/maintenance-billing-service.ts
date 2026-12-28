@@ -3,6 +3,7 @@ import { getConfiguredOwnerEmail } from "@/lib/auth/owner";
 import { resolveRecurrenteHoldingAccount } from "@/features/finance/engine/sat-tax-summary";
 import {
   createFinanceReceivable,
+  deleteFinanceReceivable,
   getFinanceReceivableById,
   getOrCreateRecurrenteHoldingAccount,
   getOrInitFinancePreferences,
@@ -38,6 +39,7 @@ import {
 } from "./maintenance-notifications";
 import {
   claimMaintenanceEvent,
+  deleteMaintenanceContractRow,
   findMaintenanceContractByEmail,
   findMaintenanceContractById,
   findMaintenanceContractBySubscriptionId,
@@ -550,6 +552,8 @@ export async function createMaintenanceContractForOwner(
     client_name: string;
     project_name: string;
     client_email?: string;
+    client_phone?: string;
+    client_nit?: string;
     amount: number;
     billing_interval_days: number;
     currency: ClientMaintenanceCurrency;
@@ -596,6 +600,8 @@ export async function createMaintenanceContractForOwner(
     client_name: input.client_name.trim(),
     project_name: input.project_name.trim(),
     client_email: (input.client_email ?? "").trim().toLowerCase(),
+    client_phone: (input.client_phone ?? "").trim(),
+    client_nit: (input.client_nit ?? "").trim().toUpperCase() || "CF",
     amount: Math.round(input.amount * 100) / 100,
     billing_interval_days: Math.round(input.billing_interval_days),
     currency: input.currency,
@@ -618,6 +624,8 @@ export async function updateMaintenanceContractForOwner(
     client_name?: string;
     project_name?: string;
     client_email?: string;
+    client_phone?: string;
+    client_nit?: string;
     amount?: number;
     billing_interval_days?: number;
     currency?: ClientMaintenanceCurrency;
@@ -655,6 +663,12 @@ export async function updateMaintenanceContractForOwner(
   if (input.project_name !== undefined) patch.project_name = input.project_name.trim();
   if (input.client_email !== undefined) {
     patch.client_email = input.client_email.trim().toLowerCase();
+  }
+  if (input.client_phone !== undefined) {
+    patch.client_phone = input.client_phone.trim();
+  }
+  if (input.client_nit !== undefined) {
+    patch.client_nit = input.client_nit.trim().toUpperCase() || "CF";
   }
   if (input.amount !== undefined) {
     patch.amount = Math.round(input.amount * 100) / 100;
@@ -699,6 +713,85 @@ export async function rotateMaintenanceContractTokenForOwner(
     public_token_hash: tokenHash,
   });
   return { contract: updated, plainToken };
+}
+
+export interface DeleteMaintenanceContractDeps {
+  findContractById: typeof findMaintenanceContractById;
+  getReceivable: (
+    userId: string,
+    receivableId: string
+  ) => Promise<{ id: string; status: string; received_amount: number } | null>;
+  deleteReceivable: (userId: string, receivableId: string) => Promise<unknown>;
+  deleteContractRow: typeof deleteMaintenanceContractRow;
+}
+
+const defaultDeleteDeps: DeleteMaintenanceContractDeps = {
+  findContractById: findMaintenanceContractById,
+  getReceivable: getFinanceReceivableById,
+  deleteReceivable: deleteFinanceReceivable,
+  deleteContractRow: deleteMaintenanceContractRow,
+};
+
+/**
+ * Guarded deletion for a cancelled or unpaid pending contract.
+ * Blocks deleting active/past_due contracts so live Recurrente billing is never orphaned.
+ * Optionally removes its uncollected initial receivable (status=pending, received_amount=0).
+ */
+export async function deleteMaintenanceContractForOwner(
+  ownerUserId: string,
+  contractId: string,
+  options?: { deletePendingReceivable?: boolean },
+  overrides?: Partial<DeleteMaintenanceContractDeps>
+): Promise<{
+  deletedContractId: string;
+  deletedPendingReceivable: boolean;
+}> {
+  const deps: DeleteMaintenanceContractDeps = {
+    ...defaultDeleteDeps,
+    ...overrides,
+  };
+  const existing = await deps.findContractById(contractId);
+  if (!existing || existing.owner_user_id !== ownerUserId) {
+    throw new Error("No se encontró el contrato de mantenimiento.");
+  }
+
+  if (existing.status === "active" || existing.status === "past_due") {
+    throw new Error(
+      "Primero cancela este contrato antes de eliminarlo para detener los cobros en Recurrente."
+    );
+  }
+  if (existing.status === "trialing" && existing.provider_subscription_id) {
+    throw new Error(
+      "Este contrato tiene una suscripción vinculada en Recurrente. Cancélalo primero."
+    );
+  }
+  if (
+    existing.status === "pending_activation" &&
+    existing.last_payment_at !== null
+  ) {
+    throw new Error(
+      "Este contrato ya registró pagos. Cancélalo primero antes de eliminarlo."
+    );
+  }
+
+  let deletedPendingReceivable = false;
+  const shouldDeleteRec = options?.deletePendingReceivable ?? true;
+  if (shouldDeleteRec && existing.current_receivable_id) {
+    const rec = await deps.getReceivable(
+      ownerUserId,
+      existing.current_receivable_id
+    );
+    if (rec && rec.status === "pending" && Number(rec.received_amount ?? 0) === 0) {
+      await deps.deleteReceivable(ownerUserId, rec.id);
+      deletedPendingReceivable = true;
+    }
+  }
+
+  await deps.deleteContractRow(existing.id);
+  return {
+    deletedContractId: existing.id,
+    deletedPendingReceivable,
+  };
 }
 
 export async function getPublicMaintenanceStatusByToken(

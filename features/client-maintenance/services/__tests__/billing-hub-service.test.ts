@@ -44,6 +44,8 @@ function makeContract(
     client_name: "Granja El Amanecer",
     project_name: "Granja La Bendición",
     client_email: "dueno@amanecer.gt",
+    client_phone: "",
+    client_nit: "CF",
     amount: 250,
     billing_interval_days: 30,
     currency: "GTQ",

@@ -43,6 +43,8 @@ function mapContractRow(row: Record<string, unknown>): ClientMaintenanceContract
     client_name: String(row.client_name ?? ""),
     project_name: String(row.project_name ?? ""),
     client_email: String(row.client_email ?? ""),
+    client_phone: String(row.client_phone ?? ""),
+    client_nit: String(row.client_nit ?? "CF") || "CF",
     amount: Number(row.amount ?? 250),
     billing_interval_days: Number(row.billing_interval_days ?? 30),
     currency,
@@ -232,6 +234,8 @@ export async function insertMaintenanceContract(input: {
   client_name: string;
   project_name: string;
   client_email: string;
+  client_phone?: string;
+  client_nit?: string;
   amount: number;
   billing_interval_days: number;
   currency: ClientMaintenanceCurrency;
@@ -265,6 +269,8 @@ export async function updateMaintenanceContract(
     client_name: string;
     project_name: string;
     client_email: string;
+    client_phone: string;
+    client_nit: string;
     amount: number;
     billing_interval_days: number;
     currency: ClientMaintenanceCurrency;
@@ -298,6 +304,20 @@ export async function updateMaintenanceContract(
     );
   }
   return stripContractSecrets(mapContractRow(data as Record<string, unknown>));
+}
+
+export async function deleteMaintenanceContractRow(
+  contractId: string
+): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("client_maintenance_contracts")
+    .delete()
+    .eq("id", contractId);
+
+  if (error) {
+    throw new Error(`Could not delete maintenance contract: ${error.message}`);
+  }
 }
 
 export async function listMaintenanceEventsByContract(

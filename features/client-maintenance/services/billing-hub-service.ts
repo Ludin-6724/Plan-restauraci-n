@@ -16,6 +16,8 @@ import {
   validateReturnUrl,
 } from "../utils/maintenance-rules";
 import {
+  countNonCancelledContractsByApp,
+  deleteExternalBillingAppRow,
   findActiveExternalBillingAppByKey,
   findContractByAppAndTenant,
   findExternalBillingAppById,
@@ -196,6 +198,29 @@ export async function rotateExternalBillingAppKeyForOwner(
   const { plainKey, keyHash } = generateAppApiKey();
   const app = await updateExternalBillingApp(appId, { api_key_hash: keyHash });
   return { app, plainApiKey: plainKey };
+}
+
+export async function deleteExternalBillingAppForOwner(
+  ownerUserId: string,
+  appId: string
+): Promise<{ deletedAppId: string }> {
+  const existing = await findExternalBillingAppById(appId);
+  if (!existing || existing.owner_user_id !== ownerUserId) {
+    throw new Error("No se encontró la app conectada.");
+  }
+  if (existing.active) {
+    throw new Error(
+      "Desactiva la app desde «Editar» antes de poder eliminarla."
+    );
+  }
+  const activeTenants = await countNonCancelledContractsByApp(existing.id);
+  if (activeTenants > 0) {
+    throw new Error(
+      `Esta app todavía tiene ${activeTenants} contrato(s) activos o pendientes. Cancélalos o elimínalos primero.`
+    );
+  }
+  await deleteExternalBillingAppRow(existing.id);
+  return { deletedAppId: existing.id };
 }
 
 /**

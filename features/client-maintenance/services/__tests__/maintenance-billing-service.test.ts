@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseRecurrenteWebhookPayload } from "@/features/finance-saas/services/recurrente-client";
 import type { ClientMaintenanceContract } from "../../types";
 import {
+  deleteMaintenanceContractForOwner,
   isMaintenanceRoutedEvent,
   processMaintenanceWebhookEvent,
   type MaintenanceWebhookDeps,
@@ -18,6 +19,8 @@ function makeContract(
     client_name: "Clínica Demo",
     project_name: "Portal Citas",
     client_email: "admin@clinica.gt",
+    client_phone: "",
+    client_nit: "CF",
     amount: 250,
     billing_interval_days: 30,
     currency: "GTQ",
@@ -398,5 +401,84 @@ describe("processMaintenanceWebhookEvent", () => {
     expect(deps.notifyPayment).toHaveBeenCalledWith(
       expect.objectContaining({ underpaidWarning: true, amount: 200 })
     );
+  });
+});
+
+describe("deleteMaintenanceContractForOwner (guarded delete)", () => {
+  it("blocks deleting an active or past_due contract", async () => {
+    const deleteContractRow = vi.fn(async () => undefined);
+    await expect(
+      deleteMaintenanceContractForOwner(
+        "owner-uuid",
+        "11111111-2222-3333-4444-555555555555",
+        { deletePendingReceivable: true },
+        {
+          findContractById: vi.fn(async () => makeContract({ status: "active" })),
+          getReceivable: vi.fn(async () => null),
+          deleteReceivable: vi.fn(async () => undefined),
+          deleteContractRow,
+        }
+      )
+    ).rejects.toThrow("Primero cancela este contrato");
+    expect(deleteContractRow).not.toHaveBeenCalled();
+  });
+
+  it("deletes a cancelled contract and cleans up its uncollected pending receivable", async () => {
+    const deleteReceivable = vi.fn(async () => undefined);
+    const deleteContractRow = vi.fn(async () => undefined);
+
+    const res = await deleteMaintenanceContractForOwner(
+      "owner-uuid",
+      "11111111-2222-3333-4444-555555555555",
+      { deletePendingReceivable: true },
+      {
+        findContractById: vi.fn(async () =>
+          makeContract({ status: "cancelled", current_receivable_id: "rec-samy" })
+        ),
+        getReceivable: vi.fn(async () => ({
+          id: "rec-samy",
+          status: "pending",
+          received_amount: 0,
+        })),
+        deleteReceivable,
+        deleteContractRow,
+      }
+    );
+
+    expect(res).toEqual({
+      deletedContractId: "11111111-2222-3333-4444-555555555555",
+      deletedPendingReceivable: true,
+    });
+    expect(deleteReceivable).toHaveBeenCalledWith("owner-uuid", "rec-samy");
+    expect(deleteContractRow).toHaveBeenCalledWith(
+      "11111111-2222-3333-4444-555555555555"
+    );
+  });
+
+  it("preserves already collected/partial receivables when deleting a cancelled contract", async () => {
+    const deleteReceivable = vi.fn(async () => undefined);
+    const deleteContractRow = vi.fn(async () => undefined);
+
+    const res = await deleteMaintenanceContractForOwner(
+      "owner-uuid",
+      "11111111-2222-3333-4444-555555555555",
+      { deletePendingReceivable: true },
+      {
+        findContractById: vi.fn(async () =>
+          makeContract({ status: "cancelled", current_receivable_id: "rec-paid" })
+        ),
+        getReceivable: vi.fn(async () => ({
+          id: "rec-paid",
+          status: "collected",
+          received_amount: 250,
+        })),
+        deleteReceivable,
+        deleteContractRow,
+      }
+    );
+
+    expect(res.deletedPendingReceivable).toBe(false);
+    expect(deleteReceivable).not.toHaveBeenCalled();
+    expect(deleteContractRow).toHaveBeenCalledTimes(1);
   });
 });
