@@ -39,6 +39,11 @@ export const COLIBRI_LANDING_OUTCOMES: readonly LandingOutcomeItem[] = [
 
 export const COLIBRI_LANDING_FAQ_ITEMS: readonly LandingFaqItem[] = [
   {
+    id: "photo-and-voice-actions",
+    q: "¿Qué puedo registrar exactamente con una foto o con mi voz?",
+    a: "Con una foto puedes registrar tickets de compra, comprobantes de transferencia o estados de cuenta de BI, BAC y Banrural. Con tu voz puedes dictar gastos del día («Gasté Q85 en almuerzo»), pagos recurrentes («Pago internet Q295 cada día 10»), abonos a deudas («Le aboné Q500 a Juan») o aportes a tus inversiones.",
+  },
+  {
     id: "no-bank-passwords",
     q: "¿Necesito dar contraseñas o conectar mi banca en línea?",
     a: "No. Nunca pedimos claves ni accesos bancarios. Registras dictando por voz, escribiendo o subiendo una captura de pantalla para que la lectura automática (OCR) extraiga los montos.",
@@ -83,9 +88,9 @@ export const COLIBRI_COMPARISON_ROWS: readonly LandingComparisonRow[] = [
   },
   {
     criterion: "Registro en la calle",
-    bankApp: "No registra efectivo ni otros bancos",
+    bankApp: "No registra efectivo, tickets ni deudas personales",
     spreadsheet: "Se abandona al cuarto día",
-    colibri: "Voz, texto o captura en 5 segundos desde el móvil",
+    colibri: "Foto a un ticket, voz para pagos fijos o abono en 1 toque",
   },
   {
     criterion: "Liquidez real a 30 días",

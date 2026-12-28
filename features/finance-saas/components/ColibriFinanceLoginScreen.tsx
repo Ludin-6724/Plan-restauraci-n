@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   ArrowRight,
   Building2,
+  Camera,
   Check,
   ChevronDown,
   CreditCard,
@@ -13,6 +14,7 @@ import {
   Loader2,
   Lock,
   Mic,
+  Pointer,
   ShieldCheck,
   Smartphone,
 } from "lucide-react";
@@ -36,6 +38,8 @@ import {
   type ColibriAuthMode,
 } from "./ColibriAuthModal";
 import { ColibriDemoVideoStage } from "./ColibriDemoVideoStage";
+import { ColibriLiveSimulator } from "./ColibriLiveSimulator";
+import { ColibriFeatureShowcase } from "./showcase/ColibriFeatureShowcase";
 import { useFinanceInstallGuidance } from "./InstallFinanceAppButton";
 import { InstallFinanceAppModal } from "./InstallFinanceAppModal";
 
@@ -157,10 +161,16 @@ export function ColibriFinanceLoginScreen({
             className="hidden md:flex items-center gap-1 text-xs font-medium text-muted"
           >
             <a
-              href="#como-funciona"
+              href="#que-puedes-hacer"
               className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
             >
-              Cómo funciona
+              Qué puedes hacer
+            </a>
+            <a
+              href="#pruebalo"
+              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
+            >
+              Simulador
             </a>
             <a
               href="#comparativa"
@@ -203,21 +213,22 @@ export function ColibriFinanceLoginScreen({
       </header>
 
       <main id="inicio" className="scroll-mt-20 mx-auto w-full max-w-6xl px-4 sm:px-6 relative">
-        {/* SECTION 1: FOCUSED ARCHITECTURAL HERO + 12-COL INTERACTIVE WORKSPACE COCKPIT */}
+        {/* SECTION 1: ACTION-LED HERO + REAL VIDEO REEL STAGE */}
         <section className="pt-9 sm:pt-14 pb-12 sm:pb-16 space-y-8 sm:space-y-11">
           <div className="max-w-3xl sm:mx-auto sm:text-center space-y-4">
             <h1 className="text-[2.15rem] sm:text-[3.2rem] lg:text-[3.55rem] font-semibold leading-[1.06] tracking-[-0.035em] text-ink text-balance">
-              Deja de adivinar cuánto te queda libre este mes.
+              Tus finanzas personales, con una foto o tu voz.
             </h1>
 
-            <p className="max-w-[54ch] sm:mx-auto text-sm sm:text-base lg:text-[17px] text-muted leading-relaxed text-pretty">
-              Dicta un gasto en 5 segundos o sube una captura de tu banco.{" "}
+            <p className="max-w-[58ch] sm:mx-auto text-sm sm:text-base lg:text-[17px] text-muted leading-relaxed text-pretty">
+              Toma foto a un ticket, dicta tus pagos recurrentes o abona a una
+              deuda en un toque.{" "}
               <span translate="no" className="text-ink font-medium">
                 Colibrí
               </span>{" "}
-              ordena tus tarjetas en <span translate="no">Q</span> y{" "}
-              <span translate="no">US$</span>, tus cuentas por cobrar y tu liquidez
-              real a 30 días.
+              ordena tus cuentas, tarjetas en <span translate="no">Q</span> y{" "}
+              <span translate="no">US$</span>, inversiones e informes para que
+              sepas cuánto te queda libre este mes.
             </p>
 
             <div className="flex flex-wrap sm:justify-center items-center gap-2 pt-1.5">
@@ -229,157 +240,62 @@ export function ColibriFinanceLoginScreen({
                 <span>Empezar {TRIAL_DURATION_DAYS} días gratis</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal("login")}
-                className="btn-secondary min-h-12 !px-4 sm:!px-5 text-sm font-medium inline-flex items-center justify-center cursor-pointer"
+              <a
+                href="#que-puedes-hacer"
+                className="btn-secondary min-h-12 !px-4 sm:!px-5 text-sm font-medium inline-flex items-center justify-center"
               >
-                Ya tengo cuenta
-              </button>
+                Ver ejemplos en video
+              </a>
             </div>
 
+            {/* Action-mode pills (crisp Lucide icons, zero emoji) */}
+            <ul
+              aria-label="Formas de registrar en Colibrí"
+              className="flex flex-wrap sm:justify-center items-center gap-2 pt-1 text-xs text-ink"
+            >
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
+                <Camera size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>Foto a tickets y estados de cuenta</span>
+              </li>
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
+                <Mic size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>Voz para gastos y pagos fijos</span>
+              </li>
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
+                <Pointer size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>Un toque para abonos, inversiones e informes</span>
+              </li>
+            </ul>
+
             <p className="text-xs text-subtle text-pretty">
-              Sin tarjeta al iniciar · Sin contraseñas bancarias · Hecho para Guatemala (
+              Sin tarjeta al iniciar · Tour guiado paso a paso al entrar · Hecho para Guatemala (
               <span translate="no">Q</span> y <span translate="no">US$</span>)
             </p>
           </div>
 
-          {/* 12-Column Live Interactive Colibrí Workspace Cockpit */}
-          <div id="simulador" className="scroll-mt-20">
-            <ColibriDemoVideoStage onStartTrial={() => openAuthModal("signup")} />
-          </div>
+          {/* Hero Reel Video Stage */}
+          <ColibriDemoVideoStage onStartTrial={() => openAuthModal("signup")} />
         </section>
 
-        {/* SECTION 2: ASYMMETRIC ARCHITECTURAL BENTO GRID (ZERO NESTED CARDS) */}
+        {/* SECTION 2: 6 CONCRETE CAPABILITIES WITH REAL APP VIDEOS */}
+        <ColibriFeatureShowcase onStartTrial={() => openAuthModal("signup")} />
+
+        {/* SECTION 3: INTERACTIVE SANDBOX SIMULATOR (NO SIGNUP NEEDED) */}
         <section
-          id="como-funciona"
-          className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-8"
+          id="pruebalo"
+          className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-6"
         >
           <div className="max-w-2xl space-y-2">
             <h2 className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance">
-              Orden financiero real en dos minutos al día.
+              Pruébalo aquí mismo sin registrarte.
             </h2>
             <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
-              Diseñado para cómo se mueve el dinero en Guatemala: dos monedas,
-              tarjetas con cortes distintos y cero tiempo para llenar tablas.
+              Toca un ejemplo, escribe un gasto o simula el escaneo de una captura
+              bancaria para ver cómo cambia al instante tu dinero libre a 30 días.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-line bg-surface-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0">
-            {/* Bento Panel 1 (7 cols): 5-second Voice/Text Capture */}
-            <div className="lg:col-span-7 lg:border-r lg:border-b border-line p-6 sm:p-7 flex flex-col justify-between gap-6">
-              <div className="space-y-2">
-                <h3 className="text-base sm:text-lg font-semibold tracking-[-0.015em] text-ink">
-                  Dicta o escribe en 5 segundos
-                </h3>
-                <p className="text-sm text-muted leading-relaxed text-pretty max-w-[48ch]">
-                  Habla o escribe «gasté Q85 en almuerzo con BAC» mientras caminas.
-                  Colibrí detecta monto, moneda, categoría y tarjeta sin abrir
-                  formularios interminables.
-                </p>
-              </div>
-
-              <div className="bg-canvas rounded-xl px-4 py-3.5 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2 text-muted">
-                  <span className="inline-flex items-center gap-2">
-                    <Mic size={13} className="text-ink shrink-0" aria-hidden="true" />
-                    <span className="text-ink">«Gasté Q85 en almuerzo con BAC»</span>
-                  </span>
-                  <span className="text-subtle shrink-0">Voz · 5s</span>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
-                  <span className="text-muted">
-                    <strong className="text-ink font-medium">Almuerzo</strong> ·
-                    Alimentación · BAC Clásica
-                  </span>
-                  <span
-                    translate="no"
-                    className="font-mono font-semibold text-ink tabular-nums"
-                  >
-                    {"\u2212"}Q85.00 · Cupo hoy Q110
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bento Panel 2 (5 cols): Bimoneda Bank Statement OCR */}
-            <div className="lg:col-span-5 lg:border-b border-line p-6 sm:p-7 flex flex-col justify-between gap-6">
-              <div className="space-y-2">
-                <h3 className="text-base sm:text-lg font-semibold tracking-[-0.015em] text-ink">
-                  Escáner OCR sin dar claves bancarias
-                </h3>
-                <p className="text-sm text-muted leading-relaxed text-pretty">
-                  Sube una captura de BI, BAC o Banrural. El lector extrae saldos en
-                  quetzales y dólares, fecha de corte y pago de contado al instante.
-                </p>
-              </div>
-
-              <div className="bg-canvas rounded-xl px-4 py-3.5 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-ink">BI Clásica Bimoneda</span>
-                  <span className="font-mono text-muted tabular-nums">Corte día 25</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 border-t border-line pt-2.5 font-mono tabular-nums">
-                  <div>
-                    <span className="block font-sans text-subtle">Pago contado</span>
-                    <strong translate="no" className="text-ink">
-                      Q5,713.75
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="block font-sans text-subtle">Evitas intereses</span>
-                    <strong translate="no" className="text-success">
-                      ~Q217.00/mes
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bento Panel 3 (12 cols): 30d Real Liquidity & Coach IA */}
-            <div className="lg:col-span-12 p-6 sm:p-7 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-              <div className="lg:col-span-5 space-y-2">
-                <h3 className="text-base sm:text-lg font-semibold tracking-[-0.015em] text-ink text-balance">
-                  Cierre semanal, ruta de deudas y Coach&nbsp;IA
-                </h3>
-                <p className="text-sm text-muted leading-relaxed text-pretty">
-                  Deja de confundir saldo bancario con dinero libre. Revisa fugas en
-                  2 minutos por semana, simula abonos extra a tus tarjetas y exporta
-                  todo en CSV o PDF.
-                </p>
-              </div>
-
-              <div className="lg:col-span-7 bg-canvas rounded-xl px-4 py-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:divide-x sm:divide-line text-xs">
-                <div className="sm:pr-3">
-                  <span className="block text-subtle">Efectivo + Por cobrar</span>
-                  <strong
-                    translate="no"
-                    className="mt-0.5 block font-mono text-sm text-ink tabular-nums"
-                  >
-                    +Q9,250.00
-                  </strong>
-                </div>
-                <div className="sm:px-3">
-                  <span className="block text-subtle">Tarjetas al corte + Fijos</span>
-                  <strong
-                    translate="no"
-                    className="mt-0.5 block font-mono text-sm text-warning tabular-nums"
-                  >
-                    {"\u2212"}Q5,700.00
-                  </strong>
-                </div>
-                <div className="sm:pl-3">
-                  <span className="block text-subtle">Liquidez libre 30d</span>
-                  <strong
-                    translate="no"
-                    className="mt-0.5 block font-mono text-sm text-success tabular-nums"
-                  >
-                    Q3,550.00
-                  </strong>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ColibriLiveSimulator onStartTrial={() => openAuthModal("signup")} />
 
           {/* Grounded Privacy & Control Guarantees */}
           <ul

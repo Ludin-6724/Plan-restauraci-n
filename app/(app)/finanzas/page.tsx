@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import { LazyFinanceWorkspace } from "@/features/finance/components/LazyFinanceWorkspace";
 import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
+import { COLIBRI_FEATURE_SHOWCASE } from "@/features/finance-saas/utils/feature-showcase";
 import { COLIBRI_LANDING_FAQ_ITEMS } from "@/features/finance-saas/utils/landing-content";
 import { DEFAULT_FOUNDER_PRICE_GTQ } from "@/features/finance-saas/types";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
@@ -42,7 +43,10 @@ export default async function FinanzasPage({
             inLanguage: "es-GT",
             url: financeOrigin,
             description:
-              "Control financiero personal bimoneda (Q y US$) para Guatemala: dicta gastos por voz en 5 segundos, lee estados de cuenta con OCR sin contraseñas bancarias y calcula tu liquidez real a 30 días.",
+              "Tus finanzas personales bimoneda (Q y US$) con foto o voz: fotografía tickets, dicta gastos recurrentes, registra abonos a deudas, controla inversiones e informes y calcula tu liquidez real a 30 días.",
+            featureList: COLIBRI_FEATURE_SHOWCASE.map(
+              (item) => `${item.title}: ${item.outcome}`
+            ),
             offers: {
               "@type": "Offer",
               price: String(DEFAULT_FOUNDER_PRICE_GTQ),
