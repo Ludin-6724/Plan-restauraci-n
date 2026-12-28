@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import { LazyFinanceWorkspace } from "@/features/finance/components/LazyFinanceWorkspace";
 import { ColibriFinanceLoginScreen } from "@/features/finance-saas/components/ColibriFinanceLoginScreen";
+import { getSaasBankTransferDetails } from "@/features/finance-saas/services/saas-service";
 import { COLIBRI_FEATURE_SHOWCASE } from "@/features/finance-saas/utils/feature-showcase";
 import { COLIBRI_LANDING_FAQ_ITEMS } from "@/features/finance-saas/utils/landing-content";
-import { DEFAULT_FOUNDER_PRICE_GTQ } from "@/features/finance-saas/types";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
 import { getServerAuthenticatedUser } from "@/lib/supabase/server-auth-fast";
@@ -28,9 +28,17 @@ export default async function FinanzasPage({
   if (isFinHost) {
     const serverUser = await getServerAuthenticatedUser();
     if (!serverUser) {
-      const resolvedParams = searchParams ? await searchParams : undefined;
+      const [resolvedParams, bank] = await Promise.all([
+        searchParams ? searchParams : Promise.resolve(undefined),
+        getSaasBankTransferDetails(),
+      ]);
       const errorHint = mapAuthErrorHint(resolvedParams?.error);
       const financeOrigin = resolveFinanceOrigin();
+      const landingPricing = {
+        transferGtq: bank.founderPriceGtq,
+        cardGtq: bank.cardPriceGtq ?? bank.founderPriceGtq,
+        cardEnabled: bank.cardCheckoutEnabled ?? true,
+      };
 
       const structuredData = {
         "@context": "https://schema.org",
@@ -49,7 +57,7 @@ export default async function FinanzasPage({
             ),
             offers: {
               "@type": "Offer",
-              price: String(DEFAULT_FOUNDER_PRICE_GTQ),
+              price: String(landingPricing.transferGtq),
               priceCurrency: "GTQ",
               availability: "https://schema.org/InStock",
             },
@@ -74,7 +82,10 @@ export default async function FinanzasPage({
             type="application/ld+json"
             dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
           />
-          <ColibriFinanceLoginScreen errorHint={errorHint} />
+          <ColibriFinanceLoginScreen
+            errorHint={errorHint}
+            pricing={landingPricing}
+          />
         </>
       );
     }

@@ -19,7 +19,11 @@ function CaptureModeBadge({
   const Icon = mode === "photo" ? Camera : mode === "voice" ? Mic : Pointer;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-ink">
-      <Icon size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 rounded-full bg-iris-emerald shrink-0"
+      />
+      <Icon size={12} className="text-iris-emerald shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
@@ -200,43 +204,45 @@ export function ColibriFeatureShowcase({
           return (
             <article
               key={item.id}
-              className={`p-6 flex flex-col justify-between gap-5 ${
+              className={`colibri-tile-hover p-6 ${
                 isTopRow ? "border-b border-line" : ""
               } ${isNotLastCol ? "border-r border-line" : ""}`}
             >
-              <ColibriFeatureVideo
-                video={item.video}
-                title={item.title}
-                mode={item.mode}
-                fallbackBadge={item.previewBadge}
-                fallbackPhrase={item.examplePhrase}
-                fallbackResult={item.previewResult}
-                compact
-              />
+              <div className="colibri-tile-inner h-full flex flex-col justify-between gap-5">
+                <ColibriFeatureVideo
+                  video={item.video}
+                  title={item.title}
+                  mode={item.mode}
+                  fallbackBadge={item.previewBadge}
+                  fallbackPhrase={item.examplePhrase}
+                  fallbackResult={item.previewResult}
+                  compact
+                />
 
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <CaptureModeBadge mode={item.mode} label={item.modeLabel} />
-                  <span className="font-mono text-[11px] text-subtle tabular-nums">
-                    {item.video.durationSec}s
-                  </span>
-                </div>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <CaptureModeBadge mode={item.mode} label={item.modeLabel} />
+                    <span className="font-mono text-[11px] text-subtle tabular-nums">
+                      {item.video.durationSec}s
+                    </span>
+                  </div>
 
-                <h3 className="text-base font-semibold tracking-[-0.015em] text-ink text-balance">
-                  {item.title}
-                </h3>
+                  <h3 className="text-base font-semibold tracking-[-0.015em] text-ink text-balance">
+                    {item.title}
+                  </h3>
 
-                <p className="text-sm text-muted leading-relaxed text-pretty">
-                  {item.outcome}
-                </p>
-
-                <div className="border-t border-line pt-3 space-y-1 text-xs">
-                  <p className="font-mono text-ink tabular-nums">
-                    {item.examplePhrase}
+                  <p className="text-sm text-muted leading-relaxed text-pretty">
+                    {item.outcome}
                   </p>
-                  <p className="font-mono font-semibold text-success tabular-nums">
-                    {item.previewResult}
-                  </p>
+
+                  <div className="border-t border-line pt-3 space-y-1 text-xs">
+                    <p className="font-mono text-ink tabular-nums">
+                      {item.examplePhrase}
+                    </p>
+                    <p className="font-mono font-semibold text-iris-emerald tabular-nums">
+                      {item.previewResult}
+                    </p>
+                  </div>
                 </div>
               </div>
             </article>
