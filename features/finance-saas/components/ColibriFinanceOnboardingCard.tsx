@@ -2,16 +2,24 @@
 
 import { useSyncExternalStore } from "react";
 import {
-  BookOpen,
   Camera,
   Check,
   CreditCard,
   Mic,
+  Play,
+  RotateCcw,
   Wallet,
   X,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
-import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
+import {
+  openColibriForFinance,
+  type GuidedOnboardingStep,
+} from "@/features/finance/hooks/use-finance-overview";
+import {
+  openColibriHelpCenter,
+  openColibriWelcomeTour,
+} from "../utils/tour-storage";
 import { ColibriMark } from "./ColibriMark";
 
 const DISMISS_KEY = "colibri-onboarding-dismissed:v1";
@@ -75,31 +83,40 @@ export function ColibriFinanceOnboardingCard({
 
   const steps = [
     {
+      id: "photo-or-voice",
+      done: hasTransaction,
+      title: "Toma foto a un ticket o dicta tu primer gasto",
+      detail:
+        "Fotografía cualquier recibo o dile «Gasté Q45 en almuerzo» para ver cómo funciona en 5 segundos.",
+      cta: "Tomar foto",
+      secondaryCta: "Dictar",
+      icon: Camera,
+      onClick: () => openColibriForFinance({ camera: true }),
+      onSecondaryClick: onStartVoiceCapture,
+    },
+    {
       id: "liquid",
       done: hasLiquidAccount,
       title: "Registra tu saldo disponible",
-      detail: "Agrega tu cuenta bancaria principal o efectivo para calcular tu liquidez real.",
+      detail:
+        "Agrega tu cuenta bancaria principal o efectivo para calcular tu dinero libre a 30 días.",
       cta: "Agregar cuenta",
+      secondaryCta: null,
       icon: Wallet,
       onClick: onOpenNewAccount,
+      onSecondaryClick: null,
     },
     {
       id: "cards",
       done: hasObligation,
-      title: "Agrega tus tarjetas o sube una captura",
-      detail: "Dile a Colibrí el banco, últimos 4 dígitos y deuda actual — o sube una captura bancaria.",
+      title: "Agrega tus tarjetas, deudas o pagos fijos",
+      detail:
+        "Sube una captura bancaria de BI, BAC o Banrural o dicta tus pagos recurrentes del mes.",
       cta: "Escanear captura",
-      icon: Camera,
+      secondaryCta: null,
+      icon: CreditCard,
       onClick: onOpenScanner,
-    },
-    {
-      id: "voice",
-      done: hasTransaction,
-      title: "Registra tu primer movimiento o gasto fijo",
-      detail: "Dicta o escribe por ejemplo «Gasté Q45 en almuerzo» o «Pago Q3,000 de alquiler el día 1».",
-      cta: "Dictar ahora",
-      icon: Mic,
-      onClick: onStartVoiceCapture,
+      onSecondaryClick: null,
     },
   ] as const;
 
@@ -155,8 +172,8 @@ export function ColibriFinanceOnboardingCard({
       </div>
 
       {/* Primary Guided Setup Action Strip */}
-      <div className="rounded-xl border border-line bg-surface-soft/55 p-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="rounded-xl border border-line bg-surface-soft/55 p-3.5 flex flex-col gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-primary-bright">
             <ColibriMark size={17} />
           </span>
@@ -189,11 +206,19 @@ export function ColibriFinanceOnboardingCard({
           </button>
           <button
             type="button"
-            onClick={() => onStartGuidedOnboarding("guide", false)}
+            onClick={() => openColibriHelpCenter()}
             className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <BookOpen size={13} aria-hidden="true" />
-            <span>Cómo usar Colibrí</span>
+            <Play size={13} className="text-primary-bright" aria-hidden="true" />
+            <span>Videos: cómo se hace</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openColibriWelcomeTour({ startPhase: "spotlight" })}
+            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            <span>Tour guiado</span>
           </button>
         </div>
       </div>
@@ -243,18 +268,26 @@ export function ColibriFinanceOnboardingCard({
               </div>
 
               {!step.done && (
-                <button
-                  type="button"
-                  onClick={step.onClick}
-                  className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {step.id === "cards" ? (
-                    <CreditCard size={13} aria-hidden="true" />
-                  ) : (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={step.onClick}
+                    className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
                     <Icon size={13} aria-hidden="true" />
+                    <span>{step.cta}</span>
+                  </button>
+                  {step.secondaryCta && step.onSecondaryClick && (
+                    <button
+                      type="button"
+                      onClick={step.onSecondaryClick}
+                      className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Mic size={13} aria-hidden="true" />
+                      <span>{step.secondaryCta}</span>
+                    </button>
                   )}
-                  <span>{step.cta}</span>
-                </button>
+                </div>
               )}
             </div>
           );

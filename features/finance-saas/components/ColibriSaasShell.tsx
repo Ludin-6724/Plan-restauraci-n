@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -17,8 +18,13 @@ import {
   Wallet,
   WifiOff,
 } from "lucide-react";
+import { useData } from "@/lib/data-context";
 import { AiAgentShellLauncher } from "@/features/ai-agent/components/ai-agent-shell-launcher";
-import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
+import {
+  getCachedLatestFinanceOverview,
+  openColibriForFinance,
+  subscribeLatestFinanceOverview,
+} from "@/features/finance/hooks/use-finance-overview";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import {
   DESKTOP_SIDEBAR_GROUPS,
@@ -30,6 +36,14 @@ import {
   type FinanceTabId,
 } from "../navigation";
 import type { SaasSessionPayload } from "../types";
+import type { FeatureShowcaseId } from "../utils/feature-showcase";
+import {
+  COLIBRI_OPEN_HELP_CENTER_EVENT,
+  COLIBRI_OPEN_WELCOME_TOUR_EVENT,
+  readLocalTourCompleted,
+  subscribeWelcomeTourStorage,
+} from "../utils/tour-storage";
+import { shouldAutoStartTour } from "../utils/welcome-tour-steps";
 import { ColibriAccountSheet } from "./ColibriAccountSheet";
 import { ColibriMark } from "./ColibriMark";
 import { ColibriQuickCaptureSheet } from "./ColibriQuickCaptureSheet";
@@ -39,6 +53,17 @@ import {
   useFinanceInstallGuidance,
 } from "./InstallFinanceAppButton";
 import { InstallFinanceAppModal } from "./InstallFinanceAppModal";
+
+const LazyColibriWelcomeTour = dynamic(
+  () => import("./tour/ColibriWelcomeTour").then((m) => m.ColibriWelcomeTour),
+  { ssr: false }
+);
+
+const LazyColibriHelpCenterSheet = dynamic(
+  () =>
+    import("./ColibriHelpCenterSheet").then((m) => m.ColibriHelpCenterSheet),
+  { ssr: false }
+);
 
 const SIDEBAR_STORAGE_KEY = "colibri-finanzas-sidebar-open";
 const sidebarListeners = new Set<() => void>();
@@ -96,6 +121,7 @@ export function ColibriSaasShell({
   onOpenPaymentModal: () => void;
   children: React.ReactNode;
 }) {
+  const { user } = useData();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -112,11 +138,63 @@ export function ColibriSaasShell({
     getSidebarOpenServer
   );
 
+  const cachedOverview = useSyncExternalStore(
+    subscribeLatestFinanceOverview,
+    () => getCachedLatestFinanceOverview(user?.id),
+    () => null
+  );
+  const localTourCompleted = useSyncExternalStore(
+    subscribeWelcomeTourStorage,
+    () => readLocalTourCompleted(user?.id),
+    () => false
+  );
+
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [helpCenterState, setHelpCenterState] = useState<{
+    open: boolean;
+    initialVideoId: FeatureShowcaseId | null;
+  }>({ open: false, initialVideoId: null });
+  const [manualTourRequested, setManualTourRequested] = useState(false);
   const [lastPatrimonioTab, setLastPatrimonioTab] = useState<FinanceTabId>("tarjetas");
+
+  useEffect(() => {
+    const onOpenHelp = (evt: Event) => {
+      const detail = (
+        evt as CustomEvent<{ initialVideoId?: FeatureShowcaseId | null }>
+      ).detail;
+      setHelpCenterState({
+        open: true,
+        initialVideoId: detail?.initialVideoId ?? null,
+      });
+    };
+    const onOpenTour = () => {
+      setManualTourRequested(true);
+    };
+    window.addEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
+    window.addEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
+    return () => {
+      window.removeEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
+      window.removeEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
+    };
+  }, []);
+
+  const shouldMountTour =
+    manualTourRequested ||
+    (!session.isOwner &&
+      Boolean(cachedOverview) &&
+      shouldAutoStartTour({
+        userId: user?.id,
+        serverCompletedVersion:
+          cachedOverview?.preferences?.onboarding_tour_version,
+        localCompleted: localTourCompleted,
+        isEmptyWorkspace:
+          (cachedOverview?.accounts.length ?? 0) === 0 &&
+          (cachedOverview?.transactions?.length ?? 0) === 0 &&
+          (cachedOverview?.debts.length ?? 0) === 0,
+      }));
 
   const isFinanceRoute = pathname === "/finanzas" || pathname?.startsWith("/finanzas/");
 
@@ -138,7 +216,9 @@ export function ColibriSaasShell({
         setLastPatrimonioTab(nextTab);
       }
       setMobileMenuOpen(false);
-      const params = new URLSearchParams(searchParams.toString());
+      const currentQs =
+        typeof window !== "undefined" ? window.location.search : "";
+      const params = new URLSearchParams(currentQs);
       if (nextTab === "resumen") {
         params.delete("tab");
       } else {
@@ -149,7 +229,7 @@ export function ColibriSaasShell({
       const qs = params.toString();
       router.push(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
     },
-    [router, searchParams]
+    [router]
   );
 
   const activeDestination = getDestinationById(activeTab);
@@ -258,6 +338,7 @@ export function ColibriSaasShell({
         <div className="px-3 pt-3 pb-2 space-y-1.5">
           <button
             type="button"
+            data-tour="quick-capture"
             onClick={() => setQuickCaptureOpen(true)}
             className="btn-primary w-full min-h-10 !py-2 !px-3 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
           >
@@ -286,6 +367,7 @@ export function ColibriSaasShell({
                   <button
                     key={item.id}
                     type="button"
+                    data-tour={`nav-${item.id}`}
                     aria-current={active ? "page" : undefined}
                     onClick={() => navigateTab(item.id)}
                     className={`w-full min-h-9 px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2.5 transition cursor-pointer text-left ${
@@ -426,9 +508,22 @@ export function ColibriSaasShell({
                 {statusMeta.short}
               </button>
 
+              {/* Mobile canonical Colibrí AI trigger */}
+              <button
+                type="button"
+                data-tour="colibri-trigger"
+                onClick={() => openColibriForFinance({ voice: false })}
+                aria-label="Abrir asistente Colibrí"
+                title="Abrir asistente Colibrí"
+                className="lg:hidden inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-line bg-surface-raised text-primary-bright hover:border-line-strong transition cursor-pointer"
+              >
+                <ColibriMark size={15} />
+              </button>
+
               {/* Desktop canonical Colibrí AI trigger (quiet editorial command style) */}
               <button
                 type="button"
+                data-tour="colibri-trigger"
                 onClick={() => openColibriForFinance({ voice: false })}
                 aria-label="Abrir asistente Colibrí (Cmd+K)"
                 className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
@@ -471,6 +566,7 @@ export function ColibriSaasShell({
                     <button
                       key={tabId}
                       type="button"
+                      data-tour={`nav-${tabId}`}
                       aria-current={active ? "page" : undefined}
                       onClick={() => navigateTab(tabId)}
                       className={`min-h-11 rounded-lg px-1.5 text-[11px] font-semibold truncate transition cursor-pointer ${
@@ -537,6 +633,7 @@ export function ColibriSaasShell({
           <div className="flex justify-center">
             <button
               type="button"
+              data-tour="quick-capture"
               onClick={() => setQuickCaptureOpen(true)}
               aria-label="Registrar gasto, dictar o escanear captura"
               className="btn-primary -mt-3 h-12 w-12 !p-0 rounded-2xl shadow-md flex items-center justify-center cursor-pointer"
@@ -554,6 +651,13 @@ export function ColibriSaasShell({
           <MobileNavButton
             label="Menú"
             icon={Menu}
+            dataTour={
+              activeTab === "suscripciones"
+                ? "nav-suscripciones"
+                : activeTab === "estrategia"
+                  ? "nav-estrategia"
+                  : undefined
+            }
             active={
               mobileMenuOpen ||
               activeTab === "suscripciones" ||
@@ -706,6 +810,28 @@ export function ColibriSaasShell({
           onClose={() => setInstallGuideOpen(false)}
         />
       )}
+
+      {/* VIDEO HELP CENTER ("CÓMO SE HACE") */}
+      {helpCenterState.open && (
+        <LazyColibriHelpCenterSheet
+          initialVideoId={helpCenterState.initialVideoId}
+          onNavigateTab={navigateTab}
+          onClose={() =>
+            setHelpCenterState({ open: false, initialVideoId: null })
+          }
+        />
+      )}
+
+      {/* INTERACTIVE WELCOME TOUR (LAZY-LOADED ONLY WHEN NEEDED) */}
+      {shouldMountTour && (
+        <LazyColibriWelcomeTour
+          userId={user?.id}
+          userName={session.userName}
+          isOwner={session.isOwner}
+          activeTab={activeTab}
+          onNavigateTab={navigateTab}
+        />
+      )}
     </div>
   );
 }
@@ -714,16 +840,19 @@ function MobileNavButton({
   label,
   icon: Icon,
   active,
+  dataTour,
   onClick,
 }: {
   label: string;
   icon: typeof BarChart3;
   active: boolean;
+  dataTour?: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      data-tour={dataTour}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-12 min-w-0 rounded-xl text-[10px] transition motion-safe:active:scale-95 cursor-pointer ${

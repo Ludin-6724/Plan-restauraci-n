@@ -77,9 +77,14 @@ describe("colibri-guided-tour", () => {
       "plan_ia",
     ]);
     expect(getColibriGuideTopic("patrimonio").body).toMatch(/Patrimonio neto/i);
+    expect(getColibriGuideTopic("patrimonio").videoId).toBe("reports");
     expect(getColibriGuideTopic("operaciones").body).toMatch(/Operaciones diarias/i);
+    expect(getColibriGuideTopic("operaciones").videoId).toBe("receipt-photo");
     expect(getColibriGuideTopic("deudas").body).toMatch(/Deudas/i);
+    expect(getColibriGuideTopic("deudas").videoId).toBe("debt-payment");
     expect(getColibriGuideTopic("inversiones").body).toMatch(/Inversiones/i);
+    expect(getColibriGuideTopic("inversiones").videoId).toBe("investments");
     expect(getColibriGuideTopic("plan_ia").body).toMatch(/Plan con IA/i);
+    expect(getColibriGuideTopic("plan_ia").videoId).toBe("plan-ia");
   });
 });

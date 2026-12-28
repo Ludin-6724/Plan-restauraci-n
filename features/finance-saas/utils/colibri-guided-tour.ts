@@ -1,4 +1,5 @@
 import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
+import type { FeatureShowcaseId } from "./feature-showcase";
 
 export type ColibriGuideTopicId =
   | "patrimonio"
@@ -11,6 +12,7 @@ export interface ColibriGuideTopic {
   id: ColibriGuideTopicId;
   shortLabel: string;
   title: string;
+  videoId: FeatureShowcaseId;
   body: string;
 }
 
@@ -22,6 +24,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "patrimonio",
     shortLabel: "Patrimonio",
     title: "Patrimonio neto vs. Libre a 30 días",
+    videoId: "reports",
     body: [
       "**1. Patrimonio neto y Liquidez libre**",
       "- **Patrimonio neto:** es la foto completa de tu posición real: `(Cuentas bancarias + Efectivo + Inversiones) − (Tarjetas de crédito + Deudas)`.",
@@ -33,6 +36,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "operaciones",
     shortLabel: "Día a día",
     title: "Operaciones diarias en 5 segundos",
+    videoId: "receipt-photo",
     body: [
       "**2. Operaciones diarias (gastos e ingresos)**",
       "- **Por voz o chat con Colibrí:** toca el micrófono o escribe natural, por ejemplo: *«Gasté Q65 en almuerzo con efectivo»* o *«Recibí Q3,500 en Banrural»*.",
@@ -44,6 +48,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "deudas",
     shortLabel: "Deudas",
     title: "Deudas, tarjetas y cuentas por cobrar",
+    videoId: "debt-payment",
     body: [
       "**3. Deudas, tarjetas y cobros**",
       "- **Tarjetas de crédito:** registra cada tarjeta con su banco, últimos 4 dígitos, deuda (soporta Q y US$ juntos), día de corte y fecha de pago. Al pagar, dile *«Pagué el contado/mínimo de mi tarjeta»* y se descuenta de tu banco sin duplicar el gasto del mes.",
@@ -55,6 +60,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "inversiones",
     shortLabel: "Inversiones",
     title: "Qué son las Inversiones en Colibrí",
+    videoId: "investments",
     body: [
       "**4. Inversiones y activos productivos**",
       "- En la pestaña **Inversiones** registras el dinero que está trabajando para ti: ahorros a plazo, fondos, cripto/acciones o incluso **negocios y máquinas productivas**.",
@@ -66,6 +72,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "plan_ia",
     shortLabel: "Plan con IA",
     title: "Qué hace el Plan con IA y cómo aprovecharlo",
+    videoId: "plan-ia",
     body: [
       "**5. Plan con IA (Colibrí IA) y cómo aprovecharlo**",
       "- **Estrategia financiera con IA (pestaña Plan):** analiza tus cuentas, tarjetas, tasas e ingresos para recomendarte qué deuda atacar primero (**Avalancha** para ahorrar intereses o **Bola de nieve** para ganar tracción rápida) y cuánto apartar en cada quincena.",

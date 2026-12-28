@@ -1670,35 +1670,38 @@ export function FinanceWorkspace() {
 
       {/* Day-0 Focused Empty Onboarding for new SaaS users (replaces 6 zeroed KPIs & 5 empty panels) */}
       {tab === "resumen" && isDayZeroEmpty && (
-        <ColibriFinanceOnboardingCard
-          userName={saasSession?.userName}
-          isEmptyWorkspace
-          hasLiquidAccount={liquidAccounts.length > 0}
-          hasObligation={
-            creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
-          }
-          hasTransaction={(overview?.transactions.length ?? 0) > 0}
-          onStartGuidedOnboarding={(startStep, voice) =>
-            openColibriForFinance({
-              voice: Boolean(voice),
-              guidedOnboarding: {
-                startStep,
-                userName: saasSession?.userName,
-              },
-            })
-          }
-          onStartVoiceCapture={() => openColibriForFinance({ voice: true })}
-          onOpenScanner={() => setScannerModal({ open: true, targetAccount: null })}
-          onOpenNewAccount={() =>
-            setAccountModal({ open: true, editing: null, defaultType: "checking" })
-          }
-        />
+        <div data-tour="liquidity-card">
+          <ColibriFinanceOnboardingCard
+            userName={saasSession?.userName}
+            isEmptyWorkspace
+            hasLiquidAccount={liquidAccounts.length > 0}
+            hasObligation={
+              creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
+            }
+            hasTransaction={(overview?.transactions.length ?? 0) > 0}
+            onStartGuidedOnboarding={(startStep, voice) =>
+              openColibriForFinance({
+                voice: Boolean(voice),
+                guidedOnboarding: {
+                  startStep,
+                  userName: saasSession?.userName,
+                },
+              })
+            }
+            onStartVoiceCapture={() => openColibriForFinance({ voice: true })}
+            onOpenScanner={() => setScannerModal({ open: true, targetAccount: null })}
+            onOpenNewAccount={() =>
+              setAccountModal({ open: true, editing: null, defaultType: "checking" })
+            }
+          />
+        </div>
       )}
 
       {/* Tiered Executive KPI Strip shown on Resumen only so inner tabs open immediately above the fold */}
       {tab === "resumen" && !isDayZeroEmpty && (
       <div className="space-y-2.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div data-tour="liquidity-card" className="h-full">
           <GlassCard className="space-y-1.5 !p-4 h-full">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-medium text-muted flex items-center gap-1.5">
@@ -1771,6 +1774,7 @@ export function FinanceWorkspace() {
               </>
             )}
           </GlassCard>
+          </div>
 
           <GlassCard className="space-y-1.5 !p-4">
             <div className="flex items-center justify-between gap-2">
