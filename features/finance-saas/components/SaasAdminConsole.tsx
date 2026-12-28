@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Users,
+  Wrench,
   X,
 } from "lucide-react";
 import { GlassCard, PrimaryButton, TextInput } from "@/components/ui/Glass";
@@ -53,7 +55,28 @@ import {
 } from "./SaasSubscribersTab";
 import { SubscriberEditModal } from "./SubscriberEditModal";
 
-type ConsoleTab = "subscribers" | "proofs" | "card" | "cancellations";
+const MaintenanceTab = dynamic(
+  () =>
+    import("@/features/client-maintenance/components/MaintenanceTab").then(
+      (mod) => mod.MaintenanceTab
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-2.5" aria-busy="true">
+        <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
+        <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
+      </div>
+    ),
+  }
+);
+
+type ConsoleTab =
+  | "subscribers"
+  | "proofs"
+  | "card"
+  | "cancellations"
+  | "maintenance";
 
 function triggerCsvDownload(filename: string, csvContent: string) {
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -936,6 +959,15 @@ export function SaasAdminConsole({
               }
               highlight={(churnSummary?.unreviewedCount ?? 0) > 0}
             />
+            <TabButton
+              active={activeTab === "maintenance"}
+              onClick={() => {
+                setActiveTab("maintenance");
+                setActiveDrilldown(null);
+              }}
+              icon={Wrench}
+              label="Mantenimientos"
+            />
           </div>
         </div>
 
@@ -1004,6 +1036,8 @@ export function SaasAdminConsole({
             onToast={onToast}
           />
         )}
+
+        {activeTab === "maintenance" && <MaintenanceTab onToast={onToast} />}
       </GlassCard>
 
       {/* RECEIPT PHOTO LIGHTBOX MODAL */}
@@ -1150,7 +1184,7 @@ function TabButton({
   onClick: () => void;
   icon: React.ComponentType<{ size?: number; className?: string }>;
   label: string;
-  count: number;
+  count?: number;
   highlight?: boolean;
 }) {
   return (
@@ -1167,15 +1201,17 @@ function TabButton({
     >
       <Icon size={13} aria-hidden="true" />
       <span>{label}</span>
-      <span
-        className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
-          highlight
-            ? "bg-warning-soft text-warning font-bold"
-            : "bg-surface-soft text-muted"
-        }`}
-      >
-        {count}
-      </span>
+      {count !== undefined && (
+        <span
+          className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+            highlight
+              ? "bg-warning-soft text-warning font-bold"
+              : "bg-surface-soft text-muted"
+          }`}
+        >
+          {count}
+        </span>
+      )}
     </button>
   );
 }

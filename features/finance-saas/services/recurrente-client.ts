@@ -23,6 +23,8 @@ export interface ParsedRecurrenteWebhookEvent {
   normalizedKind: RecurrenteNormalizedEventKind;
   liveMode: boolean | null;
   userId: string | null;
+  maintenanceContractId: string | null;
+  checkoutId: string;
   customerEmail: string | null;
   providerCustomerId: string;
   providerSubscriptionId: string;
@@ -200,11 +202,32 @@ export function parseRecurrenteWebhookPayload(
     ["data", "checkout", "metadata", "colibri_user_id"],
   ]);
 
+  const maintenanceContractId = readNestedString(payload, [
+    ["metadata", "contract_id"],
+    ["checkout", "metadata", "contract_id"],
+    ["subscription", "metadata", "contract_id"],
+    ["payment_intent", "metadata", "contract_id"],
+    ["data", "metadata", "contract_id"],
+    ["data", "checkout", "metadata", "contract_id"],
+    ["data", "subscription", "metadata", "contract_id"],
+  ]);
+
+  const checkoutId =
+    readNestedString(payload, [
+      ["checkout_id"],
+      ["checkout", "id"],
+      ["data", "checkout_id"],
+      ["data", "checkout", "id"],
+    ]) ?? "";
+
   const metadataPurpose = (
     readNestedString(payload, [
       ["metadata", "purpose"],
       ["checkout", "metadata", "purpose"],
+      ["subscription", "metadata", "purpose"],
+      ["payment_intent", "metadata", "purpose"],
       ["data", "checkout", "metadata", "purpose"],
+      ["data", "subscription", "metadata", "purpose"],
       ["data", "metadata", "purpose"],
     ]) ?? ""
   ).toLowerCase();
@@ -363,6 +386,8 @@ export function parseRecurrenteWebhookPayload(
     normalizedKind,
     liveMode,
     userId,
+    maintenanceContractId,
+    checkoutId,
     customerEmail,
     providerCustomerId,
     providerSubscriptionId,
@@ -505,6 +530,83 @@ export async function createRecurrenteSubscriptionCheckout(params: {
       body?.error ||
         body?.message ||
         `No se pudo crear el checkout con tarjeta (HTTP ${response.status}).`
+    );
+  }
+
+  const checkoutUrl = body?.checkout_url || body?.url || "";
+  if (!checkoutUrl) {
+    throw new Error("Recurrente no devolvió un enlace de checkout válido.");
+  }
+
+  return {
+    checkoutId: body?.id || "",
+    checkoutUrl,
+  };
+}
+
+/**
+ * Creates a hosted Recurrente recurring checkout session for an external client's
+ * maintenance contract (inline item, no pre-created Recurrente product required).
+ * Injects `metadata.purpose = "client_maintenance"` and `metadata.contract_id`
+ * so the shared webhook routes events deterministically to the maintenance ledger.
+ */
+export async function createRecurrenteMaintenanceCheckout(params: {
+  contractId: string;
+  clientName: string;
+  clientEmail: string;
+  projectName: string;
+  amount: number;
+  currency: "GTQ" | "USD";
+  intervalDays: number;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<RecurrenteCheckoutResult> {
+  const headers = getRecurrenteAuthHeaders();
+  const amountInCents = Math.max(100, Math.round(params.amount * 100));
+  const intervalDays = Math.max(7, Math.min(365, Math.round(params.intervalDays)));
+  const itemName =
+    `Mantenimiento ${params.projectName} (cada ${intervalDays} días)`.slice(0, 120);
+
+  const response = await fetch(`${RECURRENTE_API_BASE}/checkouts`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      items: [
+        {
+          name: itemName,
+          currency: params.currency,
+          amount_in_cents: amountInCents,
+          charge_type: "recurring",
+          billing_interval: "day",
+          billing_interval_count: intervalDays,
+          quantity: 1,
+        },
+      ],
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      metadata: {
+        purpose: "client_maintenance",
+        contract_id: params.contractId,
+        customer_email: params.clientEmail,
+        customer_name: params.clientName,
+        project_name: params.projectName,
+      },
+    }),
+  });
+
+  const body = (await response.json().catch(() => null)) as {
+    id?: string;
+    checkout_url?: string;
+    url?: string;
+    error?: string;
+    message?: string;
+  } | null;
+
+  if (!response.ok) {
+    throw new Error(
+      body?.error ||
+        body?.message ||
+        `No se pudo crear el checkout de mantenimiento en Recurrente (HTTP ${response.status}).`
     );
   }
 

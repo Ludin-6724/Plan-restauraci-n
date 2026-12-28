@@ -5,6 +5,10 @@ import {
   verifyRecurrenteWebhookSignature,
 } from "@/features/finance-saas/services/recurrente-client";
 import { processRecurrenteWebhookEvent } from "@/features/finance-saas/services/saas-service";
+import {
+  isMaintenanceRoutedEvent,
+  processMaintenanceWebhookEvent,
+} from "@/features/client-maintenance/services/maintenance-billing-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +70,33 @@ export async function POST(request: Request) {
       svixId || `recurrente-${Date.now()}`
     );
     eventKind = parsedEvent.normalizedKind;
+
+    if (await isMaintenanceRoutedEvent(parsedEvent)) {
+      const maintResult = await processMaintenanceWebhookEvent(parsedEvent);
+      outcome = maintResult.deduplicated
+        ? "deduplicated"
+        : maintResult.handled
+          ? "processed"
+          : "ignored";
+
+      metric("finance_saas.webhook.received", 1, {
+        provider: "recurrente",
+        kind: "client_maintenance",
+        outcome,
+      });
+      metric("client_maintenance.webhook.received", 1, {
+        kind: eventKind,
+        outcome,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        scope: "client_maintenance",
+        deduplicated: maintResult.deduplicated,
+        handled: maintResult.handled,
+        reason: maintResult.reason,
+      });
+    }
 
     const result = await processRecurrenteWebhookEvent(parsedEvent);
     outcome = result.deduplicated
