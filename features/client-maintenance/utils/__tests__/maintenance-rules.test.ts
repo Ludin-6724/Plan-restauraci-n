@@ -18,6 +18,8 @@ function makeContract(
   return {
     id: "c-1",
     owner_user_id: "owner-1",
+    app_id: null,
+    external_tenant_id: "",
     client_name: "Cliente Demo",
     project_name: "App Demo",
     client_email: "cliente@demo.com",
@@ -27,6 +29,7 @@ function makeContract(
     status: "active",
     is_invoiced: true,
     next_due_date: "2027-01-27",
+    trial_ends_at: null,
     current_receivable_id: "rec-1",
     provider_subscription_id: "sub_123",
     provider_customer_id: "cus_123",

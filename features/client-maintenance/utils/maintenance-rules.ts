@@ -144,6 +144,45 @@ export function nextContractStatus(
 }
 
 /**
+ * Evaluates whether a SaaS tenant should currently be granted full workspace access
+ * and resolves the effective status (flipping expired `trialing` to `pending_activation`).
+ */
+export function evaluateTenantAccess(params: {
+  status: ClientMaintenanceStatus;
+  trialEndsAt: string | null | undefined;
+  now?: Date;
+}): {
+  effectiveStatus: ClientMaintenanceStatus;
+  accessAllowed: boolean;
+} {
+  const nowMs = (params.now ?? new Date()).getTime();
+  if (params.status === "active") {
+    return { effectiveStatus: "active", accessAllowed: true };
+  }
+  if (params.status === "trialing") {
+    const endMs = params.trialEndsAt ? Date.parse(params.trialEndsAt) : NaN;
+    if (Number.isFinite(endMs) && nowMs < endMs) {
+      return { effectiveStatus: "trialing", accessAllowed: true };
+    }
+    return { effectiveStatus: "pending_activation", accessAllowed: false };
+  }
+  return { effectiveStatus: params.status, accessAllowed: false };
+}
+
+/**
+ * Normalizes a URL-safe slug for a connected SaaS app (e.g. "Granja La Bendición" -> "granja-la-bendicion").
+ */
+export function normalizeAppSlug(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63);
+}
+
+/**
  * Normalizes and validates an allowed client-app return origin (e.g. `https://client-app.vercel.app`).
  * Rejects credentials, paths, query strings, and non-HTTPS schemes (except localhost when opted in).
  */
@@ -250,6 +289,7 @@ export function computeMaintenanceSummary(
   contracts: ClientMaintenanceContract[]
 ): ClientMaintenanceSummary {
   let activeCount = 0;
+  let trialingCount = 0;
   let pendingCount = 0;
   let pastDueCount = 0;
   let cancelledCount = 0;
@@ -269,6 +309,8 @@ export function computeMaintenanceSummary(
       } else {
         recurring30dGtq = Math.round((recurring30dGtq + normalized) * 100) / 100;
       }
+    } else if (c.status === "trialing") {
+      trialingCount += 1;
     } else if (c.status === "pending_activation") {
       pendingCount += 1;
     } else if (c.status === "past_due") {
@@ -288,6 +330,7 @@ export function computeMaintenanceSummary(
   return {
     totalContracts: contracts.length,
     activeCount,
+    trialingCount,
     pendingCount,
     pastDueCount,
     cancelledCount,

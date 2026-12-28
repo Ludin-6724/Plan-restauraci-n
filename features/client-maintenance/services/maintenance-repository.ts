@@ -28,6 +28,7 @@ function mapContractRow(row: Record<string, unknown>): ClientMaintenanceContract
   const currency: ClientMaintenanceCurrency = rawCurrency === "USD" ? "USD" : "GTQ";
   const rawStatus = String(row.status ?? "pending_activation");
   const status: ClientMaintenanceStatus =
+    rawStatus === "trialing" ||
     rawStatus === "active" ||
     rawStatus === "past_due" ||
     rawStatus === "cancelled"
@@ -37,6 +38,8 @@ function mapContractRow(row: Record<string, unknown>): ClientMaintenanceContract
   return {
     id: String(row.id),
     owner_user_id: String(row.owner_user_id),
+    app_id: typeof row.app_id === "string" ? row.app_id : null,
+    external_tenant_id: String(row.external_tenant_id ?? ""),
     client_name: String(row.client_name ?? ""),
     project_name: String(row.project_name ?? ""),
     client_email: String(row.client_email ?? ""),
@@ -46,6 +49,8 @@ function mapContractRow(row: Record<string, unknown>): ClientMaintenanceContract
     status,
     is_invoiced: Boolean(row.is_invoiced ?? true),
     next_due_date: String(row.next_due_date ?? ""),
+    trial_ends_at:
+      typeof row.trial_ends_at === "string" ? row.trial_ends_at : null,
     current_receivable_id:
       typeof row.current_receivable_id === "string"
         ? row.current_receivable_id
@@ -222,14 +227,18 @@ export async function findMaintenanceContractByToken(
 
 export async function insertMaintenanceContract(input: {
   owner_user_id: string;
+  app_id?: string | null;
+  external_tenant_id?: string;
   client_name: string;
   project_name: string;
   client_email: string;
   amount: number;
   billing_interval_days: number;
   currency: ClientMaintenanceCurrency;
+  status?: ClientMaintenanceStatus;
   is_invoiced: boolean;
   next_due_date: string;
+  trial_ends_at?: string | null;
   current_receivable_id: string | null;
   allowed_return_origin: string;
   public_token_hash: string;
@@ -262,6 +271,7 @@ export async function updateMaintenanceContract(
     status: ClientMaintenanceStatus;
     is_invoiced: boolean;
     next_due_date: string;
+    trial_ends_at: string | null;
     current_receivable_id: string | null;
     provider_subscription_id: string;
     provider_customer_id: string;

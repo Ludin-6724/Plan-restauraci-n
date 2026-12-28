@@ -1,0 +1,89 @@
+import { NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
+import {
+  findActiveExternalBillingAppByKey,
+  getTenantStatusForApp,
+} from "@/features/client-maintenance/services/billing-hub-service";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function extractBearerKey(request: Request): string | null {
+  const auth = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+([^\s]+)$/i.exec(auth.trim());
+  return match?.[1] ?? null;
+}
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ tenantId: string }> }
+) {
+  const startedAt = performance.now();
+  let outcome = "error";
+
+  try {
+    const key = extractBearerKey(request);
+    if (!key) {
+      outcome = "unauthorized";
+      return NextResponse.json(
+        { error: "Unauthorized." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const app = await findActiveExternalBillingAppByKey(key);
+    if (!app) {
+      outcome = "unauthorized";
+      return NextResponse.json(
+        { error: "Unauthorized." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const { tenantId } = await context.params;
+    const cleanTenantId = decodeURIComponent(tenantId || "").trim();
+    if (!cleanTenantId || cleanTenantId.length > 120) {
+      outcome = "bad_request";
+      return NextResponse.json(
+        { error: "Invalid tenant ID." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const status = await getTenantStatusForApp(app, cleanTenantId);
+    if (!status) {
+      outcome = "not_found";
+      return NextResponse.json(
+        { error: "Tenant not found." },
+        { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    outcome = "success";
+    metric("billing_hub.tenants.status", 1, {
+      app: app.slug,
+      status: status.status,
+      outcome: "success",
+    });
+
+    return NextResponse.json(status, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    metric("billing_hub.tenants.status", 1, { outcome: "error" });
+    console.error(
+      "[billing-hub-status] error:",
+      err instanceof Error ? err.message : "unknown"
+    );
+    return NextResponse.json(
+      { error: "Could not load tenant billing status." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  } finally {
+    metric(
+      "billing_hub.duration_ms",
+      Math.round(performance.now() - startedAt),
+      { endpoint: "status", outcome }
+    );
+  }
+}

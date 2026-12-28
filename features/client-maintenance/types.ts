@@ -1,4 +1,5 @@
 export const CLIENT_MAINTENANCE_STATUSES = [
+  "trialing",
   "pending_activation",
   "active",
   "past_due",
@@ -10,6 +11,7 @@ export const CLIENT_MAINTENANCE_STATUS_LABELS: Record<
   ClientMaintenanceStatus,
   string
 > = {
+  trialing: "En prueba",
   pending_activation: "Pendiente de activar",
   active: "Activo",
   past_due: "Atrasado",
@@ -53,6 +55,30 @@ export type ClientMaintenanceEventStatus =
 export const DEFAULT_MAINTENANCE_AMOUNT = 250;
 export const DEFAULT_MAINTENANCE_INTERVAL_DAYS = 30;
 export const DEFAULT_MAINTENANCE_CURRENCY: ClientMaintenanceCurrency = "GTQ";
+export const DEFAULT_SAAS_TRIAL_DAYS = 14;
+
+/**
+ * Connected external multi-tenant SaaS application (never exposes `api_key_hash`).
+ */
+export interface ExternalBillingApp {
+  id: string;
+  owner_user_id: string;
+  slug: string;
+  display_name: string;
+  default_amount: number;
+  default_interval_days: number;
+  default_currency: ClientMaintenanceCurrency;
+  trial_days: number;
+  is_invoiced: boolean;
+  allowed_return_origin: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExternalBillingAppRow extends ExternalBillingApp {
+  api_key_hash: string;
+}
 
 /**
  * Public-safe DTO for a maintenance contract (never exposes `public_token_hash`).
@@ -60,6 +86,8 @@ export const DEFAULT_MAINTENANCE_CURRENCY: ClientMaintenanceCurrency = "GTQ";
 export interface ClientMaintenanceContract {
   id: string;
   owner_user_id: string;
+  app_id: string | null;
+  external_tenant_id: string;
   client_name: string;
   project_name: string;
   client_email: string;
@@ -69,6 +97,7 @@ export interface ClientMaintenanceContract {
   status: ClientMaintenanceStatus;
   is_invoiced: boolean;
   next_due_date: string;
+  trial_ends_at: string | null;
   current_receivable_id: string | null;
   provider_subscription_id: string;
   provider_customer_id: string;
@@ -110,6 +139,7 @@ export interface ClientMaintenanceEvent {
 export interface ClientMaintenanceSummary {
   totalContracts: number;
   activeCount: number;
+  trialingCount: number;
   pendingCount: number;
   pastDueCount: number;
   cancelledCount: number;
@@ -128,4 +158,10 @@ export interface ClientMaintenancePublicStatus {
   currency: ClientMaintenanceCurrency;
   next_due_date: string;
   last_payment_at: string | null;
+}
+
+export interface BillingHubTenantStatus extends ClientMaintenancePublicStatus {
+  external_tenant_id: string;
+  trial_ends_at: string | null;
+  access_allowed: boolean;
 }

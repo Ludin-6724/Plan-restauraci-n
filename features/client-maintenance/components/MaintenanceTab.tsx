@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Boxes,
   CalendarClock,
   Check,
   Copy,
@@ -25,7 +26,9 @@ import {
   type ClientMaintenanceEvent,
   type ClientMaintenanceStatus,
   type ClientMaintenanceSummary,
+  type ExternalBillingApp,
 } from "../types";
+import { ExternalBillingAppModal } from "./ExternalBillingAppModal";
 import { MaintenanceContractModal } from "./MaintenanceContractModal";
 
 interface MaintenanceTabProps {
@@ -36,10 +39,12 @@ function statusBadgeClass(status: ClientMaintenanceStatus): string {
   switch (status) {
     case "active":
       return "border-success-line bg-success-soft text-success";
+    case "trialing":
+      return "border-info-line bg-info-soft text-info";
     case "past_due":
       return "border-danger-line bg-danger-soft text-danger-text";
     case "pending_activation":
-      return "border-info-line bg-info-soft text-info";
+      return "border-warning-line bg-warning-soft text-warning";
     case "cancelled":
     default:
       return "border-line bg-surface-soft text-subtle";
@@ -75,7 +80,9 @@ function formatYmdShort(ymd: string | null): string {
   if (!ymd) return "—";
   const parts = ymd.split("-");
   if (parts.length !== 3) return ymd;
-  const d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  const d = new Date(
+    Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+  );
   return d.toLocaleDateString("es-GT", {
     day: "2-digit",
     month: "short",
@@ -86,19 +93,28 @@ function formatYmdShort(ymd: string | null): string {
 
 export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
   const [contracts, setContracts] = useState<ClientMaintenanceContract[]>([]);
+  const [apps, setApps] = useState<ExternalBillingApp[]>([]);
   const [summary, setSummary] = useState<ClientMaintenanceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [appFilter, setAppFilter] = useState<"all" | "direct" | string>("all");
+
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ClientMaintenanceContract | null>(null);
-  const [tokenReveal, setTokenReveal] = useState<{
-    contract: ClientMaintenanceContract;
-    plainToken: string;
+  const [creatingApp, setCreatingApp] = useState(false);
+  const [editingApp, setEditingApp] = useState<ExternalBillingApp | null>(null);
+
+  const [secretReveal, setSecretReveal] = useState<{
+    kind: "contract_token" | "app_key";
+    title: string;
+    subtitle: string;
+    envName: "BOSQUE_MAINTENANCE_TOKEN" | "BOSQUE_BILLING_APP_KEY";
+    secret: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<"token" | "env" | null>(null);
+  const [copiedKey, setCopiedKey] = useState<"secret" | "env" | null>(null);
 
   const [inspectingContract, setInspectingContract] =
     useState<ClientMaintenanceContract | null>(null);
@@ -107,12 +123,14 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
   );
   const [loadingEvents, setLoadingEvents] = useState(false);
 
-  const [confirmAction, setConfirmAction] = useState<{
-    type: "rotate" | "cancel";
-    contract: ClientMaintenanceContract;
-  } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: "rotate_contract"; contract: ClientMaintenanceContract }
+    | { type: "cancel_contract"; contract: ClientMaintenanceContract }
+    | { type: "rotate_app"; app: ExternalBillingApp }
+    | null
+  >(null);
 
-  const loadContracts = useCallback(async (isRefresh = false) => {
+  const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -122,6 +140,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
       });
       const body = (await res.json().catch(() => null)) as {
         contracts?: ClientMaintenanceContract[];
+        apps?: ExternalBillingApp[];
         summary?: ClientMaintenanceSummary;
         error?: string;
       } | null;
@@ -131,6 +150,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         );
       }
       setContracts(body?.contracts ?? []);
+      setApps(body?.apps ?? []);
       setSummary(body?.summary ?? null);
     } catch (err) {
       setError(
@@ -151,6 +171,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         });
         const body = (await res.json().catch(() => null)) as {
           contracts?: ClientMaintenanceContract[];
+          apps?: ExternalBillingApp[];
           summary?: ClientMaintenanceSummary;
           error?: string;
         } | null;
@@ -161,6 +182,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           );
         }
         setContracts(body?.contracts ?? []);
+        setApps(body?.apps ?? []);
         setSummary(body?.summary ?? null);
       } catch (err) {
         if (!cancelled) {
@@ -176,6 +198,28 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
       cancelled = true;
     };
   }, []);
+
+  const appById = useMemo(() => {
+    const map = new Map<string, ExternalBillingApp>();
+    for (const a of apps) map.set(a.id, a);
+    return map;
+  }, [apps]);
+
+  const filteredContracts = useMemo(() => {
+    if (appFilter === "all") return contracts;
+    if (appFilter === "direct") return contracts.filter((c) => !c.app_id);
+    return contracts.filter((c) => c.app_id === appFilter);
+  }, [contracts, appFilter]);
+
+  const tenantCountsByApp = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of contracts) {
+      if (c.app_id) {
+        counts.set(c.app_id, (counts.get(c.app_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [contracts]);
 
   const openHistory = async (contract: ClientMaintenanceContract) => {
     setInspectingContract(contract);
@@ -204,7 +248,9 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
     }
   };
 
-  const handleRotateToken = async (contract: ClientMaintenanceContract) => {
+  const handleRotateContractToken = async (
+    contract: ClientMaintenanceContract
+  ) => {
     setBusyId(`rotate:${contract.id}`);
     setConfirmAction(null);
     try {
@@ -221,14 +267,50 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
       if (!res.ok || !body?.contract || !body?.plain_token) {
         throw new Error(body?.error || "No se pudo rotar el token.");
       }
-      setTokenReveal({
-        contract: body.contract,
-        plainToken: body.plain_token,
+      setSecretReveal({
+        kind: "contract_token",
+        title: "Token de contrato (se muestra una sola vez)",
+        subtitle: `${body.contract.client_name} · ${body.contract.project_name}`,
+        envName: "BOSQUE_MAINTENANCE_TOKEN",
+        secret: body.plain_token,
       });
       onToast("Token rotado. Actualiza el env en la app del cliente.");
-      void loadContracts(true);
+      void loadData(true);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Error al rotar el token.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRotateAppKey = async (app: ExternalBillingApp) => {
+    setBusyId(`rotate_app:${app.id}`);
+    setConfirmAction(null);
+    try {
+      const res = await fetch(`/api/maintenance/apps/${app.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rotate_key" }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        app?: ExternalBillingApp;
+        plain_api_key?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.app || !body?.plain_api_key) {
+        throw new Error(body?.error || "No se pudo rotar la llave API.");
+      }
+      setSecretReveal({
+        kind: "app_key",
+        title: "Llave de App SaaS (se muestra una sola vez)",
+        subtitle: `${body.app.display_name} (${body.app.slug})`,
+        envName: "BOSQUE_BILLING_APP_KEY",
+        secret: body.plain_api_key,
+      });
+      onToast("Llave API rotada. Actualiza BOSQUE_BILLING_APP_KEY en Vercel.");
+      void loadData(true);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error al rotar la llave.");
     } finally {
       setBusyId(null);
     }
@@ -256,7 +338,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           ? "Contrato y suscripción de Recurrente cancelados."
           : "Contrato marcado como cancelado."
       );
-      void loadContracts(true);
+      void loadData(true);
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : "Error al cancelar el contrato."
@@ -266,7 +348,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
     }
   };
 
-  const copyText = async (value: string, key: "token" | "env") => {
+  const copyText = async (value: string, key: "secret" | "env") => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
@@ -285,7 +367,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
 
   return (
     <div className="space-y-4">
-      {/* Info banner */}
+      {/* Info banner + actions */}
       <div className="rounded-xl border border-line bg-surface-soft/50 px-3.5 py-2.5 text-xs text-muted flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-start gap-2 min-w-0">
           <Wrench
@@ -294,18 +376,18 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
             aria-hidden="true"
           />
           <span>
-            Cobros recurrentes de mantenimiento de apps de clientes vía{" "}
-            <strong className="text-ink">Recurrente</strong>. Cada pago confirmado
-            entra en <strong className="text-ink">Cuenta Recurrente</strong>,
-            liquida la cuenta por cobrar actual y programa la siguiente.
+            Hub central de cobros vía <strong className="text-ink">Recurrente</strong>{" "}
+            para contratos de mantenimiento y apps SaaS conectadas. Cada pago entra
+            en <strong className="text-ink">Cuenta Recurrente</strong> y genera la
+            siguiente cuenta por cobrar.
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={refreshing}
-            onClick={() => void loadContracts(true)}
+            onClick={() => void loadData(true)}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-medium text-muted hover:text-ink cursor-pointer disabled:opacity-50"
           >
             <RefreshCw
@@ -314,6 +396,14 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
               aria-hidden="true"
             />
             Actualizar
+          </button>
+          <button
+            type="button"
+            onClick={() => setCreatingApp(true)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-3 text-xs font-semibold text-ink hover:bg-hover cursor-pointer"
+          >
+            <Boxes size={14} aria-hidden="true" />
+            Conectar App SaaS
           </button>
           <button
             type="button"
@@ -326,6 +416,95 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         </div>
       </div>
 
+      {/* Connected Multi-Tenant SaaS Apps */}
+      {apps.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <Boxes size={14} aria-hidden="true" />
+              Apps SaaS conectadas ({apps.length})
+            </h3>
+            <span className="text-[11px] text-subtle">
+              1 llave API por app → N clientes separados automáticamente
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {apps.map((app) => {
+              const count = tenantCountsByApp.get(app.id) ?? 0;
+              const appBusy = busyId === `rotate_app:${app.id}`;
+              return (
+                <div
+                  key={app.id}
+                  className="rounded-xl border border-line bg-surface-raised p-3 space-y-2 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <strong className="text-ink truncate">
+                          {app.display_name}
+                        </strong>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                            app.active
+                              ? "border-success-line bg-success-soft text-success"
+                              : "border-line bg-surface-soft text-subtle"
+                          }`}
+                        >
+                          {app.active ? "Activa" : "Inactiva"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-subtle break-all">
+                        <code>{app.slug}</code> · {app.allowed_return_origin}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <p className="font-semibold text-ink">
+                        {formatMoney(app.default_amount, app.default_currency)}
+                      </p>
+                      <p className="text-[10px] text-subtle">
+                        c/{app.default_interval_days}d ·{" "}
+                        {app.trial_days > 0
+                          ? `${app.trial_days}d prueba`
+                          : "sin prueba"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
+                    <span className="text-[11px] text-muted tabular-nums">
+                      {count} {count === 1 ? "tenant" : "tenants"} registrados
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={appBusy}
+                        onClick={() => setEditingApp(app)}
+                        className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2 text-[11px] font-medium text-muted hover:text-ink cursor-pointer disabled:opacity-50"
+                      >
+                        <Pencil size={11} aria-hidden="true" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={appBusy}
+                        onClick={() =>
+                          setConfirmAction({ type: "rotate_app", app })
+                        }
+                        className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2 text-[11px] font-medium text-muted hover:text-ink cursor-pointer disabled:opacity-50"
+                      >
+                        <KeyRound size={11} aria-hidden="true" />
+                        Rotar llave
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* KPI Strip */}
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -335,8 +514,13 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
             </span>
             <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
               {summary.activeCount}
-              {summary.pendingCount > 0 && (
+              {summary.trialingCount > 0 && (
                 <span className="ml-1.5 text-xs font-normal text-info">
+                  +{summary.trialingCount} prueba
+                </span>
+              )}
+              {summary.pendingCount > 0 && (
+                <span className="ml-1.5 text-xs font-normal text-warning">
                   +{summary.pendingCount} pend.
                 </span>
               )}
@@ -388,6 +572,48 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         </div>
       )}
 
+      {/* App Filter Pills */}
+      {apps.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setAppFilter("all")}
+            className={`rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer ${
+              appFilter === "all"
+                ? "border-line-strong bg-surface-raised text-ink"
+                : "border-line bg-surface-soft text-muted hover:text-ink"
+            }`}
+          >
+            Todos ({contracts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setAppFilter("direct")}
+            className={`rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer ${
+              appFilter === "direct"
+                ? "border-line-strong bg-surface-raised text-ink"
+                : "border-line bg-surface-soft text-muted hover:text-ink"
+            }`}
+          >
+            Directos ({contracts.filter((c) => !c.app_id).length})
+          </button>
+          {apps.map((app) => (
+            <button
+              key={app.id}
+              type="button"
+              onClick={() => setAppFilter(app.id)}
+              className={`rounded-full border px-3 py-1 text-[11px] font-medium cursor-pointer ${
+                appFilter === app.id
+                  ? "border-line-strong bg-surface-raised text-ink"
+                  : "border-line bg-surface-soft text-muted hover:text-ink"
+              }`}
+            >
+              {app.display_name} ({tenantCountsByApp.get(app.id) ?? 0})
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Error */}
       {error && (
         <div
@@ -397,7 +623,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void loadContracts(true)}
+            onClick={() => void loadData(true)}
             className="underline cursor-pointer"
           >
             Reintentar
@@ -411,29 +637,42 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
           <div className="h-24 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
         </div>
-      ) : contracts.length === 0 ? (
+      ) : filteredContracts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-surface-soft/30 px-4 py-8 text-center space-y-2">
           <p className="text-sm font-medium text-ink">
-            Aún no tienes contratos de mantenimiento configurados
+            {contracts.length === 0
+              ? "Aún no tienes contratos ni tenants registrados"
+              : "No hay contratos en este filtro"}
           </p>
           <p className="text-xs text-muted max-w-md mx-auto">
-            Crea un contrato (por ejemplo Q250 cada 30 días), obtén su token de
-            integración y conéctalo a la app de tu cliente.
+            Conecta una App SaaS (1 llave para todos sus clientes) o crea un
+            contrato de mantenimiento directo.
           </p>
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="btn-primary min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer mt-2"
-          >
-            <Plus size={14} aria-hidden="true" />
-            Crear primer contrato
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreatingApp(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface-raised px-4 text-xs font-semibold text-ink cursor-pointer"
+            >
+              <Boxes size={14} aria-hidden="true" />
+              Conectar App SaaS
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="btn-primary min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} aria-hidden="true" />
+              Crear contrato directo
+            </button>
+          </div>
         </div>
       ) : (
         <ul className="space-y-2.5">
-          {contracts.map((c) => {
+          {filteredContracts.map((c) => {
             const isBusy =
               busyId === `rotate:${c.id}` || busyId === `cancel:${c.id}`;
+            const parentApp = c.app_id ? appById.get(c.app_id) : null;
             return (
               <li
                 key={c.id}
@@ -450,6 +689,15 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                       >
                         {CLIENT_MAINTENANCE_STATUS_LABELS[c.status]}
                       </span>
+                      {parentApp && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-muted">
+                          <Boxes size={10} aria-hidden="true" />
+                          {parentApp.display_name}
+                          {c.external_tenant_id
+                            ? ` · #${c.external_tenant_id}`
+                            : ""}
+                        </span>
+                      )}
                       {c.consecutive_failures > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger-text">
                           <AlertTriangle size={11} aria-hidden="true" />
@@ -479,7 +727,11 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg border border-line bg-surface-soft/40 px-3 py-2 text-[11px] tabular-nums">
                   <div>
-                    <span className="block text-subtle">Próximo cobro</span>
+                    <span className="block text-subtle">
+                      {c.status === "trialing"
+                        ? "Fin de prueba / 1er cobro"
+                        : "Próximo cobro"}
+                    </span>
                     <span className="font-medium text-ink inline-flex items-center gap-1">
                       <CalendarClock size={12} aria-hidden="true" />
                       {formatYmdShort(c.next_due_date)}
@@ -498,7 +750,9 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                     </span>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
-                    <span className="block text-subtle">Suscripción Recurrente</span>
+                    <span className="block text-subtle">
+                      Suscripción Recurrente
+                    </span>
                     <span className="font-medium text-ink truncate block">
                       {c.provider_subscription_id || "Sin vincular"}
                     </span>
@@ -524,23 +778,25 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                     <Pencil size={13} aria-hidden="true" />
                     Editar
                   </button>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() =>
-                      setConfirmAction({ type: "rotate", contract: c })
-                    }
-                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-soft px-2.5 text-xs font-medium text-muted hover:text-ink cursor-pointer disabled:opacity-50"
-                  >
-                    <KeyRound size={13} aria-hidden="true" />
-                    Rotar token
-                  </button>
+                  {!c.app_id && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        setConfirmAction({ type: "rotate_contract", contract: c })
+                      }
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-soft px-2.5 text-xs font-medium text-muted hover:text-ink cursor-pointer disabled:opacity-50"
+                    >
+                      <KeyRound size={13} aria-hidden="true" />
+                      Rotar token
+                    </button>
+                  )}
                   {c.status !== "cancelled" && (
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() =>
-                        setConfirmAction({ type: "cancel", contract: c })
+                        setConfirmAction({ type: "cancel_contract", contract: c })
                       }
                       className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-danger-line bg-danger-soft/60 px-2.5 text-xs font-medium text-danger-text cursor-pointer disabled:opacity-50"
                     >
@@ -555,7 +811,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         </ul>
       )}
 
-      {/* Create / Edit Modal */}
+      {/* Create / Edit Direct Contract Modal */}
       {(creating || editing) && (
         <MaintenanceContractModal
           contract={editing}
@@ -567,23 +823,57 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
             setCreating(false);
             setEditing(null);
             if (plainToken) {
-              setTokenReveal({ contract, plainToken });
+              setSecretReveal({
+                kind: "contract_token",
+                title: "Token de contrato (se muestra una sola vez)",
+                subtitle: `${contract.client_name} · ${contract.project_name}`,
+                envName: "BOSQUE_MAINTENANCE_TOKEN",
+                secret: plainToken,
+              });
               onToast("Contrato creado y cuenta por cobrar registrada.");
             } else {
               onToast("Contrato actualizado.");
             }
-            void loadContracts(true);
+            void loadData(true);
           }}
         />
       )}
 
-      {/* One-time Token Reveal Modal */}
-      {tokenReveal && (
-        <FinanceModalFrame
-          title="Token de integración (se muestra una sola vez)"
-          subtitle={`${tokenReveal.contract.client_name} · ${tokenReveal.contract.project_name}`}
+      {/* Create / Edit Connected SaaS App Modal */}
+      {(creatingApp || editingApp) && (
+        <ExternalBillingAppModal
+          app={editingApp}
           onClose={() => {
-            setTokenReveal(null);
+            setCreatingApp(false);
+            setEditingApp(null);
+          }}
+          onSaved={({ app, plainApiKey }) => {
+            setCreatingApp(false);
+            setEditingApp(null);
+            if (plainApiKey) {
+              setSecretReveal({
+                kind: "app_key",
+                title: "Llave de App SaaS (se muestra una sola vez)",
+                subtitle: `${app.display_name} (${app.slug})`,
+                envName: "BOSQUE_BILLING_APP_KEY",
+                secret: plainApiKey,
+              });
+              onToast("App SaaS conectada. Copia su llave API para Vercel.");
+            } else {
+              onToast("App SaaS actualizada.");
+            }
+            void loadData(true);
+          }}
+        />
+      )}
+
+      {/* One-time Secret Reveal Modal (Contract Token or App API Key) */}
+      {secretReveal && (
+        <FinanceModalFrame
+          title={secretReveal.title}
+          subtitle={secretReveal.subtitle}
+          onClose={() => {
+            setSecretReveal(null);
             setCopiedKey(null);
           }}
           maxWidthClass="max-w-lg"
@@ -592,62 +882,66 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
               <button
                 type="button"
                 onClick={() => {
-                  setTokenReveal(null);
+                  setSecretReveal(null);
                   setCopiedKey(null);
                 }}
                 className="btn-primary min-h-10 px-4 text-xs font-semibold cursor-pointer"
               >
-                Ya lo guardé
+                Ya la guardé
               </button>
             </div>
           }
         >
           <div className="space-y-3.5 text-xs">
             <div className="rounded-xl border border-warning-line bg-warning-soft/35 px-3 py-2.5 text-warning flex items-start gap-2">
-              <ShieldAlert size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <ShieldAlert
+                size={15}
+                className="shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
               <span>
-                Por seguridad solo guardamos el hash SHA-256. Copia estas variables
-                ahora y colócalas como env vars <strong>solo de servidor</strong> en
-                la app del cliente (nunca con <code>NEXT_PUBLIC_</code>).
+                Por seguridad solo guardamos el hash SHA-256. Coloca estas variables
+                en Vercel como variables <strong>solo de servidor</strong> (nunca
+                con <code>NEXT_PUBLIC_</code>).
               </span>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted">
-                  Token de contrato
+                  {secretReveal.envName}
                 </span>
                 <button
                   type="button"
-                  onClick={() => void copyText(tokenReveal.plainToken, "token")}
+                  onClick={() => void copyText(secretReveal.secret, "secret")}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-ink underline cursor-pointer"
                 >
-                  {copiedKey === "token" ? (
+                  {copiedKey === "secret" ? (
                     <>
                       <Check size={12} aria-hidden="true" /> Copiado
                     </>
                   ) : (
                     <>
-                      <Copy size={12} aria-hidden="true" /> Copiar token
+                      <Copy size={12} aria-hidden="true" /> Copiar
                     </>
                   )}
                 </button>
               </div>
               <pre className="rounded-xl border border-line bg-surface-soft p-2.5 text-[11px] text-ink overflow-x-auto select-all">
-                {tokenReveal.plainToken}
+                {secretReveal.secret}
               </pre>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted">
-                  Variables de entorno para la app del cliente (Vercel)
+                  Bloque .env para Vercel
                 </span>
                 <button
                   type="button"
                   onClick={() =>
                     void copyText(
-                      `BOSQUE_MAINTENANCE_API_URL=${apiOrigin}\nBOSQUE_MAINTENANCE_TOKEN=${tokenReveal.plainToken}`,
+                      `BOSQUE_MAINTENANCE_API_URL=${apiOrigin}\n${secretReveal.envName}=${secretReveal.secret}`,
                       "env"
                     )
                   }
@@ -665,22 +959,28 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                 </button>
               </div>
               <pre className="rounded-xl border border-line bg-surface-soft p-2.5 text-[11px] text-ink overflow-x-auto select-all">
-                {`BOSQUE_MAINTENANCE_API_URL=${apiOrigin}\nBOSQUE_MAINTENANCE_TOKEN=${tokenReveal.plainToken}`}
+                {`BOSQUE_MAINTENANCE_API_URL=${apiOrigin}\n${secretReveal.envName}=${secretReveal.secret}`}
               </pre>
             </div>
           </div>
         </FinanceModalFrame>
       )}
 
-      {/* Confirmation Modal for Rotate / Cancel */}
+      {/* Confirmation Modal */}
       {confirmAction && (
         <FinanceModalFrame
           title={
-            confirmAction.type === "rotate"
-              ? "¿Rotar token de integración?"
-              : "¿Cancelar contrato de mantenimiento?"
+            confirmAction.type === "rotate_app"
+              ? "¿Rotar llave API de la app SaaS?"
+              : confirmAction.type === "rotate_contract"
+                ? "¿Rotar token del contrato?"
+                : "¿Cancelar contrato?"
           }
-          subtitle={`${confirmAction.contract.client_name} · ${confirmAction.contract.project_name}`}
+          subtitle={
+            confirmAction.type === "rotate_app"
+              ? `${confirmAction.app.display_name} (${confirmAction.app.slug})`
+              : `${confirmAction.contract.client_name} · ${confirmAction.contract.project_name}`
+          }
           onClose={() => setConfirmAction(null)}
           maxWidthClass="max-w-md"
           footer={
@@ -694,30 +994,36 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  confirmAction.type === "rotate"
-                    ? void handleRotateToken(confirmAction.contract)
-                    : void handleCancelContract(confirmAction.contract)
-                }
+                onClick={() => {
+                  if (confirmAction.type === "rotate_app") {
+                    void handleRotateAppKey(confirmAction.app);
+                  } else if (confirmAction.type === "rotate_contract") {
+                    void handleRotateContractToken(confirmAction.contract);
+                  } else {
+                    void handleCancelContract(confirmAction.contract);
+                  }
+                }}
                 className={`min-h-9 rounded-xl px-3.5 text-xs font-semibold cursor-pointer ${
-                  confirmAction.type === "cancel"
+                  confirmAction.type === "cancel_contract"
                     ? "border border-danger-line bg-danger-soft text-danger-text"
                     : "btn-primary"
                 }`}
               >
-                {confirmAction.type === "rotate"
-                  ? "Sí, generar nuevo token"
-                  : "Sí, cancelar contrato"}
+                {confirmAction.type === "cancel_contract"
+                  ? "Sí, cancelar contrato"
+                  : "Sí, rotar ahora"}
               </button>
             </div>
           }
         >
           <p className="text-xs text-muted leading-relaxed">
-            {confirmAction.type === "rotate"
-              ? "El token anterior dejará de funcionar de inmediato. Tendrás que actualizar BOSQUE_MAINTENANCE_TOKEN en la app del cliente."
-              : confirmAction.contract.provider_subscription_id
-                ? "Se cancelará la suscripción automática en Recurrente y el contrato pasará a estado Cancelado. La cuenta por cobrar abierta se conservará para que tú decidas qué hacer con ella."
-                : "El contrato pasará a estado Cancelado y la app del cliente ya no podrá iniciar nuevos checkouts."}
+            {confirmAction.type === "rotate_app"
+              ? "La llave anterior dejará de funcionar de inmediato para todos los tenants de esta app hasta actualizar BOSQUE_BILLING_APP_KEY en Vercel."
+              : confirmAction.type === "rotate_contract"
+                ? "El token anterior dejará de funcionar de inmediato. Tendrás que actualizar BOSQUE_MAINTENANCE_TOKEN en la app del cliente."
+                : confirmAction.contract.provider_subscription_id
+                  ? "Se cancelará la suscripción automática en Recurrente y el contrato pasará a estado Cancelado."
+                  : "El contrato pasará a estado Cancelado y ya no podrá iniciar nuevos checkouts."}
           </p>
         </FinanceModalFrame>
       )}

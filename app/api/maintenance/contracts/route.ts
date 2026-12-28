@@ -14,6 +14,7 @@ import {
   createMaintenanceContractForOwner,
   listMaintenanceContractsByOwner,
 } from "@/features/client-maintenance/services/maintenance-billing-service";
+import { listExternalBillingAppsByOwner } from "@/features/client-maintenance/services/billing-hub-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,12 +64,15 @@ export async function GET() {
       );
     }
 
-    const contracts = await listMaintenanceContractsByOwner(user.id);
+    const [contracts, apps] = await Promise.all([
+      listMaintenanceContractsByOwner(user.id),
+      listExternalBillingAppsByOwner(user.id),
+    ]);
     const summary = computeMaintenanceSummary(contracts);
     outcome = "success";
     metric("client_maintenance.contracts.loaded", 1, { outcome: "success" });
     return NextResponse.json(
-      { contracts, summary },
+      { contracts, summary, apps },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

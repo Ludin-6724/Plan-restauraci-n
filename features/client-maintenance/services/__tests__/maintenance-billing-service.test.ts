@@ -13,6 +13,8 @@ function makeContract(
   return {
     id: "11111111-2222-3333-4444-555555555555",
     owner_user_id: "owner-uuid",
+    app_id: null,
+    external_tenant_id: "",
     client_name: "Clínica Demo",
     project_name: "Portal Citas",
     client_email: "admin@clinica.gt",
@@ -22,6 +24,7 @@ function makeContract(
     status: "pending_activation",
     is_invoiced: true,
     next_due_date: "2026-12-28",
+    trial_ends_at: null,
     current_receivable_id: "rec-initial",
     provider_subscription_id: "",
     provider_customer_id: "",
