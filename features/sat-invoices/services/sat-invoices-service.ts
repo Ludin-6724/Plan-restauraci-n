@@ -7,9 +7,11 @@ import { formatPeriodMonthLabelEs } from "@/features/finance/engine/sat-tax-summ
 import { getOrInitFinancePreferences } from "@/features/finance/services/finance-repository";
 import type { ExternalBillingApp } from "@/features/client-maintenance/types";
 import { findContractByAppAndTenant } from "@/features/client-maintenance/services/billing-hub-repository";
+import { listMaintenanceEventsByContract } from "@/features/client-maintenance/services/maintenance-repository";
 import { todayInGuatemala } from "@/features/client-maintenance/utils/maintenance-rules";
 import type {
   PublicTenantInvoice,
+  PublicTenantPayment,
   SatInvoice,
   SatInvoiceAdminView,
   SatInvoiceCategory,
@@ -409,4 +411,98 @@ export async function listPublicTenantInvoicesForApp(
         ? buildInvoiceDownloadUrl(origin, inv.share_token)
         : "",
   }));
+}
+
+export interface ListTenantPaymentsDeps {
+  findContract: typeof findContractByAppAndTenant;
+  listEvents: typeof listMaintenanceEventsByContract;
+  listInvoices: typeof listSatInvoicesByContract;
+}
+
+const defaultTenantPaymentsDeps: ListTenantPaymentsDeps = {
+  findContract: findContractByAppAndTenant,
+  listEvents: listMaintenanceEventsByContract,
+  listInvoices: listSatInvoicesByContract,
+};
+
+/**
+ * Returns the complete confirmed payment history for a SaaS tenant joined with
+ * its Bosque SAT FEL invoices (Single Source of Truth for both payments and PDFs).
+ */
+export async function listPublicTenantPaymentsForApp(
+  app: ExternalBillingApp,
+  externalTenantId: string,
+  origin: string,
+  overrides?: Partial<ListTenantPaymentsDeps>
+): Promise<PublicTenantPayment[]> {
+  const deps: ListTenantPaymentsDeps = {
+    ...defaultTenantPaymentsDeps,
+    ...overrides,
+  };
+  const contract = await deps.findContract(app.id, externalTenantId.trim());
+  if (!contract) return [];
+
+  const [events, invoices] = await Promise.all([
+    deps.listEvents(contract.id, 60),
+    deps.listInvoices(contract.id),
+  ]);
+
+  const invoiceByEventId = new Map<string, SatInvoice>();
+  const standaloneInvoices: SatInvoice[] = [];
+
+  for (const inv of invoices) {
+    if (inv.source_kind === "maintenance_event" && inv.source_record_id) {
+      invoiceByEventId.set(inv.source_record_id, inv);
+    } else {
+      standaloneInvoices.push(inv);
+    }
+  }
+
+  const payments: PublicTenantPayment[] = [];
+
+  for (const ev of events) {
+    if (ev.kind !== "payment_succeeded" || ev.status !== "processed") continue;
+    const inv = invoiceByEventId.get(ev.id);
+    const invUrl = inv
+      ? inv.storage_path || inv.external_url
+        ? buildInvoiceDownloadUrl(origin, inv.share_token)
+        : null
+      : ev.invoice_url || null;
+
+    payments.push({
+      payment_id: ev.id,
+      paid_at: ev.processed_at || ev.created_at,
+      amount: ev.amount ?? contract.amount,
+      currency:
+        (ev.currency || contract.currency).toUpperCase() === "USD"
+          ? "USD"
+          : "GTQ",
+      payment_method: "card",
+      status: "paid",
+      dte_number: inv?.dte_number || null,
+      invoice_file_name: inv?.file_name || null,
+      invoice_download_url: invUrl,
+    });
+  }
+
+  for (const inv of standaloneInvoices) {
+    const invUrl =
+      inv.storage_path || inv.external_url
+        ? buildInvoiceDownloadUrl(origin, inv.share_token)
+        : null;
+    payments.push({
+      payment_id: `inv_${inv.id}`,
+      paid_at: `${inv.issue_date}T12:00:00.000Z`,
+      amount: inv.amount,
+      currency: inv.currency,
+      payment_method: "manual",
+      status: "paid",
+      dte_number: inv.dte_number || null,
+      invoice_file_name: inv.file_name || null,
+      invoice_download_url: invUrl,
+    });
+  }
+
+  payments.sort((a, b) => Date.parse(b.paid_at) - Date.parse(a.paid_at));
+  return payments;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SatInvoice } from "../../types";
 import {
+  listPublicTenantPaymentsForApp,
   uploadAndLinkSatInvoice,
   type SatInvoiceServiceDeps,
 } from "../sat-invoices-service";
@@ -141,5 +142,132 @@ describe("uploadAndLinkSatInvoice", () => {
         "https://plan-restauraci-n.vercel.app"
       )
     ).rejects.toThrow("Adjunta un archivo PDF/imagen");
+  });
+});
+
+describe("listPublicTenantPaymentsForApp", () => {
+  it("merges processed card events with their archived SAT FEL invoices and standalone manual invoices", async () => {
+    const payments = await listPublicTenantPaymentsForApp(
+      {
+        id: "app-granja",
+        owner_user_id: "owner-1",
+        slug: "granja-la-bendicion",
+        display_name: "Granja La Bendición",
+        default_amount: 250,
+        default_interval_days: 30,
+        default_currency: "GTQ",
+        trial_days: 14,
+        is_invoiced: true,
+        allowed_return_origin: "https://granja.vercel.app",
+        active: true,
+        created_at: "2026-12-01T00:00:00.000Z",
+        updated_at: "2026-12-01T00:00:00.000Z",
+      },
+      "3",
+      "https://plan-restauraci-n.vercel.app",
+      {
+        findContract: vi.fn(async () => ({
+          id: "contract-1",
+          owner_user_id: "owner-1",
+          app_id: "app-granja",
+          external_tenant_id: "3",
+          client_name: "Granja La Bendición",
+          project_name: "Granja La Bendición",
+          client_email: "samy@granja.gt",
+          client_phone: "",
+          client_nit: "CF",
+          amount: 250,
+          billing_interval_days: 30,
+          currency: "GTQ" as const,
+          status: "active" as const,
+          is_invoiced: true,
+          next_due_date: "2027-01-27",
+          trial_ends_at: null,
+          current_receivable_id: null,
+          provider_subscription_id: "sub_1",
+          provider_customer_id: "cus_1",
+          allowed_return_origin: "https://granja.vercel.app",
+          last_payment_at: "2026-12-28T20:00:00.000Z",
+          last_payment_amount: 250,
+          consecutive_failures: 0,
+          notes: "",
+          cancelled_at: null,
+          created_at: "2026-11-28T00:00:00.000Z",
+          updated_at: "2026-12-28T20:00:00.000Z",
+        })),
+        listEvents: vi.fn(async () => [
+          {
+            id: "evt-dec",
+            contract_id: "contract-1",
+            provider_event_id: "pe_2",
+            provider_intent_id: "pi_2",
+            event_type: "payment_intent.succeeded",
+            kind: "payment_succeeded" as const,
+            status: "processed" as const,
+            amount: 250,
+            currency: "GTQ",
+            transaction_id: "tx-2",
+            receivable_id: "rec-2",
+            invoice_url: "",
+            error_message: "",
+            created_at: "2026-12-28T20:00:00.000Z",
+            processed_at: "2026-12-28T20:00:05.000Z",
+          },
+          {
+            id: "evt-failed",
+            contract_id: "contract-1",
+            provider_event_id: "pe_fail",
+            provider_intent_id: "pi_fail",
+            event_type: "payment_intent.failed",
+            kind: "payment_failed" as const,
+            status: "processed" as const,
+            amount: 250,
+            currency: "GTQ",
+            transaction_id: null,
+            receivable_id: null,
+            invoice_url: "",
+            error_message: "",
+            created_at: "2026-12-20T10:00:00.000Z",
+            processed_at: "2026-12-20T10:00:05.000Z",
+          },
+        ]),
+        listInvoices: vi.fn(async () => [
+          makeInvoice({
+            id: "inv-dec",
+            source_kind: "maintenance_event",
+            source_record_id: "evt-dec",
+            dte_number: "DTE-DEC",
+            file_name: "fel-dec.pdf",
+            share_token: "fel_dec_token_12345678901234567890",
+          }),
+          makeInvoice({
+            id: "inv-nov-manual",
+            source_kind: "manual",
+            source_record_id: null,
+            issue_date: "2026-11-28",
+            period_month: "2026-11",
+            dte_number: "DTE-NOV",
+            file_name: "fel-nov.pdf",
+            share_token: "fel_nov_token_12345678901234567890",
+          }),
+        ]),
+      }
+    );
+
+    expect(payments).toHaveLength(2);
+    expect(payments[0]).toEqual({
+      payment_id: "evt-dec",
+      paid_at: "2026-12-28T20:00:05.000Z",
+      amount: 250,
+      currency: "GTQ",
+      payment_method: "card",
+      status: "paid",
+      dte_number: "DTE-DEC",
+      invoice_file_name: "fel-dec.pdf",
+      invoice_download_url:
+        "https://plan-restauraci-n.vercel.app/api/invoices/download/fel_dec_token_12345678901234567890",
+    });
+    expect(payments[1]?.payment_id).toBe("inv_inv-nov-manual");
+    expect(payments[1]?.payment_method).toBe("manual");
   });
 });

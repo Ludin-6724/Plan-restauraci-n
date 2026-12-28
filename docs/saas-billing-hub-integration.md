@@ -94,6 +94,28 @@ Creates a Recurrente recurring card checkout (**Q250 every 30 days**) bound to t
 }
 ```
 
+### `GET /api/billing-hub/tenants/:tenantId/payments`
+Returns the complete confirmed payment history for a tenant **joined with its official SAT FEL invoice links from Bosque** (Single Source of Truth for both payments and PDFs — prevents missed months and avoids duplicate invoice uploads).
+
+**200 Response**
+```json
+{
+  "payments": [
+    {
+      "payment_id": "uuid",
+      "paid_at": "2026-12-28T20:00:05.000Z",
+      "amount": 250,
+      "currency": "GTQ",
+      "payment_method": "card",
+      "status": "paid",
+      "dte_number": "A1B2C3D4-...",
+      "invoice_file_name": "fel-dic-2026.pdf",
+      "invoice_download_url": "https://plan-restauraci-n.vercel.app/api/invoices/download/fel_..."
+    }
+  ]
+}
+```
+
 ### `GET /api/billing-hub/tenants/:tenantId/invoices`
 Returns the SAT FEL invoices archived in Bosque for this specific tenant so the farm owner can view and download their official PDFs right inside `/mantenimiento`.
 
@@ -182,15 +204,41 @@ Create a new migration adding billing sync & grandfathering columns to `public.f
 
 ---
 
-## 4. Follow-Up Prompt: Display SAT FEL Invoices Inside Granja's `/mantenimiento`
+## 4. Follow-Up Prompt: Align Granja's Payment History & SAT Invoices with Bosque (Single Source of Truth)
 
-Once the multi-tenant refactor above is done, paste this short prompt to show each farm's downloadable SAT FEL PDFs inside `/mantenimiento`:
+Paste this prompt into the **Granja La Bendición** agent so Granja pulls the complete payment history and official SAT FEL PDFs directly from Bosque (no split-brain invoice storage):
 
 ```text
-Add a "Facturas SAT (FEL)" section inside `/mantenimiento` so each farm owner/admin can view and download their official SAT invoices archived in Bosque.
+Align Granja La Bendición's billing history and SAT FEL invoices with Bosque as the Single Source of Truth using Bosque's new `GET /api/billing-hub/tenants/:tenantId/payments` endpoint.
 
-1. In `src/features/maintenance/services/bosque-client.ts`, add `fetchBosqueTenantInvoices(tenantId)` calling `GET ${BOSQUE_MAINTENANCE_API_URL}/api/billing-hub/tenants/${encodeURIComponent(tenantId)}/invoices` with `Authorization: Bearer ${BOSQUE_BILLING_APP_KEY}` and `cache: "no-store"`.
-2. Add a server proxy route `GET /api/mantenimiento/invoices` protected by `requireRole(["owner", "admin"])` with `Cache-Control: no-store` returning `{ invoices }` for `ctx.farm.id`.
-3. In `maintenance-status-view.tsx`, display a clean "Historial de facturas SAT (FEL)" card listing each invoice (period, issue date, DTE number if present, amount) with a "Descargar PDF" external link (`target="_blank" rel="noopener noreferrer"`). Show a subtle empty state if no invoices have been uploaded yet.
-4. Run `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`.
+### Why
+Bosque now owns the unified SAT FEL invoice vault (`sat_invoices` + private Storage + automatic 5% SAT declaration reminders + WhatsApp/Email delivery) and exposes every confirmed payment + its permanent SAT PDF download link per tenant at `GET /api/billing-hub/tenants/:tenantId/payments`.
+
+### Changes to Make
+1. In `src/features/maintenance/types/maintenance.ts`, add `bosqueTenantPaymentsResponseSchema` matching:
+   ```json
+   {
+     "payments": [
+       {
+         "payment_id": "string",
+         "paid_at": "ISO string",
+         "amount": 250,
+         "currency": "GTQ",
+         "payment_method": "card | manual",
+         "status": "paid",
+         "dte_number": "string | null",
+         "invoice_file_name": "string | null",
+         "invoice_download_url": "https://... | null"
+       }
+     ]
+   }
+   ```
+2. In `src/features/maintenance/services/bosque-client.ts`, add `fetchBosqueTenantPayments(tenantId)` calling `GET ${BOSQUE_MAINTENANCE_API_URL}/api/billing-hub/tenants/${encodeURIComponent(String(tenantId))}/payments` with `Authorization: Bearer ${BOSQUE_BILLING_APP_KEY}` and `cache: "no-store"`.
+3. Update `GET /api/mantenimiento/payments` (and the sync helper called by `GET /api/mantenimiento/status` and the superadmin **Sincronizar con Bosque** action):
+   - Fetch the full payment list from `fetchBosqueTenantPayments(farmId)`.
+   - Upsert each payment into `public.farm_billing_payments` keyed by `(farm_id, external_payment_ref = "bosque:" + payment_id)` (if a legacy `bosque:<ISO>` row with the same `paid_at` already exists, update its ref instead of duplicating), storing `dte_number` in `invoice_number` and `invoice_download_url` in a nullable `external_invoice_url` column (add migration if needed).
+   - Expose `invoiceDownloadUrl` (preferring `external_invoice_url` from Bosque, falling back to local `billing-invoices` route if an older local file exists) so clients download their SAT FEL PDF in 1 click directly from Bosque's permanent link!
+4. In the superadmin Consola SaaS (`/mantenimiento`):
+   - Make **Bosque** the primary place to upload SAT FEL invoices: replace/de-emphasize local PDF upload with a clear primary link **"Subir / gestionar facturas SAT en Bosque"** (`${BOSQUE_MAINTENANCE_API_URL}/suscriptores`) so every uploaded SAT invoice is automatically counted in Bosque's monthly 5% SAT declaration and reminders. Keep `billing_exempt`, farm overview, and **Sincronizar con Bosque** right where they are.
+5. Verify with `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 ```

@@ -106,3 +106,15 @@ export interface PublicTenantInvoice {
   file_name: string;
   download_url: string;
 }
+
+export interface PublicTenantPayment {
+  payment_id: string;
+  paid_at: string;
+  amount: number;
+  currency: "GTQ" | "USD";
+  payment_method: "card" | "manual";
+  status: "paid";
+  dte_number: string | null;
+  invoice_file_name: string | null;
+  invoice_download_url: string | null;
+}
