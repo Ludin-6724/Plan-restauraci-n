@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   COLIBRI_COMPARISON_ROWS,
+  COLIBRI_HOW_IT_WORKS_STEPS,
   COLIBRI_LANDING_FAQ_ITEMS,
+  buildColibriPaymentMethods,
   translateAuthErrorEs,
 } from "../landing-content";
 
@@ -21,5 +23,24 @@ describe("landing-content", () => {
     );
     expect(translateAuthErrorEs("Failed to fetch")).toContain("conexión");
     expect(translateAuthErrorEs("Escribe un correo válido.")).toBe("Escribe un correo válido.");
+  });
+
+  it("exposes 3 how-it-works scrollytelling steps and distinct card vs bank transfer flows", () => {
+    expect(COLIBRI_HOW_IT_WORKS_STEPS).toHaveLength(3);
+    expect(COLIBRI_HOW_IT_WORKS_STEPS.map((s) => s.videoId)).toEqual([
+      "receipt-photo",
+      "voice-recurring",
+      "reports",
+    ]);
+
+    const methods = buildColibriPaymentMethods({
+      transferPriceGtq: 100,
+      cardPriceGtq: 110,
+    });
+    expect(methods.card.priceGtq).toBe(110);
+    expect(methods.transfer.priceGtq).toBe(100);
+    expect(methods.card.steps).toHaveLength(3);
+    expect(methods.transfer.steps).toHaveLength(3);
+    expect(methods.transfer.summary).toContain("48 horas");
   });
 });

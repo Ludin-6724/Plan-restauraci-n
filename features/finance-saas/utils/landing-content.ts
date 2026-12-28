@@ -3,6 +3,7 @@ import {
   PROVISIONAL_PASS_HOURS,
   TRIAL_DURATION_DAYS,
 } from "../types";
+import type { FeatureShowcaseId } from "./feature-showcase";
 
 export interface LandingOutcomeItem {
   id: "voice" | "cards" | "liquidity";
@@ -71,6 +72,109 @@ export const COLIBRI_TRUST_GUARANTEES = [
   "Exportable a CSV y PDF",
   `Reembolso 7 días · ${TRIAL_DURATION_DAYS} días de prueba`,
 ] as const;
+
+export const COLIBRI_TRUST_STRIP_ITEMS = [
+  { label: "Lee capturas de BI, BAC y Banrural", highlight: true },
+  { label: "Bimoneda real Q y US$", highlight: true },
+  { label: "Cero claves bancarias", highlight: false },
+  { label: "Tarjeta mensual o transferencia 0%", highlight: false },
+] as const;
+
+export interface HowItWorksStep {
+  stepNumber: "1" | "2" | "3";
+  title: string;
+  detail: string;
+  sampleLabel: string;
+  videoId: FeatureShowcaseId;
+}
+
+export const COLIBRI_HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
+  {
+    stepNumber: "1",
+    title: "Registra con una foto o con tu voz",
+    detail:
+      "Toma foto a un ticket de supermercado, sube una captura de tu banco o dicta un gasto mientras caminas. Toma 5 segundos.",
+    sampleLabel: "Ticket Supermercado La Torre · −Q185.50",
+    videoId: "receipt-photo",
+  },
+  {
+    stepNumber: "2",
+    title: "Colibrí ordena cuentas, tarjetas y pagos fijos",
+    detail:
+      "Clasifica quetzales y dólares por separado, programa tus compromisos recurrentes y descuenta abonos a deudas sin duplicar gastos.",
+    sampleLabel: "«Pago internet de Q295 cada día 10»",
+    videoId: "voice-recurring",
+  },
+  {
+    stepNumber: "3",
+    title: "Sabes cuánto dinero libre tienes a 30 días",
+    detail:
+      "Cruza tu capital disponible contra próximos cortes de tarjeta, gastos fijos y cuotas para darte un número real antes de gastar.",
+    sampleLabel: "Libre a 30 días · Q3,550.00",
+    videoId: "reports",
+  },
+] as const;
+
+export type LandingPaymentMethodId = "card" | "transfer";
+
+export interface LandingPaymentMethodOption {
+  id: LandingPaymentMethodId;
+  tabLabel: string;
+  badge: string;
+  priceGtq: number;
+  headline: string;
+  summary: string;
+  steps: readonly [string, string, string];
+}
+
+export function buildColibriPaymentMethods(params?: {
+  cardPriceGtq?: number;
+  transferPriceGtq?: number;
+}): Record<LandingPaymentMethodId, LandingPaymentMethodOption> {
+  const transferPrice =
+    params?.transferPriceGtq && params.transferPriceGtq > 0
+      ? params.transferPriceGtq
+      : DEFAULT_FOUNDER_PRICE_GTQ;
+  const cardPrice =
+    params?.cardPriceGtq && params.cardPriceGtq > 0
+      ? params.cardPriceGtq
+      : transferPrice;
+
+  return {
+    card: {
+      id: "card",
+      tabLabel: "Tarjeta mensual",
+      badge: "Automático · Recurrente",
+      priceGtq: cardPrice,
+      headline: "Cobro mensual automático con Visa o Mastercard",
+      summary:
+        "Procesado en Guatemala vía Recurrente. Te olvidas de enviar boletas cada mes y cancelas en 1 clic cuando quieras.",
+      steps: [
+        "Activas con tu tarjeta Visa o Mastercard al terminar tus 14 días gratis",
+        "Se renueva automáticamente mes a mes sin interrumpir tu asistente IA",
+        "Cancelas o cambias de tarjeta en 1 clic desde tu cuenta, sin contratos",
+      ],
+    },
+    transfer: {
+      id: "transfer",
+      tabLabel: "Transferencia bancaria",
+      badge: `0% comisión · Pase ${PROVISIONAL_PASS_HOURS}h`,
+      priceGtq: transferPrice,
+      headline: "Transferencia bancaria local en Guatemala (0% comisión)",
+      summary: `Transfiere mes a mes desde BI, BAC o Banrural sin usar tarjeta. Al subir tu boleta recibes acceso inmediato por ${PROVISIONAL_PASS_HOURS} horas mientras confirmamos.`,
+      steps: [
+        "Transfieres el mes desde tu banca en línea (BI, BAC o Banrural)",
+        "Subes la captura o foto de tu boleta directo en Colibrí Finanzas",
+        `Nuestro lector activa tu pase inmediato de ${PROVISIONAL_PASS_HOURS}h y acredita tus 30 días`,
+      ],
+    },
+  };
+}
+
+export const COLIBRI_FOUNDER_PROMISE = {
+  title: "Promesa directa del creador de Colibrí",
+  body: `Empiezas con ${TRIAL_DURATION_DAYS} días gratis sin poner tarjeta. Si activas tu plan y en los primeros 7 días sientes que no te ahorra tiempo real, te devolvemos tu pago completo. Y si algún día pausas, tus cuentas, historial y exportación siguen siendo tuyos.`,
+} as const;
 
 export interface LandingComparisonRow {
   criterion: string;
