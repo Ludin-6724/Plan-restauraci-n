@@ -160,6 +160,10 @@ describe("simulator-engine", () => {
     expect(deltaGtq).toBeCloseTo(2040 - 680, 2);
     expect(after.totalCardDebtGtq).toBeCloseTo(before.totalCardDebtGtq + deltaGtq, 2);
     expect(after.freeLiquidity30dGtq).toBeCloseTo(before.freeLiquidity30dGtq - deltaGtq, 2);
+    expect(before.totalAvailableGtq).toBe(9250);
+    expect(before.totalCommittedGtq).toBe(5700);
+    expect(before.dailySafeToSpendGtq).toBeCloseTo(3550 / 30, 2);
+    expect(before.recommendedCardName).toBe("BI Clásica");
   });
 
   it("preserves apostrophes and ampersands in merchants and uses typographic minus", () => {

@@ -72,9 +72,9 @@
   --sidebar-bg: #111317;
   --input-bg: #14171c;
   --input-border: rgba(242, 244, 247, 0.42);
-  --brand-accent: #52c496;
-  --brand-accent-soft: rgba(82, 196, 150, 0.11);
-  --brand-accent-line: rgba(82, 196, 150, 0.3);
+  --brand-accent: #d4dae3;
+  --brand-accent-soft: rgba(230, 234, 240, 0.1);
+  --brand-accent-line: rgba(212, 218, 227, 0.28);
   --card-bg: #14171c;
   --card-blur: none;
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);

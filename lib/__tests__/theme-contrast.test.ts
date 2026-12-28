@@ -91,9 +91,11 @@ describe("auto theme", () => {
   });
 });
 
-describe("THEME_BOOT_SCRIPT payload budget", () => {
-  it("stays under 1.5 KB by relying on CSS-resident Grafito and Papel variables", () => {
+describe("THEME_BOOT_SCRIPT payload budget & pure Grafito lock", () => {
+  it("stays under 1.5 KB and locks finance landing to monochrome Grafito", () => {
     expect(THEME_BOOT_SCRIPT.length).toBeLessThan(1500);
-    expect(THEME_BOOT_SCRIPT).toContain("colibri-finanzas-theme");
+    expect(THEME_BOOT_SCRIPT).toContain('"grafito"');
+    const grafitoVars = getThemeVars(THEMES.find((t) => t.id === "grafito")!);
+    expect(grafitoVars["--brand-accent"]).toBe("#d4dae3");
   });
 });

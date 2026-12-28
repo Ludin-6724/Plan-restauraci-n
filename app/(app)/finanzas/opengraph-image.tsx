@@ -21,7 +21,7 @@ export default function OpenGraphImage() {
           background: "#0c0e11",
           color: "#f2f4f7",
           fontFamily: "system-ui, -apple-system, sans-serif",
-          border: "1px solid rgba(242,244,247,0.08)",
+          border: "1px solid rgba(242,244,247,0.1)",
         }}
       >
         <div
@@ -37,12 +37,12 @@ export default function OpenGraphImage() {
                 width: "44px",
                 height: "44px",
                 borderRadius: "12px",
-                background: "rgba(82, 196, 150, 0.14)",
-                border: "1px solid rgba(82, 196, 150, 0.4)",
+                background: "#1b1f26",
+                border: "1px solid rgba(242, 244, 247, 0.22)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#52c496",
+                color: "#f2f4f7",
                 fontSize: "22px",
                 fontWeight: 700,
               }}
@@ -67,9 +67,9 @@ export default function OpenGraphImage() {
               gap: "8px",
               padding: "8px 18px",
               borderRadius: "999px",
-              border: "1px solid rgba(82, 196, 150, 0.35)",
-              background: "rgba(82, 196, 150, 0.12)",
-              color: "#52c496",
+              border: "1px solid rgba(242, 244, 247, 0.18)",
+              background: "#14171c",
+              color: "#d4dae3",
               fontSize: "18px",
               fontWeight: 600,
             }}
@@ -78,21 +78,26 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "960px" }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "20px",
+            maxWidth: "980px",
+          }}
+        >
           <div
             style={{
               fontSize: "64px",
               fontWeight: 700,
-              lineHeight: 1.08,
-              letterSpacing: "-0.03em",
+              lineHeight: 1.06,
+              letterSpacing: "-0.035em",
               color: "#f2f4f7",
               display: "flex",
               flexWrap: "wrap",
             }}
           >
-            <span>Deja de adivinar cuánto te queda&nbsp;</span>
-            <span style={{ color: "#52c496" }}>libre</span>
-            <span>&nbsp;este mes.</span>
+            Deja de adivinar cuánto te queda libre este mes.
           </div>
           <div
             style={{
@@ -114,7 +119,7 @@ export default function OpenGraphImage() {
             borderTop: "1px solid rgba(242,244,247,0.12)",
             paddingTop: "24px",
             fontSize: "20px",
-            color: "#a4adb9",
+            color: "#919ba8",
           }}
         >
           <div style={{ display: "flex", gap: "28px" }}>
@@ -122,7 +127,7 @@ export default function OpenGraphImage() {
             <span>Sin contraseñas bancarias</span>
             <span>Tarjeta o transferencia 0%</span>
           </div>
-          <span style={{ color: "#52c496", fontWeight: 600 }}>
+          <span style={{ color: "#d4dae3", fontWeight: 600 }}>
             finanzas-colibri.vercel.app
           </span>
         </div>

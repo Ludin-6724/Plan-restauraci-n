@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  COLIBRI_COMPARISON_ROWS,
   COLIBRI_LANDING_FAQ_ITEMS,
   translateAuthErrorEs,
 } from "../landing-content";
@@ -10,6 +11,7 @@ describe("landing-content", () => {
     expect(paymentFaq?.a).toContain("Recurrente");
     expect(paymentFaq?.a).toContain("48 horas");
     expect(paymentFaq?.a).toContain("0%");
+    expect(COLIBRI_COMPARISON_ROWS).toHaveLength(4);
   });
 
   it("translates raw Supabase English auth errors to actionable Spanish", () => {

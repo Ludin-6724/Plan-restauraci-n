@@ -42,13 +42,7 @@ export function applyThemePayload(p: ThemePayload, root: HTMLElement = document.
 }
 
 export function readFinanceLandingTheme(): FinanceLandingThemeId {
-  if (typeof window === "undefined") return "grafito";
-  try {
-    const raw = window.localStorage.getItem(FINANCE_LANDING_THEME_KEY);
-    return raw === "blanco" ? "blanco" : "grafito";
-  } catch {
-    return "grafito";
-  }
+  return "grafito";
 }
 
 export function writeFinanceLandingTheme(id: FinanceLandingThemeId) {
@@ -76,13 +70,9 @@ export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostnam
   CONFIGURED_FINANCE_HOSTS
 )};var isFinHost=h.indexOf("finanzas")===0||fh.indexOf(h)!==-1;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var s=JSON.parse(localStorage.getItem(${JSON.stringify(
   THEME_STORAGE_KEY
-)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id!=="blanco"&&p.id!=="grafito")){p=null;}}var r=document.documentElement;var m=document.querySelector('meta[name="theme-color"]');if(!p&&(isFinHost||isFinPath)){var fp=localStorage.getItem(${JSON.stringify(
-  FINANCE_LANDING_THEME_KEY
-)});var id=fp==="blanco"?"blanco":"grafito";var mode=id==="blanco"?"light":"dark";var col=id==="blanco"?${JSON.stringify(
-  PAPEL_THEME.themeColor
-)}:${JSON.stringify(
+)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id!=="blanco"&&p.id!=="grafito")){p=null;}}var r=document.documentElement;var m=document.querySelector('meta[name="theme-color"]');if(!p&&(isFinHost||isFinPath)){r.setAttribute("data-theme","grafito");r.setAttribute("data-theme-mode","dark");r.setAttribute("data-theme-style","flat");r.style.colorScheme="dark";if(m)m.setAttribute("content",${JSON.stringify(
   GRAFITO_THEME.themeColor
-)};r.setAttribute("data-theme",id);r.setAttribute("data-theme-mode",mode);r.setAttribute("data-theme-style","flat");r.style.colorScheme=mode;if(m)m.setAttribute("content",col);return;}if(!p)return;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;if(p.id!=="grafito"&&p.id!=="blanco"&&p.vars){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
+)});return;}if(!p)return;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;if(p.id!=="grafito"&&p.id!=="blanco"&&p.vars){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
 
 export function writeThemeMirror(mirror: ThemeMirror) {
   try {

@@ -67,6 +67,40 @@ export const COLIBRI_TRUST_GUARANTEES = [
   `Reembolso 7 días · ${TRIAL_DURATION_DAYS} días de prueba`,
 ] as const;
 
+export interface LandingComparisonRow {
+  criterion: string;
+  bankApp: string;
+  spreadsheet: string;
+  colibri: string;
+}
+
+export const COLIBRI_COMPARISON_ROWS: readonly LandingComparisonRow[] = [
+  {
+    criterion: "Tarjetas en Q y US$",
+    bankApp: "Solo ves un banco a la vez",
+    spreadsheet: "Tipo de cambio y cortes manuales",
+    colibri: "Unifica BI, BAC y Banrural con fechas de corte",
+  },
+  {
+    criterion: "Registro en la calle",
+    bankApp: "No registra efectivo ni otros bancos",
+    spreadsheet: "Se abandona al cuarto día",
+    colibri: "Voz, texto o captura en 5 segundos desde el móvil",
+  },
+  {
+    criterion: "Liquidez real a 30 días",
+    bankApp: "Solo muestra el saldo de hoy",
+    spreadsheet: "Fórmulas frágiles que se desactualizan",
+    colibri: "Cruza banco + por cobrar − tarjetas − fijos",
+  },
+  {
+    criterion: "Privacidad bancaria",
+    bankApp: "N/A",
+    spreadsheet: "Archivo suelto sin respaldo cifrado",
+    colibri: "Cero claves bancarias · Capturas OCR + RLS",
+  },
+] as const;
+
 /** Translates raw Supabase / browser auth errors into clear, actionable Spanish guidance. */
 export function translateAuthErrorEs(rawMessage?: string | null): string {
   const msg = (rawMessage ?? "").trim();

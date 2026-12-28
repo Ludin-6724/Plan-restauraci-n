@@ -6,8 +6,10 @@ export interface SimulatorCard {
   name: string;
   balanceGtq: number;
   balanceUsd: number;
+  limitGtq: number;
   cutDay: number;
   payDay: number;
+  daysInterestFree: number;
   minimumGtq: number;
 }
 
@@ -38,8 +40,13 @@ export interface SimulatorMetrics {
   totalCardDebtGtq: number;
   receivablesGtq: number;
   fixedExpensesGtq: number;
+  totalAvailableGtq: number;
+  totalCommittedGtq: number;
   freeLiquidity30dGtq: number;
+  dailySafeToSpendGtq: number;
   monthlyMinInterestLeakGtq: number;
+  recommendedCardName: string;
+  recommendedCardWindowLabel: string;
 }
 
 export interface ParsedSimulatorCommand {
@@ -134,8 +141,10 @@ export function createInitialSimulatorState(): SimulatorState {
         name: "BAC Clásica",
         balanceGtq: 2140,
         balanceUsd: 120,
+        limitGtq: 8000,
         cutDay: 18,
         payDay: 11,
+        daysInterestFree: 31,
         minimumGtq: 310,
       },
       {
@@ -143,8 +152,10 @@ export function createInitialSimulatorState(): SimulatorState {
         name: "BI Clásica",
         balanceGtq: 680,
         balanceUsd: 0,
+        limitGtq: 6000,
         cutDay: 25,
         payDay: 18,
+        daysInterestFree: 38,
         minimumGtq: 110,
       },
     ],
@@ -193,21 +204,34 @@ export function computeSimulatorMetrics(state: SimulatorState): SimulatorMetrics
       0
     )
   );
-  const freeLiquidity30dGtq = round2(
-    state.liquidCapitalGtq +
-      state.receivablesGtq -
-      totalCardDebtGtq -
-      state.fixedExpensesGtq
-  );
+  const totalAvailableGtq = round2(state.liquidCapitalGtq + state.receivablesGtq);
+  const totalCommittedGtq = round2(totalCardDebtGtq + state.fixedExpensesGtq);
+  const freeLiquidity30dGtq = round2(totalAvailableGtq - totalCommittedGtq);
+  const dailySafeToSpendGtq = round2(Math.max(0, freeLiquidity30dGtq) / 30);
   const monthlyMinInterestLeakGtq = round2(totalCardDebtGtq * GT_CARD_MONTHLY_RATE);
+
+  // Pick card with healthier headroom & longer interest-free float
+  const scoredCards = state.cards.map((card) => {
+    const usedGtq = card.balanceGtq + card.balanceUsd * state.fxUsdToGtq;
+    const util = card.limitGtq > 0 ? usedGtq / card.limitGtq : 0;
+    const score = card.daysInterestFree - util * 25;
+    return { card, score };
+  });
+  scoredCards.sort((a, b) => b.score - a.score);
+  const best = scoredCards[0]?.card ?? state.cards[0]!;
 
   return {
     liquidCapitalGtq: round2(state.liquidCapitalGtq),
     totalCardDebtGtq,
     receivablesGtq: round2(state.receivablesGtq),
     fixedExpensesGtq: round2(state.fixedExpensesGtq),
+    totalAvailableGtq,
+    totalCommittedGtq,
     freeLiquidity30dGtq,
+    dailySafeToSpendGtq,
     monthlyMinInterestLeakGtq,
+    recommendedCardName: best.name,
+    recommendedCardWindowLabel: `${best.daysInterestFree}d sin interés`,
   };
 }
 

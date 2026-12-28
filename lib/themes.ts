@@ -630,22 +630,12 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
         ? rgba(text, 0.42)
         : rgba(text, 0.45),
 
-    /* Brand accent (Colibrí emerald highlight on flat themes, primary-bright on immersive) */
-    "--brand-accent": isLight
-      ? primary
-      : isFlatDark
-        ? "#52c496"
-        : v["--primary-bright"],
-    "--brand-accent-soft": isLight
-      ? rgba(primary, 0.1)
-      : isFlatDark
-        ? "rgba(82, 196, 150, 0.11)"
-        : rgba(primary, 0.14),
+    /* Brand accent (pure platinum/primary-bright in flat-dark Grafito; primary in light) */
+    "--brand-accent": isLight ? primary : v["--primary-bright"],
+    "--brand-accent-soft": isLight ? rgba(primary, 0.1) : rgba(primary, 0.1),
     "--brand-accent-line": isLight
       ? rgba(primary, 0.28)
-      : isFlatDark
-        ? "rgba(82, 196, 150, 0.3)"
-        : rgba(primary, 0.34),
+      : rgba(v["--primary-bright"], 0.28),
 
     /* Cards & controls (shape differs between immersive and flat) */
     "--card-bg": isFlat ? surface1 : `linear-gradient(155deg, ${v["--surface-raised"]}, ${v["--surface"]})`,
