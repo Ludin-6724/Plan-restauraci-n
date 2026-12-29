@@ -36,6 +36,15 @@
   );
 }
 
+.colibri-hero-scrim {
+  background: radial-gradient(
+    ellipse 52% 50% at 50% 50%,
+    var(--forest-deep) 35%,
+    transparent 100%
+  );
+  opacity: 0.78;
+}
+
 .colibri-iris-pill {
   background: var(--iris-emerald-soft);
   border-color: var(--iris-emerald-line);
@@ -161,6 +170,13 @@
 [data-in-view="false"] .colibri-wing-front,
 [data-in-view="false"] .colibri-wing-back,
 [data-in-view="false"] .colibri-live-pulse {
+  animation-play-state: paused;
+}
+
+/* The flight demo sits below the hero: hold its one-shot intro until it is seen. */
+[data-in-view="false"] .colibri-flight-trail,
+[data-in-view="false"] .colibri-flight-carrier,
+[data-in-view="false"] .colibri-bloom-card {
   animation-play-state: paused;
 }
 

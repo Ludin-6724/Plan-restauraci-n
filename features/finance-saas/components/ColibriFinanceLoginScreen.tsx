@@ -3,16 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  Camera,
-  Check,
-  ChevronDown,
-  Download,
-  Lock,
-  Mic,
-  Pointer,
-} from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Download, Lock } from "lucide-react";
 import { signInWithGoogle } from "@/lib/supabase/auth";
 import { TRIAL_DURATION_DAYS } from "../types";
 import { getColibriSupportLinks } from "../navigation";
@@ -31,6 +22,7 @@ import {
 } from "./InstallFinanceAppModal";
 import { useFinanceInstallGuidance } from "./InstallFinanceAppButton";
 import { FinalCtaBand } from "./landing/FinalCtaBand";
+import { HeroCadaCentavo } from "./landing/HeroCadaCentavo";
 import { HeroFlightScene } from "./landing/HeroFlightScene";
 import { HowItWorksScrolly } from "./landing/HowItWorksScrolly";
 import {
@@ -127,12 +119,6 @@ export function ColibriFinanceLoginScreen({
 
   return (
     <div className="colibri-landing min-h-[100dvh] bg-canvas text-ink relative z-10 overflow-x-clip">
-      {/* Subtle iridescent top atmosphere over pure Grafito */}
-      <div
-        aria-hidden="true"
-        className="colibri-iris-halo pointer-events-none absolute inset-x-0 -top-24 mx-auto h-[440px] max-w-5xl opacity-65"
-      />
-
       <a
         href="#inicio"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:border focus:border-line-strong focus:bg-surface-raised focus:px-4 py-2 focus:text-xs focus:font-semibold focus:text-ink"
@@ -225,264 +211,187 @@ export function ColibriFinanceLoginScreen({
         </div>
       </header>
 
-      <main
-        id="inicio"
-        className="scroll-mt-20 mx-auto w-full max-w-6xl px-4 sm:px-6 relative"
-      >
-        {/* SECTION 1: SPLIT HERO + SIGNATURE HUMMINGBIRD FLIGHT SCENE */}
-        <section className="pt-8 sm:pt-14 pb-10 sm:pb-14">
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center lg:gap-10">
-            {/* Left 7 columns: Thesis, Editorial Italic Accent, CTAs & Mode Chips */}
-            <div className="lg:col-span-7 space-y-5">
-              <h1 className="text-[2.15rem] sm:text-[3.1rem] lg:text-[3.45rem] font-semibold leading-[1.06] tracking-[-0.035em] text-ink text-balance">
-                Tus finanzas personales,{" "}
-                <span className="font-serif italic font-normal text-iris-emerald">
-                  con una foto o tu voz.
-                </span>
-              </h1>
+      <main id="inicio" className="scroll-mt-20 relative">
+        {/* SECTION 1: FULL-BLEED THESIS HERO — "CADA CENTAVO CUENTA" OVER ANIMATED PATHS */}
+        <HeroCadaCentavo onStartTrial={() => openAuthModal("signup")} />
 
-              <p className="max-w-[58ch] text-sm sm:text-base lg:text-[17px] text-muted leading-relaxed text-pretty">
-                Toma foto a un ticket, dicta tus pagos recurrentes o abona a una
-                deuda en un toque.{" "}
-                <span translate="no" className="text-ink font-medium">
-                  Colibrí
-                </span>{" "}
-                ordena tus cuentas, tarjetas en <span translate="no">Q</span> y{" "}
-                <span translate="no">US$</span>, inversiones e informes para que
-                sepas cuánto te queda libre este mes.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => openAuthModal("signup")}
-                  className="btn-primary min-h-12 !px-5 sm:!px-6 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Empezar {TRIAL_DURATION_DAYS} días gratis</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-                <a
-                  href="#que-puedes-hacer"
-                  className="btn-secondary min-h-12 !px-4 sm:!px-5 text-sm font-medium inline-flex items-center justify-center"
-                >
-                  Ver ejemplos en video
-                </a>
-              </div>
-
-              <ul
-                aria-label="Formas de registrar en Colibrí"
-                className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-ink"
-              >
-                <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
-                  <Camera
-                    size={13}
-                    className="text-iris-emerald shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>Foto a tickets y estados de cuenta</span>
-                </li>
-                <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
-                  <Mic
-                    size={13}
-                    className="text-iris-teal shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>Voz para gastos y pagos fijos</span>
-                </li>
-                <li className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3 py-1.5">
-                  <Pointer
-                    size={13}
-                    className="text-iris-violet shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>Un toque para abonos, inversiones e informes</span>
-                </li>
-              </ul>
-
-              <p className="text-xs text-subtle text-pretty">
-                Sin tarjeta al iniciar · Tour guiado al entrar · Después pagas
-                con{" "}
-                <a
-                  href="#precio"
-                  className="text-ink underline hover:text-iris-emerald"
-                >
-                  tarjeta mensual o transferencia local
-                </a>
-              </p>
-            </div>
-
-            {/* Right 5 columns: Signature Hummingbird Flight & Live Counter */}
-            <div className="lg:col-span-5">
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+          {/* SECTION 1B: HUMMINGBIRD FLIGHT DEMO (PHOTO / VOICE / TAP → FREE LIQUIDITY) */}
+          <section
+            aria-label="Demostración: de una foto o tu voz a tu liquidez libre"
+            className="py-10 sm:py-14"
+          >
+            <div className="mx-auto max-w-xl">
               <HeroFlightScene />
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* SECTION 2: STATIC GUATEMALA TRUST & COMPATIBILITY STRIP */}
-        <TrustStrip />
+          {/* SECTION 2: STATIC GUATEMALA TRUST & COMPATIBILITY STRIP */}
+          <TrustStrip />
 
-        {/* SECTION 3: 3-STEP SCROLLYTELLING ("ASÍ FUNCIONA" + STICKY PHONE) */}
-        <HowItWorksScrolly onStartTrial={() => openAuthModal("signup")} />
+          {/* SECTION 3: 3-STEP SCROLLYTELLING ("ASÍ FUNCIONA" + STICKY PHONE) */}
+          <HowItWorksScrolly onStartTrial={() => openAuthModal("signup")} />
 
-        {/* SECTION 4: 6 CONCRETE CAPABILITIES WITH REAL APP VIDEOS */}
-        <ColibriFeatureShowcase onStartTrial={() => openAuthModal("signup")} />
+          {/* SECTION 4: 6 CONCRETE CAPABILITIES WITH REAL APP VIDEOS */}
+          <ColibriFeatureShowcase onStartTrial={() => openAuthModal("signup")} />
 
-        {/* SECTION 5: LIVE INTERACTIVE SANDBOX SIMULATOR */}
-        <section
-          id="pruebalo"
-          className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-6"
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          {/* SECTION 5: LIVE INTERACTIVE SANDBOX SIMULATOR */}
+          <section
+            id="pruebalo"
+            className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-6"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="max-w-2xl space-y-2">
+                <h2 className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance">
+                  Pruébalo aquí mismo sin registrarte.
+                </h2>
+                <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
+                  Toca un ejemplo, escribe un gasto o simula el escaneo de una
+                  captura bancaria para ver cómo cambia al instante tu dinero
+                  libre a 30 días.
+                </p>
+              </div>
+
+              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border colibri-iris-pill px-3 py-1 text-xs font-semibold text-iris-emerald shrink-0">
+                <span
+                  aria-hidden="true"
+                  className="colibri-live-pulse h-2 w-2 rounded-full bg-iris-emerald"
+                />
+                <span>Simulador en vivo · Cero registro</span>
+              </span>
+            </div>
+
+            <ColibriLiveSimulator onStartTrial={() => openAuthModal("signup")} />
+          </section>
+
+          {/* SECTION 6: ARCHITECTURAL COMPARISON MATRIX (BANK APP vs EXCEL vs COLIBRÍ) */}
+          <section
+            id="comparativa"
+            className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-8"
+          >
             <div className="max-w-2xl space-y-2">
               <h2 className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance">
-                Pruébalo aquí mismo sin registrarte.
+                Por qué ni tu banca en línea ni Excel te dan este número.
               </h2>
               <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
-                Toca un ejemplo, escribe un gasto o simula el escaneo de una
-                captura bancaria para ver cómo cambia al instante tu dinero
-                libre a 30 días.
+                Tu banco solo ve una cuenta; una hoja de cálculo exige disciplina
+                contable todas las noches. Colibrí une ambos mundos sin fricción.
               </p>
             </div>
 
-            <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border colibri-iris-pill px-3 py-1 text-xs font-semibold text-iris-emerald shrink-0">
-              <span
-                aria-hidden="true"
-                className="colibri-live-pulse h-2 w-2 rounded-full bg-iris-emerald"
-              />
-              <span>Simulador en vivo · Cero registro</span>
-            </span>
-          </div>
-
-          <ColibriLiveSimulator onStartTrial={() => openAuthModal("signup")} />
-        </section>
-
-        {/* SECTION 6: ARCHITECTURAL COMPARISON MATRIX (BANK APP vs EXCEL vs COLIBRÍ) */}
-        <section
-          id="comparativa"
-          className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-8"
-        >
-          <div className="max-w-2xl space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance">
-              Por qué ni tu banca en línea ni Excel te dan este número.
-            </h2>
-            <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
-              Tu banco solo ve una cuenta; una hoja de cálculo exige disciplina
-              contable todas las noches. Colibrí une ambos mundos sin fricción.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-line bg-surface-1 overflow-hidden divide-y divide-line text-xs sm:text-sm">
-            <div className="hidden md:grid md:grid-cols-12 md:gap-4 bg-surface px-5 py-3 text-xs font-semibold text-subtle">
-              <div className="md:col-span-3">Criterio real</div>
-              <div className="md:col-span-3">App de tu banco</div>
-              <div className="md:col-span-3">Hoja de Excel</div>
-              <div className="md:col-span-3 text-iris-emerald">
-                Colibrí Finanzas
-              </div>
-            </div>
-
-            {COLIBRI_COMPARISON_ROWS.map((row) => (
-              <div
-                key={row.criterion}
-                className="grid grid-cols-1 gap-2 px-5 py-4 md:grid-cols-12 md:gap-4 md:items-center"
-              >
-                <div className="md:col-span-3 font-semibold text-ink">
-                  {row.criterion}
-                </div>
-                <div className="md:col-span-3 text-subtle">
-                  <span className="md:hidden font-medium text-muted">
-                    Banco:{" "}
-                  </span>
-                  {row.bankApp}
-                </div>
-                <div className="md:col-span-3 text-subtle">
-                  <span className="md:hidden font-medium text-muted">
-                    Excel:{" "}
-                  </span>
-                  {row.spreadsheet}
-                </div>
-                <div className="md:col-span-3 font-medium text-ink flex items-start gap-2">
-                  <Check
-                    size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
-                    aria-hidden="true"
-                  />
-                  <span>{row.colibri}</span>
+            <div className="rounded-2xl border border-line bg-surface-1 overflow-hidden divide-y divide-line text-xs sm:text-sm">
+              <div className="hidden md:grid md:grid-cols-12 md:gap-4 bg-surface px-5 py-3 text-xs font-semibold text-subtle">
+                <div className="md:col-span-3">Criterio real</div>
+                <div className="md:col-span-3">App de tu banco</div>
+                <div className="md:col-span-3">Hoja de Excel</div>
+                <div className="md:col-span-3 text-iris-emerald">
+                  Colibrí Finanzas
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
 
-        {/* SECTION 7: DEDICATED PRIVACY, RLS & FOUNDER PROMISE BAND */}
-        <SecurityBand />
-
-        {/* SECTION 8: INTERACTIVE DUAL-PAYMENT PRICING (CARD vs BANK TRANSFER) */}
-        <PricingSection
-          pricing={pricing}
-          googleBusy={pricingGoogleBusy}
-          onStartWithGoogle={() => void handleDirectGoogleStart()}
-          onStartWithEmail={() => openAuthModal("signup", true)}
-        />
-
-        {/* SECTION 9: FREQUENT QUESTIONS */}
-        <section
-          id="preguntas"
-          className="scroll-mt-20 border-t border-line py-14 sm:py-16"
-        >
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-4 space-y-2">
-              <h2 className="text-2xl font-semibold tracking-[-0.025em] text-ink">
-                Preguntas frecuentes
-              </h2>
-              <p className="text-sm text-muted leading-relaxed text-pretty">
-                Respuestas claras sobre privacidad, instalación móvil y pagos
-                mensuales con tarjeta o transferencia en Guatemala.
-              </p>
-            </div>
-
-            <div className="lg:col-span-8 divide-y divide-line border-t border-b border-line">
-              {COLIBRI_LANDING_FAQ_ITEMS.map((item) => (
-                <details key={item.id} className="group">
-                  <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-medium text-ink hover:text-iris-emerald transition-colors motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
-                    <span>{item.q}</span>
-                    <ChevronDown
-                      size={16}
-                      aria-hidden="true"
-                      className="shrink-0 text-subtle transition-transform duration-150 motion-reduce:transition-none group-open:rotate-180"
-                    />
-                  </summary>
-                  <div className="pb-4 pr-6 space-y-3">
-                    <p className="text-sm text-muted leading-relaxed text-pretty">
-                      {item.a}
-                    </p>
-                    {item.id === "installable-pwa" &&
-                      !installGuidance.isStandalone && (
-                        <button
-                          type="button"
-                          onClick={() => void handleInstallFromFaq()}
-                          className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Download size={13} aria-hidden="true" />
-                          <span>
-                            {installGuidance.mode === "native_prompt"
-                              ? "Instalar Colibrí Finanzas ahora"
-                              : "Ver pasos para instalar en este dispositivo"}
-                          </span>
-                        </button>
-                      )}
+              {COLIBRI_COMPARISON_ROWS.map((row) => (
+                <div
+                  key={row.criterion}
+                  className="grid grid-cols-1 gap-2 px-5 py-4 md:grid-cols-12 md:gap-4 md:items-center"
+                >
+                  <div className="md:col-span-3 font-semibold text-ink">
+                    {row.criterion}
                   </div>
-                </details>
+                  <div className="md:col-span-3 text-subtle">
+                    <span className="md:hidden font-medium text-muted">
+                      Banco:{" "}
+                    </span>
+                    {row.bankApp}
+                  </div>
+                  <div className="md:col-span-3 text-subtle">
+                    <span className="md:hidden font-medium text-muted">
+                      Excel:{" "}
+                    </span>
+                    {row.spreadsheet}
+                  </div>
+                  <div className="md:col-span-3 font-medium text-ink flex items-start gap-2">
+                    <Check
+                      size={15}
+                      className="text-iris-emerald shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span>{row.colibri}</span>
+                  </div>
+                </div>
               ))}
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* SECTION 10: CLOSING CONVERSION BAND WITH HUMMINGBIRD */}
-        <FinalCtaBand
-          onStartTrial={() => openAuthModal("signup")}
-          onLogin={() => openAuthModal("login")}
-        />
+          {/* SECTION 7: DEDICATED PRIVACY, RLS & FOUNDER PROMISE BAND */}
+          <SecurityBand />
+
+          {/* SECTION 8: INTERACTIVE DUAL-PAYMENT PRICING (CARD vs BANK TRANSFER) */}
+          <PricingSection
+            pricing={pricing}
+            googleBusy={pricingGoogleBusy}
+            onStartWithGoogle={() => void handleDirectGoogleStart()}
+            onStartWithEmail={() => openAuthModal("signup", true)}
+          />
+
+          {/* SECTION 9: FREQUENT QUESTIONS */}
+          <section
+            id="preguntas"
+            className="scroll-mt-20 border-t border-line py-14 sm:py-16"
+          >
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-4 space-y-2">
+                <h2 className="text-2xl font-semibold tracking-[-0.025em] text-ink">
+                  Preguntas frecuentes
+                </h2>
+                <p className="text-sm text-muted leading-relaxed text-pretty">
+                  Respuestas claras sobre privacidad, instalación móvil y pagos
+                  mensuales con tarjeta o transferencia en Guatemala.
+                </p>
+              </div>
+
+              <div className="lg:col-span-8 divide-y divide-line border-t border-b border-line">
+                {COLIBRI_LANDING_FAQ_ITEMS.map((item) => (
+                  <details key={item.id} className="group">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-medium text-ink hover:text-iris-emerald transition-colors motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+                      <span>{item.q}</span>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden="true"
+                        className="shrink-0 text-subtle transition-transform duration-150 motion-reduce:transition-none group-open:rotate-180"
+                      />
+                    </summary>
+                    <div className="pb-4 pr-6 space-y-3">
+                      <p className="text-sm text-muted leading-relaxed text-pretty">
+                        {item.a}
+                      </p>
+                      {item.id === "installable-pwa" &&
+                        !installGuidance.isStandalone && (
+                          <button
+                            type="button"
+                            onClick={() => void handleInstallFromFaq()}
+                            className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download size={13} aria-hidden="true" />
+                            <span>
+                              {installGuidance.mode === "native_prompt"
+                                ? "Instalar Colibrí Finanzas ahora"
+                                : "Ver pasos para instalar en este dispositivo"}
+                            </span>
+                          </button>
+                        )}
+                    </div>
+                  </details>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* SECTION 10: CLOSING CONVERSION BAND WITH HUMMINGBIRD */}
+          <FinalCtaBand
+            onStartTrial={() => openAuthModal("signup")}
+            onLogin={() => openAuthModal("login")}
+          />
+        </div>
       </main>
 
       {/* Quiet Architectural Grafito Footer */}
