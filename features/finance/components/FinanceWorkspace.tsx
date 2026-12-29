@@ -4398,88 +4398,92 @@ export function FinanceWorkspace() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                        {rec.currency}
-                      </span>
-                      <div className="text-right tabular-nums">
-                        {isVar ? (
-                          rec.effectiveAmount > 0 ? (
-                            <>
-                              <p className="font-bold text-ink">
-                                ~{formatMoney(rec.effectiveAmount, rec.currency)}
-                              </p>
-                              <p className="text-[10px] text-subtle">
-                                {rec.amount ? "Estimado" : "Último pago"}
-                              </p>
-                            </>
+                    <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-2 max-w-full">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
+                          {rec.currency}
+                        </span>
+                        <div className="text-right tabular-nums">
+                          {isVar ? (
+                            rec.effectiveAmount > 0 ? (
+                              <>
+                                <p className="font-bold text-ink">
+                                  ~{formatMoney(rec.effectiveAmount, rec.currency)}
+                                </p>
+                                <p className="text-[10px] text-subtle">
+                                  {rec.amount ? "Estimado" : "Último pago"}
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="font-semibold text-muted">Variable</p>
+                                <p className="text-[10px] text-subtle">Ingresar al pagar</p>
+                              </>
+                            )
                           ) : (
                             <>
-                              <p className="font-semibold text-muted">Variable</p>
-                              <p className="text-[10px] text-subtle">Ingresar al pagar</p>
-                            </>
-                          )
-                        ) : (
-                          <>
-                            <p className="font-bold text-ink">
-                              {formatMoney(rec.amount ?? 0, rec.currency)}
-                            </p>
-                            {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
-                              <p className="text-[10px] text-subtle">
-                                ≈{" "}
-                                {rec.frequency !== "monthly"
-                                  ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
-                                  : fmtEquivalentInDisplay(rec.amount ?? 0, rec.currency)}
+                              <p className="font-bold text-ink">
+                                {formatMoney(rec.amount ?? 0, rec.currency)}
                               </p>
-                            )}
-                          </>
-                        )}
+                              {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
+                                <p className="text-[10px] text-subtle">
+                                  ≈{" "}
+                                  {rec.frequency !== "monthly"
+                                    ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
+                                    : fmtEquivalentInDisplay(rec.amount ?? 0, rec.currency)}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
 
-                      {!paused && (
+                      <div className="flex items-center gap-1 sm:gap-1.5">
+                        {!paused && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => setRecurringPaymentModal(rec)}
+                            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          >
+                            <Check size={12} aria-hidden="true" />
+                            {isVar ? "Registrar monto" : "Pagar"}
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           disabled={saving}
-                          onClick={() => setRecurringPaymentModal(rec)}
-                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                          onClick={async () => {
+                            await updateRecurring(rec.id, {
+                              status: paused ? "active" : "paused",
+                            });
+                            showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
+                          }}
+                          aria-label={paused ? "Reactivar" : "Pausar"}
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                         >
-                          <Check size={12} aria-hidden="true" />
-                          {isVar ? "Registrar monto" : "Pagar"}
+                          {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={async () => {
-                          await updateRecurring(rec.id, {
-                            status: paused ? "active" : "paused",
-                          });
-                          showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
-                        }}
-                        aria-label={paused ? "Reactivar" : "Pausar"}
-                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                      >
-                        {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setRecurringModal({ open: true, editing: rec })}
+                          aria-label="Editar compromiso"
+                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setRecurringModal({ open: true, editing: rec })}
-                        aria-label="Editar compromiso"
-                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                      </button>
-
-                      <ConfirmDeleteButton
-                        disabled={saving}
-                        ariaLabel="Eliminar compromiso"
-                        onConfirm={async () => {
-                          await deleteRecurring(rec.id);
-                          showToast("Compromiso eliminado.");
-                        }}
-                      />
+                        <ConfirmDeleteButton
+                          disabled={saving}
+                          ariaLabel="Eliminar compromiso"
+                          onConfirm={async () => {
+                            await deleteRecurring(rec.id);
+                            showToast("Compromiso eliminado.");
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 );

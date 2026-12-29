@@ -23,26 +23,50 @@ export function writeWebVtt(outputPath, cues) {
   writeFileSync(outputPath, lines.join("\n"), "utf8");
 }
 
-export function encodeSceneWebmToMp4AndPoster({
-  inputWebm,
+/**
+ * Encodes 2x Retina PNG frames (780x1688) captured with exact wall-clock deltas
+ * into a crisp H.264 MP4 and a settled result JPG poster.
+ */
+export function encodeFramesToMp4AndPoster({
+  frames,
+  rawDir,
   outputMp4,
   outputPosterJpg,
-  trimStartSec = 1.6,
+  speedFactor = 0.85,
   maxDurationSec = 14.5,
 }) {
   mkdirSync(OUTPUT_VIDEOS_DIR, { recursive: true });
+  if (!frames || frames.length < 2) {
+    throw new Error(`Expected >= 2 captured frames, got ${frames?.length ?? 0}`);
+  }
 
-  // H.264 540px crisp 9:16 mobile frame, slight 1.2x pace-up so Gemini latency feels snappy, <= 1.2 MB
+  const concatLines = ["ffconcat version 1.0"];
+  for (let i = 0; i < frames.length; i += 1) {
+    const curr = frames[i];
+    const next = frames[i + 1];
+    const deltaSec = next
+      ? Math.max(0.025, Math.min(2.0, (next.tMs - curr.tMs) / 1000))
+      : 0.08;
+    concatLines.push(`file '${curr.filename}'`);
+    concatLines.push(`duration ${deltaSec.toFixed(4)}`);
+  }
+  // Repeat final frame per ffconcat spec so its duration is honored
+  concatLines.push(`file '${frames[frames.length - 1].filename}'`);
+  const concatPath = join(rawDir, "frames.ffconcat");
+  writeFileSync(concatPath, concatLines.join("\n") + "\n", "utf8");
+
   execFileSync(
     "ffmpeg",
     [
       "-y",
-      "-ss",
-      String(trimStartSec),
+      "-f",
+      "concat",
+      "-safe",
+      "0",
       "-i",
-      inputWebm,
+      concatPath,
       "-vf",
-      "setpts=0.82*PTS,scale=540:-2:flags=lanczos,fps=24",
+      `setpts=${speedFactor}*PTS,fps=24`,
       "-t",
       String(maxDurationSec),
       "-c:v",
@@ -50,7 +74,7 @@ export function encodeSceneWebmToMp4AndPoster({
       "-preset",
       "slow",
       "-crf",
-      "28",
+      "21",
       "-pix_fmt",
       "yuv420p",
       "-movflags",
@@ -67,13 +91,13 @@ export function encodeSceneWebmToMp4AndPoster({
     [
       "-y",
       "-sseof",
-      "-0.8",
+      "-0.4",
       "-i",
       outputMp4,
       "-frames:v",
       "1",
       "-q:v",
-      "4",
+      "2",
       outputPosterJpg,
     ],
     { stdio: "pipe" }
@@ -94,31 +118,31 @@ export function buildHeroReelFromEncodedClips() {
     [
       "-y",
       "-ss",
-      "0.8",
+      "0.5",
       "-t",
       "3.75",
       "-i",
       receiptMp4,
       "-ss",
-      "0.8",
+      "0.5",
       "-t",
       "3.75",
       "-i",
       voiceMp4,
       "-ss",
-      "0.8",
+      "0.5",
       "-t",
       "3.75",
       "-i",
       debtMp4,
       "-ss",
-      "1.2",
+      "1.0",
       "-t",
       "3.75",
       "-i",
       reportsMp4,
       "-filter_complex",
-      "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,scale=540:-2:flags=lanczos,fps=24[v]",
+      "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,fps=24[v]",
       "-map",
       "[v]",
       "-c:v",
@@ -126,7 +150,7 @@ export function buildHeroReelFromEncodedClips() {
       "-preset",
       "slow",
       "-crf",
-      "28",
+      "21",
       "-pix_fmt",
       "yuv420p",
       "-movflags",
@@ -142,13 +166,13 @@ export function buildHeroReelFromEncodedClips() {
     [
       "-y",
       "-sseof",
-      "-0.8",
+      "-0.4",
       "-i",
       heroMp4,
       "-frames:v",
       "1",
       "-q:v",
-      "4",
+      "2",
       heroJpg,
     ],
     { stdio: "pipe" }

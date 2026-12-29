@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { createAuthenticatedStorageState } from "./auth.mjs";
@@ -7,7 +7,7 @@ import {
   OUTPUT_VIDEOS_DIR,
   buildHeroReelFromEncodedClips,
   checkEncodedVideoBudgets,
-  encodeSceneWebmToMp4AndPoster,
+  encodeFramesToMp4AndPoster,
   writeWebVtt,
 } from "./encode.mjs";
 import { REPO_ROOT, createDemoAdminClient, loadLocalEnv } from "./env.mjs";
@@ -67,6 +67,57 @@ async function startDedicatedDevServer() {
   return child;
 }
 
+/**
+ * Captures crisp 2x Retina (780x1688) PNG frames via Chrome CDP while `scene.run`
+ * executes, avoiding Playwright's 1x 390px WebM downsampling blur.
+ */
+function createRetinaFrameRecorder(context, page, rawDir, targetFps = 20) {
+  let cdp = null;
+  let running = false;
+  let loopPromise = null;
+  const frames = [];
+  const intervalMs = Math.round(1000 / targetFps);
+
+  const start = async () => {
+    if (running) return;
+    cdp = await context.newCDPSession(page);
+    running = true;
+    const t0 = performance.now();
+    loopPromise = (async () => {
+      let idx = 0;
+      while (running) {
+        const frameStart = performance.now();
+        try {
+          const { data } = await cdp.send("Page.captureScreenshot", {
+            format: "png",
+            fromSurface: true,
+            clip: { x: 0, y: 0, width: 390, height: 844, scale: 2 },
+          });
+          if (!running) break;
+          idx += 1;
+          const filename = `frame_${String(idx).padStart(5, "0")}.png`;
+          writeFileSync(join(rawDir, filename), Buffer.from(data, "base64"));
+          frames.push({ filename, tMs: frameStart - t0 });
+        } catch {
+          if (!running) break;
+        }
+        const elapsed = performance.now() - frameStart;
+        const sleepMs = Math.max(4, intervalMs - elapsed);
+        await new Promise((r) => setTimeout(r, sleepMs));
+      }
+    })();
+  };
+
+  const stop = async () => {
+    running = false;
+    if (loopPromise) await loopPromise.catch(() => {});
+    if (cdp) await cdp.detach().catch(() => {});
+    return frames;
+  };
+
+  return { start, stop };
+}
+
 async function main() {
   loadLocalEnv();
   rmSync(TMP_DIR, { recursive: true, force: true });
@@ -115,7 +166,7 @@ async function main() {
       if (scene.clearAiThread) {
         await demoAdmin.from("ai_threads").delete().eq("user_id", demo.userId);
       }
-      console.log(`• Recording scene: ${scene.id}…`);
+      console.log(`• Recording Retina 2x scene: ${scene.id}…`);
       const sceneRawDir = join(TMP_DIR, scene.id);
       mkdirSync(sceneRawDir, { recursive: true });
 
@@ -127,58 +178,60 @@ async function main() {
         hasTouch: true,
         locale: "es-GT",
         colorScheme: "light",
-        recordVideo: {
-          dir: sceneRawDir,
-          size: { width: 390, height: 844 },
-        },
       });
 
       await context.addInitScript(OVERLAY_INIT_SCRIPT);
       const page = await context.newPage();
+      const recorder = createRetinaFrameRecorder(context, page, sceneRawDir, 20);
 
       await scene.run({
         page,
         baseUrl: BASE_URL,
         receiptPngPath,
         statementPngPath,
+        startRecording: recorder.start,
       });
 
-      // Strict anti-dark-mode verification before encoding
-      const themeAtEnd = await page.evaluate(() =>
-        document.documentElement.getAttribute("data-theme")
-      );
-      if (themeAtEnd !== "blanco") {
+      const frames = await recorder.stop();
+
+      // Strict anti-dark-mode & anti-horizontal-overflow checks before encoding
+      const checks = await page.evaluate(() => ({
+        theme: document.documentElement.getAttribute("data-theme"),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        scrollX: window.scrollX,
+      }));
+      if (checks.theme !== "blanco") {
         throw new Error(
-          `Scene "${scene.id}" drifted out of Papel ("blanco") theme: got "${themeAtEnd ?? "null"}"`
+          `Scene "${scene.id}" drifted out of Papel ("blanco") theme: got "${checks.theme ?? "null"}"`
+        );
+      }
+      if (checks.scrollWidth > 390 || checks.innerWidth > 390 || checks.scrollX > 0) {
+        throw new Error(
+          `Scene "${scene.id}" overflowed 390px horizontally: scrollWidth=${checks.scrollWidth}, innerWidth=${checks.innerWidth}, scrollX=${checks.scrollX}`
         );
       }
 
       await context.close();
 
-      const recordedFile = readdirSync(sceneRawDir).find((f) =>
-        f.endsWith(".webm")
-      );
-      if (!recordedFile) {
-        throw new Error(`No recorded WebM found for scene ${scene.id}`);
-      }
-
       const outputMp4 = join(OUTPUT_VIDEOS_DIR, `${scene.id}.mp4`);
       const outputPosterJpg = join(OUTPUT_VIDEOS_DIR, `${scene.id}.jpg`);
       const outputVtt = join(OUTPUT_VIDEOS_DIR, `${scene.id}.vtt`);
 
-      encodeSceneWebmToMp4AndPoster({
-        inputWebm: join(sceneRawDir, recordedFile),
+      encodeFramesToMp4AndPoster({
+        frames,
+        rawDir: sceneRawDir,
         outputMp4,
         outputPosterJpg,
-        trimStartSec: scene.trimStartSec ?? 1.6,
+        speedFactor: scene.speedFactor ?? 0.85,
         maxDurationSec: scene.maxDurationSec ?? 14.5,
       });
       writeWebVtt(outputVtt, scene.captions);
-      console.log(`  ✓ Encoded ${scene.id}.{mp4,jpg,vtt}`);
+      console.log(`  ✓ Encoded 780x1688 ${scene.id}.{mp4,jpg,vtt} (${frames.length} raw frames)`);
     }
 
     if (onlyFilter.length === 0 || onlyFilter.includes("hero-reel")) {
-      console.log("• Building 15s hero-reel highlight video in Papel…");
+      console.log("• Building 15s Retina hero-reel highlight video in Papel…");
       buildHeroReelFromEncodedClips();
     }
 

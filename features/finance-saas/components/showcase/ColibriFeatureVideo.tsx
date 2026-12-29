@@ -104,25 +104,15 @@ export function ColibriFeatureVideo({
   const isVertical = video.aspect === "9:16";
   const frameWidthClass = isVertical
     ? compact
-      ? "mx-auto w-full max-w-[210px] aspect-[9/16]"
-      : "mx-auto w-full max-w-[268px] aspect-[9/16]"
+      ? "mx-auto w-full max-w-[202px] aspect-[195/422]"
+      : "mx-auto w-full max-w-[254px] aspect-[195/422]"
     : "w-full aspect-video";
 
   return (
     <div
       ref={containerRef}
-      className={`relative overflow-hidden rounded-2xl border border-line-strong bg-sunken shadow-sm ring-1 ring-line/70 ${frameWidthClass} ${className}`}
+      className={`relative overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-sm ring-1 ring-line/70 ${frameWidthClass} ${className}`}
     >
-      {/* Subtle phone status bar notch indicator for 9:16 real app recordings */}
-      {isVertical && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-1.5 z-20 flex justify-center"
-        >
-          <span className="h-1 w-10 rounded-full bg-line-strong/80" />
-        </div>
-      )}
-
       {!hasFailed ? (
         <>
           <video
@@ -138,7 +128,7 @@ export function ColibriFeatureVideo({
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
             onError={() => setHasFailed(true)}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-contain bg-surface"
           >
             <track
               kind="captions"
