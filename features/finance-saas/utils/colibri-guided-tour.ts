@@ -28,7 +28,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     body: [
       "**1. Patrimonio neto y Liquidez libre**",
       "- **Patrimonio neto:** es la foto completa de tu posición real: `(Cuentas bancarias + Efectivo + Inversiones) − (Tarjetas de crédito + Deudas)`.",
-      "- **Liquidez libre a 30 días:** es tu dinero disponible hoy menos los pagos confirmados de los próximos 30 días (tarjetas de contado, alquiler, servicios y cuotas). Te dice con claridad cuánto puedes gastar o ahorrar sin quedarte corto.",
+      "- **Liquidez libre a 30 días:** es tu pisto disponible hoy menos los pagos confirmados de los próximos 30 días (tarjetas de contado, alquiler, servicios y cuotas). Te dice con claridad cuánto puedes gastar o ahorrar sin quedarte corto.",
       "- Puedes verlo siempre en la pestaña **Resumen** y comparar su evolución mes a mes en **Análisis y gráficas**.",
     ].join("\n"),
   },
@@ -53,7 +53,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
       "**3. Deudas, tarjetas y cobros**",
       "- **Tarjetas de crédito:** registra cada tarjeta con su banco, últimos 4 dígitos, deuda (soporta Q y US$ juntos), día de corte y fecha de pago. Al pagar, dile *«Pagué el contado/mínimo de mi tarjeta»* y se descuenta de tu banco sin duplicar el gasto del mes.",
       "- **Deudas y préstamos:** en **Deudas** registras préstamos bancarios, cuotas o deudas personales. Cada abono reduce el saldo pendiente y lleva tu historial.",
-      "- **Por cobrar:** lo que otras personas o clientes te deben se lleva aparte para que nunca se mezcle con tus deudas ni infle tu dinero disponible antes de cobrarlo.",
+      "- **Por cobrar:** lo que otras personas o clientes te deben se lleva aparte para que nunca se mezcle con tus deudas ni infle tu pisto disponible antes de cobrarlo.",
     ].join("\n"),
   },
   {
@@ -63,7 +63,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     videoId: "investments",
     body: [
       "**4. Inversiones y activos productivos**",
-      "- En la pestaña **Inversiones** registras el dinero que está trabajando para ti: ahorros a plazo, fondos, cripto/acciones o incluso **negocios y máquinas productivas**.",
+      "- En la pestaña **Inversiones** registras el pisto que está trabajando para ti: ahorros a plazo, fondos, cripto/acciones o incluso **negocios y máquinas productivas**.",
       "- Puedes registrar **aportes**, **retiros** y **rendimientos/ingresos** o costos operativos de cada activo.",
       "- Su valor suma a tu **Patrimonio neto**, pero se mantiene separado de tu efectivo disponible diario para que no lo gastes por accidente.",
     ].join("\n"),
@@ -102,7 +102,7 @@ export function buildGuidedStepIntro(
       `${greeting} Vamos a configurar tu punto de partida paso a paso (toma ~2 minutos).`,
       `${COLIBRI_PRIVACY_NOTE}`,
       "",
-      "**Paso 1 de 4 · Tu capital disponible:** ¿Con cuánto dinero cuentas hoy en efectivo o en cuentas bancarias (monetarias o de ahorro)?",
+      "**Paso 1 de 4 · Tu capital disponible:** ¿Con cuánto pisto cuentas hoy en efectivo o en cuentas bancarias (monetarias o de ahorro)?",
       "*(Por ejemplo: «Tengo Q4,000 en efectivo» o «Tengo Q6,500 en cuenta monetaria BI»)*",
     ].join("\n");
   }

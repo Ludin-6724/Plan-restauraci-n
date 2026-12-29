@@ -30,7 +30,7 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
       }
     >
       <p className="mt-5 sm:mt-6 font-serif italic text-[1.75rem] sm:text-4xl lg:text-[2.65rem] leading-tight text-ink text-balance">
-        Tu dinero bajo control.
+        Tu pisto bajo control.
       </p>
 
       <p className="mt-2 text-base sm:text-xl font-medium text-ink text-balance">

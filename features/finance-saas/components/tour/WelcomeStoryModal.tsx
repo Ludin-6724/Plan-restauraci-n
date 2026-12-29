@@ -41,7 +41,7 @@ const STORY_SLIDES = [
     badge: "Historia 3 de 3 · En un toque",
     title: "Abona a deudas, revisa inversiones y abre tus informes",
     detail:
-      "Registra abonos («Le aboné Q500 a Juan»), mide cuánto rinden tus inversiones y mira cuánto dinero libre te queda este mes.",
+      "Registra abonos («Le aboné Q500 a Juan»), mide cuánto rinden tus inversiones y mira cuánto pisto libre te queda este mes.",
   },
 ] as const;
 

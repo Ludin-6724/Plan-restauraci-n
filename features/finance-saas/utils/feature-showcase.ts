@@ -117,7 +117,7 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
     shortLabel: "Dictar recurrente",
     title: "Dicta un gasto recurrente una sola vez",
     outcome:
-      "Queda guardado en tus compromisos mensuales, te avisa antes del cobro y se aparta de tu dinero libre.",
+      "Queda guardado en tus compromisos mensuales, te avisa antes del cobro y se aparta de tu pisto libre.",
     examplePhrase: "«Pago internet de Q295 cada día 10»",
     previewBadge: "Dictado natural · 5 s",
     previewResult: "Compromiso mensual · Día 10 · Q295.00",
@@ -194,7 +194,7 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
     shortLabel: "Informes",
     title: "Informes claros, cierre semanal y exportación",
     outcome:
-      "Compara en qué se fue tu dinero frente al mes pasado, cierra tu semana en 2 minutos e imprime o exporta tu resumen.",
+      "Compara en qué se fue tu pisto frente al mes pasado, cierra tu semana en 2 minutos e imprime o exporta tu resumen.",
     examplePhrase: "Flujo del mes · Categorías · Cierre semanal",
     previewBadge: "Gráficas sin hojas de cálculo",
     previewResult: "Libre 30d Q3,550 · Cierre en 2 min",

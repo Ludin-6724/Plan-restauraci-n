@@ -99,7 +99,7 @@ export function ColibriFinanceOnboardingCard({
       done: hasLiquidAccount,
       title: "Registra tu saldo disponible",
       detail:
-        "Agrega tu cuenta bancaria principal o efectivo para calcular tu dinero libre a 30 días.",
+        "Agrega tu cuenta bancaria principal o efectivo para calcular tu pisto libre a 30 días.",
       cta: "Agregar cuenta",
       secondaryCta: null,
       icon: Wallet,

@@ -10,7 +10,7 @@
 import { getTheme, getThemePayload, type ThemePayload } from "./themes";
 
 export const THEME_STORAGE_KEY = "bosque-theme";
-export const FINANCE_LANDING_THEME_KEY = "colibri-finanzas-theme";
+export const FINANCE_LANDING_THEME_KEY = "colibri-finanzas-theme-v2";
 export const FINANCE_THEME_EVENT = "colibri:finance-theme-change";
 
 export type FinanceLandingThemeId = "blanco" | "grafito";
@@ -77,15 +77,15 @@ const CONFIGURED_FINANCE_HOSTS = (process.env.NEXT_PUBLIC_FINANCE_HOSTS ?? "")
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{var h=(window.location.hostname||"").toLowerCase();var pt=(window.location.pathname||"").toLowerCase();var fh=${JSON.stringify(
   CONFIGURED_FINANCE_HOSTS
-)};var isFinHost=h.indexOf("finanzas")===0||fh.indexOf(h)!==-1;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var r=document.documentElement;var m=document.querySelector('meta[name="theme-color"]');var ft=localStorage.getItem(${JSON.stringify(
+)};var isFinHost=h.indexOf("finanzas")===0||fh.indexOf(h)!==-1;var isFinPath=pt==="/finanzas"||pt.indexOf("/finanzas/")===0;var r=document.documentElement;var m=document.querySelector('meta[name="theme-color"]');if(isFinHost||isFinPath){var ft=localStorage.getItem(${JSON.stringify(
   FINANCE_LANDING_THEME_KEY
-)});var s=JSON.parse(localStorage.getItem(${JSON.stringify(
-  THEME_STORAGE_KEY
-)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;if(isFinHost&&p&&(p.id!=="blanco"&&p.id!=="grafito"&&p.id!=="obsidiana")){p=null;}}if(!p&&(isFinHost||isFinPath)){var id=ft==="grafito"?"grafito":"blanco";var md=id==="grafito"?"dark":"light";r.setAttribute("data-theme",id);r.setAttribute("data-theme-mode",md);r.setAttribute("data-theme-style","flat");r.style.colorScheme=md;if(m)m.setAttribute("content",id==="grafito"?${JSON.stringify(
+)});var id=ft==="grafito"?"grafito":"blanco";var md=id==="grafito"?"dark":"light";r.setAttribute("data-theme",id);r.setAttribute("data-theme-mode",md);r.setAttribute("data-theme-style","flat");r.style.colorScheme=md;if(m)m.setAttribute("content",id==="grafito"?${JSON.stringify(
   GRAFITO_THEME.themeColor
 )}:${JSON.stringify(
   PAPEL_THEME.themeColor
-)});return;}if(!p)return;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;if(p.id!=="grafito"&&p.id!=="blanco"&&p.vars){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
+)});return;}var s=JSON.parse(localStorage.getItem(${JSON.stringify(
+  THEME_STORAGE_KEY
+)})||"null");var p=null;if(s){p=s.auto?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?s.dark:s.light):s.p;}if(!p)return;r.setAttribute("data-theme",p.id);r.setAttribute("data-theme-mode",p.mode);r.setAttribute("data-theme-style",p.style);r.style.colorScheme=p.mode;if(p.id!=="grafito"&&p.id!=="blanco"&&p.vars){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}if(m&&p.color)m.setAttribute("content",p.color);}catch(e){}})();`;
 
 export function writeThemeMirror(mirror: ThemeMirror) {
   try {

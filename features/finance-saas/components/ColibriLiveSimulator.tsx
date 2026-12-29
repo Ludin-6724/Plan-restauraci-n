@@ -254,7 +254,7 @@ export function ColibriLiveSimulator({
               {formatGtq(metrics.freeLiquidity30dGtq)}
             </p>
             <p className="mt-0.5 text-xs text-subtle">
-              Dinero real libre este mes
+              Pisto real libre este mes
             </p>
           </div>
 

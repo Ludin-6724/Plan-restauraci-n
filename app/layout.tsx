@@ -164,11 +164,13 @@ export default async function RootLayout({
     isPublicFinanzasRoute &&
     (await getServerAuthenticatedUser()) === null;
 
+  const defaultLightFinanzas = isFinHost || isPublicFinanzasRoute;
+
   return (
     <html
       lang="es"
-      data-theme={isFinHost ? "blanco" : "grafito"}
-      data-theme-mode={isFinHost ? "light" : "dark"}
+      data-theme={defaultLightFinanzas ? "blanco" : "grafito"}
+      data-theme-mode={defaultLightFinanzas ? "light" : "dark"}
       data-theme-style="flat"
       suppressHydrationWarning
     >

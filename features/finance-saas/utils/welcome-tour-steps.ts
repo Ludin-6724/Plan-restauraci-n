@@ -67,7 +67,7 @@ const STEP_LIQUIDITY: WelcomeTourStep = {
   id: "liquidity-card",
   anchor: "liquidity-card",
   route: "resumen",
-  title: "Tu dinero realmente libre a 30 días",
+  title: "Tu pisto realmente libre a 30 días",
   body: "Cruza tu efectivo y cuentas bancarias contra tarjetas, pagos fijos y deudas del mes para que sepas cuánto puedes usar sin quedarte corto.",
   videoId: "reports",
 };
@@ -94,7 +94,7 @@ const STEP_INVESTMENTS: WelcomeTourStep = {
   id: "nav-inversiones",
   anchor: "nav-inversiones",
   route: "inversiones",
-  title: "Tu dinero trabajando aparte del gasto diario",
+  title: "Tu pisto trabajando aparte del gasto diario",
   body: "Lleva plazos fijos, fondos, acciones o equipos productivos con su rendimiento mensual y tiempo de recuperación.",
   videoId: "investments",
 };

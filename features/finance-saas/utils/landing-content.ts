@@ -34,7 +34,7 @@ export const COLIBRI_LANDING_OUTCOMES: readonly LandingOutcomeItem[] = [
     id: "liquidity",
     title: "Tu liquidez libre a 30 días",
     detail:
-      "Cruza tu capital en banco, cuentas por cobrar, tarjetas y gastos fijos para saber cuánto dinero realmente puedes usar.",
+      "Cruza tu capital en banco, cuentas por cobrar, tarjetas y gastos fijos para saber cuánto pisto realmente puedes usar.",
   },
 ] as const;
 
@@ -107,7 +107,7 @@ export const COLIBRI_HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
   },
   {
     stepNumber: "3",
-    title: "Sabes cuánto dinero libre tienes a 30 días",
+    title: "Sabes cuánto pisto libre tienes a 30 días",
     detail:
       "Cruza tu capital disponible contra próximos cortes de tarjeta, gastos fijos y cuotas para darte un número real antes de gastar.",
     sampleLabel: "Libre a 30 días · Q3,550.00",

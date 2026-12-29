@@ -4,6 +4,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { AUTO_THEME, getTheme, THEMES, themeMode, themeStyle, type ThemeDef } from "@/lib/themes";
 import { saveColibriThemeMetadata } from "@/lib/supabase/auth";
+import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type { ThemeId } from "@/lib/types";
 import { useResolvedTheme } from "./use-resolved-theme";
@@ -179,6 +180,11 @@ export function ThemePickerCompact({
 
   const pick = (theme: ThemeId) => {
     updateSettings({ theme });
+    if (monochromeOnly) {
+      writeFinanceLandingTheme(
+        theme === "grafito" || theme === "obsidiana" ? "grafito" : "blanco"
+      );
+    }
     if (isSaasCustomer) {
       void saveColibriThemeMetadata(theme);
     }

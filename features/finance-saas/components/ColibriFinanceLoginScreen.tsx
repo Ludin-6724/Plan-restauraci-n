@@ -263,7 +263,7 @@ export function ColibriFinanceLoginScreen({
                 </h2>
                 <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
                   Toca un ejemplo, escribe un gasto o simula el escaneo de una
-                  captura bancaria para ver cómo cambia al instante tu dinero
+                  captura bancaria para ver cómo cambia al instante tu pisto
                   libre a 30 días.
                 </p>
               </div>

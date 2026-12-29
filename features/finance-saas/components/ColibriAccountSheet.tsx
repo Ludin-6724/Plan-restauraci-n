@@ -44,7 +44,7 @@ const IN_APP_FAQS = [
   },
   {
     q: "¿Qué significa Liquidez libre 30d?",
-    a: "Es tu dinero disponible en cuentas bancarias y efectivo menos los pagos obligatorios de tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.",
+    a: "Es tu pisto disponible en cuentas bancarias y efectivo menos los pagos obligatorios de tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.",
   },
   {
     q: "¿Cómo instalo la app en mi iPhone o Android?",
@@ -96,6 +96,11 @@ export function ColibriAccountSheet({
     updateSettings({ theme });
     if (theme === "blanco" || theme === "grafito") {
       writeFinanceLandingTheme(theme);
+    } else if (theme === "auto") {
+      const prefersDark =
+        typeof window !== "undefined" &&
+        Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+      writeFinanceLandingTheme(prefersDark ? "grafito" : "blanco");
     }
     void saveColibriThemeMetadata(theme);
   };

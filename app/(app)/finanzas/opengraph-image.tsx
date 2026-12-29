@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
-export const alt = "Colibrí Finanzas — Cada centavo cuenta. Tu dinero bajo control.";
+export const alt = "Colibrí Finanzas — Cada centavo cuenta. Tu pisto bajo control.";
 export const size = {
   width: 1200,
   height: 630,
@@ -129,7 +129,7 @@ export default function OpenGraphImage() {
                 color: "#191919",
               }}
             >
-              Tu dinero bajo control. Con solo hablar o tomar una foto.
+              Tu pisto bajo control. Con solo hablar o tomar una foto.
             </div>
           </div>
 

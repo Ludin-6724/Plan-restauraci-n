@@ -42,7 +42,7 @@ export function SecurityBand() {
           Tu banco nunca nos da la llave. Tus finanzas son solo tuyas.
         </h2>
         <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
-          Sabemos que hablar de dinero en Guatemala exige confianza real: sin
+          Sabemos que hablar de pisto en Guatemala exige confianza real: sin
           accesos ocultos, sin letras pequeñas y con control total sobre tu
           información.
         </p>
