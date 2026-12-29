@@ -18,7 +18,10 @@ export type FeatureShowcaseId =
   | "debt-payment"
   | "investments"
   | "reports"
-  | "plan-ia";
+  | "plan-ia"
+  | "card-scanner"
+  | "receivables"
+  | "weekly-close";
 
 export interface FeatureVideoAsset {
   src: string;
@@ -192,12 +195,12 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
     mode: "tap",
     modeLabel: "Un toque",
     shortLabel: "Informes",
-    title: "Informes claros, cierre semanal y exportación",
+    title: "Gráficas de 6 meses y categorías a color sin fórmulas",
     outcome:
-      "Compara en qué se fue tu pisto frente al mes pasado, cierra tu semana en 2 minutos e imprime o exporta tu resumen.",
-    examplePhrase: "Flujo del mes · Categorías · Cierre semanal",
+      "Compara ingresos y gastos de los últimos 6 meses, mira en qué categoría se fue tu pisto y revisa tu liquidez libre a 30 días.",
+    examplePhrase: "Flujo 6 meses · 6 categorías · Libre 30d",
     previewBadge: "Gráficas sin hojas de cálculo",
-    previewResult: "Libre 30d Q3,550 · Cierre en 2 min",
+    previewResult: "Flujo 6m + dona por categoría al instante",
     video: {
       src: "/videos/features/reports.mp4",
       poster: "/videos/features/reports.jpg",
@@ -208,9 +211,9 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
     tourAnchor: "liquidity-card",
     guideTopic: "patrimonio",
     tryAction: {
-      label: "Abrir cierre semanal",
-      kind: "shell",
-      shellAction: "open-weekly-close",
+      label: "Ver análisis y gráficas",
+      kind: "tab",
+      tab: "resumen",
     },
   },
   {
@@ -237,6 +240,84 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
       label: "Ver Plan IA",
       kind: "tab",
       tab: "estrategia",
+    },
+  },
+  {
+    id: "card-scanner",
+    mode: "photo",
+    modeLabel: "Foto",
+    shortLabel: "Escáner Q/US$",
+    title: "Escanea tu estado de cuenta bancario en Q y US$",
+    outcome:
+      "Sube una captura de tu banca móvil y Colibrí lee saldos en quetzales y dólares, pago de contado, mínimo y fecha de corte.",
+    examplePhrase: "Captura banca móvil · BAC Clásica •••• 4512",
+    previewBadge: "OCR bimoneda Q / US$",
+    previewResult: "Q2,480 + US$95 · Corte día 18 · Pago día 10",
+    video: {
+      src: "/videos/features/card-scanner.mp4",
+      poster: "/videos/features/card-scanner.jpg",
+      captions: "/videos/features/card-scanner.vtt",
+      durationSec: 11,
+      aspect: "9:16",
+    },
+    tourAnchor: "quick-capture",
+    guideTopic: "deudas",
+    tryAction: {
+      label: "Escanear estado de cuenta",
+      kind: "shell",
+      shellAction: "open-scanner",
+    },
+  },
+  {
+    id: "receivables",
+    mode: "tap",
+    modeLabel: "Un toque",
+    shortLabel: "Por cobrar",
+    title: "Controla lo que clientes o amigos te deben",
+    outcome:
+      "Lleva tus cuentas por cobrar aparte de tus deudas, registra cobros parciales o totales y súmalos directo a tu banco.",
+    examplePhrase: "Estudio Norte · Q2,400 → Abono 50%",
+    previewBadge: "Cobros separados de deudas",
+    previewResult: "+Q1,200.00 a BI Monetaria · Restan Q1,200",
+    video: {
+      src: "/videos/features/receivables.mp4",
+      poster: "/videos/features/receivables.jpg",
+      captions: "/videos/features/receivables.vtt",
+      durationSec: 10,
+      aspect: "9:16",
+    },
+    tourAnchor: "nav-deudas",
+    guideTopic: "deudas",
+    tryAction: {
+      label: "Ir a Por cobrar",
+      kind: "tab",
+      tab: "cobrar",
+    },
+  },
+  {
+    id: "weekly-close",
+    mode: "tap",
+    modeLabel: "Un toque",
+    shortLabel: "Radar y cierre",
+    title: "Radar de vencimientos y cierre semanal en 2 min",
+    outcome:
+      "Ve qué vence hoy y esta semana antes de pagar recargos, y cuadra tus gastos variables y cobros en un solo panel.",
+    examplePhrase: "Vence hoy · En 2d · Cierre semanal",
+    previewBadge: "Alertas + Cierre en 2 min",
+    previewResult: "Cero cargos por mora · Semana al día",
+    video: {
+      src: "/videos/features/weekly-close.mp4",
+      poster: "/videos/features/weekly-close.jpg",
+      captions: "/videos/features/weekly-close.vtt",
+      durationSec: 11,
+      aspect: "9:16",
+    },
+    tourAnchor: "liquidity-card",
+    guideTopic: "operaciones",
+    tryAction: {
+      label: "Abrir cierre semanal",
+      kind: "shell",
+      shellAction: "open-weekly-close",
     },
   },
 ] as const;

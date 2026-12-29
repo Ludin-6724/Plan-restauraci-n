@@ -111,7 +111,7 @@ export function ColibriFeatureVideo({
   return (
     <div
       ref={containerRef}
-      className={`relative overflow-hidden rounded-2xl border border-line-strong bg-sunken ${frameWidthClass} ${className}`}
+      className={`relative overflow-hidden rounded-2xl border border-line-strong bg-sunken shadow-sm ring-1 ring-line/70 ${frameWidthClass} ${className}`}
     >
       {/* Subtle phone status bar notch indicator for 9:16 real app recordings */}
       {isVertical && (
@@ -169,7 +169,7 @@ export function ColibriFeatureVideo({
           </div>
         </>
       ) : (
-        /* Deterministic Grafito preview fallback if video file is offline or blocked */
+        /* Deterministic Papel/Grafito preview fallback if video file is offline or blocked */
         <div
           role="img"
           aria-label={title}

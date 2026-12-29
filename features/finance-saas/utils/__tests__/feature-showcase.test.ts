@@ -7,11 +7,11 @@ import {
 } from "../feature-showcase";
 
 describe("feature-showcase", () => {
-  it("defines 6 unique concrete showcase items with valid video, poster, and Spanish captions paths", () => {
-    expect(COLIBRI_FEATURE_SHOWCASE).toHaveLength(6);
+  it("defines 9 unique concrete showcase items with valid video, poster, and Spanish captions paths", () => {
+    expect(COLIBRI_FEATURE_SHOWCASE).toHaveLength(9);
 
     const ids = new Set(COLIBRI_FEATURE_SHOWCASE.map((item) => item.id));
-    expect(ids.size).toBe(6);
+    expect(ids.size).toBe(9);
 
     const validTopics = new Set(COLIBRI_GUIDE_TOPICS.map((t) => t.id));
 
@@ -27,7 +27,7 @@ describe("feature-showcase", () => {
     expect(COLIBRI_HERO_REEL.video.src).toBe("/videos/features/hero-reel.mp4");
   });
 
-  it("covers photo receipt capture, voice recurring, debt payments, investments, reports, and AI plan", () => {
+  it("covers photo receipt & card OCR, voice recurring, debt payments, receivables, weekly close, investments, reports, and AI plan", () => {
     const modes = new Set(COLIBRI_FEATURE_SHOWCASE.map((i) => i.mode));
     expect(modes.has("photo")).toBe(true);
     expect(modes.has("voice")).toBe(true);
@@ -39,5 +39,8 @@ describe("feature-showcase", () => {
     expect(getFeatureShowcaseById("investments").tourAnchor).toBe("nav-inversiones");
     expect(getFeatureShowcaseById("reports").tourAnchor).toBe("liquidity-card");
     expect(getFeatureShowcaseById("plan-ia").tourAnchor).toBe("nav-estrategia");
+    expect(getFeatureShowcaseById("card-scanner").mode).toBe("photo");
+    expect(getFeatureShowcaseById("receivables").tryAction.tab).toBe("cobrar");
+    expect(getFeatureShowcaseById("weekly-close").tryAction.shellAction).toBe("open-weekly-close");
   });
 });

@@ -192,16 +192,17 @@ export function ColibriFeatureShowcase({
         </div>
       </div>
 
-      {/* Desktop 3x2 Architectural Hairline Matrix (zero nested cards) */}
+      {/* Desktop 3x3 Architectural Hairline Matrix (zero nested cards) */}
       <div className="hidden lg:grid lg:grid-cols-3 rounded-2xl border border-line bg-surface-1 overflow-hidden">
         {COLIBRI_FEATURE_SHOWCASE.map((item, idx) => {
-          const isTopRow = idx < 3;
+          const totalRows = Math.ceil(COLIBRI_FEATURE_SHOWCASE.length / 3);
+          const isNotLastRow = Math.floor(idx / 3) < totalRows - 1;
           const isNotLastCol = idx % 3 !== 2;
           return (
             <article
               key={item.id}
               className={`colibri-tile-hover p-6 ${
-                isTopRow ? "border-b border-line" : ""
+                isNotLastRow ? "border-b border-line" : ""
               } ${isNotLastCol ? "border-r border-line" : ""}`}
             >
               <div className="colibri-tile-inner h-full flex flex-col justify-between gap-5">

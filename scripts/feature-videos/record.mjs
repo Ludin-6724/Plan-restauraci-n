@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { createAuthenticatedStorageState } from "./auth.mjs";
@@ -10,8 +10,12 @@ import {
   encodeSceneWebmToMp4AndPoster,
   writeWebVtt,
 } from "./encode.mjs";
-import { REPO_ROOT, loadLocalEnv } from "./env.mjs";
-import { OVERLAY_INIT_SCRIPT, generateFictionalReceiptPng } from "./overlays.mjs";
+import { REPO_ROOT, createDemoAdminClient, loadLocalEnv } from "./env.mjs";
+import {
+  OVERLAY_INIT_SCRIPT,
+  generateFictionalReceiptPng,
+  generateFictionalStatementPng,
+} from "./overlays.mjs";
 import { FEATURE_VIDEO_SCENES } from "./scenes.mjs";
 import { seedDemoAccount } from "./seed-demo.mjs";
 
@@ -45,6 +49,7 @@ async function startDedicatedDevServer() {
   }
 
   console.log(`• Starting dedicated Next.js server on ${BASE_URL} (finance host mode)…`);
+  const logStream = createWriteStream(join(TMP_DIR, "server.log"), { flags: "a" });
   const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
     cwd: REPO_ROOT,
     env: {
@@ -53,8 +58,10 @@ async function startDedicatedDevServer() {
       NEXT_PUBLIC_FINANCE_URL: BASE_URL,
       NEXT_PUBLIC_APP_URL: BASE_URL,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  child.stdout?.pipe(logStream);
+  child.stderr?.pipe(logStream);
 
   await waitForServerReady(BASE_URL);
   return child;
@@ -66,11 +73,24 @@ async function main() {
   mkdirSync(TMP_DIR, { recursive: true });
   mkdirSync(OUTPUT_VIDEOS_DIR, { recursive: true });
 
+  const onlyFilter = (process.env.VIDEO_ONLY ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const scenesToRun =
+    onlyFilter.length > 0
+      ? FEATURE_VIDEO_SCENES.filter((s) => onlyFilter.includes(s.id))
+      : FEATURE_VIDEO_SCENES;
+
+  if (scenesToRun.length === 0) {
+    throw new Error(`VIDEO_ONLY matched no scenes: ${process.env.VIDEO_ONLY}`);
+  }
+
   const serverProcess = await startDedicatedDevServer();
   let browser = null;
 
   try {
-    console.log("• Seeding isolated demo account…");
+    console.log("• Seeding isolated demo account (6 months + 6 categories + receivables + radar)…");
     const demo = await seedDemoAccount();
     console.log(`  ✓ Demo user ready (${demo.email})`);
 
@@ -82,10 +102,19 @@ async function main() {
     await generateFictionalReceiptPng(browser, receiptPngPath);
     console.log("  ✓ Generated fictional supermarket receipt PNG");
 
-    const storageState = await createAuthenticatedStorageState(browser, BASE_URL);
-    console.log("  ✓ Authenticated demo session via magic link");
+    const statementPngPath = join(TMP_DIR, "demo-statement.png");
+    await generateFictionalStatementPng(browser, statementPngPath);
+    console.log("  ✓ Generated fictional bank statement PNG (GTQ + USD)");
 
-    for (const scene of FEATURE_VIDEO_SCENES) {
+    const storageState = await createAuthenticatedStorageState(browser, BASE_URL);
+    console.log("  ✓ Authenticated demo session in Papel (blanco) theme");
+
+    const demoAdmin = createDemoAdminClient();
+
+    for (const scene of scenesToRun) {
+      if (scene.clearAiThread) {
+        await demoAdmin.from("ai_threads").delete().eq("user_id", demo.userId);
+      }
       console.log(`• Recording scene: ${scene.id}…`);
       const sceneRawDir = join(TMP_DIR, scene.id);
       mkdirSync(sceneRawDir, { recursive: true });
@@ -97,7 +126,7 @@ async function main() {
         isMobile: true,
         hasTouch: true,
         locale: "es-GT",
-        colorScheme: "dark",
+        colorScheme: "light",
         recordVideo: {
           dir: sceneRawDir,
           size: { width: 390, height: 844 },
@@ -111,7 +140,18 @@ async function main() {
         page,
         baseUrl: BASE_URL,
         receiptPngPath,
+        statementPngPath,
       });
+
+      // Strict anti-dark-mode verification before encoding
+      const themeAtEnd = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-theme")
+      );
+      if (themeAtEnd !== "blanco") {
+        throw new Error(
+          `Scene "${scene.id}" drifted out of Papel ("blanco") theme: got "${themeAtEnd ?? "null"}"`
+        );
+      }
 
       await context.close();
 
@@ -130,15 +170,29 @@ async function main() {
         inputWebm: join(sceneRawDir, recordedFile),
         outputMp4,
         outputPosterJpg,
+        trimStartSec: scene.trimStartSec ?? 1.6,
+        maxDurationSec: scene.maxDurationSec ?? 14.5,
       });
       writeWebVtt(outputVtt, scene.captions);
       console.log(`  ✓ Encoded ${scene.id}.{mp4,jpg,vtt}`);
     }
 
-    console.log("• Building 15s hero-reel highlight video…");
-    buildHeroReelFromEncodedClips();
+    if (onlyFilter.length === 0 || onlyFilter.includes("hero-reel")) {
+      console.log("• Building 15s hero-reel highlight video in Papel…");
+      buildHeroReelFromEncodedClips();
+    }
 
-    checkEncodedVideoBudgets();
+    if (onlyFilter.length === 0) {
+      checkEncodedVideoBudgets();
+    }
+  } catch (err) {
+    try {
+      const logTail = readFileSync(join(TMP_DIR, "server.log"), "utf8").slice(-2500);
+      if (logTail.trim()) console.error("── Next.js server.log tail ──\n" + logTail);
+    } catch {
+      /* ignore */
+    }
+    throw err;
   } finally {
     if (browser) {
       await browser.close().catch(() => {});

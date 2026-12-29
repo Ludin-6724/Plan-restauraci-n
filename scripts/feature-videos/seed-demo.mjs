@@ -17,6 +17,15 @@ function isoDateDaysOffset(daysOffset) {
   return `${y}-${m}-${day}`;
 }
 
+function isoDateMonthsAgo(monthsAgo, dayOfMonth) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth() - monthsAgo, Math.min(28, dayOfMonth));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function nextDueDateForDay(dayOfMonth) {
   const now = new Date();
   const y = now.getFullYear();
@@ -96,10 +105,11 @@ export async function seedDemoAccount() {
     }
   }
 
-  // Optional AI thread reset so Colibrí opens fresh in each recording run
+  // Reset optional tables cleanly so recordings start fresh
   await admin.from("ai_threads").delete().eq("user_id", uid);
+  await admin.from("finance_reminder_log").delete().eq("user_id", uid);
 
-  // 1) Accounts: BI Monetaria + BAC Clásica Bimoneda
+  // 1) Accounts: BI Monetaria + Efectivo + BAC Clásica Bimoneda
   const { data: createdAccounts, error: accErr } = await admin
     .from("finance_accounts")
     .insert([
@@ -113,6 +123,18 @@ export async function seedDemoAccount() {
         current_balance: 8450,
         secondary_balance: 0,
         is_default: true,
+        is_active: true,
+      },
+      {
+        user_id: uid,
+        name: "Efectivo diario",
+        account_type: "cash",
+        institution: "Billetera",
+        last4: "",
+        currency: "GTQ",
+        current_balance: 620,
+        secondary_balance: 0,
+        is_default: false,
         is_active: true,
       },
       {
@@ -145,6 +167,7 @@ export async function seedDemoAccount() {
   }
 
   const biAccount = createdAccounts.find((a) => a.account_type === "checking");
+  const cashAccount = createdAccounts.find((a) => a.account_type === "cash");
   const bacCard = createdAccounts.find((a) => a.account_type === "credit_card");
 
   // 2) Preferences: completed tour so modals do not block feature clip recordings
@@ -201,7 +224,12 @@ export async function seedDemoAccount() {
     throw new Error(`Failed seeding demo subscription: ${subErr.message}`);
   }
 
-  // 4) Recurring commitments
+  // 4) Recurring commitments: mix of due today (red Vence hoy), En 2d & En 3d (yellow Notion highlight), + variable bill for Weekly Close
+  const todayDay = Math.min(28, new Date().getDate());
+  const in2DaysDate = isoDateDaysOffset(2);
+  const in3DaysDate = isoDateDaysOffset(3);
+  const todayDate = isoDateDaysOffset(0);
+
   const { error: recErr } = await admin.from("finance_recurring_items").insert([
     {
       user_id: uid,
@@ -213,8 +241,36 @@ export async function seedDemoAccount() {
       currency: "GTQ",
       category_slug: "suscripciones",
       frequency: "monthly",
-      billing_day: 5,
-      next_due_date: nextDueDateForDay(5),
+      billing_day: todayDay,
+      next_due_date: todayDate,
+      status: "active",
+    },
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      name: "Energía eléctrica",
+      kind: "bill",
+      amount_mode: "variable",
+      amount: 320,
+      currency: "GTQ",
+      category_slug: "servicios",
+      frequency: "monthly",
+      billing_day: Math.min(28, Number(in2DaysDate.slice(8, 10))),
+      next_due_date: in2DaysDate,
+      status: "active",
+    },
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      name: "Agua potable",
+      kind: "bill",
+      amount_mode: "fixed",
+      amount: 115,
+      currency: "GTQ",
+      category_slug: "servicios",
+      frequency: "monthly",
+      billing_day: Math.min(28, Number(in3DaysDate.slice(8, 10))),
+      next_due_date: in3DaysDate,
       status: "active",
     },
     {
@@ -267,7 +323,40 @@ export async function seedDemoAccount() {
     throw new Error(`Failed seeding debts: ${debtErr.message}`);
   }
 
-  // 6) Investment with monthly cashflow & payback metrics
+  // 6) Accounts receivable (Por cobrar) — separate from debts, ready for receivables clip & Weekly Close
+  const { error: rcvErr } = await admin.from("finance_receivables").insert([
+    {
+      user_id: uid,
+      client_name: "Estudio Norte",
+      project_title: "Diseño web corporativo",
+      category: "project",
+      currency: "GTQ",
+      original_amount: 2400,
+      received_amount: 0,
+      remaining_amount: 2400,
+      expected_date: isoDateDaysOffset(2),
+      status: "pending",
+      notes: "Entrega fase final acordada por transferencia BI.",
+    },
+    {
+      user_id: uid,
+      client_name: "Sofía Méndez",
+      project_title: "Préstamo personal",
+      category: "personal_loan",
+      currency: "GTQ",
+      original_amount: 800,
+      received_amount: 200,
+      remaining_amount: 600,
+      expected_date: isoDateDaysOffset(6),
+      status: "partial",
+      notes: "Abono restante a fin de quincena.",
+    },
+  ]);
+  if (rcvErr) {
+    throw new Error(`Failed seeding receivables: ${rcvErr.message}`);
+  }
+
+  // 7) Investments with monthly cashflow & payback metrics
   const { data: createdInv, error: invErr } = await admin
     .from("finance_investments")
     .insert([
@@ -315,8 +404,103 @@ export async function seedDemoAccount() {
 
   const fixedDeposit = createdInv?.[0];
 
-  // 7) Sample transactions for rich charts & weekly close
-  const { error: txErr } = await admin.from("finance_transactions").insert([
+  // 8) Rich 6-month history + 6 diverse current-month categories so Cashflow 6m & 6-color Calendar Donut shine
+  const historicalMonths = [
+    { m: 5, inc: 8900, rent: 2400, market: 1350, food: 680, fuel: 540, subs: 295, health: 320 },
+    { m: 4, inc: 9400, rent: 2400, market: 1480, food: 720, fuel: 610, subs: 295, health: 180 },
+    { m: 3, inc: 8800, rent: 2400, market: 1620, food: 840, fuel: 690, subs: 394, health: 510 },
+    { m: 2, inc: 10200, rent: 2400, market: 1410, food: 640, fuel: 520, subs: 295, health: 240 },
+    { m: 1, inc: 9600, rent: 2400, market: 1510, food: 790, fuel: 580, subs: 394, health: 290 },
+  ];
+
+  const historicalRows = historicalMonths.flatMap((row) => [
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      tx_type: "income",
+      amount: row.inc,
+      currency: "GTQ",
+      amount_in_base: row.inc,
+      category_slug: "salario",
+      merchant: "Pago mensual",
+      description: "Ingreso mensual principal",
+      tx_date: isoDateMonthsAgo(row.m, 5),
+    },
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      tx_type: "expense",
+      amount: row.rent,
+      currency: "GTQ",
+      amount_in_base: row.rent,
+      category_slug: "vivienda",
+      merchant: "Alquiler apartamento",
+      description: "Renta mensual",
+      tx_date: isoDateMonthsAgo(row.m, 2),
+    },
+    {
+      user_id: uid,
+      account_id: bacCard?.id ?? null,
+      tx_type: "expense",
+      amount: row.market,
+      currency: "GTQ",
+      amount_in_base: row.market,
+      category_slug: "supermercado",
+      merchant: "Supermercado Paiz",
+      description: "Despensa del mes",
+      tx_date: isoDateMonthsAgo(row.m, 11),
+    },
+    {
+      user_id: uid,
+      account_id: cashAccount?.id ?? biAccount?.id ?? null,
+      tx_type: "expense",
+      amount: row.food,
+      currency: "GTQ",
+      amount_in_base: row.food,
+      category_slug: "alimentacion",
+      merchant: "Restaurantes y café",
+      description: "Comidas fuera",
+      tx_date: isoDateMonthsAgo(row.m, 16),
+    },
+    {
+      user_id: uid,
+      account_id: bacCard?.id ?? null,
+      tx_type: "expense",
+      amount: row.fuel,
+      currency: "GTQ",
+      amount_in_base: row.fuel,
+      category_slug: "transporte",
+      merchant: "Shell Reforma",
+      description: "Combustible",
+      tx_date: isoDateMonthsAgo(row.m, 19),
+    },
+    {
+      user_id: uid,
+      account_id: bacCard?.id ?? null,
+      tx_type: "expense",
+      amount: row.subs,
+      currency: "GTQ",
+      amount_in_base: row.subs,
+      category_slug: "suscripciones",
+      merchant: "Servicios digitales",
+      description: "Suscripciones del mes",
+      tx_date: isoDateMonthsAgo(row.m, 22),
+    },
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      tx_type: "expense",
+      amount: row.health,
+      currency: "GTQ",
+      amount_in_base: row.health,
+      category_slug: "salud",
+      merchant: "Farmacia Galeno",
+      description: "Bienestar y farmacia",
+      tx_date: isoDateMonthsAgo(row.m, 25),
+    },
+  ]);
+
+  const currentMonthRows = [
     {
       user_id: uid,
       account_id: biAccount?.id ?? null,
@@ -327,42 +511,78 @@ export async function seedDemoAccount() {
       category_slug: "salario",
       merchant: "Pago quincena",
       description: "Ingreso principal del mes",
-      tx_date: isoDateDaysOffset(-8),
+      tx_date: isoDateMonthsAgo(0, 1),
+    },
+    {
+      user_id: uid,
+      account_id: biAccount?.id ?? null,
+      tx_type: "expense",
+      amount: 2400,
+      currency: "GTQ",
+      amount_in_base: 2400,
+      category_slug: "vivienda",
+      merchant: "Alquiler apartamento",
+      description: "Renta del mes",
+      tx_date: isoDateMonthsAgo(0, 2),
     },
     {
       user_id: uid,
       account_id: bacCard?.id ?? null,
       tx_type: "expense",
-      amount: 340,
+      amount: 1180,
       currency: "GTQ",
-      amount_in_base: 340,
+      amount_in_base: 1180,
       category_slug: "supermercado",
       merchant: "Paiz Pradera",
-      description: "Compras de la semana",
+      description: "Compras del mes",
       tx_date: isoDateDaysOffset(-5),
     },
     {
       user_id: uid,
       account_id: bacCard?.id ?? null,
       tx_type: "expense",
-      amount: 215,
+      amount: 540,
       currency: "GTQ",
-      amount_in_base: 215,
+      amount_in_base: 540,
       category_slug: "transporte",
       merchant: "Shell Reforma",
       description: "Combustible",
+      tx_date: isoDateDaysOffset(-4),
+    },
+    {
+      user_id: uid,
+      account_id: cashAccount?.id ?? biAccount?.id ?? null,
+      tx_type: "expense",
+      amount: 465,
+      currency: "GTQ",
+      amount_in_base: 465,
+      category_slug: "alimentacion",
+      merchant: "San Martín",
+      description: "Desayuno y café",
+      tx_date: isoDateDaysOffset(-2),
+    },
+    {
+      user_id: uid,
+      account_id: bacCard?.id ?? null,
+      tx_type: "expense",
+      amount: 295,
+      currency: "GTQ",
+      amount_in_base: 295,
+      category_slug: "suscripciones",
+      merchant: "Internet y streaming",
+      description: "Servicios mensuales",
       tx_date: isoDateDaysOffset(-3),
     },
     {
       user_id: uid,
       account_id: biAccount?.id ?? null,
       tx_type: "expense",
-      amount: 78,
+      amount: 260,
       currency: "GTQ",
-      amount_in_base: 78,
-      category_slug: "alimentacion",
-      merchant: "San Martín",
-      description: "Desayuno y café",
+      amount_in_base: 260,
+      category_slug: "salud",
+      merchant: "Farmacia Galeno",
+      description: "Vitaminas y consulta",
       tx_date: isoDateDaysOffset(-1),
     },
     ...(fixedDeposit
@@ -382,7 +602,11 @@ export async function seedDemoAccount() {
           },
         ]
       : []),
-  ]);
+  ];
+
+  const { error: txErr } = await admin
+    .from("finance_transactions")
+    .insert([...historicalRows, ...currentMonthRows]);
   if (txErr) {
     throw new Error(`Failed seeding transactions: ${txErr.message}`);
   }

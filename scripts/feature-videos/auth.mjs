@@ -3,7 +3,7 @@ import { DEMO_EMAIL, assertSafeDemoEmail, createDemoAdminClient } from "./env.mj
 /**
  * Generates a one-time Supabase admin magic link for DEMO_EMAIL and completes
  * SSR OTP cookie exchange inside Playwright so recordings run authenticated
- * without storing or handling passwords.
+ * without storing or handling passwords, strictly locked to Papel (light) theme.
  */
 export async function createAuthenticatedStorageState(browser, baseUrl) {
   assertSafeDemoEmail(DEMO_EMAIL);
@@ -27,7 +27,7 @@ export async function createAuthenticatedStorageState(browser, baseUrl) {
     isMobile: true,
     hasTouch: true,
     locale: "es-GT",
-    colorScheme: "dark",
+    colorScheme: "light",
   });
 
   const page = await context.newPage();
@@ -41,16 +41,35 @@ export async function createAuthenticatedStorageState(browser, baseUrl) {
     timeout: 45_000,
   });
 
-  // Pre-dismiss install banners & ensure Grafito theme is pinned cleanly
+  // Pre-dismiss banners and pin Colibrí Finanzas to Papel ("blanco") light mode
   await page.evaluate(() => {
     try {
-      window.localStorage.setItem("bosque-theme", "grafito");
+      window.localStorage.setItem("colibri-finanzas-theme-v2", "blanco");
+      window.localStorage.removeItem("bosque-theme");
       window.localStorage.setItem("colibri-onboarding-dismissed:v1", "1");
       window.localStorage.setItem("colibri-install-banner-dismissed:v1", "1");
+      window.localStorage.setItem(
+        "colibri-finanzas-install-snooze-until",
+        String(Date.now() + 30 * 86_400_000)
+      );
     } catch {
       /* ignore */
     }
   });
+
+  // Reload to verify Papel ("blanco") boots cleanly before exporting storageState
+  await page.goto(`${baseUrl}/finanzas`, {
+    waitUntil: "networkidle",
+    timeout: 45_000,
+  });
+  const activeTheme = await page.evaluate(() =>
+    document.documentElement.getAttribute("data-theme")
+  );
+  if (activeTheme !== "blanco") {
+    throw new Error(
+      `Expected Papel ("blanco") theme after auth, got "${activeTheme ?? "null"}"`
+    );
+  }
 
   const storageState = await context.storageState();
   await context.close();

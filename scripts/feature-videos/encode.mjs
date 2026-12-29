@@ -27,12 +27,12 @@ export function encodeSceneWebmToMp4AndPoster({
   inputWebm,
   outputMp4,
   outputPosterJpg,
-  trimStartSec = 1.7,
+  trimStartSec = 1.6,
   maxDurationSec = 14.5,
 }) {
   mkdirSync(OUTPUT_VIDEOS_DIR, { recursive: true });
 
-  // H.264 390px/540px crisp 9:16 mobile frame, slight 1.2x pace-up so Gemini latency feels snappy, <= 1.2 MB
+  // H.264 540px crisp 9:16 mobile frame, slight 1.2x pace-up so Gemini latency feels snappy, <= 1.2 MB
   execFileSync(
     "ffmpeg",
     [
@@ -84,6 +84,7 @@ export function buildHeroReelFromEncodedClips() {
   const receiptMp4 = join(OUTPUT_VIDEOS_DIR, "receipt-photo.mp4");
   const voiceMp4 = join(OUTPUT_VIDEOS_DIR, "voice-recurring.mp4");
   const debtMp4 = join(OUTPUT_VIDEOS_DIR, "debt-payment.mp4");
+  const reportsMp4 = join(OUTPUT_VIDEOS_DIR, "reports.mp4");
   const heroMp4 = join(OUTPUT_VIDEOS_DIR, "hero-reel.mp4");
   const heroJpg = join(OUTPUT_VIDEOS_DIR, "hero-reel.jpg");
   const heroVtt = join(OUTPUT_VIDEOS_DIR, "hero-reel.vtt");
@@ -93,25 +94,31 @@ export function buildHeroReelFromEncodedClips() {
     [
       "-y",
       "-ss",
-      "1.0",
+      "0.8",
       "-t",
-      "5.0",
+      "3.75",
       "-i",
       receiptMp4,
       "-ss",
-      "1.0",
+      "0.8",
       "-t",
-      "5.0",
+      "3.75",
       "-i",
       voiceMp4,
       "-ss",
-      "1.0",
+      "0.8",
       "-t",
-      "5.0",
+      "3.75",
       "-i",
       debtMp4,
+      "-ss",
+      "1.2",
+      "-t",
+      "3.75",
+      "-i",
+      reportsMp4,
       "-filter_complex",
-      "[0:v][1:v][2:v]concat=n=3:v=1:a=0,scale=540:-2:flags=lanczos,fps=24[v]",
+      "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,scale=540:-2:flags=lanczos,fps=24[v]",
       "-map",
       "[v]",
       "-c:v",
@@ -186,7 +193,9 @@ export function checkEncodedVideoBudgets() {
     process.exit(1);
   }
 
-  console.log("✓ All 7 MP4 clips, posters, and Spanish VTT captions are within the 1.2 MB budget.");
+  console.log(
+    `✓ All ${EXPECTED_IDS.length} MP4 clips, posters, and Spanish VTT captions are within the 1.2 MB budget.`
+  );
 }
 
 if (
