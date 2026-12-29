@@ -14,6 +14,7 @@ import {
   isLiveCameraSupported,
   shouldPreferNativeCameraInput,
 } from "@/components/media/camera-capture-utils";
+import { isLikelyImageFile } from "../utils/clipboard-image";
 
 const CameraCaptureModal = dynamic(
   () =>
@@ -55,6 +56,8 @@ interface ChatComposerProps {
   onCancelVoiceForTyping?: () => void;
   /** Fired when the textarea receives focus so hosts can keep the composer visible. */
   onComposerFocus?: () => void;
+  /** Handles clipboard paste directly on the composer textarea (images via Cmd+V / Ctrl+V). */
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
 }
 
 /**
@@ -79,6 +82,7 @@ export function ChatComposer({
   actionsRef,
   onCancelVoiceForTyping,
   onComposerFocus,
+  onPaste,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -145,7 +149,7 @@ export function ChatComposer({
         e.preventDefault();
         setDragging(false);
         const files = Array.from(e.dataTransfer.files ?? []).filter((f) =>
-          f.type.startsWith("image/")
+          isLikelyImageFile(f)
         );
         if (files.length > 0) onPickImageFiles(files);
       }}
@@ -288,6 +292,7 @@ export function ChatComposer({
             onComposerFocus?.();
             window.requestAnimationFrame(resizeTextarea);
           }}
+          onPaste={onPaste}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

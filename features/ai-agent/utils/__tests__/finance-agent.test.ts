@@ -2278,5 +2278,102 @@ describe("Colibrí personal finance integration", () => {
     const emptyDraft = buildBosqueActionDraft(emptyAmountOp, noMinCatalogs, "2026-12-29");
     expect(emptyDraft.isReadyToConfirm).toBe(false);
     expect(emptyDraft.missingFields).toContain("paid_amount");
+
+    // 6) Exact live multimodal fallback regression: model wrote "(debitado Q195.00 en quetzales)" in human_summary
+    //    but left fx_rate & secondary_source_amount null and emitted spurious MISSING_DATA + missing_fields: ["from_account_ref"].
+    const liveFallbackOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        state: "MISSING_DATA",
+        missing_fields: ["from_account_ref"],
+        follow_up_question: "¿De qué cuenta salió el pago?",
+        human_summary:
+          "Pago mínimo de Tarjeta Banrural Sueña Visa por Q645.00 y $25.00 (debitado Q195.00 en quetzales) desde Ahorros Banrural",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: 645,
+          secondary_paid_amount: 25,
+          fx_rate: null,
+          secondary_source_amount: null,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "hice el pago minimo de la tarjet banrural, el dinero lo saqué de cuenta de ahorros banrural, y en la foto está la captura de ambos pagos en dolares y quetzales, solo que de una vez me convierte los dolares a quetales.",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(liveFallbackOp.state).toBe("READY");
+    expect(liveFallbackOp.missing_fields).toEqual([]);
+    expect(liveFallbackOp.follow_up_question).toBeNull();
+    expect(liveFallbackOp.finance_account_data?.paid_amount).toBe(645);
+    expect(liveFallbackOp.finance_account_data?.secondary_paid_amount).toBe(25);
+    expect(liveFallbackOp.finance_account_data?.secondary_source_amount).toBe(195);
+    expect(liveFallbackOp.finance_account_data?.fx_rate).toBe(7.8);
+
+    const liveFallbackDraft = buildBosqueActionDraft(
+      liveFallbackOp,
+      banruralCatalogs,
+      "2026-12-29"
+    );
+    expect(liveFallbackDraft.isReadyToConfirm).toBe(true);
+    expect(liveFallbackDraft.cardPaymentBreakdown?.effectiveFxRate).toBe(7.8);
+    expect(liveFallbackDraft.cardPaymentBreakdown?.hasExplicitFx).toBe(true);
+    expect(liveFallbackDraft.cardPaymentBreakdown?.secondaryDebitInSource).toBe(195);
+    expect(liveFallbackDraft.cardPaymentBreakdown?.totalDebitInSource).toBe(840);
+
+    // 7) Recovery from assistantReply combined total ("Total debitado Q840.00") when individual Q195 isn't repeated
+    const combinedTotalOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        human_summary: "Pago mínimo Banrural Sueña Visa Q645.00 + $25.00",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: 645,
+          secondary_paid_amount: 25,
+          fx_rate: null,
+          secondary_source_amount: null,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage: "pago mínimo Banrural desde ahorros Banrural",
+        assistantReply:
+          "Detecté en la captura un total debitado de Q840.00 desde Ahorros Banrural.",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(combinedTotalOp.finance_account_data?.secondary_source_amount).toBe(195);
+    expect(combinedTotalOp.finance_account_data?.fx_rate).toBe(7.8);
+
+    // 8) Guardrail: plain configured-rate echo ("≈ Q193.75") without debit wording must NOT fabricate bank-confirmed FX
+    const plainEstimateOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        human_summary:
+          "Pago mínimo Banrural Sueña Visa por Q645.00 y $25.00 (≈ Q193.75) sobre saldo Q4,703.38",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: 645,
+          secondary_paid_amount: 25,
+          fx_rate: null,
+          secondary_source_amount: null,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage: "hice el pago mínimo de Banrural desde ahorros Banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(plainEstimateOp.finance_account_data?.secondary_source_amount).toBeNull();
+    expect(plainEstimateOp.finance_account_data?.fx_rate).toBeNull();
   });
 });

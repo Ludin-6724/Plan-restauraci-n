@@ -276,6 +276,7 @@ export async function POST(request: Request) {
       normalizeOperation: (op, meta) =>
         normalizeBosqueOperation(op, today, {
           rawMessage: message,
+          assistantReply: meta?.assistantReply,
           nowIso: now.toISOString(),
           clientTimezoneOffsetMin,
           operationCount: meta?.total ?? 1,

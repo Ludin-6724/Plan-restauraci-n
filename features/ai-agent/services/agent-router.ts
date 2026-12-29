@@ -299,7 +299,7 @@ export interface RunAgentRouterInput<TOperationSchema extends z.ZodTypeAny> {
   serializeDraft?: (draft: z.infer<TOperationSchema>) => Record<string, unknown>;
   normalizeOperation?: (
     op: z.infer<TOperationSchema>,
-    meta?: { index: number; total: number }
+    meta?: { index: number; total: number; assistantReply?: string }
   ) => z.infer<TOperationSchema>;
   escalationModel?: string;
   validateSemanticCompleteness?: (
@@ -540,6 +540,7 @@ export async function runAgentIntentRouter<
         input.normalizeOperation!(op, {
           index,
           total: envelope.operations.length,
+          assistantReply: envelope.assistant_reply ?? undefined,
         })
       )
     : envelope.operations;

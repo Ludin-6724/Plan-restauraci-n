@@ -75,6 +75,12 @@ import {
   type BosqueLocalPatch,
 } from "../utils/local-fast-path";
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
+import {
+  extractClipboardImagesFromDataTransfer,
+  isEditableKeyboardTarget,
+  looksLikeSingleImageFilename,
+  readClipboardImagesAsync,
+} from "../utils/clipboard-image";
 import { compressImageForVision } from "../utils/image-compressor";
 import {
   clearCloudColibriThread,
@@ -1732,37 +1738,59 @@ export function BosqueAiAssistant({
     }
   }, []);
 
-  const extractClipboardImages = useCallback((dt: DataTransfer | null): Blob[] => {
-    if (!dt) return [];
-    const blobs: Blob[] = [];
-    if (dt.items && dt.items.length > 0) {
-      for (const item of Array.from(dt.items)) {
-        if (item.kind === "file" && (!item.type || item.type.startsWith("image/"))) {
-          const blob = item.getAsFile();
-          if (blob && blob.size > 0) blobs.push(blob);
-        }
+  const handledPasteEventsRef = useRef<WeakSet<Event>>(new WeakSet());
+  const pasteGestureSeqRef = useRef(0);
+
+  const handleClipboardPasteEvent = useCallback(
+    (nativeEvent: ClipboardEvent, preventDefault: () => void) => {
+      if (!isOpen || isAnalyzing || lightboxImageUrl !== null) return;
+      if (handledPasteEventsRef.current.has(nativeEvent)) return;
+      handledPasteEventsRef.current.add(nativeEvent);
+
+      const extracted = extractClipboardImagesFromDataTransfer(
+        nativeEvent.clipboardData
+      );
+
+      if (extracted.images.length > 0) {
+        pasteGestureSeqRef.current += 1;
+        preventDefault();
+        void handleSelectImageFiles(extracted.images);
+        return;
       }
-    }
-    if (blobs.length === 0 && dt.files && dt.files.length > 0) {
-      for (const file of Array.from(dt.files)) {
-        if (!file.type || file.type.startsWith("image/")) {
-          if (file.size > 0) blobs.push(file);
-        }
+
+      if (!extracted.needsAsyncFallback) return;
+
+      const shouldPreventSyncDefault =
+        !extracted.plainText.trim() ||
+        extracted.tiffImages.length > 0 ||
+        looksLikeSingleImageFilename(extracted.plainText);
+      if (shouldPreventSyncDefault) {
+        preventDefault();
       }
-    }
-    return blobs;
-  }, []);
+
+      const seqBefore = ++pasteGestureSeqRef.current;
+      // Invoke navigator.clipboard.read() synchronously inside the paste user gesture
+      // so Safari & Chromium keep transient user activation and transcode macOS TIFF/Finder items to PNG.
+      void readClipboardImagesAsync().then((asyncImages) => {
+        if (pasteGestureSeqRef.current !== seqBefore) return;
+        if (asyncImages.length > 0) {
+          void handleSelectImageFiles(asyncImages);
+          return;
+        }
+        if (extracted.tiffImages.length > 0) {
+          void handleSelectImageFiles(extracted.tiffImages);
+        }
+      });
+    },
+    [handleSelectImageFiles, isAnalyzing, isOpen, lightboxImageUrl]
+  );
 
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
       if (e.defaultPrevented) return;
-      const blobs = extractClipboardImages(e.clipboardData);
-      if (blobs.length > 0) {
-        e.preventDefault();
-        void handleSelectImageFiles(blobs);
-      }
+      handleClipboardPasteEvent(e.nativeEvent, () => e.preventDefault());
     },
-    [extractClipboardImages, handleSelectImageFiles]
+    [handleClipboardPasteEvent]
   );
 
   // Desktop lazy-mount focus handoff: if AgentModalHost opened while this dynamic chunk was still loading,
@@ -1786,20 +1814,45 @@ export function BosqueAiAssistant({
     return () => window.cancelAnimationFrame(frameId);
   }, [isOpen]);
 
-  // Global window paste support while Colibrí is open (works even if textarea isn't focused)
+  // Capture-phase document paste + non-editable Cmd+V/Ctrl+V keydown fallback while Colibrí is open:
+  // works reliably inside native <dialog>.showModal() top-layer even when focus isn't inside <textarea>.
   useEffect(() => {
-    if (!isOpen) return;
-    const onWindowPaste = (e: ClipboardEvent) => {
-      if (e.defaultPrevented || isAnalyzing) return;
-      const blobs = extractClipboardImages(e.clipboardData);
-      if (blobs.length > 0) {
-        e.preventDefault();
-        void handleSelectImageFiles(blobs);
-      }
+    if (!isOpen || typeof document === "undefined") return;
+
+    const onDocumentPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      handleClipboardPasteEvent(e, () => e.preventDefault());
     };
-    window.addEventListener("paste", onWindowPaste);
-    return () => window.removeEventListener("paste", onWindowPaste);
-  }, [isOpen, isAnalyzing, extractClipboardImages, handleSelectImageFiles]);
+
+    const onDocumentKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isAnalyzing || lightboxImageUrl !== null) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "v") return;
+      if (isEditableKeyboardTarget(document.activeElement)) return;
+
+      const seqBefore = pasteGestureSeqRef.current;
+      void readClipboardImagesAsync().then((asyncImages) => {
+        if (asyncImages.length === 0) return;
+        // Skip if a native `paste` event already processed this same keyboard shortcut
+        if (pasteGestureSeqRef.current !== seqBefore) return;
+        pasteGestureSeqRef.current += 1;
+        void handleSelectImageFiles(asyncImages);
+      });
+    };
+
+    document.addEventListener("paste", onDocumentPaste, true);
+    document.addEventListener("keydown", onDocumentKeyDown, true);
+    return () => {
+      document.removeEventListener("paste", onDocumentPaste, true);
+      document.removeEventListener("keydown", onDocumentKeyDown, true);
+    };
+  }, [
+    handleClipboardPasteEvent,
+    handleSelectImageFiles,
+    isAnalyzing,
+    isOpen,
+    lightboxImageUrl,
+  ]);
 
   // CRITICAL 60fps optimization: memoize message thread strictly WITHOUT `inputText`
   const renderedMessages = useMemo(() => {
@@ -2691,6 +2744,7 @@ export function BosqueAiAssistant({
           actionsRef={composerActionsRef}
           onCancelVoiceForTyping={() => speech.stopListening(true)}
           onComposerFocus={() => scrollToBottom(false)}
+          onPaste={handlePaste}
         />
 
         {lastUsage && isColibriDebugEnabled() && (
