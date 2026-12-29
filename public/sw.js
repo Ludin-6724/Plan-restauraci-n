@@ -1,7 +1,7 @@
 /* Service Worker for Bosque de Restauración — Web Push Notifications & Android Share Target */
 
 const COLIBRI_SHARE_CACHE = "colibri-share-v1";
-const PWA_STATIC_CACHE = "colibri-pwa-static-v2";
+const PWA_STATIC_CACHE = "colibri-pwa-static-v3";
 const SHARED_IMAGE_KEY = "/__colibri_shared_image";
 const SHARED_META_KEY = "/__colibri_shared_meta";
 const MAX_SHARED_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -26,19 +26,23 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter(
-              (k) => k.startsWith("colibri-pwa-static-") && k !== PWA_STATIC_CACHE
-            )
-            .map((k) => caches.delete(k))
+    Promise.all([
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter(
+                (k) => k.startsWith("colibri-pwa-static-") && k !== PWA_STATIC_CACHE
+              )
+              .map((k) => caches.delete(k))
+          )
         )
-      )
-      .catch(() => {})
-      .then(() => self.clients.claim())
+        .catch(() => {}),
+      self.registration.navigationPreload
+        ? self.registration.navigationPreload.enable().catch(() => {})
+        : Promise.resolve(),
+    ]).then(() => self.clients.claim())
   );
 });
 
@@ -106,6 +110,13 @@ async function handleColibriSharePost(request) {
 }
 
 self.addEventListener("fetch", (event) => {
+  if (
+    event.request.cache === "only-if-cached" &&
+    event.request.mode !== "same-origin"
+  ) {
+    return;
+  }
+
   const url = new URL(event.request.url);
   if (
     url.origin === self.location.origin &&
@@ -113,6 +124,14 @@ self.addEventListener("fetch", (event) => {
     event.request.method === "POST"
   ) {
     event.respondWith(handleColibriSharePost(event.request));
+    return;
+  }
+
+  // Let hard reloads (Cmd+Shift+R / Ctrl+Shift+R) bypass SW mediation completely.
+  if (
+    event.request.cache === "reload" ||
+    event.request.cache === "no-cache"
+  ) {
     return;
   }
 
@@ -124,7 +143,15 @@ self.addEventListener("fetch", (event) => {
     !url.pathname.startsWith("/auth/")
   ) {
     event.respondWith(
-      fetch(event.request).catch(() => buildOfflineHtmlResponse())
+      (async () => {
+        try {
+          const preloaded = await event.preloadResponse;
+          if (preloaded) return preloaded;
+          return await fetch(event.request);
+        } catch {
+          return buildOfflineHtmlResponse();
+        }
+      })()
     );
   }
 });

@@ -15,6 +15,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
+import { BootRecoveryHint } from "@/components/ui/BootRecoveryHint";
 
 const AppNav = dynamic(
   () => import("@/components/nav/AppNav").then((m) => m.AppNav),
@@ -86,7 +87,11 @@ function AuthErrorFromUrl({ onError }: { onError: (m: string) => void }) {
   return null;
 }
 
-function ColibriBootSkeleton() {
+function ColibriBootSkeleton({
+  onRetry,
+}: {
+  onRetry?: () => Promise<void> | void;
+}) {
   return (
     <div
       className="min-h-[100dvh] bg-canvas text-ink relative z-10"
@@ -116,6 +121,7 @@ function ColibriBootSkeleton() {
         </div>
         <div className="h-44 rounded-2xl border border-line bg-surface-1 animate-pulse" />
         <p className="text-center text-xs text-subtle">Cargando Colibrí Finanzas…</p>
+        <BootRecoveryHint onRetry={onRetry} />
       </div>
     </div>
   );
@@ -231,7 +237,7 @@ export function AppShell({
           <AuthErrorFromUrl onError={setAuthError} />
         </Suspense>
         {isFinanceSurface ? (
-          <ColibriBootSkeleton />
+          <ColibriBootSkeleton onRetry={user ? handleRetrySaas : undefined} />
         ) : (
           <div
             className="min-h-screen flex items-center justify-center px-4 relative z-10"
@@ -248,6 +254,7 @@ export function AppShell({
                 <div className="h-10 w-5/6 rounded-xl bg-surface-soft animate-pulse" />
               </div>
               <p className="text-center text-xs text-subtle">Preparando tu día…</p>
+              <BootRecoveryHint onRetry={user ? handleRetrySaas : undefined} />
             </div>
           </div>
         )}

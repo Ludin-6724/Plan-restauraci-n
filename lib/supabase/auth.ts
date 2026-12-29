@@ -1,21 +1,66 @@
 "use client";
 
-import type { Session, User } from "@supabase/supabase-js";
+import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import { tryCreateClient } from "./client";
+import { withTimeout } from "@/lib/boot-resilience";
 import { saasSessionCacheKey } from "@/features/finance-saas/utils/session-cache";
 
-export async function getSession(): Promise<Session | null> {
+const DEFAULT_AUTH_TIMEOUT_MS = 6_000;
+
+export async function getSession(
+  timeoutMs = DEFAULT_AUTH_TIMEOUT_MS
+): Promise<Session | null> {
   const sb = tryCreateClient();
   if (!sb) return null;
-  const { data } = await sb.auth.getSession();
-  return data.session;
+  const { value } = await withTimeout(
+    sb.auth.getSession().then((res) => res.data.session ?? null),
+    timeoutMs,
+    null
+  );
+  return value;
 }
 
-export async function getUser(): Promise<User | null> {
+export async function getUser(
+  timeoutMs = DEFAULT_AUTH_TIMEOUT_MS
+): Promise<User | null> {
+  const res = await getUserWithStatus(timeoutMs);
+  return res.user;
+}
+
+export async function getUserWithStatus(
+  timeoutMs = DEFAULT_AUTH_TIMEOUT_MS
+): Promise<{ user: User | null; timedOut: boolean; networkError: boolean }> {
   const sb = tryCreateClient();
-  if (!sb) return null;
-  const { data } = await sb.auth.getUser();
-  return data.user ?? null;
+  if (!sb) return { user: null, timedOut: false, networkError: false };
+
+  const fallback = { user: null as User | null, networkError: true };
+  const race = await withTimeout(
+    sb.auth
+      .getUser()
+      .then(({ data, error }) => {
+        if (error) {
+          const status = (error as { status?: number }).status ?? 0;
+          const isAuthRevoked =
+            status === 401 ||
+            status === 403 ||
+            error.name === "AuthSessionMissingError";
+          return {
+            user: null as User | null,
+            networkError: !isAuthRevoked,
+          };
+        }
+        return { user: data.user ?? null, networkError: false };
+      })
+      .catch(() => fallback),
+    timeoutMs,
+    fallback
+  );
+
+  return {
+    user: race.value.user,
+    timedOut: race.timedOut,
+    networkError: race.timedOut || race.value.networkError,
+  };
 }
 
 function buildCallbackUrl(nextPath?: string): string {
@@ -96,13 +141,19 @@ export async function signOut() {
   await sb.auth.signOut();
 }
 
-export function onAuthChange(cb: (user: User | null) => void) {
+export function onAuthStateEvent(
+  cb: (event: AuthChangeEvent, user: User | null) => void
+) {
   const sb = tryCreateClient();
   if (!sb) return () => {};
-  const { data } = sb.auth.onAuthStateChange((_event, session) => {
-    cb(session?.user ?? null);
+  const { data } = sb.auth.onAuthStateChange((event, session) => {
+    cb(event, session?.user ?? null);
   });
   return () => data.subscription.unsubscribe();
+}
+
+export function onAuthChange(cb: (user: User | null) => void) {
+  return onAuthStateEvent((_event, user) => cb(user));
 }
 
 /** Persists a SaaS customer's UI theme choice across devices via Supabase user_metadata. */

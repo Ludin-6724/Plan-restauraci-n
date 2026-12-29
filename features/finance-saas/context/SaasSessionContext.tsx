@@ -11,11 +11,16 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { useData } from "@/lib/data-context";
+import { fetchWithTimeout } from "@/lib/boot-resilience";
+import { getSession, onAuthStateEvent } from "@/lib/supabase/auth";
 import type { SaasSessionPayload } from "../types";
 import {
   readCachedSaasSession,
   writeCachedSaasSession,
 } from "../utils/session-cache";
+
+const SAAS_SESSION_TIMEOUT_MS = 7_000;
+const SAAS_SESSION_RETRY_TIMEOUT_MS = 6_000;
 
 const SubscriptionPlanModal = dynamic(
   () =>
@@ -61,61 +66,100 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
 
   const cachedForUser = useMemo(() => readCachedSaasSession(userId), [userId]);
 
-  const loadForCurrentUser = useCallback(async (uid: string) => {
-    try {
-      const res = await fetch("/api/saas/session", { cache: "no-store" });
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          writeCachedSaasSession(uid, null);
+  const fetchSessionWithRetry = useCallback(
+    async (
+      uid: string,
+      signal?: AbortSignal
+    ): Promise<{
+      status: "ok" | "unauthorized" | "error";
+      payload: SaasSessionPayload | null;
+    }> => {
+      const attempt = async (timeoutMs: number) =>
+        fetchWithTimeout(
+          "/api/saas/session",
+          { cache: "no-store", signal },
+          timeoutMs
+        );
+
+      try {
+        let res = await attempt(SAAS_SESSION_TIMEOUT_MS);
+        // Close stale-cookie race during hard reload: wait briefly for browser token refresh and retry once.
+        if (res.status === 401 && !signal?.aborted) {
+          const refreshed = await getSession(3_000).catch(() => null);
+          if (refreshed?.user?.id === uid && !signal?.aborted) {
+            res = await attempt(SAAS_SESSION_RETRY_TIMEOUT_MS);
+          }
         }
-        setSessionState(null);
-        setFetchedForUserId(uid);
-        return;
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            writeCachedSaasSession(uid, null);
+            return { status: "unauthorized", payload: null };
+          }
+          return { status: "error", payload: null };
+        }
+        const payload = (await res.json()) as SaasSessionPayload;
+        writeCachedSaasSession(uid, payload);
+        return { status: "ok", payload };
+      } catch {
+        return { status: "error", payload: null };
       }
-      const payload = (await res.json()) as SaasSessionPayload;
-      writeCachedSaasSession(uid, payload);
-      setSessionState(payload);
+    },
+    []
+  );
+
+  const loadForCurrentUser = useCallback(
+    async (uid: string) => {
+      const result = await fetchSessionWithRetry(uid);
+      if (result.status === "ok") {
+        setSessionState(result.payload);
+      } else if (result.status === "unauthorized") {
+        setSessionState(null);
+      } else {
+        setSessionState((prev) => prev ?? readCachedSaasSession(uid));
+      }
       setFetchedForUserId(uid);
-    } catch {
-      setSessionState(null);
-      setFetchedForUserId(uid);
-    }
-  }, []);
+    },
+    [fetchSessionWithRetry]
+  );
 
   // Starts immediately once Supabase userId is known — never waits for Bosque DataProvider.ready.
-  // If a recent per-user sessionStorage entry exists, the UI unblocks immediately while this
-  // effect silently revalidates against the server.
+  // Bounded timeout guarantees `loading` always settles, and TOKEN_REFRESHED self-heals stale-cookie races.
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
+    const controller = new AbortController();
+
     (async () => {
-      try {
-        const res = await fetch("/api/saas/session", { cache: "no-store" });
-        if (cancelled) return;
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) {
-            writeCachedSaasSession(userId, null);
-          }
-          setSessionState(null);
-          setFetchedForUserId(userId);
-          return;
-        }
-        const payload = (await res.json()) as SaasSessionPayload;
-        if (cancelled) return;
-        writeCachedSaasSession(userId, payload);
-        setSessionState(payload);
-        setFetchedForUserId(userId);
-      } catch {
-        if (cancelled) return;
-        // On transient network error, keep valid cached session if present instead of locking out offline
+      const result = await fetchSessionWithRetry(userId, controller.signal);
+      if (cancelled) return;
+      if (result.status === "ok") {
+        setSessionState(result.payload);
+      } else if (result.status === "unauthorized") {
+        setSessionState(null);
+      } else {
+        // On timeout or transient network error, keep valid cached session if present instead of locking out
         setSessionState((prev) => prev ?? readCachedSaasSession(userId));
-        setFetchedForUserId(userId);
       }
+      setFetchedForUserId(userId);
     })();
+
+    const unsubAuth = onAuthStateEvent((event, nextUser) => {
+      if (
+        cancelled ||
+        event !== "TOKEN_REFRESHED" ||
+        nextUser?.id !== userId
+      ) {
+        return;
+      }
+      void loadForCurrentUser(userId);
+    });
+
     return () => {
       cancelled = true;
+      controller.abort();
+      unsubAuth();
     };
-  }, [userId]);
+  }, [userId, fetchSessionWithRetry, loadForCurrentUser]);
 
   const refreshSession = useCallback(async () => {
     if (!userId) return;

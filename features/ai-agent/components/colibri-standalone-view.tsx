@@ -21,6 +21,7 @@ import { compressImageForVision } from "../utils/image-compressor";
 import { MAX_COMPRESSED_IMAGE_BYTES } from "@/components/media/camera-capture-utils";
 import { usePwaInstallState } from "../utils/pwa-install-store";
 import { useMobileKeyboardViewport } from "../hooks/use-mobile-keyboard-viewport";
+import { BootRecoveryHint } from "@/components/ui/BootRecoveryHint";
 
 const LoginScreen = dynamic(
   () => import("@/components/auth/LoginScreen").then((m) => m.LoginScreen),
@@ -276,10 +277,11 @@ export function ColibriStandaloneView() {
       <div
         role="status"
         aria-live="polite"
-        className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas text-muted relative z-10"
+        className="flex h-[100dvh] flex-col items-center justify-center gap-3 bg-canvas px-4 text-muted relative z-10"
       >
         <HummingbirdMascot size={64} animated flying facing="right" />
         <p className="text-xs font-medium">Despertando a Colibrí…</p>
+        <BootRecoveryHint onRetry={user ? refreshSaasSession : undefined} />
       </div>
     );
   }
