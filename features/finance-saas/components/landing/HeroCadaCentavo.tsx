@@ -17,7 +17,6 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
       title="CADA CENTAVO CUENTA"
       className="min-h-[calc(100svh-3.5rem)] py-12 sm:py-16"
       titleClassName="text-[clamp(2.65rem,9.5vw,6rem)] font-semibold uppercase leading-[0.96] tracking-[-0.038em] text-balance"
-      pathClassNames={["text-ink/18", "text-ink/10"]}
       header={
         <div className="mb-5 sm:mb-7 flex justify-center">
           <ColibriLogo
@@ -30,12 +29,6 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
         </div>
       }
     >
-      {/* Soft canvas scrim keeps body copy legible where the paths cross it */}
-      <div
-        aria-hidden="true"
-        className="colibri-hero-scrim pointer-events-none absolute inset-x-0 top-[34%] bottom-[-6%] -z-10"
-      />
-
       <p className="mt-5 sm:mt-6 font-serif italic text-[1.75rem] sm:text-4xl lg:text-[2.65rem] leading-tight text-ink text-balance">
         Tu dinero bajo control.
       </p>
@@ -66,7 +59,7 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
         </button>
         <a
           href="#que-puedes-hacer"
-          className="btn-secondary min-h-12 !px-5 text-sm font-medium inline-flex items-center justify-center bg-canvas/85 backdrop-blur-xs"
+          className="btn-secondary min-h-12 !px-5 text-sm font-medium inline-flex items-center justify-center bg-canvas/90"
         >
           Ver ejemplos en video
         </a>
@@ -79,7 +72,7 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
         {CAPTURE_MODES.map(({ id, icon: Icon, label }) => (
           <li
             key={id}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas/90 px-3 py-1.5"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas/95 px-3 py-1.5"
           >
             <Icon size={13} className="text-ink shrink-0" aria-hidden="true" />
             <span>{label}</span>

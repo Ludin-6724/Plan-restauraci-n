@@ -1,133 +1,130 @@
 "use client";
 
 /**
- * Background Paths — adapted from @kokonutd on 21st.dev.
- * Ported to the theme-token system: strokes use `currentColor` (set via className),
- * surfaces use `bg-canvas`, and the title gradient uses `ink`. Respects reduced motion
- * and pauses the path animation while offscreen.
+ * Monochrome Editorial Background Paths — Pure CSS GPU/SVG Architecture.
+ *
+ * Replaces 72 JS-driven Framer Motion SVG loops (which thrashed CPU & flickered
+ * on hydration) with:
+ * - Static symmetrical architectural contour ribbons (zero per-frame JS work)
+ * - 10 smooth unidirectional CSS-animated ink highlights (negative delays so
+ *   frame 0 is already balanced; zero ping-pong snap or burst)
+ * - CSS `mask-image` radial feathering behind center copy (zero scrim banding)
+ * - Offscreen pause via `data-in-view` (`animation-play-state: paused`, never resets)
  */
 
-import { motion, useInView, useReducedMotion } from "framer-motion";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-type PathDirection = 1 | -1;
+const RIBBON_COUNT = 18;
+const FLOW_INDICES = new Set([2, 5, 8, 11, 14]);
 
-const PATH_COUNT = 36;
-
-function buildPaths(position: PathDirection) {
-  return Array.from({ length: PATH_COUNT }, (_, i) => ({
-    id: i,
-    d: `M-${380 - i * 5 * position} -${189 + i * 6}C-${380 - i * 5 * position} -${
-      189 + i * 6
-    } -${312 - i * 5 * position} ${216 - i * 6} ${152 - i * 5 * position} ${
-      343 - i * 6
-    }C${616 - i * 5 * position} ${470 - i * 6} ${684 - i * 5 * position} ${
-      875 - i * 6
-    } ${684 - i * 5 * position} ${875 - i * 6}`,
-    width: 0.5 + i * 0.03,
-    // Deterministic per-path duration (keeps render pure and SSR-stable).
-    duration: 20 + ((i * 7) % 10),
-  }));
+interface RibbonPath {
+  id: number;
+  d: string;
+  baseWidth: number;
+  baseOpacity: number;
+  animated: boolean;
+  durationSec: number;
+  delaySec: number;
 }
 
-const PATHS: Record<PathDirection, ReturnType<typeof buildPaths>> = {
-  1: buildPaths(1),
-  [-1]: buildPaths(-1),
-};
+function buildRibbons(): RibbonPath[] {
+  return Array.from({ length: RIBBON_COUNT }, (_, i) => {
+    // Every path starts strictly off the left edge (x = -120) and exits off the
+    // right edge (x = 1560), sweeping in a harmonic S-curve across 1440x820.
+    const yStart = -120 + i * 38;
+    const c1x = 340 + i * 16;
+    const c1y = 56 + i * 32;
+    const c2x = 960 - i * 12;
+    const c2y = 540 + i * 24;
+    const yEnd = 240 + i * 36;
 
-export function FloatingPaths({
-  position,
-  className = "",
-}: {
-  position: PathDirection;
-  className?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { margin: "120px" });
-  const reduceMotion = useReducedMotion();
-  const animate = inView && !reduceMotion;
+    const d = `M -120 ${yStart} C ${c1x} ${c1y}, ${c2x} ${c2y}, 1560 ${yEnd}`;
+    const animated = FLOW_INDICES.has(i);
+    const flowSlot = animated ? Math.floor(i / 3) : 0;
+    const durationSec = 15 + flowSlot * 2.4;
+    // Negative delay pre-distributes highlights across the screen on first paint.
+    const delaySec = -(flowSlot * 3.1 + 1.2);
 
+    return {
+      id: i,
+      d,
+      baseWidth: 0.8 + (i % 5) * 0.14,
+      baseOpacity: 0.08 + (i % 6) * 0.015,
+      animated,
+      durationSec,
+      delaySec,
+    };
+  });
+}
+
+const RIBBONS = buildRibbons();
+
+function ContourLayer({ mirrored = false }: { mirrored?: boolean }) {
   return (
-    <div
-      ref={ref}
+    <svg
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 ${className}`}
+      viewBox="0 0 1440 820"
+      fill="none"
+      preserveAspectRatio="xMidYMid slice"
+      className={`pointer-events-none absolute inset-0 h-full w-full text-ink ${
+        mirrored ? "-scale-x-100" : ""
+      }`}
     >
-      <svg
-        className="h-full w-full"
-        viewBox="0 0 696 316"
-        fill="none"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        {PATHS[position].map((path) => (
-          <motion.path
-            key={path.id}
-            d={path.d}
-            stroke="currentColor"
-            strokeWidth={path.width}
-            strokeOpacity={0.1 + path.id * 0.03}
-            initial={{ pathLength: 0.3, opacity: 0.6 }}
-            animate={
-              animate
-                ? {
-                    pathLength: 1,
-                    opacity: [0.3, 0.6, 0.3],
-                    pathOffset: [0, 1, 0],
-                  }
-                : { pathLength: 1, opacity: 0.4 }
-            }
-            transition={
-              animate
-                ? {
-                    duration: path.duration,
-                    repeat: Number.POSITIVE_INFINITY,
-                    ease: "linear",
-                  }
-                : { duration: 0 }
-            }
-          />
-        ))}
-      </svg>
-    </div>
+      {/* Pass 1: Static architectural contour hairlines (zero per-frame cost) */}
+      {RIBBONS.map((p) => (
+        <path
+          key={`base-${p.id}`}
+          d={p.d}
+          stroke="currentColor"
+          strokeWidth={p.baseWidth}
+          strokeOpacity={p.baseOpacity}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+
+      {/* Pass 2: 5 smooth unidirectional CSS-gliding ink strokes per side */}
+      {RIBBONS.filter((p) => p.animated).map((p) => (
+        <path
+          key={`flow-${p.id}`}
+          d={p.d}
+          pathLength={1000}
+          stroke="currentColor"
+          strokeWidth={1.35}
+          strokeOpacity={mirrored ? 0.3 : 0.36}
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+          style={
+            {
+              "--path-duration": `${p.durationSec}s`,
+              "--path-delay": `${mirrored ? p.delaySec - 4.5 : p.delaySec}s`,
+            } as CSSProperties
+          }
+          className="bg-path-flow"
+        />
+      ))}
+    </svg>
   );
 }
 
 export function AnimatedTitle({
   title,
   className = "",
-  letterClassName = "text-ink",
 }: {
   title: string;
   className?: string;
-  letterClassName?: string;
 }) {
-  const reduceMotion = useReducedMotion();
   const words = title.split(" ");
 
   return (
-    <h1 aria-label={title} className={className}>
-      {words.map((word, wordIndex) => (
+    <h1 aria-label={title} className={`text-ink ${className}`.trim()}>
+      {words.map((word, idx) => (
         <span
-          key={`${word}-${wordIndex}`}
+          key={`${word}-${idx}`}
           aria-hidden="true"
-          className="inline-block whitespace-nowrap mx-[0.12em]"
+          style={{ "--word-delay": `${idx * 55}ms` } as CSSProperties}
+          className="bg-title-word inline-block whitespace-nowrap mx-[0.12em]"
         >
-          {word.split("").map((letter, letterIndex) => (
-            <motion.span
-              key={`${wordIndex}-${letterIndex}`}
-              initial={reduceMotion ? false : { y: 100, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{
-                delay: wordIndex * 0.1 + letterIndex * 0.03,
-                type: "spring",
-                stiffness: 150,
-                damping: 25,
-              }}
-              className={`inline-block ${letterClassName}`}
-            >
-              {letter}
-            </motion.span>
-          ))}
+          {word}
         </span>
       ))}
     </h1>
@@ -140,27 +137,54 @@ export function BackgroundPaths({
   children,
   className = "",
   titleClassName = "text-5xl sm:text-7xl md:text-8xl font-bold tracking-tighter",
-  pathClassNames = ["text-ink/20", "text-ink/12"],
 }: {
   title: string;
   header?: ReactNode;
   children?: ReactNode;
   className?: string;
   titleClassName?: string;
-  /** Color classes for the two path layers (forward, reverse). */
-  pathClassNames?: [string, string];
 }) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  // Defaults to true so SSR and frame 0 render smoothly with zero mount flicker.
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setInView(entry.isIntersecting);
+      },
+      { rootMargin: "120px 0px", threshold: 0 }
+    );
+    observer.observe(el);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") setInView(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
+      data-in-view={inView ? "true" : "false"}
       className={`relative flex w-full items-center justify-center overflow-hidden bg-canvas ${className}`}
     >
-      <div className="absolute inset-0">
-        <FloatingPaths position={1} className={pathClassNames[0]} />
-        <FloatingPaths position={-1} className={pathClassNames[1]} />
+      {/* Isolated paint layer with smooth radial feathering behind center copy */}
+      <div aria-hidden="true" className="bg-paths-stage pointer-events-none absolute inset-0">
+        <ContourLayer />
+        <ContourLayer mirrored />
       </div>
 
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 text-center">
-        {/* No wrapper fade: supporting copy and CTAs paint with the server HTML (LCP). */}
         <div className="mx-auto max-w-5xl">
           {header}
           <AnimatedTitle title={title} className={titleClassName} />
