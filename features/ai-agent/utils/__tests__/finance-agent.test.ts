@@ -2034,4 +2034,249 @@ describe("Colibrí personal finance integration", () => {
     const preservedDraft = buildBosqueActionDraft(preservedUsdOp, dualCurrencyCatalogs, "2026-12-26");
     expect(preservedDraft.warnings).toEqual([]);
   });
+
+  it("auto-fills registered bimonetary minimums, strips snapshot noise, and confirms bank FX (Screenshot 1 & 2 flows)", () => {
+    const banruralCatalogs: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      today: "2026-12-29",
+      finance: {
+        ...BASE_CATALOGS.finance!,
+        fxRates: { USD: 7.75 },
+        accounts: [
+          {
+            id: "284cbc3b-360f-448e-b68f-0a1f08f513d1",
+            name: "Banrural Sueña Visa",
+            accountType: "credit_card",
+            institution: "Banrural",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 4703.38,
+            secondaryCurrency: "USD",
+            secondaryBalance: 244.79,
+            secondaryStatementBalance: 244.79,
+            secondaryMinimumPayment: 25,
+            creditLimit: 6400,
+            statementBalance: 4703.38,
+            minimumPayment: 645,
+            cutOffDay: 5,
+            paymentDueDay: 31,
+            nextDueDate: "2026-12-31",
+            daysUntilDue: 2,
+            isPaidThisCycle: false,
+            isMinimumPaidThisCycle: false,
+            needsFreshStatementCapture: false,
+            monthExpensesPrimary: 150,
+            monthExpensesSecondary: 0,
+            isDefault: false,
+          },
+          {
+            id: "a90e9be9-35fb-4585-8521-70739ac32f7e",
+            name: "Ahorros Banrural",
+            accountType: "savings",
+            institution: "Banrural",
+            last4: "",
+            currency: "GTQ",
+            currentBalance: 4290.65,
+            creditLimit: null,
+            statementBalance: null,
+            minimumPayment: null,
+            cutOffDay: null,
+            paymentDueDay: null,
+            nextDueDate: null,
+            daysUntilDue: null,
+            isPaidThisCycle: false,
+            isDefault: false,
+          },
+        ],
+      },
+    };
+
+    // 1) Screenshot 1: Dictation without explicit amounts or FX rate -> fills Q645 + $25, strips 4703.38 snapshot noise, requires 1-click FX confirmation
+    const rawDictationOp = normalizeBosqueOperation(
+      {
+        state: "READY",
+        missing_fields: [],
+        follow_up_question: null,
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "LOW",
+        human_summary: "Pago mínimo tarjeta Banrural desde Ahorros Banrural",
+        date: "2026-12-29",
+        warnings: [],
+        trade_create_data: null,
+        trade_health_data: null,
+        trade_reminder_data: null,
+        trade_update_data: null,
+        routine_data: null,
+        exercise_data: null,
+        work_session_data: null,
+        journal_data: null,
+        panic_log_data: null,
+        book_note_data: null,
+        calendar_event_data: null,
+        word_capture_data: null,
+        truth_log_data: null,
+        partner_action_data: null,
+        push_prefs_data: null,
+        memory_save_data: null,
+        finance_tx_data: null,
+        finance_account_data: {
+          sub_action: "MARK_CARD_PAID",
+          account_ref: "Banrural",
+          name: null,
+          account_type: "credit_card",
+          institution: null,
+          last4: null,
+          currency: "GTQ",
+          current_balance: 4703.38,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: 4703.38,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: "minimum",
+          paid_amount: null,
+          secondary_paid_amount: null,
+          from_account_ref: "Ahorros Banrural",
+          notes: null,
+        },
+        finance_recurring_data: null,
+        finance_investment_data: null,
+        finance_debt_data: null,
+        finance_receivable_data: null,
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "hice el pago mínimo en dólares y en quetzales de la tarjeta de crédito Banrural y el dinero lo tomé de la cuenta ahorro Banrural hace este balance",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+
+    expect(rawDictationOp.confidence).toBe("HIGH");
+    expect(rawDictationOp.finance_account_data?.current_balance).toBeNull();
+    expect(rawDictationOp.finance_account_data?.statement_balance).toBeNull();
+    expect(rawDictationOp.finance_account_data?.paid_amount).toBe(645);
+    expect(rawDictationOp.finance_account_data?.secondary_paid_amount).toBe(25);
+
+    const draftNoFx = buildBosqueActionDraft(rawDictationOp, banruralCatalogs, "2026-12-29");
+    expect(draftNoFx.isReadyToConfirm).toBe(true);
+    expect(draftNoFx.detailRows.some((r) => r.label === "Nuevo saldo/deuda")).toBe(false);
+    expect(draftNoFx.detailRows.some((r) => r.label === "Mínimo registrado" && r.value.includes("Q645.00 + $25.00"))).toBe(true);
+    expect(draftNoFx.detailRows.some((r) => r.label === "Descontar de" && r.value.includes("Ahorros Banrural"))).toBe(true);
+    // Requires 1-click confirmation so user can verify/edit bank FX (7.75 vs 7.80)
+    expect(isAutoExecutableOperation(rawDictationOp, draftNoFx)).toBe(false);
+
+    // 2) Dictation WITH explicit bank conversion rate 7.8 -> derives Q195 + total Q840 and allows auto-execution
+    const explicitFxOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          fx_rate: null,
+          secondary_source_amount: null,
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "hice el pago mínimo en dólares y en quetzales de la tarjeta Banrural desde ahorros Banrural a conversión actual de 7.8",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+
+    expect(explicitFxOp.finance_account_data?.paid_amount).toBe(645);
+    expect(explicitFxOp.finance_account_data?.secondary_paid_amount).toBe(25);
+    expect(explicitFxOp.finance_account_data?.fx_rate).toBe(7.8);
+    expect(explicitFxOp.finance_account_data?.secondary_source_amount).toBe(195);
+
+    const draftWithFx = buildBosqueActionDraft(explicitFxOp, banruralCatalogs, "2026-12-29");
+    expect(draftWithFx.cardPaymentBreakdown?.totalDebitInSource).toBe(840);
+    expect(draftWithFx.detailRows.some((r) => r.label === "Descontar de" && r.value.includes("Q3,450.65"))).toBe(true);
+    expect(isAutoExecutableOperation(explicitFxOp, draftWithFx)).toBe(true);
+
+    // 3) Screenshot 2 safety guard: if GTQ debit 195 was placed in secondary_paid_amount against $25 registered minimum, auto-corrects to $25 + Q195 at 7.80
+    const screenshotGuardOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: 645,
+          secondary_paid_amount: 195,
+          fx_rate: null,
+          secondary_source_amount: null,
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage: "pago mínimo Banrural desde ahorros Banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(screenshotGuardOp.finance_account_data?.paid_amount).toBe(645);
+    expect(screenshotGuardOp.finance_account_data?.secondary_paid_amount).toBe(25);
+    expect(screenshotGuardOp.finance_account_data?.secondary_source_amount).toBe(195);
+    expect(screenshotGuardOp.finance_account_data?.fx_rate).toBe(7.8);
+
+    // 4) Single-currency minimum ("solo en quetzales") respects currency scope and leaves USD pocket null
+    const gtqOnlyOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: null,
+          secondary_paid_amount: null,
+          fx_rate: null,
+          secondary_source_amount: null,
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage: "pagué solo el pago mínimo en quetzales de la tarjeta Banrural desde ahorros Banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(gtqOnlyOp.finance_account_data?.paid_amount).toBe(645);
+    expect(gtqOnlyOp.finance_account_data?.secondary_paid_amount).toBeNull();
+
+    // 5) Card with NO registered minimum and no spoken amount -> NOT ready to confirm (flags paid_amount missing)
+    const noMinCatalogs: AgentContextCatalogs = {
+      ...banruralCatalogs,
+      finance: {
+        ...banruralCatalogs.finance!,
+        accounts: [
+          {
+            ...banruralCatalogs.finance!.accounts[0]!,
+            minimumPayment: null,
+            secondaryMinimumPayment: null,
+          },
+          banruralCatalogs.finance!.accounts[1]!,
+        ],
+      },
+    };
+    const emptyAmountOp = {
+      ...rawDictationOp,
+      finance_account_data: {
+        ...rawDictationOp.finance_account_data!,
+        paid_amount: null,
+        secondary_paid_amount: null,
+      },
+    };
+    const emptyDraft = buildBosqueActionDraft(emptyAmountOp, noMinCatalogs, "2026-12-29");
+    expect(emptyDraft.isReadyToConfirm).toBe(false);
+    expect(emptyDraft.missingFields).toContain("paid_amount");
+  });
 });

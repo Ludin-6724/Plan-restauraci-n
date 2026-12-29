@@ -450,6 +450,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         payment_tier?: "full" | "minimum" | "custom";
         paid_amount?: number;
         secondary_paid_amount?: number;
+        fx_rate_override?: number | null;
+        secondary_source_amount?: number | null;
         from_account_id?: string | null;
       }
     ) =>
@@ -460,6 +462,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
           payment_tier: opts?.payment_tier ?? "full",
           paid_amount: opts?.paid_amount,
           secondary_paid_amount: opts?.secondary_paid_amount,
+          fx_rate_override: opts?.fx_rate_override ?? null,
+          secondary_source_amount: opts?.secondary_source_amount ?? null,
           from_account_id: opts?.from_account_id ?? null,
           today,
         }),

@@ -590,12 +590,7 @@ export const POST = handleSchedule(async (metadata) => {
           card.reminder_days_before.includes(cycle.daysUntilDue)
         ) {
           const days = cycle.daysUntilDue;
-          const title =
-            days === 0
-              ? `Hoy vence pago: ${cardLabel}`
-              : days === 1
-                ? `Mañana vence pago: ${cardLabel}`
-                : `Pago en ${days} días: ${cardLabel}`;
+          const isMinPending = !cycle.isMinimumPaidThisCycle;
           const contadoParts = [formatMoney(cycle.amountDueEstimate, card.currency)];
           if (card.secondary_currency && cycle.secondaryAmountDueEstimate > 0) {
             contadoParts.push(
@@ -611,17 +606,27 @@ export const POST = handleSchedule(async (metadata) => {
               formatMoney(cycle.secondaryMinimumDueEstimate, card.secondary_currency)
             );
           }
-          const minText = minParts.length > 0 ? ` · Mínimo: ${minParts.join(" + ")}` : "";
-          const statusPrefix = cycle.isMinimumPaidThisCycle
-            ? "Mínimo cubierto · Resta Contado "
-            : "Contado: ";
-          const captureHint = cycle.needsFreshStatementCapture
-            ? " · Sube captura actualizada tras tu último corte."
-            : " · Toca para marcar Contado o Mínimo en 1 clic.";
-          const body = `${statusPrefix}${contadoParts.join(" + ")}${cycle.isMinimumPaidThisCycle ? "" : minText} (vence ${cycle.nextDueDate})${captureHint}`;
-          const actionUrl = cycle.needsFreshStatementCapture
-            ? `/finanzas?tab=tarjetas&scanCard=${card.id}`
-            : `/finanzas?tab=tarjetas&card=${card.id}`;
+          const minText = minParts.length > 0 ? minParts.join(" + ") : null;
+
+          const title = isMinPending
+            ? days === 0
+              ? `Hoy vence pago mínimo: ${cardLabel}`
+              : days === 1
+                ? `Mañana vence pago mínimo: ${cardLabel}`
+                : `Confirma pago mínimo en ${days} días: ${cardLabel}`
+            : days === 0
+              ? `Hoy vence contado: ${cardLabel}`
+              : days === 1
+                ? `Mañana vence contado: ${cardLabel}`
+                : `Pago contado en ${days} días: ${cardLabel}`;
+
+          const body = isMinPending
+            ? `${minText ? `Mínimo registrado: ${minText}` : `Contado: ${contadoParts.join(" + ")}`} (vence ${cycle.nextDueDate}).${cycle.needsFreshStatementCapture ? " Corte sin actualizar: verifica si cambió el mínimo o sube captura." : " Toca para confirmar tu pago mínimo y tipo de cambio en Colibrí."}`
+            : `Mínimo cubierto · Resta Contado ${contadoParts.join(" + ")} (vence ${cycle.nextDueDate}). Toca para completar tu pago contado.`;
+
+          const actionUrl = isMinPending
+            ? `/colibri?confirmMinCard=${card.id}`
+            : `/finanzas?tab=tarjetas&payCard=${card.id}&tier=full`;
 
           const claimed = await claimFinanceReminderSlot({
             userId,
@@ -643,9 +648,7 @@ export const POST = handleSchedule(async (metadata) => {
                 url: actionUrl,
                 tag: `fin-card-${card.id}-${cycle.cycleKey}-${days}`,
                 urgency: days <= 1 ? "high" : "normal",
-                actionLabel: cycle.needsFreshStatementCapture
-                  ? "Subir captura"
-                  : "Pagar en 1 clic",
+                actionLabel: isMinPending ? "Confirmar mínimo" : "Pagar contado",
               }).catch(() => undefined);
             }
             cardAlertsSent += 1;

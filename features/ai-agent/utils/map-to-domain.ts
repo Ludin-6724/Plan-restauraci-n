@@ -32,6 +32,12 @@ import {
 } from "@/features/calendar/types";
 import { detectEventConflicts } from "@/features/calendar/utils/calendar-math";
 import { convertToBaseCurrency } from "@/features/finance/engine/billing-cycle";
+import {
+  evaluateCardPaymentDiscrepancy,
+  resolveCardPaymentBreakdown,
+  type CardPaymentDiscrepancyAssessment,
+  type ResolvedCardPaymentBreakdown,
+} from "./card-payment-reconciliation";
 import { normalizeVoiceText } from "./local-fast-path";
 
 export interface MappedBosqueDraft {
@@ -61,6 +67,11 @@ export interface MappedBosqueDraft {
   manualHref: string;
   suggestedStop?: { price: number; sourceLabel: string } | null;
   suggestedUnderlyingPrice?: number | null;
+  financeBaseCurrency?: string;
+  financeFxRates?: Record<string, number>;
+  financeLiquidAccounts?: HydratedFinanceAccountItem[];
+  cardPaymentBreakdown?: ResolvedCardPaymentBreakdown | null;
+  cardPaymentDiscrepancy?: CardPaymentDiscrepancyAssessment | null;
 }
 
 function resolveTradeReference(
@@ -687,6 +698,16 @@ export function buildBosqueActionDraft(
   let fallbackQuestion: string | null = null;
   let suggestedStop: { price: number; sourceLabel: string } | null = null;
   let suggestedUnderlyingPrice: number | null = null;
+  let cardPaymentBreakdown: ResolvedCardPaymentBreakdown | null = null;
+  let cardPaymentDiscrepancy: CardPaymentDiscrepancyAssessment | null = null;
+  const financeBaseCurrency = catalogs.finance?.baseCurrency ?? "GTQ";
+  const financeFxRates = catalogs.finance?.fxRates ?? { USD: 7.75 };
+  const financeLiquidAccounts = (catalogs.finance?.accounts ?? []).filter(
+    (a) =>
+      a.accountType === "cash" ||
+      a.accountType === "checking" ||
+      a.accountType === "savings"
+  );
 
   switch (op.operation_type) {
     case "TRADE_CREATE": {
@@ -2418,6 +2439,134 @@ export function buildBosqueActionDraft(
           }
         }
 
+        if (sub === "MARK_CARD_PAID") {
+          const breakdown = resolveCardPaymentBreakdown({
+            data: d,
+            card: resolvedFinanceAccount,
+            sourceAccount: resolvedFinanceCounterpartyAccount,
+            baseCurrency: baseCur,
+            fxRates: fin?.fxRates,
+          });
+          cardPaymentBreakdown = breakdown;
+
+          if (resolvedFinanceAccount && breakdown.primaryPaid <= 0 && breakdown.secondaryPaid <= 0) {
+            missingFields.add("paid_amount");
+            fallbackQuestion =
+              fallbackQuestion ||
+              `¿Cuál fue el monto que pagaste a ${formatAccountDisplayName(resolvedFinanceAccount)}?`;
+          }
+
+          const discrepancy = evaluateCardPaymentDiscrepancy({
+            breakdown,
+            card: resolvedFinanceAccount,
+            sourceAccount: resolvedFinanceCounterpartyAccount,
+          });
+          cardPaymentDiscrepancy = discrepancy;
+          if (discrepancy.warningText) {
+            warnings.push(discrepancy.warningText);
+          }
+
+          const tierText =
+            breakdown.tier === "minimum"
+              ? "Pago mínimo"
+              : breakdown.tier === "custom"
+                ? "Abono parcial"
+                : "Pago contado / total";
+          detailRows.push({ label: "Modalidad", value: tierText });
+
+          if (
+            breakdown.tier === "minimum" &&
+            (breakdown.registeredPrimaryMin > 0 || breakdown.registeredSecondaryMin > 0)
+          ) {
+            const regParts: string[] = [];
+            if (breakdown.registeredPrimaryMin > 0) {
+              regParts.push(
+                formatMoney(breakdown.registeredPrimaryMin, breakdown.primaryCurrency)
+              );
+            }
+            if (breakdown.secondaryCurrency && breakdown.registeredSecondaryMin > 0) {
+              regParts.push(
+                formatMoney(breakdown.registeredSecondaryMin, breakdown.secondaryCurrency)
+              );
+            }
+            detailRows.push({ label: "Mínimo registrado", value: regParts.join(" + ") });
+          }
+
+          if (breakdown.primaryPaid > 0 || breakdown.secondaryPaid > 0) {
+            const payParts: string[] = [];
+            if (breakdown.primaryPaid > 0) {
+              payParts.push(formatMoney(breakdown.primaryPaid, breakdown.primaryCurrency));
+            }
+            if (breakdown.secondaryCurrency && breakdown.secondaryPaid > 0) {
+              payParts.push(
+                formatMoney(breakdown.secondaryPaid, breakdown.secondaryCurrency)
+              );
+            }
+            detailRows.push({ label: "Pago a aplicar", value: payParts.join(" + ") });
+          }
+
+          if (breakdown.needsCrossCurrencyFx && breakdown.secondaryCurrency) {
+            const rateLabel = breakdown.hasExplicitFx ? "tasa banco" : "tasa configurada";
+            detailRows.push({
+              label: "Tipo de cambio",
+              value: `1 ${breakdown.secondaryCurrency} = ${formatMoney(breakdown.effectiveFxRate, breakdown.sourceCurrency)} (${rateLabel} · ${formatMoney(breakdown.secondaryDebitInSource, breakdown.sourceCurrency)})`,
+            });
+          }
+
+          if (resolvedFinanceCounterpartyAccount) {
+            const srcName = formatAccountDisplayName(resolvedFinanceCounterpartyAccount);
+            if (breakdown.totalDebitInSource > 0) {
+              const nextSrcBal =
+                Math.round(
+                  (resolvedFinanceCounterpartyAccount.currentBalance -
+                    breakdown.totalDebitInSource) *
+                    100
+                ) / 100;
+              detailRows.push({
+                label: "Descontar de",
+                value: `${srcName} · -${formatMoney(breakdown.totalDebitInSource, breakdown.sourceCurrency)} (${formatMoney(resolvedFinanceCounterpartyAccount.currentBalance, resolvedFinanceCounterpartyAccount.currency)} → ${formatMoney(nextSrcBal, resolvedFinanceCounterpartyAccount.currency)})`,
+              });
+            } else {
+              detailRows.push({ label: "Descontar de", value: srcName });
+            }
+          } else if (skipFromAcc) {
+            detailRows.push({ label: "Origen", value: "Sin mover cuenta bancaria" });
+          }
+
+          if (
+            resolvedFinanceAccount &&
+            (breakdown.primaryPaid > 0 || breakdown.secondaryPaid > 0)
+          ) {
+            const nextPrimaryDebt = Math.max(
+              0,
+              Math.round((resolvedFinanceAccount.currentBalance - breakdown.primaryPaid) * 100) /
+                100
+            );
+            const debtParts = [formatMoney(nextPrimaryDebt, breakdown.primaryCurrency)];
+            if (breakdown.secondaryCurrency) {
+              const nextSecDebt = Math.max(
+                0,
+                Math.round(
+                  ((resolvedFinanceAccount.secondaryBalance ?? 0) - breakdown.secondaryPaid) *
+                    100
+                ) / 100
+              );
+              debtParts.push(formatMoney(nextSecDebt, breakdown.secondaryCurrency));
+            }
+            const statusSuffix =
+              breakdown.tier === "full"
+                ? " · Ciclo pagado"
+                : breakdown.tier === "minimum"
+                  ? " · Mínimo cubierto"
+                  : "";
+            detailRows.push({
+              label: "Deuda tras el pago",
+              value: `${debtParts.join(" + ")}${statusSuffix}`,
+            });
+          }
+          break;
+        }
+
         if (d?.current_balance !== null && d?.current_balance !== undefined) {
           detailRows.push({
             label: "Nuevo saldo/deuda",
@@ -2449,15 +2598,6 @@ export function buildBosqueActionDraft(
                 : formatMoney(d.minimum_payment, cur),
           });
         }
-        if (sub === "MARK_CARD_PAID") {
-          const tierText =
-            d?.payment_tier === "minimum"
-              ? "Pago mínimo"
-              : d?.payment_tier === "custom"
-                ? "Abono parcial"
-                : "Pago contado / total";
-          detailRows.push({ label: "Modalidad", value: tierText });
-        }
         if (d?.paid_amount) {
           detailRows.push({ label: "Monto pagado", value: formatMoney(d.paid_amount, cur) });
         }
@@ -2475,8 +2615,6 @@ export function buildBosqueActionDraft(
             label: "Descontar de",
             value: formatAccountDisplayName(resolvedFinanceCounterpartyAccount),
           });
-        } else if (sub === "MARK_CARD_PAID" && skipFromAcc) {
-          detailRows.push({ label: "Origen", value: "Sin mover cuenta bancaria" });
         }
         if (d?.cut_off_day) detailRows.push({ label: "Día de corte", value: `Día ${d.cut_off_day}` });
         if (d?.payment_due_day) detailRows.push({ label: "Día de pago", value: `Día ${d.payment_due_day}` });
@@ -3398,6 +3536,11 @@ export function buildBosqueActionDraft(
     manualHref,
     suggestedStop,
     suggestedUnderlyingPrice,
+    financeBaseCurrency,
+    financeFxRates,
+    financeLiquidAccounts,
+    cardPaymentBreakdown,
+    cardPaymentDiscrepancy,
   };
 }
 
@@ -3454,6 +3597,13 @@ export function isAutoExecutableOperation(
     const sub = op.finance_account_data?.sub_action ?? "CREATE";
     // Cash reconciliation ("Arqueo"), direct balance overwrites, and deletes require explicit confirmation
     if (sub === "RECONCILE_BALANCE" || sub === "SET_BALANCE") return false;
+    if (sub === "MARK_CARD_PAID") {
+      // Always require 1-click confirmation when cross-currency FX was not explicitly stated
+      // or when a discrepancy / stale cut-off / source shortfall was detected.
+      if (mapped.cardPaymentDiscrepancy?.requiresConfirmationReason) {
+        return false;
+      }
+    }
     return true;
   }
 

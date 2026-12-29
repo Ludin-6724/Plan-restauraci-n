@@ -258,6 +258,9 @@ export async function POST(request: Request) {
             if (sub === "CREATE" && !d.name && d.current_balance === null) {
               return "FINANCE_ACCOUNT (CREATE) sin nombre ni saldo.";
             }
+            if (sub === "MARK_CARD_PAID" && !d.account_ref && !d.name && !d.last4) {
+              return "FINANCE_ACCOUNT (MARK_CARD_PAID) sin tarjeta objetivo.";
+            }
           }
           if (op.operation_type === "FINANCE_TX") {
             const d = op.finance_tx_data;
@@ -279,6 +282,7 @@ export async function POST(request: Request) {
           knownTradeSymbols: hydrated.catalogs.trades.map((t) => t.symbol),
           recentAnalyses: hydrated.catalogs.recentAnalyses,
           knownFinanceAccounts: hydrated.catalogs.finance?.accounts,
+          knownFinanceFxRates: hydrated.catalogs.finance?.fxRates,
         }),
       defaultConversationFallback: !isOwner
         ? hasImage

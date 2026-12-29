@@ -2870,6 +2870,7 @@ export function CardPaymentModal({
     payment_tier: "full" | "minimum" | "custom";
     paid_amount: number;
     secondary_paid_amount: number;
+    fx_rate_override?: number | null;
     from_account_id: string | null;
   }) => Promise<void>;
 }) {
@@ -2896,6 +2897,11 @@ export function CardPaymentModal({
   const minSecondary = hasSecondary
     ? cyc?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0
     : 0;
+  const secCur = card.secondary_currency ?? "USD";
+  const defaultSecFxRate =
+    fxRates[secCur] && Number.isFinite(fxRates[secCur]) && fxRates[secCur] > 0
+      ? fxRates[secCur]
+      : 7.75;
 
   const [tier, setTier] = useState<"full" | "minimum" | "custom">(initialTier);
   const [primaryAmt, setPrimaryAmt] = useState(
@@ -2912,6 +2918,7 @@ export function CardPaymentModal({
       ? String(initialTier === "minimum" ? minSecondary : fullSecondary)
       : "0"
   );
+  const [fxRateInput, setFxRateInput] = useState(String(defaultSecFxRate));
   const [fromAccountId, setFromAccountId] = useState(defaultLiquidId);
   const [err, setErr] = useState<string | null>(null);
 
@@ -2928,17 +2935,40 @@ export function CardPaymentModal({
 
   const pNum = Math.max(0, Number(primaryAmt) || 0);
   const sNum = hasSecondary ? Math.max(0, Number(secondaryAmt) || 0) : 0;
-  const combinedInBase =
-    convertAmountBetweenCurrencies(pNum, card.currency, baseCurrency, baseCurrency, fxRates) +
-    (hasSecondary && card.secondary_currency
+  const selectedSourceAcc =
+    liquidAccounts.find((a) => a.id === fromAccountId) ?? null;
+  const needsCrossCurrencyFx = Boolean(
+    hasSecondary &&
+      card.secondary_currency &&
+      sNum > 0 &&
+      (!selectedSourceAcc || selectedSourceAcc.currency !== card.secondary_currency)
+  );
+  const parsedFxRate = Number(fxRateInput);
+  const effectiveSecFx =
+    Number.isFinite(parsedFxRate) && parsedFxRate > 0 && parsedFxRate <= 1000
+      ? parsedFxRate
+      : defaultSecFxRate;
+  const effectiveFxRates = needsCrossCurrencyFx
+    ? { ...fxRates, [secCur]: effectiveSecFx }
+    : fxRates;
+  const secondaryInBase =
+    hasSecondary && card.secondary_currency
       ? convertAmountBetweenCurrencies(
           sNum,
           card.secondary_currency,
           baseCurrency,
           baseCurrency,
-          fxRates
+          effectiveFxRates
         )
-      : 0);
+      : 0;
+  const combinedInBase =
+    convertAmountBetweenCurrencies(
+      pNum,
+      card.currency,
+      baseCurrency,
+      baseCurrency,
+      effectiveFxRates
+    ) + secondaryInBase;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2952,6 +2982,7 @@ export function CardPaymentModal({
         payment_tier: tier,
         paid_amount: pNum,
         secondary_paid_amount: sNum,
+        fx_rate_override: needsCrossCurrencyFx ? effectiveSecFx : null,
         from_account_id: fromAccountId || null,
       });
       onClose();
@@ -3078,6 +3109,30 @@ export function CardPaymentModal({
             </label>
           )}
         </div>
+
+        {needsCrossCurrencyFx && (
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted">
+              Tipo de cambio aplicado por el banco (1 {secCur} = {baseCurrency})
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                max="1000"
+                value={fxRateInput}
+                onChange={(e) => setFxRateInput(e.target.value)}
+                className="input-field text-sm font-bold tabular-nums w-28"
+              />
+              <span className="text-[11px] text-muted tabular-nums">
+                {formatMoney(sNum, secCur)} × {effectiveSecFx.toFixed(2)} ={" "}
+                <strong className="text-ink">{formatMoney(secondaryInBase, baseCurrency)}</strong>
+              </span>
+            </div>
+          </label>
+        )}
 
         {hasSecondary && (
           <div className="rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-[11px] text-ink flex items-center justify-between tabular-nums">

@@ -46,6 +46,8 @@ const patchAccountSchema = z.object({
   payment_tier: z.enum(["full", "minimum", "custom"]).optional().default("full"),
   paid_amount: z.number().nonnegative().optional(),
   secondary_paid_amount: z.number().nonnegative().optional(),
+  fx_rate_override: z.number().positive().max(1000).nullable().optional(),
+  secondary_source_amount: z.number().positive().nullable().optional(),
   from_account_id: z.string().uuid().nullable().optional(),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -92,6 +94,8 @@ export async function PATCH(
         payment_tier: d.payment_tier,
         paid_amount: d.paid_amount,
         secondary_paid_amount: d.secondary_paid_amount,
+        fx_rate_override: d.fx_rate_override ?? null,
+        secondary_source_amount: d.secondary_source_amount ?? null,
         from_account_id: d.from_account_id ?? null,
         today,
         source: "MANUAL",
@@ -112,6 +116,8 @@ export async function PATCH(
       payment_tier: _pt,
       paid_amount: _p,
       secondary_paid_amount: _sp,
+      fx_rate_override: _fx,
+      secondary_source_amount: _ssa,
       from_account_id: _f,
       today: _t,
       ...patch
@@ -120,6 +126,8 @@ export async function PATCH(
     void _pt;
     void _p;
     void _sp;
+    void _fx;
+    void _ssa;
     void _f;
     void _t;
     const { account } = await updateFinanceAccount(user.id, id, patch, today);

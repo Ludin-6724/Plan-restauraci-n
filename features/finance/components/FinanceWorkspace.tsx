@@ -540,6 +540,7 @@ export function FinanceWorkspace() {
     card: FinanceAccountWithCycle;
     initialTier: "full" | "minimum" | "custom";
   } | null>(null);
+  const [dismissedPayCardParam, setDismissedPayCardParam] = useState<string | null>(null);
   const [autopilotPrompt, setAutopilotPrompt] = useState<{
     amountInBase: number;
     sourceAccountId: string | null;
@@ -773,6 +774,44 @@ export function FinanceWorkspace() {
     autopilotAccountParam,
     dismissedAutopilotParam,
     overview,
+  ]);
+
+  // Derive modal open state when arriving from a push reminder link (?payCard=<id>&tier=minimum|full or legacy ?card=<id>)
+  const payCardParam = searchParams.get("payCard") || searchParams.get("card");
+  const payCardTierParam = searchParams.get("tier");
+  const activeCardPaymentModal = useMemo(() => {
+    if (cardPaymentModal) return cardPaymentModal;
+    if (!payCardParam || dismissedPayCardParam === payCardParam || loading) {
+      return null;
+    }
+    const targetCard = accounts.find(
+      (a) =>
+        a.id === payCardParam &&
+        (a.account_type === "credit_card" || a.account_type === "loan")
+    );
+    if (!targetCard) return null;
+    const resolvedTier: "full" | "minimum" | "custom" =
+      payCardTierParam === "minimum"
+        ? "minimum"
+        : payCardTierParam === "custom"
+          ? "custom"
+          : payCardTierParam === "full"
+            ? "full"
+            : !targetCard.cycle?.isMinimumPaidThisCycle &&
+                ((targetCard.cycle?.minimumDueEstimate ?? targetCard.minimum_payment ?? 0) > 0 ||
+                  (targetCard.cycle?.secondaryMinimumDueEstimate ??
+                    targetCard.secondary_minimum_payment ??
+                    0) > 0)
+              ? "minimum"
+              : "full";
+    return { card: targetCard, initialTier: resolvedTier };
+  }, [
+    cardPaymentModal,
+    payCardParam,
+    payCardTierParam,
+    dismissedPayCardParam,
+    loading,
+    accounts,
   ]);
 
   // Derive modal open state when arriving from a push reminder link (?payRecurring=<id>)
@@ -4760,20 +4799,30 @@ export function FinanceWorkspace() {
         />
       )}
 
-      {cardPaymentModal && (
+      {activeCardPaymentModal && (
         <CardPaymentModal
-          card={cardPaymentModal.card}
-          initialTier={cardPaymentModal.initialTier}
+          card={activeCardPaymentModal.card}
+          initialTier={activeCardPaymentModal.initialTier}
           baseCurrency={baseCur}
           fxRates={fxRates}
           accounts={accounts}
           saving={saving}
-          onClose={() => setCardPaymentModal(null)}
+          onClose={() => {
+            setCardPaymentModal(null);
+            if (payCardParam) {
+              setDismissedPayCardParam(payCardParam);
+              replaceFinanceParams({ payCard: null, card: null, tier: null });
+            }
+          }}
           onOpenScanner={() =>
-            setScannerModal({ open: true, targetAccount: cardPaymentModal.card })
+            setScannerModal({ open: true, targetAccount: activeCardPaymentModal.card })
           }
           onSubmit={async (payload) => {
-            await markCardPaid(cardPaymentModal.card.id, payload);
+            await markCardPaid(activeCardPaymentModal.card.id, payload);
+            if (payCardParam) {
+              setDismissedPayCardParam(payCardParam);
+              replaceFinanceParams({ payCard: null, card: null, tier: null });
+            }
             const tierLabel =
               payload.payment_tier === "full"
                 ? "Pago Contado registrado"
@@ -4781,7 +4830,7 @@ export function FinanceWorkspace() {
                   ? "Pago Mínimo registrado"
                   : "Abono registrado";
             showToast(
-              `${tierLabel} para ${formatAccountDisplayName(cardPaymentModal.card)}.`
+              `${tierLabel} para ${formatAccountDisplayName(activeCardPaymentModal.card)}.`
             );
           }}
         />

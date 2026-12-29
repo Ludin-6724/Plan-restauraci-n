@@ -724,10 +724,39 @@ export async function hydrateAgentContext(params: {
       );
     }
 
+    const cardMonthExpensesByAccountId = new Map<
+      string,
+      { primary: number; secondary: number }
+    >();
+    const accountById = new Map(financeOverview.accounts.map((a) => [a.id, a]));
+    for (const tx of financeOverview.transactions) {
+      if (tx.tx_type !== "expense" || !tx.account_id) continue;
+      const acc = accountById.get(tx.account_id);
+      if (!acc || acc.account_type !== "credit_card") continue;
+      const curBucket = cardMonthExpensesByAccountId.get(acc.id) ?? {
+        primary: 0,
+        secondary: 0,
+      };
+      const txCur = tx.currency.trim().toUpperCase();
+      const secCur = acc.secondary_currency?.trim().toUpperCase() ?? null;
+      if (secCur && txCur === secCur && txCur !== acc.currency.trim().toUpperCase()) {
+        curBucket.secondary = Math.round((curBucket.secondary + tx.amount) * 100) / 100;
+      } else {
+        curBucket.primary = Math.round((curBucket.primary + tx.amount) * 100) / 100;
+      }
+      cardMonthExpensesByAccountId.set(acc.id, curBucket);
+    }
+
     if (financeOverview.accounts.length > 0) {
       const accLines = financeOverview.accounts
         .slice(0, scope.compactOverview ? 8 : 20)
-        .map((a) => formatFinanceAccountContextLine(a, baseCur, fx));
+        .map((a) => {
+          const exp = cardMonthExpensesByAccountId.get(a.id);
+          return formatFinanceAccountContextLine(a, baseCur, fx, {
+            monthExpensesPrimary: exp?.primary ?? 0,
+            monthExpensesSecondary: exp?.secondary ?? 0,
+          });
+        });
       summaryLines.push(`FINANCE_ACCOUNTS:\n${accLines.join("\n")}`);
     } else {
       summaryLines.push("FINANCE_ACCOUNTS: none");
@@ -934,6 +963,10 @@ export async function hydrateAgentContext(params: {
         isPaidThisCycle: a.cycle?.isPaidThisCycle ?? false,
         isMinimumPaidThisCycle: a.cycle?.isMinimumPaidThisCycle ?? false,
         needsFreshStatementCapture: a.cycle?.needsFreshStatementCapture ?? false,
+        monthExpensesPrimary: cardMonthExpensesByAccountId.get(a.id)?.primary ?? 0,
+        monthExpensesSecondary: cardMonthExpensesByAccountId.get(a.id)?.secondary ?? 0,
+        reminderDaysBefore: a.reminder_days_before,
+        lastStatementCapturedAt: a.last_statement_captured_at ?? null,
         isDefault: a.is_default,
       })),
       recurring: financeOverview.recurring.map((r) => ({

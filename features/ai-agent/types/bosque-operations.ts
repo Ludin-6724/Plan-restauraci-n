@@ -619,6 +619,14 @@ export const financeTxDataSchema = z.object({
   invoice_reference: z.string().nullable().optional(),
 });
 
+const coerceOptionalNullablePositive = z.preprocess((v) => {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}, z.number().positive().nullable().optional());
+
 export const financeAccountDataSchema = z.object({
   sub_action: z.enum(FINANCE_ACCOUNT_SUB_ACTIONS).optional().default("CREATE"),
   account_ref: z.string().nullable().optional().default(null),
@@ -644,9 +652,12 @@ export const financeAccountDataSchema = z.object({
   payment_tier: coercePaymentTier,
   paid_amount: coerceNullablePositive,
   secondary_paid_amount: coerceNullablePositive,
+  fx_rate: coerceOptionalNullablePositive,
+  secondary_source_amount: coerceOptionalNullablePositive,
   from_account_ref: z.string().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
 });
+export type FinanceAccountData = z.infer<typeof financeAccountDataSchema>;
 
 const coerceRecurringAmountMode = z.preprocess((v) => {
   if (typeof v !== "string") return null;
@@ -935,6 +946,10 @@ export interface HydratedFinanceAccountItem {
   isPaidThisCycle: boolean;
   isMinimumPaidThisCycle?: boolean;
   needsFreshStatementCapture?: boolean;
+  monthExpensesPrimary?: number;
+  monthExpensesSecondary?: number;
+  reminderDaysBefore?: number[];
+  lastStatementCapturedAt?: string | null;
   isDefault: boolean;
 }
 

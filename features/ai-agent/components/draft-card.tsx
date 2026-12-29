@@ -22,7 +22,11 @@ import {
   CALENDAR_CATEGORY_META,
   CALENDAR_REMINDER_PRESETS,
 } from "@/features/calendar/types";
-import { DEFAULT_FINANCE_CATEGORIES } from "@/features/finance/types";
+import {
+  DEFAULT_FINANCE_CATEGORIES,
+  formatAccountDisplayName,
+  formatMoney,
+} from "@/features/finance/types";
 import {
   NO_ACCOUNT_CHIP_LABEL,
   type MappedBosqueDraft,
@@ -2030,66 +2034,82 @@ export function DraftCard({
         op.finance_account_data &&
         op.finance_account_data.sub_action === "MARK_CARD_PAID" && (() => {
           const accData = op.finance_account_data!;
-          const effectiveCur =
-            accData.currency || draft.resolvedFinanceAccount?.currency || "GTQ";
+          const card = draft.resolvedFinanceAccount;
+          const breakdown = draft.cardPaymentBreakdown;
+          const primaryCur =
+            card?.currency || accData.currency || draft.financeBaseCurrency || "GTQ";
+          const secondaryCur = card?.secondaryCurrency || null;
+          const isBimonetary = Boolean(secondaryCur);
+          const effectiveCur = accData.currency || primaryCur;
+          const activeTier = accData.payment_tier ?? breakdown?.tier ?? "full";
+          const liquidAccounts = draft.financeLiquidAccounts ?? [];
+          const selectedFromName =
+            draft.resolvedFinanceCounterpartyAccount?.name ??
+            accData.from_account_ref ??
+            "";
+          const showFxEditor = Boolean(
+            isBimonetary &&
+              secondaryCur &&
+              (breakdown?.secondaryPaid ?? accData.secondary_paid_amount ?? 0) > 0 &&
+              (breakdown?.needsCrossCurrencyFx ?? true)
+          );
+          const fxDisplayValue =
+            accData.fx_rate ??
+            breakdown?.effectiveFxRate ??
+            draft.financeFxRates?.[secondaryCur ?? "USD"] ??
+            7.75;
+          const currentSecPaid =
+            accData.secondary_paid_amount ??
+            (accData.paid_amount === null ? breakdown?.secondaryPaid ?? null : null);
+
+          const handleSelectTier = (nextTier: "full" | "minimum" | "custom") => {
+            if (!card || nextTier === "custom") {
+              onPatchDraft({
+                ...op,
+                finance_account_data: {
+                  ...accData,
+                  payment_tier: nextTier,
+                },
+              });
+              return;
+            }
+            const nextPrimary =
+              nextTier === "minimum"
+                ? card.minimumPayment && card.minimumPayment > 0
+                  ? card.minimumPayment
+                  : null
+                : (card.statementBalance && card.statementBalance > 0
+                    ? card.statementBalance
+                    : card.currentBalance) || null;
+            const nextSecondary = isBimonetary
+              ? nextTier === "minimum"
+                ? card.secondaryMinimumPayment && card.secondaryMinimumPayment > 0
+                  ? card.secondaryMinimumPayment
+                  : null
+                : (card.secondaryStatementBalance && card.secondaryStatementBalance > 0
+                    ? card.secondaryStatementBalance
+                    : card.secondaryBalance ?? 0) || null
+              : null;
+            const activeFx = accData.fx_rate ?? null;
+            onPatchDraft({
+              ...op,
+              finance_account_data: {
+                ...accData,
+                currency: primaryCur,
+                payment_tier: nextTier,
+                paid_amount: nextPrimary,
+                secondary_paid_amount: nextSecondary,
+                secondary_source_amount:
+                  activeFx && nextSecondary
+                    ? Math.round(nextSecondary * activeFx * 100) / 100
+                    : null,
+              },
+            });
+          };
+
           return (
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-surface-soft/55 p-2.5 sm:grid-cols-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
-                    Monto pagado ({effectiveCur})
-                  </span>
-                  <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
-                    {(["GTQ", "USD"] as const).map((cur) => {
-                      const active = effectiveCur === cur;
-                      return (
-                        <button
-                          key={cur}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            onPatchDraft({
-                              ...op,
-                              finance_account_data: { ...accData, currency: cur },
-                            })
-                          }
-                          className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
-                            active
-                              ? "bg-primary text-on-primary"
-                              : "text-muted hover:text-ink"
-                          }`}
-                        >
-                          {cur === "GTQ" ? "Q" : "$"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <input
-                  type="number"
-                  aria-label={`Monto pagado de tarjeta en ${effectiveCur}`}
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0.01"
-                  value={accData.paid_amount ?? ""}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const parsed = raw !== "" ? Number(raw) : null;
-                    onPatchDraft({
-                      ...op,
-                      finance_account_data: {
-                        ...accData,
-                        paid_amount:
-                          parsed !== null && Number.isFinite(parsed) && parsed > 0
-                            ? parsed
-                            : null,
-                      },
-                    });
-                  }}
-                  placeholder="Monto del pago"
-                  className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
-                />
-              </div>
+            <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/55 p-2.5">
+              {/* Payment tier pills (Contado | Mínimo | Abono) */}
               <div className="space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
                   Tipo de pago
@@ -2102,21 +2122,13 @@ export function DraftCard({
                       { id: "custom", label: "Abono" },
                     ] as const
                   ).map((tier) => {
-                    const active = (accData.payment_tier ?? "full") === tier.id;
+                    const active = activeTier === tier.id;
                     return (
                       <button
                         key={tier.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() =>
-                          onPatchDraft({
-                            ...op,
-                            finance_account_data: {
-                              ...accData,
-                              payment_tier: tier.id,
-                            },
-                          })
-                        }
+                        onClick={() => handleSelectTier(tier.id)}
                         className={`min-h-11 sm:min-h-8 rounded-md px-1.5 transition cursor-pointer ${
                           active
                             ? "bg-primary text-on-primary"
@@ -2129,6 +2141,229 @@ export function DraftCard({
                   })}
                 </div>
               </div>
+
+              {/* Dual-currency inputs for bimonetary cards OR single-currency toggle */}
+              {isBimonetary && secondaryCur ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Monto pagado ({primaryCur})
+                    </span>
+                    <input
+                      type="number"
+                      aria-label={`Monto pagado de tarjeta en ${primaryCur}`}
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={accData.paid_amount ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw !== "" ? Number(raw) : null;
+                        onPatchDraft({
+                          ...op,
+                          finance_account_data: {
+                            ...accData,
+                            currency: primaryCur,
+                            paid_amount:
+                              parsed !== null && Number.isFinite(parsed) && parsed > 0
+                                ? parsed
+                                : null,
+                          },
+                        });
+                      }}
+                      placeholder="0.00"
+                      className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Monto pagado ({secondaryCur})
+                    </span>
+                    <input
+                      type="number"
+                      aria-label={`Monto pagado de tarjeta en ${secondaryCur}`}
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={accData.secondary_paid_amount ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const parsed = raw !== "" ? Number(raw) : null;
+                        const nextSec =
+                          parsed !== null && Number.isFinite(parsed) && parsed > 0
+                            ? parsed
+                            : null;
+                        const activeFx = accData.fx_rate ?? null;
+                        onPatchDraft({
+                          ...op,
+                          finance_account_data: {
+                            ...accData,
+                            currency: primaryCur,
+                            secondary_paid_amount: nextSec,
+                            secondary_source_amount:
+                              activeFx && nextSec
+                                ? Math.round(nextSec * activeFx * 100) / 100
+                                : null,
+                          },
+                        });
+                      }}
+                      placeholder="0.00"
+                      className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-primary-bright">
+                      Monto pagado ({effectiveCur})
+                    </span>
+                    <div className="inline-flex rounded-lg border border-line bg-surface-raised p-0.5 text-[10px] font-semibold">
+                      {(["GTQ", "USD"] as const).map((cur) => {
+                        const active = effectiveCur === cur;
+                        return (
+                          <button
+                            key={cur}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              onPatchDraft({
+                                ...op,
+                                finance_account_data: { ...accData, currency: cur },
+                              })
+                            }
+                            className={`min-h-11 sm:min-h-8 min-w-11 sm:min-w-8 rounded-md px-2 py-1 transition cursor-pointer ${
+                              active
+                                ? "bg-primary text-on-primary"
+                                : "text-muted hover:text-ink"
+                            }`}
+                          >
+                            {cur === "GTQ" ? "Q" : "$"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    aria-label={`Monto pagado de tarjeta en ${effectiveCur}`}
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    value={accData.paid_amount ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const parsed = raw !== "" ? Number(raw) : null;
+                      onPatchDraft({
+                        ...op,
+                        finance_account_data: {
+                          ...accData,
+                          paid_amount:
+                            parsed !== null && Number.isFinite(parsed) && parsed > 0
+                              ? parsed
+                              : null,
+                        },
+                      });
+                    }}
+                    placeholder="Monto del pago"
+                    className="input-field min-h-10 !py-2 text-xs font-bold tabular-nums"
+                  />
+                </div>
+              )}
+
+              {/* Bank FX conversion confirmation row for cross-currency bimonetary payments */}
+              {showFxEditor && secondaryCur && breakdown && (
+                <div className="rounded-lg border border-line bg-surface-raised/85 p-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold uppercase tracking-wider text-subtle text-[10px]">
+                        Tipo de cambio (1 {secondaryCur} → {breakdown.sourceCurrency})
+                      </span>
+                      <input
+                        type="number"
+                        aria-label={`Tipo de cambio ${secondaryCur} a ${breakdown.sourceCurrency}`}
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0.01"
+                        max="1000"
+                        value={fxDisplayValue}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const parsed = raw !== "" ? Number(raw) : null;
+                          const nextFx =
+                            parsed !== null &&
+                            Number.isFinite(parsed) &&
+                            parsed > 0 &&
+                            parsed <= 1000
+                              ? parsed
+                              : null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              fx_rate: nextFx,
+                              secondary_source_amount:
+                                nextFx && currentSecPaid
+                                  ? Math.round(currentSecPaid * nextFx * 100) / 100
+                                  : null,
+                            },
+                          });
+                        }}
+                        className="input-field min-h-9 !py-1 !px-2 w-24 text-xs font-bold tabular-nums"
+                      />
+                    </label>
+                    <span className="text-[11px] font-medium text-ink tabular-nums">
+                      Total débito:{" "}
+                      <strong>
+                        {formatMoney(breakdown.totalDebitInSource, breakdown.sourceCurrency)}
+                      </strong>
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-muted tabular-nums">
+                    {breakdown.primaryPaid > 0
+                      ? `${formatMoney(breakdown.primaryPaid, primaryCur)} + `
+                      : ""}
+                    {formatMoney(breakdown.secondaryPaid, secondaryCur)} ×{" "}
+                    {breakdown.effectiveFxRate.toFixed(2)} ={" "}
+                    {formatMoney(breakdown.secondaryDebitInSource, breakdown.sourceCurrency)}
+                    {!breakdown.hasExplicitFx
+                      ? " · Ajusta la tasa si tu banco cobró un tipo de cambio distinto (ej. 7.80)."
+                      : ""}
+                  </p>
+                </div>
+              )}
+
+              {/* Inline source account selector */}
+              {liquidAccounts.length > 0 && (
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                    Cuenta origen del pago
+                  </span>
+                  <select
+                    aria-label="Cuenta origen del pago de tarjeta"
+                    value={selectedFromName}
+                    onChange={(e) =>
+                      onPatchDraft({
+                        ...op,
+                        finance_account_data: {
+                          ...accData,
+                          from_account_ref: e.target.value || null,
+                        },
+                      })
+                    }
+                    className="input-field min-h-10 !py-2 text-xs"
+                  >
+                    <option value="">Selecciona cuenta…</option>
+                    {liquidAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.name}>
+                        {formatAccountDisplayName(acc)} · Saldo{" "}
+                        {formatMoney(acc.currentBalance, acc.currency)}
+                      </option>
+                    ))}
+                    <option value={NO_ACCOUNT_CHIP_LABEL}>{NO_ACCOUNT_CHIP_LABEL}</option>
+                  </select>
+                </label>
+              )}
             </div>
           );
         })()}

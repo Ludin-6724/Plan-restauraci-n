@@ -1040,6 +1040,8 @@ export interface CreateFinanceTransactionInput {
   tx_type: FinanceTxType;
   amount: number;
   currency?: string;
+  fx_rate_override?: number | null;
+  amount_in_base_override?: number | null;
   tx_date: string;
   account_id?: string | null;
   counterparty_account_id?: string | null;
@@ -1109,6 +1111,15 @@ async function applyTransactionEffects(params: {
   const accountSnapshots: AccountBalanceSnapshot[] = [];
   let investmentSnapshot: InvestmentSnapshot | null = null;
 
+  const normBase = normalizeCurrencyCode(prefs.base_currency, "GTQ");
+  const txCurForFx = normalizeCurrencyCode(tx.currency, normBase);
+  const effectiveFxRates: Record<string, number> =
+    txCurForFx !== normBase &&
+    Number.isFinite(tx.fx_rate_to_base) &&
+    tx.fx_rate_to_base > 0
+      ? { ...prefs.fx_rates, [txCurForFx]: tx.fx_rate_to_base }
+      : prefs.fx_rates;
+
   const adjustAccount = async (
     accountId: string,
     deltaInTxCurrency: number,
@@ -1147,25 +1158,53 @@ async function applyTransactionEffects(params: {
         acc.secondary_available_credit !== null && acc.secondary_available_credit !== undefined
           ? round2(acc.secondary_available_credit - deltaInTxCurrency * direction)
           : acc.secondary_available_credit ?? null;
+      let nextPrimaryAvail = acc.available_credit ?? null;
+      if (acc.available_credit !== null && acc.available_credit !== undefined) {
+        const accPrimaryCur = normalizeCurrencyCode(acc.currency, normBase);
+        const primaryEquivAbs =
+          accPrimaryCur === normBase &&
+          txCurNorm !== normBase &&
+          tx.amount_in_base > 0 &&
+          Math.abs(Math.abs(deltaInTxCurrency) - tx.amount) < 0.005
+            ? round2(tx.amount_in_base)
+            : convertBetweenCurrencies(
+                Math.abs(deltaInTxCurrency),
+                tx.currency,
+                acc.currency,
+                prefs.base_currency,
+                effectiveFxRates
+              );
+        const signedPrimaryEquiv =
+          deltaInTxCurrency >= 0 ? primaryEquivAbs : -primaryEquivAbs;
+        nextPrimaryAvail = round2(acc.available_credit - signedPrimaryEquiv * direction);
+      }
       await admin
         .from("finance_accounts")
         .update({
           secondary_balance: nextSecBalance,
           secondary_statement_balance: nextSecStatement,
           secondary_available_credit: nextSecAvail,
+          available_credit: nextPrimaryAvail,
         })
         .eq("id", acc.id)
         .eq("user_id", userId);
       return;
     }
 
-    const convertedDelta = convertBetweenCurrencies(
-      Math.abs(deltaInTxCurrency),
-      tx.currency,
-      acc.currency,
-      prefs.base_currency,
-      prefs.fx_rates
-    );
+    const accCurNorm = normalizeCurrencyCode(acc.currency, normBase);
+    const convertedDelta =
+      accCurNorm === normBase &&
+      txCurNorm !== normBase &&
+      tx.amount_in_base > 0 &&
+      Math.abs(Math.abs(deltaInTxCurrency) - tx.amount) < 0.005
+        ? round2(tx.amount_in_base)
+        : convertBetweenCurrencies(
+            Math.abs(deltaInTxCurrency),
+            tx.currency,
+            acc.currency,
+            prefs.base_currency,
+            effectiveFxRates
+          );
     const signedDelta = deltaInTxCurrency >= 0 ? convertedDelta : -convertedDelta;
 
     let nextBalance = round2(acc.current_balance + signedDelta * direction);
@@ -1175,6 +1214,26 @@ async function applyTransactionEffects(params: {
       isLiability && acc.available_credit !== null && acc.available_credit !== undefined
         ? round2(acc.available_credit - signedDelta * direction)
         : acc.available_credit ?? null;
+
+    let nextSecondaryAvailableCredit = acc.secondary_available_credit ?? null;
+    if (
+      isLiability &&
+      acc.secondary_currency &&
+      acc.secondary_available_credit !== null &&
+      acc.secondary_available_credit !== undefined
+    ) {
+      const secEquivAbs = convertBetweenCurrencies(
+        Math.abs(convertedDelta),
+        acc.currency,
+        acc.secondary_currency,
+        prefs.base_currency,
+        effectiveFxRates
+      );
+      const signedSecEquiv = signedDelta >= 0 ? secEquivAbs : -secEquivAbs;
+      nextSecondaryAvailableCredit = round2(
+        acc.secondary_available_credit - signedSecEquiv * direction
+      );
+    }
 
     let nextStatement = acc.statement_balance;
     let nextPaidCycle = acc.last_paid_cycle_key;
@@ -1187,7 +1246,7 @@ async function applyTransactionEffects(params: {
       }
       const cycle = computeCreditCardCycle(acc, tx.tx_date, {
         baseCurrency: prefs.base_currency,
-        fxRates: prefs.fx_rates,
+        fxRates: effectiveFxRates,
       });
       if (cycle?.cycleKey) {
         if (
@@ -1221,6 +1280,7 @@ async function applyTransactionEffects(params: {
         current_balance: nextBalance,
         statement_balance: nextStatement,
         available_credit: nextAvailableCredit,
+        secondary_available_credit: nextSecondaryAvailableCredit,
         last_paid_cycle_key: nextPaidCycle,
         last_paid_min_cycle_key: nextPaidMinCycle,
       })
@@ -1784,12 +1844,42 @@ export async function createFinanceTransaction(
   });
 
   const currency = normalizeCurrencyCode(input.currency, prefs.base_currency);
-  const { fxRateToBase, amountInBase } = convertToBaseCurrency(
-    amount,
-    currency,
-    prefs.base_currency,
-    prefs.fx_rates
-  );
+  const normBase = normalizeCurrencyCode(prefs.base_currency, "GTQ");
+  let fxRateToBase: number;
+  let amountInBase: number;
+  if (currency === normBase) {
+    fxRateToBase = 1;
+    amountInBase = round2(amount);
+  } else if (
+    typeof input.amount_in_base_override === "number" &&
+    Number.isFinite(input.amount_in_base_override) &&
+    input.amount_in_base_override > 0
+  ) {
+    amountInBase = round2(input.amount_in_base_override);
+    const derivedRate =
+      typeof input.fx_rate_override === "number" &&
+      Number.isFinite(input.fx_rate_override) &&
+      input.fx_rate_override > 0
+        ? input.fx_rate_override
+        : amountInBase / amount;
+    fxRateToBase = Math.round(derivedRate * 1_000_000) / 1_000_000;
+  } else if (
+    typeof input.fx_rate_override === "number" &&
+    Number.isFinite(input.fx_rate_override) &&
+    input.fx_rate_override > 0
+  ) {
+    fxRateToBase = Math.round(input.fx_rate_override * 1_000_000) / 1_000_000;
+    amountInBase = round2(amount * fxRateToBase);
+  } else {
+    const conv = convertToBaseCurrency(
+      amount,
+      currency,
+      prefs.base_currency,
+      prefs.fx_rates
+    );
+    fxRateToBase = conv.fxRateToBase;
+    amountInBase = conv.amountInBase;
+  }
 
   const categorySlug = inferFinanceCategorySlug(
     `${input.merchant ?? ""} ${input.description ?? ""}`,
@@ -3244,6 +3334,8 @@ export async function recordCreditCardCyclePayment(
     paid_amount?: number;
     secondary_paid_amount?: number;
     currency?: string;
+    fx_rate_override?: number | null;
+    secondary_source_amount?: number | null;
     from_account_id?: string | null;
     today: string;
     source?: FinanceTxSource;
@@ -3252,14 +3344,33 @@ export async function recordCreditCardCyclePayment(
   account: FinanceAccount;
   previous: FinanceAccount;
   createdTxIds: string[];
+  primaryPaid: number;
+  secondaryPaid: number;
+  secondaryFxRate: number | null;
+  secondaryAmountInBase: number | null;
+  totalDebitedFromSource: number | null;
+  sourceAccountName: string | null;
+  sourceCurrency: string | null;
+  sourceBalanceBefore: number | null;
+  sourceBalanceAfter: number | null;
+  minimumCycleMarked: boolean;
+  unpaidMinimumPocket: "primary" | "secondary" | null;
 }> {
   const card = await getFinanceAccountById(userId, accountId);
   if (!card) {
     throw new Error("No se encontró la tarjeta.");
   }
 
+  const prefs = await getOrInitFinancePreferences(userId);
+  const sourceBefore = input.from_account_id
+    ? await getFinanceAccountById(userId, input.from_account_id)
+    : null;
+
   const tier = input.payment_tier ?? "full";
-  const cycle = computeCreditCardCycle(card, input.today);
+  const cycle = computeCreditCardCycle(card, input.today, {
+    baseCurrency: prefs.base_currency,
+    fxRates: prefs.fx_rates,
+  });
   const cycleKey = cycle?.cycleKey ?? input.today.slice(0, 7);
 
   const hasExplicitPrimary = input.paid_amount !== undefined && input.paid_amount !== null;
@@ -3308,6 +3419,21 @@ export async function recordCreditCardCyclePayment(
   const tierLabel =
     tier === "minimum" ? "Pago mínimo" : tier === "full" ? "Pago contado" : "Abono tarjeta";
   const createdTxIds: string[] = [];
+  let secondaryFxRate: number | null = null;
+  let secondaryAmountInBase: number | null = null;
+
+  const cleanFxOverride =
+    typeof input.fx_rate_override === "number" &&
+    Number.isFinite(input.fx_rate_override) &&
+    input.fx_rate_override > 0
+      ? input.fx_rate_override
+      : null;
+  const cleanSecondarySourceAmt =
+    typeof input.secondary_source_amount === "number" &&
+    Number.isFinite(input.secondary_source_amount) &&
+    input.secondary_source_amount > 0
+      ? round2(input.secondary_source_amount)
+      : null;
 
   if (primaryAmount > 0) {
     const res = await createFinanceTransaction(userId, {
@@ -3326,34 +3452,101 @@ export async function recordCreditCardCyclePayment(
   }
 
   if (secondaryAmount > 0 && card.secondary_currency) {
+    const normBase = normalizeCurrencyCode(prefs.base_currency, "GTQ");
+    const sourceIsBase =
+      !sourceBefore ||
+      normalizeCurrencyCode(sourceBefore.currency, normBase) === normBase;
+    const baseOverride = sourceIsBase ? cleanSecondarySourceAmt : null;
+    const rateOverride =
+      cleanFxOverride ??
+      (baseOverride && secondaryAmount > 0 ? baseOverride / secondaryAmount : null);
+
     const res = await createFinanceTransaction(userId, {
       tx_type: "card_payment",
       amount: secondaryAmount,
       currency: card.secondary_currency,
+      fx_rate_override: rateOverride,
+      amount_in_base_override: baseOverride,
       tx_date: input.today,
       account_id: input.from_account_id ?? null,
       counterparty_account_id: card.id,
       category_slug: "pago_tarjeta",
       merchant: card.name,
-      description: `${tierLabel} ${formatAccountDisplayName(card)} (${card.secondary_currency})`,
+      description: `${tierLabel} ${formatAccountDisplayName(card)} (${card.secondary_currency})${rateOverride ? ` · TC ${round2(rateOverride)}` : ""}`,
       source: input.source ?? "MANUAL",
     });
     createdTxIds.push(res.transaction.id);
+    secondaryFxRate = res.transaction.fx_rate_to_base;
+    secondaryAmountInBase = res.transaction.amount_in_base;
+  }
+
+  // Guard partial-pocket minimum marking on bimonetary cards:
+  // only silence the cycle minimum alert when both configured minimums with active debt were covered.
+  const regPrimaryMin = cycle?.minimumDueEstimate ?? card.minimum_payment ?? 0;
+  const regSecondaryMin = card.secondary_currency
+    ? cycle?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0
+    : 0;
+  let unpaidMinimumPocket: "primary" | "secondary" | null = null;
+  if (tier === "minimum") {
+    if (regPrimaryMin > 0 && primaryAmount <= 0 && card.current_balance > 0.01) {
+      unpaidMinimumPocket = "primary";
+    } else if (
+      card.secondary_currency &&
+      regSecondaryMin > 0 &&
+      secondaryAmount <= 0 &&
+      (card.secondary_balance ?? 0) > 0.01
+    ) {
+      unpaidMinimumPocket = "secondary";
+    }
   }
 
   const patch: Parameters<typeof updateFinanceAccount>[2] = {};
+  let minimumCycleMarked = false;
   if (tier === "full") {
     patch.last_paid_cycle_key = cycleKey;
     patch.last_paid_min_cycle_key = cycleKey;
+    minimumCycleMarked = true;
   } else if (tier === "minimum") {
-    patch.last_paid_min_cycle_key = cycleKey;
+    if (unpaidMinimumPocket === null) {
+      patch.last_paid_min_cycle_key = cycleKey;
+      minimumCycleMarked = true;
+    } else {
+      // Preserve prior value so applyTransactionEffects does not prematurely mark full cycle minimum covered
+      patch.last_paid_min_cycle_key = card.last_paid_min_cycle_key ?? "";
+      minimumCycleMarked = false;
+    }
   }
 
-  const refreshed = await updateFinanceAccount(userId, accountId, patch, input.today);
+  const account =
+    Object.keys(patch).length > 0
+      ? (await updateFinanceAccount(userId, accountId, patch, input.today)).account
+      : (await getFinanceAccountById(userId, accountId)) ?? card;
+
+  const sourceAfter = input.from_account_id
+    ? await getFinanceAccountById(userId, input.from_account_id)
+    : null;
+  const sourceBalanceBefore = sourceBefore ? sourceBefore.current_balance : null;
+  const sourceBalanceAfter = sourceAfter ? sourceAfter.current_balance : null;
+  const totalDebitedFromSource =
+    sourceBalanceBefore !== null && sourceBalanceAfter !== null
+      ? round2(Math.max(0, sourceBalanceBefore - sourceBalanceAfter))
+      : null;
+
   return {
-    account: refreshed.account,
+    account,
     previous: card,
     createdTxIds,
+    primaryPaid: primaryAmount,
+    secondaryPaid: secondaryAmount,
+    secondaryFxRate,
+    secondaryAmountInBase,
+    totalDebitedFromSource,
+    sourceAccountName: sourceBefore ? formatAccountDisplayName(sourceBefore) : null,
+    sourceCurrency: sourceBefore ? sourceBefore.currency : null,
+    sourceBalanceBefore,
+    sourceBalanceAfter,
+    minimumCycleMarked,
+    unpaidMinimumPocket,
   };
 }
 

@@ -110,6 +110,12 @@ export function ColibriStandaloneView() {
   const [installRequested] = useState(
     () => searchParams.get("install") === "1"
   );
+  const confirmMinCardParam = searchParams.get("confirmMinCard");
+  const [handledConfirmMinCardId, setHandledConfirmMinCardId] = useState<string | null>(null);
+  const activeConfirmMinCardId =
+    confirmMinCardParam && confirmMinCardParam !== handledConfirmMinCardId
+      ? confirmMinCardParam
+      : null;
   const [dismissedInstallBanner, setDismissedInstallBanner] = useState(false);
   const [showTapToSpeakCta, setShowTapToSpeakCta] = useState(false);
   const [hasMessages, setHasMessages] = useState(false);
@@ -491,6 +497,13 @@ export function ColibriStandaloneView() {
           isOpen
           autoListenToken={autoListenToken}
           autoCameraToken={autoCameraToken}
+          confirmMinCardId={activeConfirmMinCardId}
+          onConfirmMinCardHandled={() => {
+            if (confirmMinCardParam) {
+              setHandledConfirmMinCardId(confirmMinCardParam);
+              router.replace(cleanBasePath, { scroll: false });
+            }
+          }}
           onCloseModal={handleNoopClose}
           onActivitiesMutated={refreshFromCloud}
           apiRef={assistantApiRef}

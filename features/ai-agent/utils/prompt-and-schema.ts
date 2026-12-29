@@ -181,7 +181,11 @@ const FINANCE_AGENT_RULES = `
   * TARJETAS BIMONEDA EN CAPTURAS DE BANCA EN LÍNEA (ej. Banco Industrial / Bi en Línea, Banrural Sueña Visa, BAC con Q y US$ en la misma tarjeta): emite UNA SOLA operación FINANCE_ACCOUNT (nunca dupliques la tarjeta). Guarda Q en currency="GTQ", current_balance=SALDO Q, statement_balance=PAGO CONTADO Q (o Saldo al corte), minimum_payment=PAGO MÍNIMO Q, available_credit=DISPONIBLE Q; y guarda US$ en secondary_currency="USD", secondary_balance=SALDO US$, secondary_statement_balance=PAGO CONTADO US$, secondary_minimum_payment=PAGO MÍNIMO US$, secondary_available_credit=DISPONIBLE US$. CONSERVA EL SIGNO NEGATIVO EXACTO en available_credit y secondary_available_credit cuando la tarjeta esté sobregirada (ej. "Q -261.70 / Equivalente a $ -32.71" -> available_credit=-261.70, secondary_available_credit=-32.71). NUNCA confundas DISPONIBLE con SALDO ni con credit_limit. Fechas DD/MM/YYYY -> primer número es el día ("25/12/2026" -> cut_off_day=25, "19/12/2026" -> payment_due_day=19). Si la tarjeta ya existe en FINANCE_ACCOUNTS (por last4 o nombre/institución), usa sub_action="UPDATE" con account_ref igual al last4 o nombre exacto existente. PROTECCIÓN ANTI-BORRADO USD: si esa tarjeta existente ya registra deuda en dólares (secondaryBalance > 0) y una tabla resumen muestra "$ 0.00" en US$ (muy común en BI tras el corte) SIN que el usuario diga explícitamente que ya pagó dólares, deja secondary_balance=null, secondary_statement_balance=null y secondary_minimum_payment=null para conservar su deuda USD actual y adviértele en warnings/assistant_reply que revise la pantalla de Pago en Dólares.
   * sub_action="RECONCILE_BALANCE" (ARQUEO DE CAJA): cuando pida cuadrar al dinero real contado ("en realidad tengo Q140 en efectivo, haz el arqueo de caja", "cuadra mi cuenta Banrural, tengo Q95.50") -> account_ref="Efectivo" (exacto de FINANCE_ACCOUNTS), current_balance=140, notes opcional. SIEMPRE requiere autorización del usuario.
   * sub_action="UPDATE"|"SET_BALANCE": solo para actualizar datos/límite/fechas o establecer un saldo absoluto exacto ("pon el saldo de Ahorros Banrural en Q77.15", "mi saldo en Ahorros Banrural es Q77.15") -> account_ref (nombre o ID de FINANCE_ACCOUNTS), current_balance=77.15, currency="GTQ".
-  * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", paid_amount=645, currency="GTQ"|"USD", secondary_paid_amount opcional, from_account_ref="Cuenta BI" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto).
+  * sub_action="MARK_CARD_PAID": cuando diga que pagó el mínimo, contado o un abono a una tarjeta ("pagué el mínimo de Q645 de la Banrural Sueña desde cuenta BI", "hice el pago mínimo en dólares y en quetzales de la tarjeta Banrural desde ahorros Banrural", "ya pagué el contado de la 3383 desde cuenta BI") -> account_ref="Banrural Sueña" (o last4), payment_tier="minimum"|"full"|"custom", from_account_ref="Ahorros Banrural" (o null si no dijo de dónde salió; si la cuenta no existe pon igual el nombre exacto). DEJA SIEMPRE en null current_balance, statement_balance, minimum_payment, secondary_balance, secondary_statement_balance y secondary_minimum_payment en MARK_CARD_PAID (NO copies la deuda actual en current_balance).
+    - DETECCIÓN AUTOMÁTICA DE MÍNIMO/CONTADO REGISTRADO: si el usuario NO dictó montos ("hice el pago mínimo en dólares y quetzales de la tarjeta Banrural..."), lee el campo min= (o contado=) exacto de esa tarjeta en FINANCE_ACCOUNTS y rellena paid_amount (moneda principal, ej. 645) y secondary_paid_amount (moneda secundaria USD, ej. 25, cuando la tarjeta es bimoneda y no restringió a una sola moneda). Si dijo solo "en quetzales", llena solo paid_amount; si dijo solo "en dólares", llena solo secondary_paid_amount.
+    - TIPO DE CAMBIO BANCARIO Y DÉBITOS EN QUETZALES (ej. Banrural cobra Q195 por $25 a 7.80): si el usuario dicta un tipo de cambio ("a conversión de 7.8", "tipo de cambio 7.80") rellena fx_rate=7.8; si indica cuánto le debitó el banco en quetzales por la parte en dólares ("me descontaron Q645 y Q195 por los $25"), rellena paid_amount=645, secondary_paid_amount=25, secondary_source_amount=195 y fx_rate=7.8.
+    - CAPTURAS DE DÉBITOS BANCARIOS DE PAGO DE TARJETA (ej. dos cargos en app bancaria "(-) GTQ 645.00" y "(-) GTQ 195.00"): si el usuario indica que pagó la tarjeta o los débitos coinciden con el mínimo/contado GTQ + (mínimo/contado USD × tipo de cambio ~7.5–8.2) de una tarjeta en FINANCE_ACCOUNTS, emite UNA SOLA operación FINANCE_ACCOUNT (sub_action="MARK_CARD_PAID") con paid_amount=645, secondary_paid_amount=25, secondary_source_amount=195 y fx_rate=7.8 — NUNCA emitas dos FINANCE_TX de gasto para no duplicar gastos del mes.
+    - DETECCIÓN DE DIFERENCIAS Y PROPUESTA DE ARQUEO: compara siempre el monto pagado/reportado contra el min= y gastos_mes= registrados de esa tarjeta en FINANCE_ACCOUNTS (y observa si trae FALTA_CAPTURA_CORTE). Si el monto pagado difiere del mínimo registrado o falta captura del corte actual, indícalo claramente en assistant_reply (ej. "Tenía registrado un mínimo de Q645.00 + $25.00 y tus gastos registrados en la tarjeta este mes fueron Q..., pero reportaste Q... ¿Quieres hacer arqueo de tu cuenta o actualizar el corte?") y si el usuario responde "sí, haz arqueo", usa RECONCILE_BALANCE para cuentas bancarias/efectivo y/o UPDATE para actualizar saldo y mínimo real de la tarjeta.
 - "FINANCE_DEBT": Deudas generales con personas ("le debo Q2,500 a Carlos"), saldos atrasados de servicios/suscripciones ("voy atrasado con Vercel y debo pagar $60 antes del 7" -> category="service_bill", creditor="Vercel", amount=60, currency="USD", due_date="YYYY-MM-07"), préstamos personales, impuestos (SAT) o proveedores en finance_debt_data:
   * sub_action="CREATE": creditor, title, category en person|loan|service_bill|tax|business|other (default "person"), amount, currency (default GTQ), due_date opcional, notes opcional.
   * sub_action="PAY"|"MARK_PAID"|"UPDATE"|"DELETE": debt_ref ("Carlos" o ID corto), amount, from_account_ref opcional (cuenta líquida origen).
@@ -222,7 +226,7 @@ const FINANCE_AGENT_RULES = `
 `.trim();
 
 const CORE_AGENT_RULES_FOOTER = `
-MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX (EXCEPTO movimientos bancarios que paguen una tarjeta de crédito registrada, ej. débitos Q645 + Q195 que cubren el mínimo GTQ + USD -> FINANCE_ACCOUNT sub_action="MARK_CARD_PAID"); estado de cuenta de tarjeta -> FINANCE_ACCOUNT (UPDATE/CREATE); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
 CONCISIÓN: assistant_reply breve, directo y útil en español natural, sin emojis (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
@@ -246,7 +250,7 @@ OPERACIONES (operation_type — rellena TODOS los campos obligatorios del sub-ob
 `.trim();
 
 const SAAS_COLIBRI_RULES_FOOTER = `
-MULTIMODAL FINANCIERO: Clasifica cualquier imagen financiera según su contenido real: recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX; estado de cuenta, resumen o captura de tarjeta de crédito / cuenta bancaria -> FINANCE_ACCOUNT (con saldos en Q y US$ si es bimonetaria). Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
+MULTIMODAL FINANCIERO: Clasifica cualquier imagen financiera según su contenido real: recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX (EXCEPTO débitos bancarios que correspondan al pago mínimo/contado de una tarjeta de crédito registrada, incluso en dos débitos GTQ como Q645 + Q195 -> FINANCE_ACCOUNT sub_action="MARK_CARD_PAID"); estado de cuenta, resumen o captura de tarjeta de crédito / cuenta bancaria -> FINANCE_ACCOUNT (con saldos en Q y US$ si es bimonetaria). Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 CONCISIÓN: assistant_reply breve, directo y útil en español natural, sin emojis en assistant_reply ni en human_summary (nunca muestres nombres internos de campos técnicos ni menciones módulos ajenos a Colibrí Finanzas). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
@@ -674,7 +678,7 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
     schema: {
       type: Type.OBJECT,
       nullable: true,
-      required: ["sub_action", "account_ref", "name", "account_type", "currency", "current_balance"],
+      required: ["sub_action", "account_ref", "name", "account_type", "currency"],
       properties: {
         sub_action: { type: Type.STRING, enum: [...FINANCE_ACCOUNT_SUB_ACTIONS] },
         account_ref: { type: Type.STRING, nullable: true },
@@ -695,11 +699,11 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
         secondary_minimum_payment: { type: Type.NUMBER, nullable: true },
         cut_off_day: { type: Type.INTEGER, nullable: true },
         payment_due_day: { type: Type.INTEGER, nullable: true },
-        reminder_days_before: { type: Type.ARRAY, items: { type: Type.INTEGER }, nullable: true },
-        cut_off_reminder_enabled: { type: Type.BOOLEAN, nullable: true },
         payment_tier: { type: Type.STRING, enum: [...FINANCE_CARD_PAYMENT_TIERS], nullable: true },
         paid_amount: { type: Type.NUMBER, nullable: true },
         secondary_paid_amount: { type: Type.NUMBER, nullable: true },
+        fx_rate: { type: Type.NUMBER, nullable: true },
+        secondary_source_amount: { type: Type.NUMBER, nullable: true },
         from_account_ref: { type: Type.STRING, nullable: true },
         notes: { type: Type.STRING, nullable: true },
       },
@@ -976,6 +980,23 @@ export interface NormalizeOperationContext {
   knownTradeSymbols?: string[];
   recentAnalyses?: HydratedRecentAnalysisItem[];
   knownFinanceAccounts?: HydratedFinanceAccountItem[];
+  knownFinanceFxRates?: Record<string, number>;
+}
+
+function extractExplicitFxRate(rawText: string): number | null {
+  if (!rawText) return null;
+  const keywordMatch =
+    /(?:tipo\s+de\s+cambio|tasa(?:\s+de\s+cambio)?|conversi[oó]n(?:\s+actual)?|cambio(?:\s+actual)?|a\s+raz[oó]n\s+de|\btc\b)\s*(?:de\s+|a\s+|en\s+|es\s+|=\s*|:\s*)?(?:q\.?\s*)?(\d+(?:[.,]\d{1,4})?)/i.exec(
+      rawText
+    );
+  const candidateRaw =
+    keywordMatch?.[1] ??
+    /\ba\s+(?:q\.?\s*)?([678][.,]\d{1,3})\b/i.exec(rawText)?.[1] ??
+    null;
+  if (!candidateRaw) return null;
+  const parsed = Number(candidateRaw.replace(",", "."));
+  if (!Number.isFinite(parsed) || parsed <= 0.1 || parsed > 1000) return null;
+  return Math.round(parsed * 1_000_000) / 1_000_000;
 }
 
 function normalizeAccountMatchText(raw: string): string {
@@ -1120,13 +1141,19 @@ function recoverKnownFinanceAccount(
     return null;
   }
 
-  // Single-token partial match (e.g., "banrural"): accept ONLY if unambiguous in the target pool
+  // Single-token partial match (e.g., "banrural" -> Banrural Sueña Visa): accept ONLY if unambiguous in the target pool
   const pool = options?.preferLiquid
     ? scored.filter((x) => isLiquid(x.a))
     : options?.preferCreditCards
       ? scored.filter((x) => x.a.accountType === "credit_card")
       : scored;
-  if (pool.length === 1 && pool[0]!.ratio >= 0.5) return pool[0]!.a;
+  if (
+    pool.length === 1 &&
+    (pool[0]!.ratio >= 0.5 ||
+      (pool[0]!.hits >= 1 && pool[0]!.hits === msgTokens.size))
+  ) {
+    return pool[0]!.a;
+  }
   return null;
 }
 
@@ -2103,6 +2130,216 @@ export function normalizeBosqueOperation(
         !isLiquidBankOrCash && rawSecCur && rawSecCur !== (primaryCur ?? "GTQ")
           ? rawSecCur
           : null;
+
+      if (sub === "MARK_CARD_PAID") {
+        const cleanPaidRaw =
+          raw.paid_amount !== null &&
+          raw.paid_amount !== undefined &&
+          Number.isFinite(raw.paid_amount) &&
+          raw.paid_amount > 0
+            ? Math.round(raw.paid_amount * 100) / 100
+            : null;
+        const cleanSecPaidRaw =
+          raw.secondary_paid_amount !== null &&
+          raw.secondary_paid_amount !== undefined &&
+          Number.isFinite(raw.secondary_paid_amount) &&
+          raw.secondary_paid_amount > 0
+            ? Math.round(raw.secondary_paid_amount * 100) / 100
+            : null;
+
+        const effectiveTier: "full" | "minimum" | "custom" =
+          raw.payment_tier ??
+          (/\b(minimo|pago minimo)\b/.test(normRawMsg)
+            ? "minimum"
+            : /\b(contado|total|completa|completo)\b/.test(normRawMsg)
+              ? "full"
+              : cleanPaidRaw !== null || cleanSecPaidRaw !== null
+                ? "custom"
+                : "full");
+
+        let paidAmt = cleanPaidRaw;
+        let secPaidAmt = cleanSecPaidRaw;
+        let resolvedPrimaryCur = matchedExisting?.currency ?? primaryCur ?? "GTQ";
+        const matchedSecCur = matchedExisting?.secondaryCurrency ?? null;
+
+        // If the LLM put a USD-only payment into `paid_amount` with `currency: "USD"`, normalize it cleanly into `secondary_paid_amount`
+        if (
+          paidAmt !== null &&
+          secPaidAmt === null &&
+          matchedSecCur &&
+          primaryCur === matchedSecCur &&
+          primaryCur !== resolvedPrimaryCur
+        ) {
+          secPaidAmt = paidAmt;
+          paidAmt = null;
+        }
+
+        const mentionsPrimaryCur = /\b(quetzal|quetzales|gtq)\b/.test(normRawMsg);
+        const mentionsSecondaryCur = /\b(dolar|dolares|usd)\b|\$/.test(normRawMsg);
+        const mentionsBothCur = mentionsPrimaryCur && mentionsSecondaryCur;
+        const onlyPrimaryCur = mentionsPrimaryCur && !mentionsSecondaryCur;
+        const onlySecondaryCur = mentionsSecondaryCur && !mentionsPrimaryCur;
+
+        const regPrimaryMin =
+          matchedExisting?.minimumPayment && matchedExisting.minimumPayment > 0
+            ? Math.round(matchedExisting.minimumPayment * 100) / 100
+            : null;
+        const regSecondaryMin =
+          matchedSecCur &&
+          matchedExisting?.secondaryMinimumPayment &&
+          matchedExisting.secondaryMinimumPayment > 0
+            ? Math.round(matchedExisting.secondaryMinimumPayment * 100) / 100
+            : null;
+        const regPrimaryFull = matchedExisting
+          ? Math.round(
+              Math.max(
+                0,
+                matchedExisting.statementBalance !== null &&
+                  matchedExisting.statementBalance !== undefined &&
+                  matchedExisting.statementBalance > 0
+                  ? matchedExisting.statementBalance
+                  : matchedExisting.currentBalance
+              ) * 100
+            ) / 100 || null
+          : null;
+        const regSecondaryFull =
+          matchedSecCur && matchedExisting
+            ? Math.round(
+                Math.max(
+                  0,
+                  matchedExisting.secondaryStatementBalance !== null &&
+                    matchedExisting.secondaryStatementBalance !== undefined &&
+                    matchedExisting.secondaryStatementBalance > 0
+                    ? matchedExisting.secondaryStatementBalance
+                    : matchedExisting.secondaryBalance ?? 0
+                ) * 100
+              ) / 100 || null
+            : null;
+
+        // Deterministic backfill from registered card minimums / contado when amounts were omitted (or half-filled on dual-currency dictation)
+        if (matchedExisting && (effectiveTier === "minimum" || effectiveTier === "full")) {
+          const targetPrimary =
+            effectiveTier === "minimum" ? regPrimaryMin : regPrimaryFull;
+          const targetSecondary =
+            effectiveTier === "minimum" ? regSecondaryMin : regSecondaryFull;
+
+          if (paidAmt === null && secPaidAmt === null) {
+            if (!onlySecondaryCur && targetPrimary !== null) {
+              paidAmt = targetPrimary;
+            }
+            if (!onlyPrimaryCur && targetSecondary !== null) {
+              secPaidAmt = targetSecondary;
+            }
+          } else if (mentionsBothCur) {
+            if (paidAmt !== null && secPaidAmt === null && targetSecondary !== null) {
+              secPaidAmt = targetSecondary;
+            } else if (secPaidAmt !== null && paidAmt === null && targetPrimary !== null) {
+              paidAmt = targetPrimary;
+            }
+          }
+        }
+
+        let fxRate =
+          raw.fx_rate !== null &&
+          raw.fx_rate !== undefined &&
+          Number.isFinite(raw.fx_rate) &&
+          raw.fx_rate > 0 &&
+          raw.fx_rate <= 1000
+            ? Math.round(raw.fx_rate * 1_000_000) / 1_000_000
+            : extractExplicitFxRate(ctx?.rawMessage ?? "");
+
+        let secondarySourceAmt =
+          raw.secondary_source_amount !== null &&
+          raw.secondary_source_amount !== undefined &&
+          Number.isFinite(raw.secondary_source_amount) &&
+          raw.secondary_source_amount > 0
+            ? Math.round(raw.secondary_source_amount * 100) / 100
+            : null;
+
+        // Safety net for dual-GTQ bank debit screenshots/dictations (e.g. Q645 + Q195 for $25 minimum at 7.80):
+        // If `secondary_paid_amount` holds the GTQ converted debit (~7.8x the registered USD minimum/contado),
+        // normalize it back into `secondary_paid_amount=$25`, `secondary_source_amount=Q195`, `fx_rate=7.80`.
+        if (matchedSecCur && secPaidAmt !== null && secondarySourceAmt === null) {
+          const refSec =
+            effectiveTier === "minimum"
+              ? regSecondaryMin
+              : effectiveTier === "full"
+                ? regSecondaryFull
+                : null;
+          const configuredFx = ctx?.knownFinanceFxRates?.[matchedSecCur] ?? 7.75;
+          if (refSec && refSec > 0 && secPaidAmt > refSec * 2) {
+            const impliedFx = secPaidAmt / refSec;
+            if (impliedFx >= configuredFx * 0.85 && impliedFx <= configuredFx * 1.15) {
+              secondarySourceAmt = Math.round(secPaidAmt * 100) / 100;
+              secPaidAmt = refSec;
+              if (fxRate === null) {
+                fxRate = Math.round(impliedFx * 1_000_000) / 1_000_000;
+              }
+            }
+          }
+        }
+
+        if (secondarySourceAmt !== null && secPaidAmt !== null && secPaidAmt > 0 && fxRate === null) {
+          fxRate = Math.round((secondarySourceAmt / secPaidAmt) * 1_000_000) / 1_000_000;
+        } else if (fxRate !== null && secPaidAmt !== null && secPaidAmt > 0 && secondarySourceAmt === null) {
+          secondarySourceAmt = Math.round(secPaidAmt * fxRate * 100) / 100;
+        }
+
+        if (paidAmt === null && secPaidAmt !== null && matchedSecCur) {
+          resolvedPrimaryCur = matchedExisting?.currency ?? resolvedPrimaryCur;
+        }
+
+        const fromRef = raw.from_account_ref?.trim() || null;
+        if (
+          base.confidence === "LOW" &&
+          matchedExisting &&
+          (paidAmt !== null || secPaidAmt !== null) &&
+          fromRef
+        ) {
+          base.confidence = "HIGH";
+        }
+        if (paidAmt !== null || secPaidAmt !== null) {
+          base.missing_fields = base.missing_fields.filter(
+            (f) => f !== "paid_amount" && f !== "secondary_paid_amount" && f !== "current_balance"
+          );
+          if (base.missing_fields.length === 0) {
+            base.follow_up_question = null;
+          }
+        }
+
+        base.finance_account_data = {
+          sub_action: "MARK_CARD_PAID",
+          account_ref: accountRef,
+          name: null,
+          account_type: "credit_card",
+          institution: null,
+          last4: cleanLast4 ?? matchedExisting?.last4 ?? null,
+          currency: resolvedPrimaryCur,
+          current_balance: null,
+          credit_limit: null,
+          available_credit: null,
+          statement_balance: null,
+          minimum_payment: null,
+          secondary_currency: null,
+          secondary_balance: null,
+          secondary_available_credit: null,
+          secondary_statement_balance: null,
+          secondary_minimum_payment: null,
+          cut_off_day: null,
+          payment_due_day: null,
+          reminder_days_before: null,
+          cut_off_reminder_enabled: null,
+          payment_tier: effectiveTier,
+          paid_amount: paidAmt,
+          secondary_paid_amount: secPaidAmt,
+          fx_rate: fxRate,
+          secondary_source_amount: secondarySourceAmt,
+          from_account_ref: fromRef,
+          notes: raw.notes?.trim().slice(0, 1000) || null,
+        };
+        break;
+      }
+
       base.finance_account_data = {
         sub_action: sub,
         account_ref: accountRef,
@@ -2191,6 +2428,20 @@ export function normalizeBosqueOperation(
           Number.isFinite(raw.secondary_paid_amount) &&
           raw.secondary_paid_amount > 0
             ? Math.round(raw.secondary_paid_amount * 100) / 100
+            : null,
+        fx_rate:
+          raw.fx_rate !== null &&
+          raw.fx_rate !== undefined &&
+          Number.isFinite(raw.fx_rate) &&
+          raw.fx_rate > 0
+            ? Math.round(raw.fx_rate * 1_000_000) / 1_000_000
+            : null,
+        secondary_source_amount:
+          raw.secondary_source_amount !== null &&
+          raw.secondary_source_amount !== undefined &&
+          Number.isFinite(raw.secondary_source_amount) &&
+          raw.secondary_source_amount > 0
+            ? Math.round(raw.secondary_source_amount * 100) / 100
             : null,
         from_account_ref: raw.from_account_ref?.trim() || null,
         notes: raw.notes?.trim().slice(0, 1000) || null,

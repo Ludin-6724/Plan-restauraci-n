@@ -74,6 +74,7 @@ import {
   computeCreditCardCycle,
   convertToBaseCurrency,
 } from "@/features/finance/engine/billing-cycle";
+import type { CardPaymentFollowUpAction } from "../utils/card-payment-reconciliation";
 
 function inferReceivableCategory(
   clientName: string,
@@ -134,6 +135,8 @@ export interface ExecutionReceiptResult {
   domainRefresh: "trading" | "activities" | "calendar" | "finance";
   domainHref: string;
   advisorUsage?: AiRequestUsageMeta;
+  followUpNote?: string | null;
+  followUpActions?: CardPaymentFollowUpAction[];
 }
 
 function weekStartForIso(dateIso: string): string {
@@ -1972,61 +1975,106 @@ export async function executeBosqueOperation(params: {
       if (sub === "MARK_CARD_PAID") {
         const card = mapped.resolvedFinanceAccount!;
         const effectiveTier =
-          d.payment_tier ?? (d.paid_amount ? "custom" : "full");
-        const { account, previous, createdTxIds } = await recordCreditCardCyclePayment(
-          userId,
-          card.id,
-          {
-            payment_tier: effectiveTier,
-            paid_amount: d.paid_amount ?? undefined,
-            secondary_paid_amount: d.secondary_paid_amount ?? undefined,
-            currency: d.currency ?? undefined,
-            from_account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
-            today: operation.date || catalogs.today,
-            source: "AGENT",
-          }
-        );
+          d.payment_tier ?? (d.paid_amount || d.secondary_paid_amount ? "custom" : "full");
+        const payRes = await recordCreditCardCyclePayment(userId, card.id, {
+          payment_tier: effectiveTier,
+          paid_amount: d.paid_amount ?? undefined,
+          secondary_paid_amount: d.secondary_paid_amount ?? undefined,
+          currency: d.currency ?? undefined,
+          fx_rate_override: d.fx_rate ?? null,
+          secondary_source_amount: d.secondary_source_amount ?? null,
+          from_account_id: mapped.resolvedFinanceCounterpartyAccount?.id ?? null,
+          today: operation.date || catalogs.today,
+          source: "AGENT",
+        });
+        const { account, previous, createdTxIds } = payRes;
 
-        const secDebtText = account.secondary_currency
-          ? ` + ${formatMoney(account.secondary_balance ?? 0, account.secondary_currency)}`
-          : "";
-        const sourceDetail: string[] = [];
-        if (mapped.resolvedFinanceCounterpartyAccount) {
-          const updatedSource = await getFinanceAccountById(
-            userId,
-            mapped.resolvedFinanceCounterpartyAccount.id
+        const paidParts: string[] = [];
+        if (payRes.primaryPaid > 0) {
+          paidParts.push(formatMoney(payRes.primaryPaid, account.currency));
+        }
+        if (payRes.secondaryPaid > 0 && account.secondary_currency) {
+          paidParts.push(formatMoney(payRes.secondaryPaid, account.secondary_currency));
+        }
+
+        const prevDebtText = account.secondary_currency
+          ? `${formatMoney(previous.current_balance, previous.currency)} + ${formatMoney(previous.secondary_balance ?? 0, account.secondary_currency)}`
+          : formatMoney(previous.current_balance, previous.currency);
+        const nextDebtText = account.secondary_currency
+          ? `${formatMoney(account.current_balance, account.currency)} + ${formatMoney(account.secondary_balance ?? 0, account.secondary_currency)}`
+          : formatMoney(account.current_balance, account.currency);
+
+        const detailLines: string[] = [];
+        detailLines.push(`Tarjeta: deuda ${prevDebtText} → ${nextDebtText}`);
+
+        if (
+          payRes.secondaryPaid > 0 &&
+          account.secondary_currency &&
+          payRes.secondaryFxRate &&
+          payRes.secondaryAmountInBase &&
+          payRes.sourceCurrency !== account.secondary_currency
+        ) {
+          detailLines.push(
+            `Conversión ${account.secondary_currency}: ${formatMoney(payRes.secondaryPaid, account.secondary_currency)} × ${payRes.secondaryFxRate.toFixed(2)} = ${formatMoney(payRes.secondaryAmountInBase, payRes.sourceCurrency ?? baseCur)}`
           );
-          if (updatedSource) {
-            sourceDetail.push(
-              `${formatAccountDisplayName(updatedSource)}: saldo ahora ${formatMoney(updatedSource.current_balance, updatedSource.currency)}`
+        }
+
+        if (
+          payRes.sourceAccountName &&
+          payRes.sourceCurrency &&
+          payRes.sourceBalanceBefore !== null &&
+          payRes.sourceBalanceAfter !== null
+        ) {
+          const debitedText =
+            payRes.totalDebitedFromSource !== null
+              ? ` (-${formatMoney(payRes.totalDebitedFromSource, payRes.sourceCurrency)})`
+              : "";
+          detailLines.push(
+            `${payRes.sourceAccountName}: saldo ${formatMoney(payRes.sourceBalanceBefore, payRes.sourceCurrency)} → ${formatMoney(payRes.sourceBalanceAfter, payRes.sourceCurrency)}${debitedText}`
+          );
+        }
+
+        if (account.available_credit !== null && account.available_credit !== undefined) {
+          detailLines.push(
+            `Disponible tarjeta: ${formatMoney(account.available_credit, account.currency)}${account.secondary_currency && account.secondary_available_credit !== null && account.secondary_available_credit !== undefined ? ` · ${formatMoney(account.secondary_available_credit, account.secondary_currency)}` : ""}`
+          );
+        }
+
+        detailLines.push("Se registró como pago de tarjeta (sin duplicar gasto del mes).");
+        if (effectiveTier === "minimum") {
+          if (payRes.minimumCycleMarked) {
+            detailLines.push("Estado del ciclo: Pago mínimo cubierto.");
+          } else if (payRes.unpaidMinimumPocket) {
+            const pendingCur =
+              payRes.unpaidMinimumPocket === "secondary"
+                ? account.secondary_currency ?? "USD"
+                : account.currency;
+            detailLines.push(
+              `Queda pendiente cubrir el pago mínimo en ${pendingCur} de este ciclo.`
             );
           }
+        } else if (effectiveTier === "full") {
+          detailLines.push("Los avisos de vencimiento de este ciclo quedaron silenciados.");
         }
+
         const tierReceiptTitle =
           effectiveTier === "minimum"
             ? "Mínimo pagado"
             : effectiveTier === "custom"
               ? "Abono a tarjeta"
               : "Tarjeta marcada pagada";
+        const receiptDetail =
+          paidParts.length > 0
+            ? `Pagado ${paidParts.join(" + ")}${payRes.totalDebitedFromSource !== null && payRes.sourceCurrency ? ` · Total descontado ${formatMoney(payRes.totalDebitedFromSource, payRes.sourceCurrency)}` : ""}`
+            : `Deuda ahora ${nextDebtText}`;
+
+        const discrepancy = mapped.cardPaymentDiscrepancy;
 
         return {
           ok: true,
           receiptTitle: `${tierReceiptTitle} · ${formatAccountDisplayName(account)}`,
-          receiptDetail: `Deuda ahora ${formatMoney(account.current_balance, account.currency)}${secDebtText}`,
-          detailLines: [
-            ...sourceDetail,
-            ...(account.available_credit !== null && account.available_credit !== undefined
-              ? [
-                  `Disponible tarjeta: ${formatMoney(account.available_credit, account.currency)}${account.secondary_currency && account.secondary_available_credit !== null && account.secondary_available_credit !== undefined ? ` · ${formatMoney(account.secondary_available_credit, account.secondary_currency)}` : ""}`,
-                ]
-              : []),
-            "Se registró como pago de tarjeta (sin duplicar gasto del mes).",
-            ...(effectiveTier === "minimum"
-              ? ["El aviso de pago mínimo de este ciclo quedó cubierto."]
-              : effectiveTier === "full"
-                ? ["Los avisos de vencimiento de este ciclo quedaron silenciados."]
-                : []),
-          ],
+          receiptDetail,
+          detailLines,
           undoTarget: {
             kind: "FINANCE_ACCOUNT_RESTORE",
             accountId: account.id,
@@ -2045,6 +2093,12 @@ export async function executeBosqueOperation(params: {
           },
           domainRefresh: "finance",
           domainHref: "/finanzas?tab=tarjetas",
+          ...(discrepancy?.postExecutionPrompt
+            ? {
+                followUpNote: discrepancy.postExecutionPrompt,
+                followUpActions: discrepancy.recommendedActions,
+              }
+            : {}),
         };
       }
 

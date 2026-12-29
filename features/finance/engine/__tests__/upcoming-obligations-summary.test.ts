@@ -501,10 +501,14 @@ describe("upcoming-obligations-summary deterministic engine", () => {
       },
     };
 
-    const accLine = formatFinanceAccountContextLine(banruralAccount, "GTQ", FX);
+    const accLine = formatFinanceAccountContextLine(banruralAccount, "GTQ", FX, {
+      monthExpensesPrimary: 180,
+      monthExpensesSecondary: 12.5,
+    });
     expect(accLine).toContain("deuda=Q4,703.38 + $244.79 (= Q6,600.50 total)");
     expect(accLine).toContain("contado=Q4,703.38 + $244.79 (= Q6,600.50 total)");
     expect(accLine).toContain("min=Q645.00 + $25.00 (= Q838.75 total)");
+    expect(accLine).toContain("gastos_mes=Q180.00 + $12.50");
     expect(accLine).toContain("(SOBREGIRADA)");
   });
 });

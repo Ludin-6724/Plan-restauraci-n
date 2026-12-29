@@ -393,7 +393,11 @@ export function formatUpcomingObligationLine(
 export function formatFinanceAccountContextLine(
   a: FinanceAccountWithCycle,
   baseCurrency: string,
-  fxRates: Record<string, number>
+  fxRates: Record<string, number>,
+  options?: {
+    monthExpensesPrimary?: number;
+    monthExpensesSecondary?: number;
+  }
 ): string {
   const normBase = normalizeCurrencyCode(baseCurrency, "GTQ");
   const pCur = normalizeCurrencyCode(a.currency, normBase);
@@ -464,6 +468,24 @@ export function formatFinanceAccountContextLine(
     }
   }
 
+  let monthExpPart = "";
+  if (a.account_type === "credit_card") {
+    const expPrimary = round2(Math.max(0, Number(options?.monthExpensesPrimary ?? 0) || 0));
+    const expSecondary = sCur
+      ? round2(Math.max(0, Number(options?.monthExpensesSecondary ?? 0) || 0))
+      : 0;
+    if (expPrimary > 0 || expSecondary > 0) {
+      monthExpPart =
+        sCur && expSecondary > 0
+          ? expPrimary > 0
+            ? ` gastos_mes=${formatMoney(expPrimary, pCur)} + ${formatMoney(expSecondary, sCur)}`
+            : ` gastos_mes=${formatMoney(expSecondary, sCur)}`
+          : ` gastos_mes=${formatMoney(expPrimary, pCur)}`;
+    } else if (a.cycle?.needsFreshStatementCapture) {
+      monthExpPart = ` gastos_mes=${formatMoney(0, pCur)}`;
+    }
+  }
+
   const availPart =
     a.account_type === "credit_card" &&
     a.available_credit !== null &&
@@ -475,5 +497,5 @@ export function formatFinanceAccountContextLine(
     ? ` corte=día${a.cut_off_day ?? "?"} pago=día${a.payment_due_day ?? "?"} (${a.cycle.isPaidThisCycle ? "PAGADA" : a.cycle.isMinimumPaidThisCycle ? "MIN_PAGADO" : a.cycle.nextDueDate ? `vence ${a.cycle.nextDueDate} en ${a.cycle.daysUntilDue}d` : "sin fecha"}${a.cycle.needsFreshStatementCapture ? "|FALTA_CAPTURA_CORTE" : ""})${a.credit_limit ? ` lim=${formatMoney(a.credit_limit, pCur)}` : ""}`
     : "";
 
-  return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${balanceLabel}${balancePart}${availPart}${contadoPart}${minPart}${cyclePart}`;
+  return `- [${a.id.slice(0, 8)}|${a.account_type}${last4Part}] ${a.name}: ${balanceLabel}${balancePart}${availPart}${contadoPart}${minPart}${monthExpPart}${cyclePart}`;
 }

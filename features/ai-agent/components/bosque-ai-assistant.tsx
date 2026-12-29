@@ -60,7 +60,16 @@ import {
   type AgentContextCatalogs,
   type BosqueAgentEnvelope,
   type BosqueOperation,
+  type HydratedFinanceAccountItem,
 } from "../types/bosque-operations";
+import {
+  buildPrefilledMinimumPaymentOperation,
+  type CardPaymentFollowUpAction,
+} from "../utils/card-payment-reconciliation";
+import {
+  formatAccountDisplayName,
+  formatMoney,
+} from "@/features/finance/types";
 import {
   interpretLocalFollowUp,
   type BosqueLocalPatch,
@@ -202,6 +211,10 @@ export interface BosqueAiAssistantProps {
   onHasMessagesChange?: (hasMessages: boolean) => void;
   /** Notifies host header whether active undoable receipts exist in the thread. */
   onHasUndoableReceiptsChange?: (hasUndoableReceipts: boolean) => void;
+  /** Optional card ID from push/NotificationBell deep link (`?confirmMinCard=<id>`) to open a zero-token minimum payment DraftCard. */
+  confirmMinCardId?: string | null;
+  /** Fires after `confirmMinCardId` has been hydrated into a pre-filled DraftCard. */
+  onConfirmMinCardHandled?: () => void;
 }
 
 function makeId(): string {
@@ -374,6 +387,8 @@ export function BosqueAiAssistant({
   onUsageReported,
   onHasMessagesChange,
   onHasUndoableReceiptsChange,
+  confirmMinCardId = null,
+  onConfirmMinCardHandled,
 }: BosqueAiAssistantProps) {
   const router = useRouter();
   const { user } = useData();
@@ -420,6 +435,167 @@ export function BosqueAiAssistant({
   const [guidedStep, setGuidedStep] = useState<GuidedOnboardingStep | "done" | null>(null);
   const [guidedCardAdded, setGuidedCardAdded] = useState(false);
   const [seenGuideTopics, setSeenGuideTopics] = useState<ColibriGuideTopicId[]>([]);
+  const [proactiveDueCards, setProactiveDueCards] = useState<HydratedFinanceAccountItem[]>([]);
+  const [proactiveLiquidAccounts, setProactiveLiquidAccounts] = useState<HydratedFinanceAccountItem[]>([]);
+  const [proactiveFxRates, setProactiveFxRates] = useState<Record<string, number>>({ USD: 7.75 });
+  const [dismissedCardReminderKeys, setDismissedCardReminderKeys] = useState<string[]>([]);
+  const handledConfirmMinCardRef = useRef<string | null>(null);
+
+  const loadProactiveCardReminders = useCallback(
+    async (explicitCardId?: string | null) => {
+      if (!userId) return;
+      try {
+        const params = new URLSearchParams({
+          clientDate: todayISO(),
+          clientTimezoneOffsetMin: String(new Date().getTimezoneOffset()),
+        });
+        if (explicitCardId) params.set("cardId", explicitCardId);
+        const res = await fetch(`/api/ai/card-reminders?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          today?: string;
+          baseCurrency?: string;
+          fxRates?: Record<string, number>;
+          dueCards?: HydratedFinanceAccountItem[];
+          requestedCard?: HydratedFinanceAccountItem | null;
+          liquidAccounts?: HydratedFinanceAccountItem[];
+        };
+        const dueCards = Array.isArray(json.dueCards) ? json.dueCards : [];
+        const liquidAccounts = Array.isArray(json.liquidAccounts) ? json.liquidAccounts : [];
+        const fxRates = json.fxRates ?? { USD: 7.75 };
+        const baseCurrency = json.baseCurrency ?? "GTQ";
+        const reminderToday = json.today ?? todayISO();
+
+        setProactiveDueCards(dueCards);
+        setProactiveLiquidAccounts(liquidAccounts);
+        setProactiveFxRates(fxRates);
+
+        // Merge hydrated cards & liquid accounts into local catalogs so zero-token drafts render complete details
+        const mergedAccountsMap = new Map<string, HydratedFinanceAccountItem>();
+        for (const a of liquidAccounts) mergedAccountsMap.set(a.id, a);
+        for (const c of dueCards) mergedAccountsMap.set(c.id, c);
+        if (json.requestedCard) mergedAccountsMap.set(json.requestedCard.id, json.requestedCard);
+
+        if (mergedAccountsMap.size > 0) {
+          setCatalogs((prev) => {
+            const existingFinance = prev.finance;
+            const combinedMap = new Map<string, HydratedFinanceAccountItem>();
+            for (const a of existingFinance?.accounts ?? []) combinedMap.set(a.id, a);
+            for (const [id, a] of mergedAccountsMap.entries()) combinedMap.set(id, a);
+            return {
+              ...prev,
+              today: reminderToday,
+              finance: {
+                baseCurrency,
+                fxRates,
+                accounts: [...combinedMap.values()],
+                recurring: existingFinance?.recurring ?? [],
+                investments: existingFinance?.investments ?? [],
+                debts: existingFinance?.debts ?? [],
+                receivables: existingFinance?.receivables ?? [],
+                recentTransactions: existingFinance?.recentTransactions ?? [],
+                summaryLines: existingFinance?.summaryLines ?? [],
+              },
+            };
+          });
+        }
+
+        // Handle push / NotificationBell deep-link (`?confirmMinCard=<id>`) with ZERO AI tokens
+        if (
+          explicitCardId &&
+          json.requestedCard &&
+          handledConfirmMinCardRef.current !== explicitCardId
+        ) {
+          handledConfirmMinCardRef.current = explicitCardId;
+          const op = buildPrefilledMinimumPaymentOperation({
+            card: json.requestedCard,
+            liquidAccounts,
+            today: reminderToday,
+            fxRates,
+          });
+          const draftId = makeId();
+          localEditedRef.current = true;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: draftId,
+              kind: "draft",
+              operation: op,
+            },
+          ]);
+          setActiveDraftMsgId(draftId);
+          onConfirmMinCardHandled?.();
+        }
+      } catch {
+        /* non-blocking proactive hydration */
+      }
+    },
+    [onConfirmMinCardHandled, userId]
+  );
+
+  // Hydrate proactive card minimum reminders when Colibrí opens
+  useEffect(() => {
+    if (!isOpen || !userId || guidedStep) return;
+    void loadProactiveCardReminders(confirmMinCardId);
+  }, [confirmMinCardId, guidedStep, isOpen, loadProactiveCardReminders, userId]);
+
+  const handleOpenProactiveMinimumDraft = useCallback(
+    (card: HydratedFinanceAccountItem) => {
+      const op = buildPrefilledMinimumPaymentOperation({
+        card,
+        liquidAccounts: proactiveLiquidAccounts,
+        today: catalogs.today || todayISO(),
+        fxRates: proactiveFxRates,
+      });
+      const draftId = makeId();
+      localEditedRef.current = true;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: draftId,
+          kind: "draft",
+          operation: op,
+        },
+      ]);
+      setActiveDraftMsgId(draftId);
+    },
+    [catalogs.today, proactiveFxRates, proactiveLiquidAccounts]
+  );
+
+  const handleDismissCardReminder = useCallback(
+    (card: HydratedFinanceAccountItem) => {
+      const key = `${card.id}:${card.nextDueDate ?? "nodate"}:${todayISO()}`;
+      setDismissedCardReminderKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+      try {
+        window.localStorage.setItem(`colibri:min-reminder-dismissed:${key}`, "1");
+      } catch {
+        /* ignore */
+      }
+    },
+    []
+  );
+
+  const visibleProactiveDueCards = useMemo(() => {
+    if (guidedStep) return [];
+    const today = todayISO();
+    return proactiveDueCards.filter((card) => {
+      const key = `${card.id}:${card.nextDueDate ?? "nodate"}:${today}`;
+      if (dismissedCardReminderKeys.includes(key)) return false;
+      try {
+        if (
+          typeof window !== "undefined" &&
+          window.localStorage.getItem(`colibri:min-reminder-dismissed:${key}`) === "1"
+        ) {
+          return false;
+        }
+      } catch {
+        /* ignore */
+      }
+      return true;
+    });
+  }, [dismissedCardReminderKeys, guidedStep, proactiveDueCards]);
 
   // Hydrate cross-device thread from Supabase when user session is ready
   useEffect(() => {
@@ -613,6 +789,8 @@ export function BosqueAiAssistant({
           domainHref?: string;
           catalogs?: AgentContextCatalogs;
           advisorUsage?: AiRequestUsageMeta;
+          followUpNote?: string | null;
+          followUpActions?: CardPaymentFollowUpAction[];
         };
 
         if (!res.ok || !payload.undoTarget) {
@@ -671,12 +849,17 @@ export function BosqueAiAssistant({
             detailLines: payload.detailLines || [],
             undoTarget: payload.undoTarget!,
             domainHref: payload.domainHref,
+            followUpNote: payload.followUpNote ?? null,
+            followUpActions: payload.followUpActions,
           },
           ...nextGuidedMessages,
         ]);
 
         if (payload.domainRefresh) {
           await notifyDomainUpdated(payload.domainRefresh);
+          if (payload.domainRefresh === "finance") {
+            void loadProactiveCardReminders();
+          }
         }
         return true;
       } catch (err) {
@@ -696,7 +879,7 @@ export function BosqueAiAssistant({
         setExecutingId(null);
       }
     },
-    [guidedStep, messages, notifyDomainUpdated, onUsageReported]
+    [guidedStep, loadProactiveCardReminders, messages, notifyDomainUpdated, onUsageReported]
   );
 
   const handleConfirmAllReady = useCallback(async () => {
@@ -750,6 +933,9 @@ export function BosqueAiAssistant({
         );
         if (payload.domainRefresh) {
           await notifyDomainUpdated(payload.domainRefresh);
+          if (payload.domainRefresh === "finance") {
+            void loadProactiveCardReminders();
+          }
         }
       } catch (err) {
         setMessages((prev) => [
@@ -767,7 +953,7 @@ export function BosqueAiAssistant({
         setUndoingId(null);
       }
     },
-    [notifyDomainUpdated]
+    [loadProactiveCardReminders, notifyDomainUpdated]
   );
 
   const handlePatchDraft = useCallback(
@@ -1023,6 +1209,8 @@ export function BosqueAiAssistant({
             undoTarget: ReceiptUndoTarget;
             domainRefresh: "trading" | "activities" | "calendar" | "finance";
             domainHref: string;
+            followUpNote?: string | null;
+            followUpActions?: CardPaymentFollowUpAction[];
           }>;
           catalogs?: AgentContextCatalogs;
           usage?: AiRequestUsageMeta;
@@ -1097,6 +1285,8 @@ export function BosqueAiAssistant({
             detailLines: r.detailLines,
             undoTarget: r.undoTarget,
             domainHref: r.domainHref,
+            followUpNote: r.followUpNote ?? null,
+            followUpActions: r.followUpActions,
           }));
           const autoGuidedFollowUps: PersistedChatMessage[] = [];
           if (guidedStep && autoReceipts.length > 0) {
@@ -1127,6 +1317,9 @@ export function BosqueAiAssistant({
           const refreshed = new Set(autoReceipts.map((r) => r.domainRefresh));
           for (const d of refreshed) {
             await notifyDomainUpdated(d);
+            if (d === "finance") {
+              void loadProactiveCardReminders();
+            }
           }
           return;
         }
@@ -1168,6 +1361,8 @@ export function BosqueAiAssistant({
             detailLines: r.detailLines,
             undoTarget: r.undoTarget,
             domainHref: r.domainHref,
+            followUpNote: r.followUpNote ?? null,
+            followUpActions: r.followUpActions,
           }));
           const createdDraftMsgs: PersistedChatMessage[] = env.operations.map((op) => ({
             id: makeId(),
@@ -1223,6 +1418,9 @@ export function BosqueAiAssistant({
             const refreshed = new Set(autoReceipts.map((r) => r.domainRefresh));
             for (const d of refreshed) {
               await notifyDomainUpdated(d);
+              if (d === "finance") {
+                void loadProactiveCardReminders();
+              }
             }
           }
           return;
@@ -1278,6 +1476,7 @@ export function BosqueAiAssistant({
       buildTrimmedHistory,
       catalogs,
       guidedStep,
+      loadProactiveCardReminders,
       handleConfirmDraft,
       handleDiscardDraft,
       handleOpenManual,
@@ -1784,6 +1983,35 @@ export function BosqueAiAssistant({
                   ))}
                 </ul>
               )}
+
+              {msg.followUpNote && !msg.undone && (
+                <div className="mt-2 rounded-xl border border-warning-line bg-warning-soft/55 p-2.5 space-y-2">
+                  <p className="text-[11px] text-ink leading-relaxed">
+                    {msg.followUpNote}
+                  </p>
+                  {msg.followUpActions && msg.followUpActions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.followUpActions.map((act, idx) => (
+                        <button
+                          key={`${act.label}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            if (act.href) {
+                              handleOpenManual(act.href);
+                            } else if (act.prompt) {
+                              void sendMessage(act.prompt, []);
+                            }
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary hover:bg-surface-soft transition cursor-pointer"
+                        >
+                          <span>{act.label}</span>
+                          {act.href && <ExternalLink size={11} aria-hidden="true" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -1992,6 +2220,91 @@ export function BosqueAiAssistant({
           >
             Salir de guía
           </button>
+        </div>
+      )}
+
+      {/* Proactive Due-Date Card Minimum Confirmation Reminder Strip (0 AI tokens) */}
+      {visibleProactiveDueCards.length > 0 && (
+        <div className="shrink-0 border-b border-line bg-surface-soft/70 px-3.5 py-2.5 space-y-2">
+          {visibleProactiveDueCards.slice(0, 2).map((card) => {
+            const cardLabel = formatAccountDisplayName(card);
+            const pMin = card.minimumPayment ?? 0;
+            const sMin = card.secondaryCurrency ? card.secondaryMinimumPayment ?? 0 : 0;
+            const minParts: string[] = [];
+            if (pMin > 0) minParts.push(formatMoney(pMin, card.currency));
+            if (card.secondaryCurrency && sMin > 0) {
+              minParts.push(formatMoney(sMin, card.secondaryCurrency));
+            }
+            const dueBadge =
+              card.daysUntilDue === 0
+                ? "Vence HOY"
+                : card.daysUntilDue === 1
+                  ? "Vence mañana"
+                  : `Vence en ${card.daysUntilDue}d (${card.nextDueDate})`;
+            return (
+              <div
+                key={card.id}
+                className="rounded-xl border border-line bg-surface-raised px-3 py-2.5 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CreditCard size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-ink truncate">
+                        {cardLabel}
+                      </span>
+                      <span className="rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
+                        {dueBadge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted tabular-nums">
+                      {minParts.length > 0
+                        ? `Pago mínimo registrado: ${minParts.join(" + ")}`
+                        : "Sin pago mínimo registrado este ciclo"}
+                      {card.needsFreshStatementCapture
+                        ? ` · Corte del día ${card.cutOffDay ?? "—"} sin actualizar`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissCardReminder(card)}
+                    aria-label={`Ocultar recordatorio de ${cardLabel} por hoy`}
+                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg text-subtle hover:text-ink hover:bg-hover shrink-0 cursor-pointer"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenProactiveMinimumDraft(card)}
+                    className="btn-primary min-h-9 !py-1 !px-3 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Confirmar pago mínimo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const onStandaloneColibri =
+                        typeof window !== "undefined" &&
+                        isColibriHost(window.location.host);
+                      if (onStandaloneColibri) {
+                        handlePrefillComposer(
+                          `Actualiza el corte y pago mínimo de ${cardLabel}`
+                        );
+                      } else {
+                        handleOpenManual(`/finanzas?tab=tarjetas&scanCard=${card.id}`);
+                      }
+                    }}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary transition cursor-pointer"
+                  >
+                    <span>Actualizar corte</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

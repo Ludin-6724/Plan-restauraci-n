@@ -1,5 +1,6 @@
 import type { BosqueOperation } from "../types/bosque-operations";
 import type { ReceiptUndoTarget } from "../types/envelope";
+import type { CardPaymentFollowUpAction } from "./card-payment-reconciliation";
 
 export type PersistedChatMessage =
   | {
@@ -31,6 +32,8 @@ export type PersistedChatMessage =
       undoTarget: ReceiptUndoTarget;
       domainHref?: string;
       undone?: boolean;
+      followUpNote?: string | null;
+      followUpActions?: CardPaymentFollowUpAction[];
     }
   | {
       id: string;
