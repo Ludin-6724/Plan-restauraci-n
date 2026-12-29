@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CALENDAR_CATEGORY_META } from "../../features/calendar/types";
 import { blendOver, contrastRatio, getThemeVars, resolveThemeId, THEMES } from "../themes";
 import { THEME_BOOT_SCRIPT } from "../theme-boot";
 
@@ -102,4 +103,37 @@ describe("THEME_BOOT_SCRIPT payload budget & monochrome Notion lock", () => {
     const grafitoVars = getThemeVars(THEMES.find((t) => t.id === "grafito")!);
     expect(grafitoVars["--brand-accent"]).toBe("#ffffff");
   });
+});
+
+describe("Monochrome Notion semantic accents (Calendar palette + R1 red)", () => {
+  const monoThemes = THEMES.filter((t) => t.monochrome);
+  const calendarColors = Object.values(CALENDAR_CATEGORY_META)
+    .map((c) => c.dotColor.toLowerCase())
+    .sort();
+
+  it.each(monoThemes.map((t) => [t.id, t] as const))(
+    "%s keeps monochrome chrome, separates gain/loss (≥ 3:1), and reuses the 6 Calendar colors",
+    (_id, theme) => {
+      const v = getThemeVars(theme);
+      const isLight = (theme.mode ?? "dark") === "light";
+
+      // Monochrome shell remains intact
+      expect(v["--chart-series-1"]).toBe(isLight ? "#191919" : "#ffffff");
+      expect(v["--spiritual"]).toBe(isLight ? "#3b3a36" : "#d4d4d0");
+
+      // Distinct semantic gain vs. loss tokens
+      expect(v["--success"]).not.toBe(v["--danger-text"]);
+      expect(v["--chart-gain"]).not.toBe(v["--chart-loss"]);
+
+      // Non-text chart contrast WCAG SC 1.4.11 (≥ 3:1) on card and canvas
+      for (const surface of [v["--surface-1"], v["--forest-deep"]]) {
+        expect(contrastRatio(v["--chart-gain"], surface)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(v["--chart-loss"], surface)).toBeGreaterThanOrEqual(3);
+      }
+
+      // Donut categories match the exact 6 Calendar dot colors
+      const chartCats = [1, 2, 3, 4, 5, 6].map((n) => v[`--chart-cat-${n}`].toLowerCase()).sort();
+      expect(chartCats).toEqual(calendarColors);
+    }
+  );
 });

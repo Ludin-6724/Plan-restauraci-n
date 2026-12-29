@@ -583,19 +583,32 @@ function pickOnColor(bg: string, dark: string): string {
 
 /* ——— Semantic tokens ——— */
 
+/**
+ * Existing Calendar category hexes (features/calendar/types.ts::CALENDAR_CATEGORY_META),
+ * ordered for maximum hue separation between adjacent donut slices in monochrome Notion themes.
+ */
+const MONO_CALENDAR_CHART_CATS = [
+  "#38bdf8", // Empresa (sky)
+  "#f59e0b", // Finanzas (amber)
+  "#22c55e", // Enfoque (green)
+  "#a78bfa", // Personal (violet)
+  "#eab308", // Espiritual (yellow)
+  "#34d399", // Salud (emerald)
+] as const;
+
 const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
   flatDark: { success: "#7db89c", warning: "#d4b178", danger: "#d98d96", info: "#8daec8", spiritual: "#cab892" },
   light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
-  monoLight: { success: "#191919", warning: "#3b3a36", danger: "#191919", info: "#4a4945", spiritual: "#3b3a36" },
-  monoDark: { success: "#f3f3f2", warning: "#d4d4d0", danger: "#f3f3f2", info: "#c4c4c0", spiritual: "#d4d4d0" },
+  /* Monochrome Notion themes reuse the Calendar hue families + pure red (R1), keeping spiritual neutral. */
+  monoLight: { success: "#15803d", warning: "#b45309", danger: "#c81e1e", info: "#0369a1", spiritual: "#3b3a36" },
+  monoDark: { success: "#4ade80", warning: "#fbbf24", danger: "#f87171", info: "#38bdf8", spiritual: "#d4d4d0" },
 } as const;
 
 /** Solid status fills keep white text at ≥ 5:1 in every theme. */
 const STATUS_SOLID = { success: "#15803d", warning: "#b45309", danger: "#be123c", info: "#0369a1" } as const;
 const STATUS_SOLID_FLAT_DARK = { success: "#2d6a53", warning: "#9a6725", danger: "#a63d4d", info: "#2e5f85" } as const;
-const STATUS_SOLID_MONO_LIGHT = { success: "#191919", warning: "#3b3a36", danger: "#191919", info: "#4a4945" } as const;
-const STATUS_SOLID_MONO_DARK = { success: "#383836", warning: "#4a4a47", danger: "#2e2e2c", info: "#555551" } as const;
+const STATUS_SOLID_MONO = { success: "#15803d", warning: "#b45309", danger: "#b91c1c", info: "#0369a1" } as const;
 
 /**
  * Every CSS variable a theme resolves to: base palette + derived atmosphere + semantic roles.
@@ -622,9 +635,7 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
         ? STATUS.flatDark
         : STATUS.dark;
   const statusSolid = isMono
-    ? isLight
-      ? STATUS_SOLID_MONO_LIGHT
-      : STATUS_SOLID_MONO_DARK
+    ? STATUS_SOLID_MONO
     : isFlatDark
       ? STATUS_SOLID_FLAT_DARK
       : STATUS_SOLID;
@@ -633,8 +644,10 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
   const surfaceRaised = blendOver(v["--surface-raised"], canvas);
   const surfaceSoft = blendOver(v["--surface-soft"], canvas);
   const onPrimary = pickOnColor(primary, isLight ? text : canvas);
-  const softA = isLight ? 0.09 : isFlatDark ? 0.08 : 0.13;
-  const lineA = isLight ? 0.28 : isFlatDark ? 0.22 : 0.34;
+  const softA = isMono ? (isLight ? 0.07 : 0.09) : isLight ? 0.09 : isFlatDark ? 0.08 : 0.13;
+  const lineA = isMono ? 0.22 : isLight ? 0.28 : isFlatDark ? 0.22 : 0.34;
+  const monoGainChart = isLight ? "#16a34a" : "#22c55e";
+  const monoLossChart = isLight ? "#ef4444" : "#f87171";
 
   const semantic: Record<string, string> = {
     /* Surfaces */
@@ -700,8 +713,8 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--danger-soft": rgba(status.danger, softA),
     "--danger-line": rgba(status.danger, lineA),
     "--danger-solid": statusSolid.danger,
-    "--danger": isMono ? (isLight ? "#191919" : "#e5e5e3") : isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
-    "--danger-deep": isMono ? (isLight ? "#111111" : "#262624") : isLight ? "#9f1239" : "#6f2634",
+    "--danger": isMono ? monoLossChart : isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
+    "--danger-deep": isMono ? (isLight ? "#991b1b" : "#7f1d1d") : isLight ? "#9f1239" : "#6f2634",
     "--info": status.info,
     "--info-soft": rgba(status.info, softA),
     "--info-line": rgba(status.info, lineA),
@@ -720,46 +733,44 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
 
     /* Panic / destructive buttons */
     "--panic-bg": isMono
-      ? isLight
-        ? "#191919"
-        : "#2e2e2c"
+      ? "#b91c1c"
       : isLight || isFlat
         ? "linear-gradient(135deg, #be123c, #9f1239)"
         : "linear-gradient(135deg, rgba(111, 38, 52, 0.96), rgba(64, 27, 36, 0.96))",
     "--panic-border": isMono
-      ? rgba(text, 0.35)
+      ? isLight
+        ? "rgba(185, 28, 28, 0.45)"
+        : "rgba(248, 113, 113, 0.45)"
       : isLight
         ? "rgba(159, 18, 57, 0.55)"
         : "rgba(224, 82, 104, 0.58)",
     "--panic-ink": isMono ? "#ffffff" : "#fff4f5",
     "--btn-danger-bg": isMono
-      ? isLight
-        ? "#191919"
-        : "#383836"
+      ? "#b91c1c"
       : "linear-gradient(135deg, #be123c, #9f1239)",
 
     /* Charts (trading, progress, finance) */
     "--chart-grid": v["--line"],
     "--chart-axis": v["--text-subtle"],
-    "--chart-gain": isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#76a892" : status.success,
-    "--chart-loss": isMono ? (isLight ? "#a3a39e" : "#595956") : isFlatDark ? "#bf8189" : status.danger,
+    "--chart-gain": isMono ? monoGainChart : isFlatDark ? "#76a892" : status.success,
+    "--chart-loss": isMono ? monoLossChart : isFlatDark ? "#bf8189" : status.danger,
     "--chart-gain-zone": rgba(
-      isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#76a892" : status.success,
-      isLight ? 0.08 : 0.06
+      isMono ? monoGainChart : isFlatDark ? "#76a892" : status.success,
+      isMono ? 0.08 : isLight ? 0.08 : 0.06
     ),
     "--chart-loss-zone": rgba(
-      isMono ? (isLight ? "#a3a39e" : "#595956") : isFlatDark ? "#bf8189" : status.danger,
-      isLight ? 0.08 : 0.06
+      isMono ? monoLossChart : isFlatDark ? "#bf8189" : status.danger,
+      isMono ? 0.08 : isLight ? 0.08 : 0.06
     ),
     "--chart-series-1": isMono ? (isLight ? "#191919" : "#ffffff") : isLight ? primary : isFlatDark ? "#d4dae3" : v["--primary-bright"],
     "--chart-series-2": isMono ? (isLight ? "#73726c" : "#969691") : isFlatDark ? "#8a9eb3" : status.info,
     "--chart-crosshair": v["--text-muted"],
-    "--chart-cat-1": isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#d4dae3" : isLight ? "#1e293b" : primary,
-    "--chart-cat-2": isMono ? (isLight ? "#3f3f3c" : "#c9c9c5") : isFlatDark ? "#8c9eb0" : isLight ? "#0f6b52" : status.info,
-    "--chart-cat-3": isMono ? (isLight ? "#666560" : "#9e9e9a") : isFlatDark ? "#7fa697" : isLight ? "#476985" : status.warning,
-    "--chart-cat-4": isMono ? (isLight ? "#8c8b85" : "#757571") : isFlatDark ? "#baa68a" : isLight ? "#9c7340" : status.spiritual,
-    "--chart-cat-5": isMono ? (isLight ? "#b3b2ac" : "#52524f") : isFlatDark ? "#a294ab" : isLight ? "#6c5b7b" : status.danger,
-    "--chart-cat-6": isMono ? (isLight ? "#d6d5d0" : "#383836") : isFlatDark ? "#c28c93" : isLight ? "#9f4a54" : status.info,
+    "--chart-cat-1": isMono ? MONO_CALENDAR_CHART_CATS[0] : isFlatDark ? "#d4dae3" : isLight ? "#1e293b" : primary,
+    "--chart-cat-2": isMono ? MONO_CALENDAR_CHART_CATS[1] : isFlatDark ? "#8c9eb0" : isLight ? "#0f6b52" : status.info,
+    "--chart-cat-3": isMono ? MONO_CALENDAR_CHART_CATS[2] : isFlatDark ? "#7fa697" : isLight ? "#476985" : status.warning,
+    "--chart-cat-4": isMono ? MONO_CALENDAR_CHART_CATS[3] : isFlatDark ? "#baa68a" : isLight ? "#9c7340" : status.spiritual,
+    "--chart-cat-5": isMono ? MONO_CALENDAR_CHART_CATS[4] : isFlatDark ? "#a294ab" : isLight ? "#6c5b7b" : status.danger,
+    "--chart-cat-6": isMono ? MONO_CALENDAR_CHART_CATS[5] : isFlatDark ? "#c28c93" : isLight ? "#9f4a54" : status.info,
 
     /* Bible reader */
     "--reader-bg": isLight ? "#ffffff" : surfaceRaised,
