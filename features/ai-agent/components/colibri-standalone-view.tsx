@@ -399,7 +399,7 @@ export function ColibriStandaloneView() {
               <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-surface-raised overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/icons/colibri-96.png"
+                  src="/icons/colibri-96.png?v=5"
                   alt=""
                   width={26}
                   height={26}

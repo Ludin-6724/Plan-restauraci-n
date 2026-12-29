@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, ExternalLink } from "lucide-react";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import { GlassCard } from "@/components/ui/Glass";
 
 export interface InstallColibriActionProps {
@@ -35,14 +36,7 @@ export function InstallColibriAction({
           onClick={onOpened}
           className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-primary-bright bg-primary/10 border border-primary/25 hover:bg-primary/16 transition text-left"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/icons/colibri-mascot.png?v=2"
-            alt=""
-            width={20}
-            height={20}
-            className="h-5 w-5 shrink-0 object-contain"
-          />
+          <ColibriLogo variant="mark" size={20} />
           <span className="truncate flex-1">Instalar / Abrir Colibrí</span>
           <ExternalLink size={13} className="shrink-0 opacity-85" aria-hidden="true" />
         </button>
@@ -55,14 +49,7 @@ export function InstallColibriAction({
       <GlassCard className="border-primary/35 space-y-3">
         <div className="flex items-start gap-3">
           <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-primary/40 bg-surface-soft overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/icons/colibri-mascot.png?v=2"
-              alt="Colibrí"
-              width={44}
-              height={44}
-              className="h-11 w-11 object-contain"
-            />
+            <ColibriLogo variant="mark" size={44} alt="Colibrí" />
           </span>
           <div className="min-w-0 flex-1 space-y-0.5">
             <h2 className="text-sm font-semibold text-ink">
@@ -107,14 +94,7 @@ export function InstallColibriAction({
         className="w-full nav-tile nav-tile--row nav-tile--flat flex items-center gap-3 px-3 py-3 select-none text-left"
       >
         <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/icons/colibri-mascot.png?v=2"
-            alt=""
-            width={34}
-            height={34}
-            className="h-8 w-8 object-contain"
-          />
+          <ColibriLogo variant="mark" size={32} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="nav-tile__title block text-sm font-semibold leading-tight">

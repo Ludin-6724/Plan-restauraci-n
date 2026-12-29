@@ -224,7 +224,7 @@ const FINANCE_AGENT_RULES = `
 const CORE_AGENT_RULES_FOOTER = `
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher, transferencia bancaria o estado de cuenta de tarjeta -> FINANCE_TX (o FINANCE_ACCOUNT si es estado de cuenta de corte/pago); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
 RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
-CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
+CONCISIÓN: assistant_reply breve, directo y útil en español natural, sin emojis (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
 const SAAS_COLIBRI_RULES_HEADER = `
@@ -247,7 +247,7 @@ OPERACIONES (operation_type — rellena TODOS los campos obligatorios del sub-ob
 
 const SAAS_COLIBRI_RULES_FOOTER = `
 MULTIMODAL FINANCIERO: Clasifica cualquier imagen financiera según su contenido real: recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX; estado de cuenta, resumen o captura de tarjeta de crédito / cuenta bancaria -> FINANCE_ACCOUNT (con saldos en Q y US$ si es bimonetaria). Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
-CONCISIÓN: assistant_reply breve, directo y útil en español natural (nunca muestres nombres internos de campos técnicos ni menciones módulos ajenos a Colibrí Finanzas). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
+CONCISIÓN: assistant_reply breve, directo y útil en español natural, sin emojis en assistant_reply ni en human_summary (nunca muestres nombres internos de campos técnicos ni menciones módulos ajenos a Colibrí Finanzas). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
 const SAAS_GUIDED_ONBOARDING_RULES = `

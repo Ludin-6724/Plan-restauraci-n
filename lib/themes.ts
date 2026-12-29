@@ -61,6 +61,8 @@ export interface ThemeDef {
   mode?: "light" | "dark";
   /** Defaults to "immersive". */
   style?: ThemeStyle;
+  /** Pure black, white & neutral grayscale palette (Notion editorial mode). */
+  monochrome?: boolean;
   vars: ThemeCssVars;
   /** Only immersive themes render the 3D forest; flat themes may omit it. */
   forest3d?: ThemeForest3D;
@@ -354,26 +356,27 @@ export const THEMES: ThemeDef[] = [
     id: "blanco",
     label: "Papel",
     description:
-      "Piedra clara arquitectónica con tarjetas limpias y acento esmeralda mineral sobrio.",
-    swatch: ["#f6f7f8", "#11161c", "#0f6b52"],
-    themeColor: "#f6f7f8",
+      "Blanco y negro puro estilo Notion: papel limpio, tinta negra y cero distracciones.",
+    swatch: ["#ffffff", "#191919", "#73726c"],
+    themeColor: "#ffffff",
     mode: "light",
     style: "flat",
+    monochrome: true,
     vars: {
-      "--forest-deep": "#f6f7f8",
-      "--forest-mid": "#eff1f3",
-      "--forest-leaf": "#0f6b52",
-      "--forest-light": "#0f6b52",
+      "--forest-deep": "#ffffff",
+      "--forest-mid": "#f7f6f3",
+      "--forest-leaf": "#191919",
+      "--forest-light": "#191919",
       "--surface": "#ffffff",
       "--surface-raised": "#ffffff",
-      "--surface-soft": "#ebeff2",
-      "--glass-border": "rgba(17, 22, 28, 0.1)",
-      "--text": "#11161c",
-      "--text-muted": "#4a5460",
-      "--text-subtle": "#55606e",
-      "--primary": "#0f6b52",
-      "--primary-bright": "#0f6b52",
-      "--line": "rgba(17, 22, 28, 0.085)",
+      "--surface-soft": "#f1f1ef",
+      "--glass-border": "rgba(25, 25, 25, 0.1)",
+      "--text": "#191919",
+      "--text-muted": "#55534e",
+      "--text-subtle": "#615f59",
+      "--primary": "#191919",
+      "--primary-bright": "#191919",
+      "--line": "rgba(25, 25, 25, 0.09)",
     },
   },
   {
@@ -406,52 +409,54 @@ export const THEMES: ThemeDef[] = [
     id: "grafito",
     label: "Grafito",
     description:
-      "Carbón neutro arquitectónico con contrastes en plata y color reservado solo a señales reales.",
-    swatch: ["#0c0e11", "#f2f4f7", "#d4dae3"],
-    themeColor: "#0c0e11",
+      "Negro carbón monocromático estilo Notion oscuro con tinta marfil y bordes finos.",
+    swatch: ["#141414", "#f3f3f2", "#8e8e8a"],
+    themeColor: "#141414",
     mode: "dark",
     style: "flat",
+    monochrome: true,
     vars: {
-      "--forest-deep": "#0c0e11",
-      "--forest-mid": "#111317",
-      "--forest-leaf": "#e6eaf0",
-      "--forest-light": "#d4dae3",
-      "--surface": "#14171c",
-      "--surface-raised": "#1b1f26",
-      "--surface-soft": "#222730",
-      "--glass-border": "rgba(242, 244, 247, 0.09)",
-      "--text": "#f2f4f7",
-      "--text-muted": "#a4adb9",
-      "--text-subtle": "#919ba8",
-      "--primary": "#e6eaf0",
-      "--primary-bright": "#d4dae3",
-      "--line": "rgba(242, 244, 247, 0.08)",
+      "--forest-deep": "#141414",
+      "--forest-mid": "#1a1a1a",
+      "--forest-leaf": "#f3f3f2",
+      "--forest-light": "#ffffff",
+      "--surface": "#1b1b1b",
+      "--surface-raised": "#222222",
+      "--surface-soft": "#2a2a2a",
+      "--glass-border": "rgba(255, 255, 255, 0.1)",
+      "--text": "#f3f3f2",
+      "--text-muted": "#b0b0ac",
+      "--text-subtle": "#969691",
+      "--primary": "#f3f3f2",
+      "--primary-bright": "#ffffff",
+      "--line": "rgba(255, 255, 255, 0.09)",
     },
   },
   {
     id: "obsidiana",
     label: "Obsidiana",
     description:
-      "Negro profundo OLED en escala neutra monocromática. Máxima nitidez nocturna sin ruido cromático.",
-    swatch: ["#08090a", "#f3f4f6", "#cfd5de"],
+      "Negro profundo OLED en blanco y negro puro. Máxima nitidez nocturna sin color.",
+    swatch: ["#08090a", "#f5f5f4", "#969691"],
     themeColor: "#08090a",
     mode: "dark",
     style: "flat",
+    monochrome: true,
     vars: {
       "--forest-deep": "#08090a",
-      "--forest-mid": "#0e1012",
-      "--forest-leaf": "#e5e7eb",
-      "--forest-light": "#cfd5de",
-      "--surface": "#111316",
-      "--surface-raised": "#171a1f",
-      "--surface-soft": "#1f2329",
-      "--glass-border": "rgba(255, 255, 255, 0.085)",
-      "--text": "#f3f4f6",
-      "--text-muted": "#a3aab5",
-      "--text-subtle": "#9098a5",
-      "--primary": "#e5e7eb",
-      "--primary-bright": "#cfd5de",
-      "--line": "rgba(255, 255, 255, 0.075)",
+      "--forest-mid": "#101011",
+      "--forest-leaf": "#ededeb",
+      "--forest-light": "#ffffff",
+      "--surface": "#121213",
+      "--surface-raised": "#19191a",
+      "--surface-soft": "#222224",
+      "--glass-border": "rgba(255, 255, 255, 0.09)",
+      "--text": "#f5f5f4",
+      "--text-muted": "#b0b0ac",
+      "--text-subtle": "#969691",
+      "--primary": "#ededeb",
+      "--primary-bright": "#ffffff",
+      "--line": "rgba(255, 255, 255, 0.08)",
     },
   },
   {
@@ -582,11 +587,15 @@ const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
   flatDark: { success: "#7db89c", warning: "#d4b178", danger: "#d98d96", info: "#8daec8", spiritual: "#cab892" },
   light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
+  monoLight: { success: "#191919", warning: "#3b3a36", danger: "#191919", info: "#4a4945", spiritual: "#3b3a36" },
+  monoDark: { success: "#f3f3f2", warning: "#d4d4d0", danger: "#f3f3f2", info: "#c4c4c0", spiritual: "#d4d4d0" },
 } as const;
 
 /** Solid status fills keep white text at ≥ 5:1 in every theme. */
 const STATUS_SOLID = { success: "#15803d", warning: "#b45309", danger: "#be123c", info: "#0369a1" } as const;
 const STATUS_SOLID_FLAT_DARK = { success: "#2d6a53", warning: "#9a6725", danger: "#a63d4d", info: "#2e5f85" } as const;
+const STATUS_SOLID_MONO_LIGHT = { success: "#191919", warning: "#3b3a36", danger: "#191919", info: "#4a4945" } as const;
+const STATUS_SOLID_MONO_DARK = { success: "#383836", warning: "#4a4a47", danger: "#2e2e2c", info: "#555551" } as const;
 
 /**
  * Every CSS variable a theme resolves to: base palette + derived atmosphere + semantic roles.
@@ -598,12 +607,27 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
   const v = theme.vars;
   const isLight = themeMode(theme) === "light";
   const isFlat = themeStyle(theme) === "flat";
+  const isMono = Boolean(theme.monochrome);
   const isFlatDark = isFlat && !isLight;
   const canvas = v["--forest-deep"];
   const text = v["--text"];
   const primary = v["--primary"];
-  const status = isLight ? STATUS.light : isFlatDark ? STATUS.flatDark : STATUS.dark;
-  const statusSolid = isFlatDark ? STATUS_SOLID_FLAT_DARK : STATUS_SOLID;
+  const status = isMono
+    ? isLight
+      ? STATUS.monoLight
+      : STATUS.monoDark
+    : isLight
+      ? STATUS.light
+      : isFlatDark
+        ? STATUS.flatDark
+        : STATUS.dark;
+  const statusSolid = isMono
+    ? isLight
+      ? STATUS_SOLID_MONO_LIGHT
+      : STATUS_SOLID_MONO_DARK
+    : isFlatDark
+      ? STATUS_SOLID_FLAT_DARK
+      : STATUS_SOLID;
 
   const surface1 = blendOver(v["--surface"], canvas);
   const surfaceRaised = blendOver(v["--surface-raised"], canvas);
@@ -676,8 +700,8 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--danger-soft": rgba(status.danger, softA),
     "--danger-line": rgba(status.danger, lineA),
     "--danger-solid": statusSolid.danger,
-    "--danger": isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
-    "--danger-deep": isLight ? "#9f1239" : "#6f2634",
+    "--danger": isMono ? (isLight ? "#191919" : "#e5e5e3") : isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
+    "--danger-deep": isMono ? (isLight ? "#111111" : "#262624") : isLight ? "#9f1239" : "#6f2634",
     "--info": status.info,
     "--info-soft": rgba(status.info, softA),
     "--info-line": rgba(status.info, lineA),
@@ -695,30 +719,47 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
         : "linear-gradient(155deg, rgba(61, 52, 29, 0.94), rgba(25, 39, 27, 0.94))",
 
     /* Panic / destructive buttons */
-    "--panic-bg":
-      isLight || isFlat
+    "--panic-bg": isMono
+      ? isLight
+        ? "#191919"
+        : "#2e2e2c"
+      : isLight || isFlat
         ? "linear-gradient(135deg, #be123c, #9f1239)"
         : "linear-gradient(135deg, rgba(111, 38, 52, 0.96), rgba(64, 27, 36, 0.96))",
-    "--panic-border": isLight ? "rgba(159, 18, 57, 0.55)" : "rgba(224, 82, 104, 0.58)",
-    "--panic-ink": "#fff4f5",
-    "--btn-danger-bg": "linear-gradient(135deg, #be123c, #9f1239)",
+    "--panic-border": isMono
+      ? rgba(text, 0.35)
+      : isLight
+        ? "rgba(159, 18, 57, 0.55)"
+        : "rgba(224, 82, 104, 0.58)",
+    "--panic-ink": isMono ? "#ffffff" : "#fff4f5",
+    "--btn-danger-bg": isMono
+      ? isLight
+        ? "#191919"
+        : "#383836"
+      : "linear-gradient(135deg, #be123c, #9f1239)",
 
     /* Charts (trading, progress, finance) */
     "--chart-grid": v["--line"],
     "--chart-axis": v["--text-subtle"],
-    "--chart-gain": isFlatDark ? "#76a892" : status.success,
-    "--chart-loss": isFlatDark ? "#bf8189" : status.danger,
-    "--chart-gain-zone": rgba(isFlatDark ? "#76a892" : status.success, isLight ? 0.08 : 0.06),
-    "--chart-loss-zone": rgba(isFlatDark ? "#bf8189" : status.danger, isLight ? 0.08 : 0.06),
-    "--chart-series-1": isLight ? primary : isFlatDark ? "#d4dae3" : v["--primary-bright"],
-    "--chart-series-2": isFlatDark ? "#8a9eb3" : status.info,
+    "--chart-gain": isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#76a892" : status.success,
+    "--chart-loss": isMono ? (isLight ? "#a3a39e" : "#595956") : isFlatDark ? "#bf8189" : status.danger,
+    "--chart-gain-zone": rgba(
+      isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#76a892" : status.success,
+      isLight ? 0.08 : 0.06
+    ),
+    "--chart-loss-zone": rgba(
+      isMono ? (isLight ? "#a3a39e" : "#595956") : isFlatDark ? "#bf8189" : status.danger,
+      isLight ? 0.08 : 0.06
+    ),
+    "--chart-series-1": isMono ? (isLight ? "#191919" : "#ffffff") : isLight ? primary : isFlatDark ? "#d4dae3" : v["--primary-bright"],
+    "--chart-series-2": isMono ? (isLight ? "#73726c" : "#969691") : isFlatDark ? "#8a9eb3" : status.info,
     "--chart-crosshair": v["--text-muted"],
-    "--chart-cat-1": isFlatDark ? "#d4dae3" : isLight ? "#1e293b" : primary,
-    "--chart-cat-2": isFlatDark ? "#8c9eb0" : isLight ? "#0f6b52" : status.info,
-    "--chart-cat-3": isFlatDark ? "#7fa697" : isLight ? "#476985" : status.warning,
-    "--chart-cat-4": isFlatDark ? "#baa68a" : isLight ? "#9c7340" : status.spiritual,
-    "--chart-cat-5": isFlatDark ? "#a294ab" : isLight ? "#6c5b7b" : status.danger,
-    "--chart-cat-6": isFlatDark ? "#c28c93" : isLight ? "#9f4a54" : status.info,
+    "--chart-cat-1": isMono ? (isLight ? "#191919" : "#f3f3f2") : isFlatDark ? "#d4dae3" : isLight ? "#1e293b" : primary,
+    "--chart-cat-2": isMono ? (isLight ? "#3f3f3c" : "#c9c9c5") : isFlatDark ? "#8c9eb0" : isLight ? "#0f6b52" : status.info,
+    "--chart-cat-3": isMono ? (isLight ? "#666560" : "#9e9e9a") : isFlatDark ? "#7fa697" : isLight ? "#476985" : status.warning,
+    "--chart-cat-4": isMono ? (isLight ? "#8c8b85" : "#757571") : isFlatDark ? "#baa68a" : isLight ? "#9c7340" : status.spiritual,
+    "--chart-cat-5": isMono ? (isLight ? "#b3b2ac" : "#52524f") : isFlatDark ? "#a294ab" : isLight ? "#6c5b7b" : status.danger,
+    "--chart-cat-6": isMono ? (isLight ? "#d6d5d0" : "#383836") : isFlatDark ? "#c28c93" : isLight ? "#9f4a54" : status.info,
 
     /* Bible reader */
     "--reader-bg": isLight ? "#ffffff" : surfaceRaised,

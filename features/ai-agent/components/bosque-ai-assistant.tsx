@@ -94,25 +94,25 @@ function getTimeAwareStarterPrompts(): string[] {
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 11) {
     return [
-      "☀️ Arranque del día: agenda, pagos y pilares",
-      "💳 ¿Qué tarjeta o pago vence pronto?",
-      "💸 Gasté Q45 en café y desayuno",
+      "Arranque del día: agenda, pagos y pilares",
+      "¿Qué tarjeta o pago vence pronto?",
+      "Gasté Q45 en café y desayuno",
       "¿Qué tickets de trading tengo abiertos?",
     ];
   }
   if (hour >= 19 || hour < 5) {
     return [
-      "🌙 Cierre del día: diario, gastos de hoy y santuario",
-      "📊 ¿Cuánto llevo gastado este mes por categoría?",
-      "💳 ¿Con qué tarjeta me conviene comprar hoy?",
+      "Cierre del día: diario, gastos de hoy y santuario",
+      "¿Cuánto llevo gastado este mes por categoría?",
+      "¿Con qué tarjeta me conviene comprar hoy?",
       "¿Qué reuniones tengo mañana?",
     ];
   }
   return [
-    "💸 Anotar un gasto o ingreso rápido",
-    "💳 ¿Qué tarjeta vence pronto y cuánto debo?",
-    "⚡ Resumen de mi agenda y pendientes hoy",
-    "📈 ¿Cómo van mis inversiones y trading?",
+    "Anotar un gasto o ingreso rápido",
+    "¿Qué tarjeta vence pronto y cuánto debo?",
+    "Resumen de mi agenda y pendientes hoy",
+    "¿Cómo van mis inversiones y trading?",
   ];
 }
 

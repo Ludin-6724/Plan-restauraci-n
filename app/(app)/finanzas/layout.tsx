@@ -13,13 +13,13 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/icons/colibri-96.png?v=3", sizes: "96x96", type: "image/png" },
-      { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
-      { url: "/icons/colibri-512.png?v=3", sizes: "512x512", type: "image/png" },
+      { url: "/icons/colibri-96.png?v=5", sizes: "96x96", type: "image/png" },
+      { url: "/icons/colibri-192.png?v=5", sizes: "192x192", type: "image/png" },
+      { url: "/icons/colibri-512.png?v=5", sizes: "512x512", type: "image/png" },
     ],
     apple: [
       {
-        url: "/icons/colibri-apple-touch-180.png?v=4",
+        url: "/icons/colibri-apple-touch-180.png?v=5",
         sizes: "180x180",
         type: "image/png",
       },
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Finanzas",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
   openGraph: {
     title: "Colibrí Finanzas — Tu liquidez real en Q y US$",
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: getTheme("grafito").themeColor,
+  themeColor: getTheme("blanco").themeColor,
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

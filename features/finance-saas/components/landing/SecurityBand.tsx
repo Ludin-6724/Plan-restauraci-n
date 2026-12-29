@@ -63,7 +63,7 @@ export function SecurityBand() {
                 } ${leftCol ? "sm:border-r" : ""}`}
               >
                 <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border colibri-iris-pill text-iris-emerald">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink">
                     <Icon size={15} aria-hidden="true" />
                   </span>
                   <h3 className="text-sm sm:text-base font-semibold text-ink">
@@ -79,13 +79,8 @@ export function SecurityBand() {
         </div>
 
         {/* Right 4 cols: Verifiable Founder Promise */}
-        <aside className="lg:col-span-4 rounded-2xl border border-line-strong bg-surface-raised p-5 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
-          <div
-            aria-hidden="true"
-            className="colibri-iris-bar absolute inset-x-0 top-0 h-1"
-          />
-
-          <div className="space-y-2.5 pt-1">
+        <aside className="lg:col-span-4 rounded-2xl border border-line-strong bg-surface p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2.5">
             <h3 className="text-base font-semibold tracking-[-0.015em] text-ink">
               {COLIBRI_FOUNDER_PROMISE.title}
             </h3>
@@ -94,7 +89,7 @@ export function SecurityBand() {
             </p>
           </div>
 
-          <p className="border-t border-line pt-3 text-xs font-medium text-iris-emerald">
+          <p className="border-t border-line pt-3 text-xs font-semibold text-ink">
             Sin contratos forzosos · Cancelas en 1 clic desde tu cuenta
           </p>
         </aside>

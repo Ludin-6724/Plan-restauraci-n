@@ -91,11 +91,15 @@ describe("auto theme", () => {
   });
 });
 
-describe("THEME_BOOT_SCRIPT payload budget & pure Grafito lock", () => {
-  it("stays under 1.5 KB and locks finance landing to monochrome Grafito", () => {
+describe("THEME_BOOT_SCRIPT payload budget & monochrome Notion lock", () => {
+  it("stays under 1.5 KB and defaults finance surfaces to monochrome Papel / Grafito", () => {
     expect(THEME_BOOT_SCRIPT.length).toBeLessThan(1500);
+    expect(THEME_BOOT_SCRIPT).toContain('"blanco"');
     expect(THEME_BOOT_SCRIPT).toContain('"grafito"');
+    const papelVars = getThemeVars(THEMES.find((t) => t.id === "blanco")!);
+    expect(papelVars["--primary"]).toBe("#191919");
+    expect(papelVars["--brand-accent"]).toBe("#191919");
     const grafitoVars = getThemeVars(THEMES.find((t) => t.id === "grafito")!);
-    expect(grafitoVars["--brand-accent"]).toBe("#d4dae3");
+    expect(grafitoVars["--brand-accent"]).toBe("#ffffff");
   });
 });

@@ -661,7 +661,7 @@ export function ReceivableCollectionModal({
               <span className="text-muted">Restará por cobrar</span>
               <strong>
                 {remainingAfter <= 0.01
-                  ? "Cobrado 100% ✓"
+                  ? "Cobrado 100%"
                   : formatMoney(remainingAfter, receivable.currency)}
               </strong>
             </div>

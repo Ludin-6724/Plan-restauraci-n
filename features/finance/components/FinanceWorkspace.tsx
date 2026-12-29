@@ -2131,7 +2131,7 @@ export function FinanceWorkspace() {
                             </span>
                             {ob.isMinimumPaid && !ob.isPaid && (
                               <span className="rounded-full border border-primary/40 bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary-bright">
-                                Mín. ✓
+                                Mín. cubierto
                               </span>
                             )}
                             <span className="text-[10px] text-subtle">
@@ -3361,12 +3361,12 @@ export function FinanceWorkspace() {
 
                 const statusPill = cyc?.isPaidThisCycle
                   ? {
-                      label: "✓ Ciclo pagado",
+                      label: "Ciclo pagado",
                       cls: "border-success-line bg-success-soft text-success",
                     }
                   : cyc?.isMinimumPaidThisCycle
                     ? {
-                        label: "✓ Mínimo cubierto",
+                        label: "Mínimo cubierto",
                         cls: "border-primary/40 bg-primary/14 text-primary-bright",
                       }
                     : cyc?.urgency === "due_today"

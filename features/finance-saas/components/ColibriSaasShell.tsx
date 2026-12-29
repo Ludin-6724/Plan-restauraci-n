@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeftRight,
@@ -311,14 +311,7 @@ export function ColibriSaasShell({
             onClick={() => navigateTab("resumen")}
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Image
-              src="/icons/colibri-96.png"
-              alt=""
-              width={32}
-              height={32}
-              unoptimized
-              className="h-8 w-8 shrink-0 rounded-lg border border-line object-cover"
-            />
+            <ColibriLogo variant="tile" size={32} />
             <span className="text-sm font-semibold tracking-tight text-ink truncate">
               Colibrí Finanzas
             </span>
@@ -471,14 +464,7 @@ export function ColibriSaasShell({
                 aria-label="Ir al inicio de Colibrí Finanzas"
                 className="lg:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl cursor-pointer"
               >
-                <Image
-                  src="/icons/colibri-96.png"
-                  alt=""
-                  width={34}
-                  height={34}
-                  unoptimized
-                  className="h-8.5 w-8.5 rounded-lg border border-line object-cover"
-                />
+                <ColibriLogo variant="tile" size={34} />
               </button>
               <div className="min-w-0">
                 <h1 className="block text-sm sm:text-base font-semibold tracking-tight text-ink truncate">

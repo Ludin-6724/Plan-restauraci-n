@@ -9,6 +9,7 @@ import type { ThemeId } from "@/lib/types";
 import { useResolvedTheme } from "./use-resolved-theme";
 
 const FOCUS_THEMES = THEMES.filter((t) => themeStyle(t) === "flat");
+const MONOCHROME_THEMES = THEMES.filter((t) => Boolean(t.monochrome));
 const IMMERSIVE_THEMES = THEMES.filter((t) => themeStyle(t) === "immersive");
 
 /** Miniature of the theme's real UI (canvas, sidebar, card, text, accent). Uses the theme's own palette. */
@@ -161,9 +162,11 @@ export function ThemePicker() {
 /** Compact picker (swatches only) for tight spaces such as Pánico, Finanzas, or the menu sheet. */
 export function ThemePickerCompact({
   minimalistOnly = false,
+  monochromeOnly = false,
   onPicked,
 }: {
   minimalistOnly?: boolean;
+  monochromeOnly?: boolean;
   onPicked?: () => void;
 } = {}) {
   const { data, updateSettings } = useData();
@@ -207,10 +210,11 @@ export function ThemePickerCompact({
     );
   };
 
-  if (minimalistOnly) {
+  if (monochromeOnly || minimalistOnly) {
+    const list = monochromeOnly ? MONOCHROME_THEMES : FOCUS_THEMES;
     return (
       <div className="flex flex-wrap gap-1.5">
-        {FOCUS_THEMES.map(renderChip)}
+        {list.map(renderChip)}
         <button
           type="button"
           onClick={() => pick("auto")}

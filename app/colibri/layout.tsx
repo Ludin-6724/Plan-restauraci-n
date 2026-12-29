@@ -19,13 +19,13 @@ export async function generateMetadata(): Promise<Metadata> {
       : "Tu asistente Colibrí de voz, texto y capturas.",
     icons: {
       icon: [
-        { url: "/icons/colibri-96.png?v=3", sizes: "96x96", type: "image/png" },
-        { url: "/icons/colibri-192.png?v=3", sizes: "192x192", type: "image/png" },
-        { url: "/icons/colibri-512.png?v=3", sizes: "512x512", type: "image/png" },
+        { url: "/icons/colibri-96.png?v=5", sizes: "96x96", type: "image/png" },
+        { url: "/icons/colibri-192.png?v=5", sizes: "192x192", type: "image/png" },
+        { url: "/icons/colibri-512.png?v=5", sizes: "512x512", type: "image/png" },
       ],
       apple: [
         {
-          url: "/icons/colibri-apple-touch-180.png?v=4",
+          url: "/icons/colibri-apple-touch-180.png?v=5",
           sizes: "180x180",
           type: "image/png",
         },
@@ -34,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
     appleWebApp: {
       capable: true,
       title: financeHost ? "Finanzas" : "Colibrí",
-      statusBarStyle: "black-translucent",
+      statusBarStyle: financeHost ? "default" : "black-translucent",
     },
   };
 }
@@ -44,7 +44,7 @@ export async function generateViewport(): Promise<Viewport> {
   const host = h.get("x-forwarded-host") || h.get("host");
   const financeHost = isFinanceHost(host);
   return {
-    themeColor: financeHost ? "#0c0e11" : "#071a12",
+    themeColor: financeHost ? "#ffffff" : "#141414",
     width: "device-width",
     initialScale: 1,
     viewportFit: "cover",

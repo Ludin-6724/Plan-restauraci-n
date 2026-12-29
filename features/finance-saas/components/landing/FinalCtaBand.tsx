@@ -1,9 +1,9 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import { useInView } from "../../hooks/use-in-view";
 import { TRIAL_DURATION_DAYS } from "../../types";
-import { ColibriFlightBird } from "./ColibriFlightBird";
 
 export function FinalCtaBand({
   onStartTrial,
@@ -21,29 +21,20 @@ export function FinalCtaBand({
       aria-labelledby="colibri-final-cta-heading"
       className="border-t border-line py-14 sm:py-20"
     >
-      <div className="relative overflow-hidden rounded-2xl border border-line-strong bg-surface-1 px-5 py-10 sm:px-10 sm:py-12 text-center space-y-5">
-        <div
-          aria-hidden="true"
-          className="colibri-iris-bar absolute inset-x-0 top-0 h-1"
-        />
-        <div
-          aria-hidden="true"
-          className="colibri-iris-halo pointer-events-none absolute inset-x-0 -top-20 mx-auto h-64 w-80 opacity-85"
-        />
-
-        <div className="relative z-10 flex justify-center">
+      <div className="relative overflow-hidden rounded-2xl border border-line-strong bg-surface px-5 py-10 sm:px-10 sm:py-14 text-center space-y-5">
+        <div className="flex justify-center">
           <div className="colibri-bird-float">
-            <ColibriFlightBird size={62} />
+            <ColibriLogo variant="mark" size={76} />
           </div>
         </div>
 
-        <div className="relative z-10 max-w-2xl mx-auto space-y-2.5">
+        <div className="max-w-2xl mx-auto space-y-2.5">
           <h2
             id="colibri-final-cta-heading"
             className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance"
           >
             Empieza hoy. En 5 segundos registras tu primer gasto{" "}
-            <span className="font-serif italic font-normal text-iris-emerald">
+            <span className="font-serif italic font-normal text-ink">
               con foto o voz.
             </span>
           </h2>
@@ -54,7 +45,7 @@ export function FinalCtaBand({
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center justify-center gap-2.5 pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <button
             type="button"
             onClick={onStartTrial}
@@ -72,7 +63,7 @@ export function FinalCtaBand({
           </button>
         </div>
 
-        <p className="relative z-10 text-xs text-subtle">
+        <p className="text-xs text-subtle">
           Sin tarjeta al iniciar · Sin claves bancarias · Cancelas cuando quieras
         </p>
       </div>

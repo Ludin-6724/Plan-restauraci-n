@@ -57,12 +57,12 @@ describe("host-manifest", () => {
     expect(manifest.short_name).toBe("Finanzas");
     expect(manifest.start_url).toBe("/finanzas?source=pwa");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#0c0e11");
-    expect(manifest.background_color).toBe("#0c0e11");
+    expect(manifest.theme_color).toBe("#ffffff");
+    expect(manifest.background_color).toBe("#ffffff");
     expect(manifest.icons).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          src: "/icons/colibri-apple-touch-180.png?v=4",
+          src: "/icons/colibri-apple-touch-180.png?v=5",
           sizes: "180x180",
           type: "image/png",
         }),

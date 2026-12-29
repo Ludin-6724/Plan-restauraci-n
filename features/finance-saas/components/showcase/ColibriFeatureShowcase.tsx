@@ -19,11 +19,7 @@ function CaptureModeBadge({
   const Icon = mode === "photo" ? Camera : mode === "voice" ? Mic : Pointer;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-ink">
-      <span
-        aria-hidden="true"
-        className="h-1.5 w-1.5 rounded-full bg-iris-emerald shrink-0"
-      />
-      <Icon size={12} className="text-iris-emerald shrink-0" aria-hidden="true" />
+      <Icon size={12} className="text-ink shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
   );
@@ -239,7 +235,7 @@ export function ColibriFeatureShowcase({
                     <p className="font-mono text-ink tabular-nums">
                       {item.examplePhrase}
                     </p>
-                    <p className="font-mono font-semibold text-iris-emerald tabular-nums">
+                    <p className="font-mono font-semibold text-ink tabular-nums">
                       {item.previewResult}
                     </p>
                   </div>

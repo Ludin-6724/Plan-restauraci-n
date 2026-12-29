@@ -9,7 +9,7 @@ export function TrustStrip() {
   return (
     <section
       aria-label="Compatibilidad y respaldo en Guatemala"
-      className="border-t border-b border-line bg-surface-1/75 py-3.5 px-4 sm:px-6 rounded-2xl"
+      className="border border-line bg-surface py-3.5 px-4 sm:px-6 rounded-2xl"
     >
       <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 text-xs">
         {COLIBRI_TRUST_STRIP_ITEMS.map((item, idx) => {
@@ -22,8 +22,8 @@ export function TrustStrip() {
               <span
                 className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
                   item.highlight
-                    ? "colibri-iris-pill text-iris-emerald"
-                    : "border-line bg-surface text-ink"
+                    ? "border-line-strong bg-canvas text-ink"
+                    : "border-line bg-canvas text-muted"
                 }`}
               >
                 <Icon size={13} aria-hidden="true" />

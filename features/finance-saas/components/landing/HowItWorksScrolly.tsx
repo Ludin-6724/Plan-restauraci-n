@@ -69,7 +69,7 @@ export function HowItWorksScrolly({
 
         <a
           href="#pruebalo"
-          className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-ink hover:text-iris-emerald underline self-start lg:self-auto"
+          className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-ink hover:text-muted underline underline-offset-4 self-start lg:self-auto"
         >
           <span>Probar el simulador interactivo abajo</span>
           <ArrowRight size={13} aria-hidden="true" />
@@ -86,7 +86,7 @@ export function HowItWorksScrolly({
           >
             <div
               style={{ width: `${progressPct}%` }}
-              className="colibri-iris-bar h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+              className="bg-ink h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
             />
           </div>
 
@@ -110,7 +110,7 @@ export function HowItWorksScrolly({
                     <span
                       className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold tabular-nums transition-colors ${
                         isActive
-                          ? "colibri-iris-pill text-iris-emerald"
+                          ? "border-ink bg-ink text-canvas"
                           : "border-line bg-surface text-muted"
                       }`}
                     >
@@ -124,7 +124,7 @@ export function HowItWorksScrolly({
                       <p className="text-sm text-muted leading-relaxed text-pretty max-w-[58ch]">
                         {step.detail}
                       </p>
-                      <p className="font-mono text-xs font-semibold text-iris-emerald tabular-nums pt-0.5">
+                      <p className="font-mono text-xs font-semibold text-ink tabular-nums pt-0.5">
                         {step.sampleLabel}
                       </p>
 
@@ -150,17 +150,12 @@ export function HowItWorksScrolly({
 
         {/* Right 5 cols: Sticky Desktop Real App Phone Stage */}
         <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-20">
-          <div className="rounded-2xl border border-line-strong bg-surface-1 p-6 flex flex-col items-center gap-4 relative overflow-hidden">
-            <div
-              aria-hidden="true"
-              className="colibri-iris-halo pointer-events-none absolute inset-x-0 -top-16 h-48 opacity-75"
-            />
-
-            <div className="relative z-10 w-full flex items-center justify-between gap-2 text-xs">
+          <div className="rounded-2xl border border-line-strong bg-surface p-6 flex flex-col items-center gap-4">
+            <div className="w-full flex items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 rounded-full bg-iris-emerald"
+                  className="h-2 w-2 rounded-full bg-ink"
                 />
                 <span>Paso {activeStep.stepNumber} de 3 en vivo</span>
               </span>
@@ -169,7 +164,7 @@ export function HowItWorksScrolly({
               </span>
             </div>
 
-            <div className="relative z-10 w-full">
+            <div className="w-full">
               <ColibriFeatureVideo
                 video={activeShowcase.video}
                 title={activeStep.title}
@@ -184,7 +179,7 @@ export function HowItWorksScrolly({
               <button
                 type="button"
                 onClick={onStartTrial}
-                className="relative z-10 btn-secondary w-full min-h-10 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="btn-secondary w-full min-h-10 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Crear mi cuenta y probarlo gratis</span>
                 <ArrowRight size={13} aria-hidden="true" />

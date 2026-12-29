@@ -379,7 +379,7 @@ export function StewardshipPanel({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="font-mono text-[10px] font-bold">
-                    {isPassed ? "✓" : `${st.stageNumber}/6`}
+                    {isPassed ? "Listo" : `${st.stageNumber}/6`}
                   </span>
                   {isCurrent && (
                     <span className="rounded-full bg-primary px-1.5 py-0.2 text-[9px] font-bold text-on-primary">

@@ -32,7 +32,7 @@ function subscribeFinanceTheme(onChange: () => void) {
   };
 }
 
-const getFinanceThemeServer = (): FinanceLandingThemeId => "grafito";
+const getFinanceThemeServer = (): FinanceLandingThemeId => "blanco";
 
 const noopSubscribe = () => () => {};
 const getIsFinanceHostClient = () =>
@@ -84,12 +84,13 @@ export function useResolvedTheme(): ThemeDef {
   }
 
   if (isSaasCustomer) {
-    const effectiveSaasPref =
-      savedTheme && savedTheme !== "bosque"
-        ? savedTheme
-        : metadataTheme && metadataTheme !== "bosque"
-          ? metadataTheme
-          : financeLandingTheme;
+    const isAllowedMono = (t?: string) =>
+      t === "blanco" || t === "grafito" || t === "obsidiana" || t === "auto";
+    const effectiveSaasPref = isAllowedMono(savedTheme)
+      ? savedTheme
+      : isAllowedMono(metadataTheme)
+        ? metadataTheme
+        : financeLandingTheme;
     return getTheme(effectiveSaasPref, prefersDark);
   }
 

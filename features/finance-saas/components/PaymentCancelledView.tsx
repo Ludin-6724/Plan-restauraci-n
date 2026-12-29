@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import {
   ArrowLeft,
   CreditCard,
@@ -51,14 +51,7 @@ export function PaymentCancelledView() {
       <header className="border-b border-line bg-canvas/95">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 sm:px-6 py-3">
           <Link href="/finanzas" className="inline-flex items-center gap-2.5">
-            <Image
-              src="/icons/colibri-96.png"
-              alt=""
-              width={30}
-              height={30}
-              unoptimized
-              className="h-7.5 w-7.5 shrink-0 rounded-lg border border-line object-cover"
-            />
+            <ColibriLogo variant="tile" size={30} />
             <span className="text-sm font-semibold tracking-tight text-ink">
               Colibrí Finanzas
             </span>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
   PLAN_AI_LIMITS,
@@ -28,14 +28,7 @@ export default function ColibriTermsPage() {
             href="/finanzas"
             className="inline-flex items-center gap-2.5 min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Image
-              src="/icons/colibri-96.png"
-              alt=""
-              width={30}
-              height={30}
-              unoptimized
-              className="h-7.5 w-7.5 shrink-0 rounded-lg border border-line object-cover"
-            />
+            <ColibriLogo variant="tile" size={30} />
             <span translate="no" className="text-sm font-semibold tracking-tight text-ink truncate">
               Colibrí Finanzas
             </span>

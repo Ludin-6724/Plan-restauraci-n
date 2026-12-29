@@ -96,12 +96,7 @@ export function PricingSection({
       </div>
 
       {/* Unified Plan Fundador Architectural Container (zero nested card elevation) */}
-      <div className="rounded-2xl border border-line-strong bg-surface-1 overflow-hidden relative">
-        <div
-          aria-hidden="true"
-          className="colibri-iris-bar absolute inset-x-0 top-0 h-1"
-        />
-
+      <div className="rounded-2xl border border-line-strong bg-surface-1 overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-line">
           {/* Left 7 cols: Method Switcher + Step-by-step Payment Flow + Trial Timeline */}
           <div
@@ -115,7 +110,7 @@ export function PricingSection({
                   Selecciona cómo prefieres pagar después de tu prueba:
                 </p>
                 {/* Persistent badge pill shell (opacity: 1 always) with linear 150ms text crossfade */}
-                <div className="inline-grid items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold text-iris-emerald colibri-iris-pill">
+                <div className="inline-grid items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold text-ink colibri-mono-pill">
                   {(["card", "transfer"] as const).map((key) => {
                     const isSelected = methodId === key;
                     return (
@@ -167,7 +162,7 @@ export function PricingSection({
                     size={15}
                     className={`shrink-0 transition-colors duration-150 ${
                       methodId === "card"
-                        ? "text-iris-emerald"
+                        ? "text-ink"
                         : "text-muted group-hover:text-ink"
                     }`}
                     aria-hidden="true"
@@ -193,7 +188,7 @@ export function PricingSection({
                     size={15}
                     className={`shrink-0 transition-colors duration-150 ${
                       methodId === "transfer"
-                        ? "text-iris-emerald"
+                        ? "text-ink"
                         : "text-muted group-hover:text-ink"
                     }`}
                     aria-hidden="true"
@@ -238,7 +233,7 @@ export function PricingSection({
               <ol className="space-y-2.5 border-t border-line pt-3.5 text-xs sm:text-[13px] text-ink">
                 {[0, 1, 2].map((idx) => (
                   <li key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border colibri-iris-pill font-mono text-[11px] font-bold text-iris-emerald tabular-nums">
+                    <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface font-mono text-[11px] font-bold text-ink tabular-nums">
                       {idx + 1}
                     </span>
                     <span className="grid flex-1">
@@ -278,7 +273,7 @@ export function PricingSection({
                 aria-hidden="true"
                 className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft"
               >
-                <div className="colibri-timeline-fill colibri-iris-bar h-full w-full rounded-full" />
+                <div className="colibri-timeline-fill bg-ink h-full w-full rounded-full" />
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px] leading-snug">
@@ -300,7 +295,7 @@ export function PricingSection({
                   </span>
                 </div>
                 <div>
-                  <strong className="block font-mono text-iris-emerald tabular-nums">
+                  <strong className="block font-mono text-ink tabular-nums">
                     Día {TRIAL_DURATION_DAYS}+
                   </strong>
                   <span className="text-muted">
@@ -312,7 +307,7 @@ export function PricingSection({
           </div>
 
           {/* Right 5 cols: Plan Fundador Price Summary, Entitlements & Immediate Start CTAs */}
-          <div className="lg:col-span-5 p-5 sm:p-7 bg-surface-raised/65 flex flex-col justify-between gap-6">
+          <div className="lg:col-span-5 p-5 sm:p-7 bg-surface flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-2 border-b border-line pb-4">
                 <div>
@@ -340,7 +335,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -351,7 +346,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -362,7 +357,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -373,7 +368,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -383,7 +378,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Smartphone
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -393,7 +388,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <ShieldCheck
                     size={15}
-                    className="text-iris-emerald shrink-0 mt-0.5"
+                    className="text-ink shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>Sin contratos · Cambia de método o cancela en 1 clic</span>

@@ -95,7 +95,7 @@ export function FloatingPaths({
 export function AnimatedTitle({
   title,
   className = "",
-  letterClassName = "bg-linear-to-r from-ink to-ink/75 bg-clip-text text-transparent",
+  letterClassName = "text-ink",
 }: {
   title: string;
   className?: string;
@@ -136,12 +136,14 @@ export function AnimatedTitle({
 
 export function BackgroundPaths({
   title,
+  header,
   children,
   className = "",
   titleClassName = "text-5xl sm:text-7xl md:text-8xl font-bold tracking-tighter",
-  pathClassNames = ["text-ink", "text-ink"],
+  pathClassNames = ["text-ink/20", "text-ink/12"],
 }: {
   title: string;
+  header?: ReactNode;
   children?: ReactNode;
   className?: string;
   titleClassName?: string;
@@ -160,6 +162,7 @@ export function BackgroundPaths({
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 text-center">
         {/* No wrapper fade: supporting copy and CTAs paint with the server HTML (LCP). */}
         <div className="mx-auto max-w-5xl">
+          {header}
           <AnimatedTitle title={title} className={titleClassName} />
           {children}
         </div>

@@ -1,9 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, ChevronDown, Download, Lock } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Download, Lock, Moon, Sun } from "lucide-react";
+import { ColibriLogo } from "@/components/ui/ColibriLogo";
+import { useFinanceLandingTheme } from "@/components/theme/use-resolved-theme";
+import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import { signInWithGoogle } from "@/lib/supabase/auth";
 import { TRIAL_DURATION_DAYS } from "../types";
 import { getColibriSupportLinks } from "../navigation";
@@ -42,6 +44,8 @@ export function ColibriFinanceLoginScreen({
   pricing?: LandingPricingConfig;
 }) {
   const installGuidance = useFinanceInstallGuidance();
+  const landingTheme = useFinanceLandingTheme();
+  const isDarkTheme = landingTheme === "grafito";
   const [scrolled, setScrolled] = useState(false);
   const [authModalState, setAuthModalState] = useState<{
     open: boolean;
@@ -134,22 +138,15 @@ export function ColibriFinanceLoginScreen({
             : "border-line bg-canvas/85"
         }`}
       >
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6 h-14">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3.5 sm:px-6 h-14">
           <a
             href="#inicio"
-            className="inline-flex min-h-11 sm:min-h-9 items-center gap-2.5 min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-2 sm:gap-2.5 min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Image
-              src="/icons/colibri-96.png"
-              alt=""
-              width={30}
-              height={30}
-              priority
-              className="h-7.5 w-7.5 shrink-0 rounded-lg border border-line object-cover"
-            />
+            <ColibriLogo variant="tile" size={28} priority className="sm:h-[30px] sm:w-[30px]" />
             <span
               translate="no"
-              className="text-sm font-semibold tracking-tight text-ink whitespace-nowrap"
+              className="text-[13px] sm:text-sm font-semibold tracking-tight text-ink truncate"
             >
               Colibrí Finanzas
             </span>
@@ -191,21 +188,40 @@ export function ColibriFinanceLoginScreen({
             </a>
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                writeFinanceLandingTheme(isDarkTheme ? "blanco" : "grafito")
+              }
+              aria-label={
+                isDarkTheme
+                  ? "Cambiar a modo claro (Papel)"
+                  : "Cambiar a modo oscuro (Grafito)"
+              }
+              title={isDarkTheme ? "Modo claro (Papel)" : "Modo oscuro (Grafito)"}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ink hover:border-line-strong hover:bg-hover transition-colors motion-reduce:transition-none cursor-pointer"
+            >
+              {isDarkTheme ? (
+                <Sun size={15} aria-hidden="true" />
+              ) : (
+                <Moon size={15} aria-hidden="true" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => openAuthModal("login")}
-              className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-2.5 sm:px-3 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none cursor-pointer"
+              className="inline-flex min-h-9 items-center rounded-lg px-2 sm:px-3 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none cursor-pointer"
             >
               Entrar
             </button>
             <button
               type="button"
               onClick={() => openAuthModal("signup")}
-              className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-primary min-h-9 !py-1.5 !px-3 sm:!px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>Probar gratis</span>
-              <ArrowRight size={13} aria-hidden="true" />
+              <ArrowRight size={13} className="hidden sm:inline" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -252,10 +268,10 @@ export function ColibriFinanceLoginScreen({
                 </p>
               </div>
 
-              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border colibri-iris-pill px-3 py-1 text-xs font-semibold text-iris-emerald shrink-0">
+              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border colibri-mono-pill px-3 py-1 text-xs font-semibold text-ink shrink-0">
                 <span
                   aria-hidden="true"
-                  className="colibri-live-pulse h-2 w-2 rounded-full bg-iris-emerald"
+                  className="colibri-live-pulse h-2 w-2 rounded-full bg-ink"
                 />
                 <span>Simulador en vivo · Cero registro</span>
               </span>
@@ -284,7 +300,7 @@ export function ColibriFinanceLoginScreen({
                 <div className="md:col-span-3">Criterio real</div>
                 <div className="md:col-span-3">App de tu banco</div>
                 <div className="md:col-span-3">Hoja de Excel</div>
-                <div className="md:col-span-3 text-iris-emerald">
+                <div className="md:col-span-3 text-ink font-semibold">
                   Colibrí Finanzas
                 </div>
               </div>
@@ -312,7 +328,7 @@ export function ColibriFinanceLoginScreen({
                   <div className="md:col-span-3 font-medium text-ink flex items-start gap-2">
                     <Check
                       size={15}
-                      className="text-iris-emerald shrink-0 mt-0.5"
+                      className="text-ink shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
                     <span>{row.colibri}</span>
@@ -352,7 +368,7 @@ export function ColibriFinanceLoginScreen({
               <div className="lg:col-span-8 divide-y divide-line border-t border-b border-line">
                 {COLIBRI_LANDING_FAQ_ITEMS.map((item) => (
                   <details key={item.id} className="group">
-                    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-medium text-ink hover:text-iris-emerald transition-colors motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-4 text-sm font-medium text-ink hover:text-muted transition-colors motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
                       <span>{item.q}</span>
                       <ChevronDown
                         size={16}
@@ -399,7 +415,7 @@ export function ColibriFinanceLoginScreen({
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6 text-xs text-subtle">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-ink font-medium">
-              <Lock size={12} className="text-iris-emerald" aria-hidden="true" />
+              <Lock size={12} className="text-ink" aria-hidden="true" />
               <span>
                 <span translate="no">Colibrí Finanzas</span> · Guatemala (
                 <span translate="no">Q</span> y <span translate="no">US$</span>)
@@ -444,7 +460,7 @@ export function ColibriFinanceLoginScreen({
           <button
             type="button"
             onClick={() => openAuthModal("signup")}
-            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 font-medium text-ink hover:text-iris-emerald underline cursor-pointer"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 font-medium text-ink hover:text-muted underline underline-offset-4 cursor-pointer"
           >
             <span>Empezar {TRIAL_DURATION_DAYS} días gratis</span>
             <ArrowRight size={13} aria-hidden="true" />

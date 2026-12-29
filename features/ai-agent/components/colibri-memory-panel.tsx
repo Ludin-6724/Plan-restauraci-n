@@ -77,7 +77,7 @@ export function ColibriMemoryPanel() {
         ...prev.filter((f) => f.id !== json.fact!.id),
       ]);
       setContent("");
-      setFeedback("✓ Colibrí recordará este dato en tus próximas conversaciones.");
+      setFeedback("Colibrí recordará este dato en tus próximas conversaciones.");
     } catch {
       setFeedback("Error de red al guardar en memoria.");
     } finally {

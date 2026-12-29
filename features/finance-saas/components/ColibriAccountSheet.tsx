@@ -22,6 +22,7 @@ import { saveColibriThemeMetadata, signOut } from "@/lib/supabase/auth";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
+import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import type { ThemeId } from "@/lib/types";
 import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import {
@@ -93,6 +94,9 @@ export function ColibriAccountSheet({
 
   const pickTheme = (theme: ThemeId) => {
     updateSettings({ theme });
+    if (theme === "blanco" || theme === "grafito") {
+      writeFinanceLandingTheme(theme);
+    }
     void saveColibriThemeMetadata(theme);
   };
 
@@ -328,8 +332,8 @@ export function ColibriAccountSheet({
           >
             {(
               [
-                { id: "grafito", label: "Grafito", icon: Moon },
                 { id: "blanco", label: "Papel", icon: Sun },
+                { id: "grafito", label: "Grafito", icon: Moon },
                 { id: "auto", label: "Auto", icon: Monitor },
               ] as const
             ).map((opt) => {
@@ -355,7 +359,7 @@ export function ColibriAccountSheet({
           </div>
           {moreThemesOpen && (
             <div className="rounded-xl border border-line bg-surface-soft/40 p-3">
-              <ThemePickerCompact minimalistOnly />
+              <ThemePickerCompact monochromeOnly />
             </div>
           )}
         </section>

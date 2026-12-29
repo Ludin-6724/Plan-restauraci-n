@@ -160,36 +160,36 @@ export function buildWebManifestForHost(
       display_override: ["standalone", "minimal-ui"],
       orientation: "portrait-primary",
       categories: ["finance", "productivity"],
-      background_color: "#0c0e11",
-      theme_color: "#0c0e11",
+      background_color: "#ffffff",
+      theme_color: "#ffffff",
       lang: "es",
       icons: [
         {
-          src: "/icons/colibri-96.png?v=3",
+          src: "/icons/colibri-96.png?v=5",
           sizes: "96x96",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-apple-touch-180.png?v=4",
+          src: "/icons/colibri-apple-touch-180.png?v=5",
           sizes: "180x180",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-192.png?v=3",
+          src: "/icons/colibri-192.png?v=5",
           sizes: "192x192",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-512.png?v=3",
+          src: "/icons/colibri-512.png?v=5",
           sizes: "512x512",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-maskable-512.png?v=3",
+          src: "/icons/colibri-maskable-512.png?v=5",
           sizes: "512x512",
           type: "image/png",
           purpose: "maskable",
@@ -203,12 +203,12 @@ export function buildWebManifestForHost(
           url: "/finanzas?voice=1&source=shortcut",
           icons: [
             {
-              src: "/icons/colibri-voice-96.png?v=3",
+              src: "/icons/colibri-voice-96.png?v=5",
               sizes: "96x96",
               type: "image/png",
             },
             {
-              src: "/icons/colibri-voice-192.png?v=3",
+              src: "/icons/colibri-voice-192.png?v=5",
               sizes: "192x192",
               type: "image/png",
             },
@@ -229,30 +229,30 @@ export function buildWebManifestForHost(
       scope: "/",
       display: "standalone",
       orientation: "portrait-primary",
-      background_color: "#071a12",
-      theme_color: "#071a12",
+      background_color: "#141414",
+      theme_color: "#141414",
       lang: "es",
       icons: [
         {
-          src: "/icons/colibri-96.png?v=3",
+          src: "/icons/colibri-96.png?v=5",
           sizes: "96x96",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-192.png?v=3",
+          src: "/icons/colibri-192.png?v=5",
           sizes: "192x192",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-512.png?v=3",
+          src: "/icons/colibri-512.png?v=5",
           sizes: "512x512",
           type: "image/png",
           purpose: "any",
         },
         {
-          src: "/icons/colibri-maskable-512.png?v=3",
+          src: "/icons/colibri-maskable-512.png?v=5",
           sizes: "512x512",
           type: "image/png",
           purpose: "maskable",
@@ -266,12 +266,12 @@ export function buildWebManifestForHost(
           url: "/?voice=1&source=shortcut",
           icons: [
             {
-              src: "/icons/colibri-voice-96.png?v=3",
+              src: "/icons/colibri-voice-96.png?v=5",
               sizes: "96x96",
               type: "image/png",
             },
             {
-              src: "/icons/colibri-voice-192.png?v=3",
+              src: "/icons/colibri-voice-192.png?v=5",
               sizes: "192x192",
               type: "image/png",
             },
@@ -321,12 +321,12 @@ export function buildWebManifestForHost(
         url: "/colibri?source=shortcut",
         icons: [
           {
-            src: "/icons/colibri-96.png?v=3",
+            src: "/icons/colibri-96.png?v=5",
             sizes: "96x96",
             type: "image/png",
           },
           {
-            src: "/icons/colibri-192.png?v=3",
+            src: "/icons/colibri-192.png?v=5",
             sizes: "192x192",
             type: "image/png",
           },
@@ -339,12 +339,12 @@ export function buildWebManifestForHost(
         url: "/colibri?voice=1&source=shortcut",
         icons: [
           {
-            src: "/icons/colibri-voice-96.png?v=3",
+            src: "/icons/colibri-voice-96.png?v=5",
             sizes: "96x96",
             type: "image/png",
           },
           {
-            src: "/icons/colibri-voice-192.png?v=3",
+            src: "/icons/colibri-voice-192.png?v=5",
             sizes: "192x192",
             type: "image/png",
           },

@@ -1,15 +1,17 @@
 /* Service Worker for Bosque de Restauración — Web Push Notifications & Android Share Target */
 
 const COLIBRI_SHARE_CACHE = "colibri-share-v1";
-const PWA_STATIC_CACHE = "colibri-pwa-static-v1";
+const PWA_STATIC_CACHE = "colibri-pwa-static-v2";
 const SHARED_IMAGE_KEY = "/__colibri_shared_image";
 const SHARED_META_KEY = "/__colibri_shared_meta";
 const MAX_SHARED_IMAGE_BYTES = 15 * 1024 * 1024;
 const PRECACHE_ICON_URLS = [
-  "/icons/colibri-96.png?v=3",
-  "/icons/colibri-apple-touch-180.png?v=4",
-  "/icons/colibri-192.png?v=3",
-  "/icons/colibri-512.png?v=3",
+  "/icons/colibri-96.png?v=5",
+  "/icons/colibri-apple-touch-180.png?v=5",
+  "/icons/colibri-192.png?v=5",
+  "/icons/colibri-512.png?v=5",
+  "/icons/colibri-mark-light.png?v=5",
+  "/icons/colibri-mark-dark.png?v=5",
 ];
 
 self.addEventListener("install", (event) => {
@@ -201,7 +203,7 @@ self.addEventListener("push", (event) => {
 
   const icon =
     isColibriOriginHost() || isFinanceOrigin
-      ? "/icons/colibri-192.png?v=3"
+      ? "/icons/colibri-192.png?v=5"
       : "/icons/bosque-192.png?v=3";
   const fallbackPath = isFinanceOrigin ? "/finanzas" : "/rutina";
   const targetPath =

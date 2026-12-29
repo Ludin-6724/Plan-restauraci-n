@@ -830,7 +830,7 @@ export async function createFinanceAccount(
       await syncFinancialDueDateToCalendar({
         userId,
         sourceRef: `fin:card:${created.id}:${cycle.cycleKey}`,
-        title: `💳 Pago ${formatAccountDisplayName(created)}`,
+        title: `Pago ${formatAccountDisplayName(created)}`,
         dueDateYmd: cycle.nextDueDate,
         notes: `Saldo estimado: ${formatMoney(cycle.amountDueEstimate, created.currency)} · Corte día ${created.cut_off_day ?? "—"} · Pago día ${created.payment_due_day}`,
         status: cycle.isPaidThisCycle ? "COMPLETED" : "CONFIRMED",
@@ -994,7 +994,7 @@ export async function updateFinanceAccount(
       await syncFinancialDueDateToCalendar({
         userId,
         sourceRef: `fin:card:${account.id}:${cycle.cycleKey}`,
-        title: `💳 Pago ${formatAccountDisplayName(account)}`,
+        title: `Pago ${formatAccountDisplayName(account)}`,
         dueDateYmd: cycle.nextDueDate,
         notes: `Saldo estimado: ${formatMoney(cycle.amountDueEstimate, account.currency)} · Corte día ${account.cut_off_day ?? "—"} · Pago día ${account.payment_due_day}`,
         status: cycle.isPaidThisCycle ? "COMPLETED" : "CONFIRMED",
@@ -1247,7 +1247,7 @@ async function applyTransactionEffects(params: {
         await syncFinancialDueDateToCalendar({
           userId,
           sourceRef: `fin:card:${acc.id}:${updatedCycle.cycleKey}`,
-          title: `💳 Pago ${formatAccountDisplayName(acc)}`,
+          title: `Pago ${formatAccountDisplayName(acc)}`,
           dueDateYmd: updatedCycle.nextDueDate,
           notes: updatedCycle.isPaidThisCycle
             ? `Ciclo pagado (${formatMoney(tx.amount, tx.currency)})`
@@ -1317,7 +1317,7 @@ async function applyTransactionEffects(params: {
             await syncFinancialDueDateToCalendar({
               userId,
               sourceRef: `fin:receivable:${rec.id}:${rec.expected_date}`,
-              title: `💼 Cobro: ${rec.client_name}`,
+              title: `Cobro: ${rec.client_name}`,
               dueDateYmd: rec.expected_date,
               notes:
                 nextStatus === "collected"
@@ -1399,7 +1399,7 @@ async function applyTransactionEffects(params: {
             await syncFinancialDueDateToCalendar({
               userId,
               sourceRef: `fin:debt:${debt.id}:${debt.due_date}`,
-              title: `🤝 Pago deuda: ${debt.creditor}`,
+              title: `Pago deuda: ${debt.creditor}`,
               dueDateYmd: debt.due_date,
               notes:
                 nextStatus === "paid"
@@ -2028,10 +2028,10 @@ function formatRecurringCalendarTitle(item: FinanceRecurringItem): string {
   if (item.amount_mode === "variable") {
     const ref = item.amount ?? item.last_paid_amount;
     return ref !== null && ref > 0
-      ? `🔔 ${item.name} (est. ~${formatMoney(ref, item.currency)})`
-      : `🔔 ${item.name} (Monto variable)`;
+      ? `${item.name} (est. ~${formatMoney(ref, item.currency)})`
+      : `${item.name} (Monto variable)`;
   }
-  return `🔁 ${item.name} (${formatMoney(item.amount ?? 0, item.currency)})`;
+  return `${item.name} (${formatMoney(item.amount ?? 0, item.currency)})`;
 }
 
 export async function getFinanceRecurringById(
@@ -2695,7 +2695,7 @@ export async function createFinanceDebt(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:debt:${created.id}:${created.due_date}`,
-      title: `🤝 Pago deuda: ${created.creditor}`,
+      title: `Pago deuda: ${created.creditor}`,
       dueDateYmd: created.due_date,
       notes: `${created.title} · Saldo: ${formatMoney(created.remaining_balance, created.currency)}`,
       status: "CONFIRMED",
@@ -2801,7 +2801,7 @@ export async function updateFinanceDebt(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:debt:${debt.id}:${debt.due_date}`,
-      title: `🤝 Pago deuda: ${debt.creditor}`,
+      title: `Pago deuda: ${debt.creditor}`,
       dueDateYmd: debt.due_date,
       notes:
         debt.status === "paid"
@@ -3019,7 +3019,7 @@ export async function createFinanceReceivable(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:receivable:${created.id}:${created.expected_date}`,
-      title: `💼 Cobro: ${created.client_name}`,
+      title: `Cobro: ${created.client_name}`,
       dueDateYmd: created.expected_date,
       notes: `${created.project_title} · Pendiente: ${formatMoney(created.remaining_amount, created.currency)}`,
       status: "CONFIRMED",
@@ -3140,7 +3140,7 @@ export async function updateFinanceReceivable(
     await syncFinancialDueDateToCalendar({
       userId,
       sourceRef: `fin:receivable:${receivable.id}:${receivable.expected_date}`,
-      title: `💼 Cobro: ${receivable.client_name}`,
+      title: `Cobro: ${receivable.client_name}`,
       dueDateYmd: receivable.expected_date,
       notes:
         receivable.status === "collected"
@@ -4113,7 +4113,7 @@ export async function getFinanceOverview(params: {
         subtitle: acc.cycle.isPaidThisCycle
           ? "Ciclo pagado"
           : acc.cycle.isMinimumPaidThisCycle
-            ? `✓ Mínimo cubierto · Vence día ${acc.payment_due_day}`
+            ? `Mínimo cubierto · Vence día ${acc.payment_due_day}`
             : `Vence día ${acc.payment_due_day}${acc.cut_off_day ? ` · Corte día ${acc.cut_off_day}` : ""}`,
         dueDate: acc.cycle.nextDueDate,
         daysUntil: acc.cycle.daysUntilDue,

@@ -224,7 +224,10 @@ export function MonthlyCashflowChart({
                         height={expH}
                         rx="4"
                         fill="var(--chart-loss)"
-                        opacity={isSelected ? 1 : 0.78}
+                        stroke="var(--text)"
+                        strokeOpacity="0.28"
+                        strokeWidth="1"
+                        opacity={isSelected ? 1 : 0.82}
                       />
                     )}
 
