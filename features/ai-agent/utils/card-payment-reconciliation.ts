@@ -39,14 +39,27 @@ export interface ResolvedCardPaymentBreakdown {
   sourceCurrency: string;
 }
 
+export type CardPaymentAuditStatus =
+  | "matched"
+  | "partial_pocket"
+  | "needs_reconciliation"
+  | "fx_pending";
+
 export interface CardPaymentDiscrepancyAssessment {
   hasDiscrepancy: boolean;
   hasMinimumMismatch: boolean;
+  missingPrimaryMinimum: boolean;
+  missingSecondaryMinimum: boolean;
+  hasPartialMinimumPocket: boolean;
   isStaleCutoff: boolean;
   hasSourceShortfall: boolean;
   primaryMinDelta: number;
   secondaryMinDelta: number;
+  auditStatus: CardPaymentAuditStatus;
+  auditTitle: string;
+  auditDetail: string;
   requiresConfirmationReason:
+    | "partial_pocket"
     | "minimum_mismatch"
     | "stale_cutoff"
     | "source_shortfall"
@@ -284,6 +297,21 @@ export function evaluateCardPaymentDiscrepancy(params: {
       ? round2(breakdown.secondaryPaid - breakdown.registeredSecondaryMin)
       : 0;
 
+  const missingPrimaryMinimum = Boolean(
+    breakdown.tier === "minimum" &&
+      breakdown.registeredPrimaryMin > 0 &&
+      breakdown.primaryPaid <= 0 &&
+      breakdown.secondaryPaid > 0
+  );
+  const missingSecondaryMinimum = Boolean(
+    breakdown.tier === "minimum" &&
+      breakdown.secondaryCurrency &&
+      breakdown.registeredSecondaryMin > 0 &&
+      breakdown.secondaryPaid <= 0 &&
+      breakdown.primaryPaid > 0
+  );
+  const hasPartialMinimumPocket = missingPrimaryMinimum || missingSecondaryMinimum;
+
   const hasPrimaryMismatch = Math.abs(primaryMinDelta) >= 1;
   const hasSecondaryMismatch = Math.abs(secondaryMinDelta) >= 0.5;
   const hasMinimumMismatch = hasPrimaryMismatch || hasSecondaryMismatch;
@@ -293,7 +321,11 @@ export function evaluateCardPaymentDiscrepancy(params: {
       breakdown.totalDebitInSource > 0 &&
       sourceAccount.currentBalance + 0.01 < breakdown.totalDebitInSource
   );
-  const hasDiscrepancy = hasMinimumMismatch || isStaleCutoff || hasSourceShortfall;
+  const hasDiscrepancy =
+    hasMinimumMismatch ||
+    hasPartialMinimumPocket ||
+    isStaleCutoff ||
+    hasSourceShortfall;
 
   const cardLabel = card ? formatAccountDisplayName(card) : "tu tarjeta";
   const sourceLabel = sourceAccount ? formatAccountDisplayName(sourceAccount) : null;
@@ -326,6 +358,15 @@ export function evaluateCardPaymentDiscrepancy(params: {
   );
 
   const warningParts: string[] = [];
+  if (missingPrimaryMinimum) {
+    warningParts.push(
+      `Solo se está aplicando ${paidText}; falta cubrir el mínimo registrado en ${breakdown.primaryCurrency} (${formatMoney(breakdown.registeredPrimaryMin, breakdown.primaryCurrency)}).`
+    );
+  } else if (missingSecondaryMinimum && breakdown.secondaryCurrency) {
+    warningParts.push(
+      `Solo se está aplicando ${paidText}; falta cubrir el mínimo registrado en ${breakdown.secondaryCurrency} (${formatMoney(breakdown.registeredSecondaryMin, breakdown.secondaryCurrency)}).`
+    );
+  }
   if (hasMinimumMismatch) {
     const deltaParts: string[] = [];
     if (hasPrimaryMismatch) {
@@ -356,6 +397,10 @@ export function evaluateCardPaymentDiscrepancy(params: {
   let postExecutionPrompt: string | null = null;
   if (hasMinimumMismatch) {
     postExecutionPrompt = `Tenía registrado un pago mínimo de ${regMinText} y tus gastos registrados en ${cardLabel} este mes fueron ${loggedExpText}, pero pagaste ${paidText}. ¿Quieres hacer arqueo${sourceLabel ? ` de ${sourceLabel}` : ""} o actualizar tu estado de cuenta?`;
+  } else if (missingPrimaryMinimum) {
+    postExecutionPrompt = `Aplicaste el mínimo en ${breakdown.secondaryCurrency ?? "USD"}, pero queda pendiente el mínimo en ${breakdown.primaryCurrency} (${formatMoney(breakdown.registeredPrimaryMin, breakdown.primaryCurrency)}). ¿También lo pagaste o quieres actualizar el corte?`;
+  } else if (missingSecondaryMinimum && breakdown.secondaryCurrency) {
+    postExecutionPrompt = `Aplicaste el mínimo en ${breakdown.primaryCurrency}, pero queda pendiente el mínimo en ${breakdown.secondaryCurrency} (${formatMoney(breakdown.registeredSecondaryMin, breakdown.secondaryCurrency)}). ¿También lo pagaste o quieres actualizar el corte?`;
   } else if (isStaleCutoff) {
     postExecutionPrompt = `Aplicamos el pago con los mínimos del corte anterior (${regMinText}; gastos registrados este mes: ${loggedExpText}). ¿Quieres subir la captura del corte actual o hacer arqueo para cuadrar saldos?`;
   } else if (hasSourceShortfall && sourceLabel) {
@@ -370,7 +415,7 @@ export function evaluateCardPaymentDiscrepancy(params: {
         prompt: `Quiero hacer arqueo de saldo de ${sourceLabel}`,
       });
     }
-    if ((hasMinimumMismatch || isStaleCutoff) && card) {
+    if ((hasMinimumMismatch || hasPartialMinimumPocket || isStaleCutoff) && card) {
       recommendedActions.push({
         label: "Actualizar corte de tarjeta",
         href: `/finanzas?tab=tarjetas&scanCard=${card.id}`,
@@ -382,25 +427,91 @@ export function evaluateCardPaymentDiscrepancy(params: {
     }
   }
 
-  const requiresConfirmationReason = hasMinimumMismatch
-    ? "minimum_mismatch"
-    : isStaleCutoff
-      ? "stale_cutoff"
-      : hasSourceShortfall
-        ? "source_shortfall"
-        : breakdown.needsCrossCurrencyFx && !breakdown.hasExplicitFx
-          ? "fx_unconfirmed"
-          : null;
+  const requiresConfirmationReason = hasPartialMinimumPocket
+    ? "partial_pocket"
+    : hasMinimumMismatch
+      ? "minimum_mismatch"
+      : isStaleCutoff
+        ? "stale_cutoff"
+        : hasSourceShortfall
+          ? "source_shortfall"
+          : breakdown.needsCrossCurrencyFx && !breakdown.hasExplicitFx
+            ? "fx_unconfirmed"
+            : null;
+
+  const warningText = warningParts.length > 0 ? warningParts.join(" ") : null;
+
+  const debitSummaryPart =
+    breakdown.totalDebitInSource > 0 && sourceLabel
+      ? ` · Débito en ${sourceLabel}: ${formatMoney(breakdown.totalDebitInSource, breakdown.sourceCurrency)}${
+          breakdown.needsCrossCurrencyFx && breakdown.secondaryCurrency
+            ? ` (TC ${breakdown.effectiveFxRate.toFixed(2)})`
+            : ""
+        }`
+      : "";
+
+  const hasRegisteredMin =
+    breakdown.registeredPrimaryMin > 0 || breakdown.registeredSecondaryMin > 0;
+
+  let auditStatus: CardPaymentAuditStatus = "matched";
+  let auditTitle = "";
+  let auditDetail = "";
+
+  if (hasPartialMinimumPocket) {
+    auditStatus = "partial_pocket";
+    const extraPartialWarnings = warningParts.slice(1).join(" ");
+    if (missingPrimaryMinimum) {
+      auditTitle = `Falta cubrir el mínimo en ${breakdown.primaryCurrency} (${formatMoney(breakdown.registeredPrimaryMin, breakdown.primaryCurrency)})`;
+      auditDetail = `Colibrí tiene registrado ${regMinText}, pero solo se está aplicando ${paidText}. Si pagaste ambos bolsillos, completa ${breakdown.primaryCurrency} antes de confirmar.${extraPartialWarnings ? ` ${extraPartialWarnings}` : ""}`;
+    } else {
+      const secCur = breakdown.secondaryCurrency ?? "USD";
+      auditTitle = `Falta cubrir el mínimo en ${secCur} (${formatMoney(breakdown.registeredSecondaryMin, secCur)})`;
+      auditDetail = `Colibrí tiene registrado ${regMinText}, pero solo se está aplicando ${paidText}. Si también pagaste ${secCur}, completa ese monto antes de confirmar.${extraPartialWarnings ? ` ${extraPartialWarnings}` : ""}`;
+    }
+  } else if (hasMinimumMismatch || isStaleCutoff || hasSourceShortfall) {
+    auditStatus = "needs_reconciliation";
+    auditTitle = hasMinimumMismatch
+      ? "Diferencia con el mínimo registrado — conviene revisar o hacer arqueo"
+      : isStaleCutoff
+        ? "Corte sin actualizar — revisa el mínimo o haz arqueo"
+        : "Saldo insuficiente en cuenta origen — conviene hacer arqueo";
+    auditDetail = warningText ?? "";
+  } else if (breakdown.needsCrossCurrencyFx && !breakdown.hasExplicitFx) {
+    auditStatus = "fx_pending";
+    auditTitle =
+      breakdown.tier === "minimum" && hasRegisteredMin
+        ? "Coincide con tu mínimo · Confirma el tipo de cambio"
+        : "Confirma el tipo de cambio bancario";
+    auditDetail = `Aplicando ${paidText}${debitSummaryPart} (tasa configurada ${breakdown.effectiveFxRate.toFixed(2)}; ajústala si tu banco cobró otra, ej. 7.80) · Gastos registrados en tarjeta este mes: ${loggedExpText}.`;
+  } else {
+    auditStatus = "matched";
+    if (breakdown.tier === "minimum" && hasRegisteredMin) {
+      auditTitle = `Coincide con tu mínimo registrado (${regMinText})`;
+      auditDetail = `Aplicando ${paidText}${debitSummaryPart} · Gastos registrados en tarjeta este mes: ${loggedExpText} · No requiere arqueo.`;
+    } else if (breakdown.tier === "full") {
+      auditTitle = "Pago contado cuadrado";
+      auditDetail = `Aplicando ${paidText}${debitSummaryPart} · No requiere arqueo.`;
+    } else {
+      auditTitle = "Abono listo para aplicar";
+      auditDetail = `Aplicando ${paidText}${debitSummaryPart} · Gastos registrados en tarjeta este mes: ${loggedExpText}.`;
+    }
+  }
 
   return {
     hasDiscrepancy,
     hasMinimumMismatch,
+    missingPrimaryMinimum,
+    missingSecondaryMinimum,
+    hasPartialMinimumPocket,
     isStaleCutoff,
     hasSourceShortfall,
     primaryMinDelta,
     secondaryMinDelta,
+    auditStatus,
+    auditTitle,
+    auditDetail,
     requiresConfirmationReason,
-    warningText: warningParts.length > 0 ? warningParts.join(" ") : null,
+    warningText,
     postExecutionPrompt,
     recommendedActions,
   };

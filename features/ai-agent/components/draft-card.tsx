@@ -2036,6 +2036,12 @@ export function DraftCard({
           const accData = op.finance_account_data!;
           const card = draft.resolvedFinanceAccount;
           const breakdown = draft.cardPaymentBreakdown;
+          const discrepancy = draft.cardPaymentDiscrepancy;
+          const showAuditVerdict = Boolean(
+            discrepancy &&
+              ((breakdown?.primaryPaid ?? 0) > 0 ||
+                (breakdown?.secondaryPaid ?? 0) > 0)
+          );
           const primaryCur =
             card?.currency || accData.currency || draft.financeBaseCurrency || "GTQ";
           const secondaryCur = card?.secondaryCurrency || null;
@@ -2109,6 +2115,87 @@ export function DraftCard({
 
           return (
             <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/55 p-2.5">
+              {/* Live Match / Partial / Arqueo Verdict Banner */}
+              {showAuditVerdict && discrepancy && (
+                <div
+                  role="status"
+                  className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
+                    discrepancy.auditStatus === "matched"
+                      ? "border-success-line bg-success-soft/60 text-success"
+                      : "border-warning-line bg-warning-soft/60 text-warning"
+                  }`}
+                >
+                  {discrepancy.auditStatus === "matched" ? (
+                    <CheckCircle2
+                      size={14}
+                      className="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertTriangle
+                      size={14}
+                      className="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="font-semibold leading-snug">
+                      {discrepancy.auditTitle}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-ink/90">
+                      {discrepancy.auditDetail}
+                    </p>
+                    {discrepancy.auditStatus === "partial_pocket" && card && (
+                      <button
+                        type="button"
+                        disabled={executing}
+                        onClick={() => {
+                          const hasExistingPrimary =
+                            typeof accData.paid_amount === "number" &&
+                            accData.paid_amount > 0;
+                          const hasExistingSecondary =
+                            typeof accData.secondary_paid_amount === "number" &&
+                            accData.secondary_paid_amount > 0;
+                          const nextPrimary = hasExistingPrimary
+                            ? accData.paid_amount
+                            : card.minimumPayment && card.minimumPayment > 0
+                              ? card.minimumPayment
+                              : null;
+                          const nextSecondary = isBimonetary
+                            ? hasExistingSecondary
+                              ? accData.secondary_paid_amount
+                              : card.secondaryMinimumPayment &&
+                                  card.secondaryMinimumPayment > 0
+                                ? card.secondaryMinimumPayment
+                                : null
+                            : null;
+                          const activeFx = accData.fx_rate ?? null;
+                          onPatchDraft({
+                            ...op,
+                            finance_account_data: {
+                              ...accData,
+                              currency: primaryCur,
+                              payment_tier: "minimum",
+                              paid_amount: nextPrimary,
+                              secondary_paid_amount: nextSecondary,
+                              secondary_source_amount:
+                                activeFx && nextSecondary
+                                  ? Math.round(nextSecondary * activeFx * 100) / 100
+                                  : hasExistingSecondary
+                                    ? accData.secondary_source_amount ?? null
+                                    : null,
+                            },
+                          });
+                        }}
+                        className="mt-1 inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-hover transition cursor-pointer"
+                      >
+                        Completar ambos mínimos
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Payment tier pills (Contado | Mínimo | Abono) */}
               <div className="space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
@@ -3105,52 +3192,68 @@ export function DraftCard({
       )}
 
       {/* Warnings */}
-      {draft.warnings.length > 0 && (
-        <div className="space-y-1.5">
-          {draft.warnings.map((w, idx) => (
-            <div
-              key={idx}
-              className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-2 text-xs text-warning flex items-start gap-1.5"
-            >
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{w}</span>
-            </div>
-          ))}
-          {op.operation_type === "FINANCE_ACCOUNT" &&
-            op.finance_account_data &&
-            (op.finance_account_data.sub_action === "UPDATE" ||
-              op.finance_account_data.sub_action === "SET_BALANCE") &&
-            op.finance_account_data.secondary_balance === 0 &&
-            draft.resolvedFinanceAccount?.accountType === "credit_card" &&
-            draft.resolvedFinanceAccount.secondaryCurrency &&
-            (draft.resolvedFinanceAccount.secondaryBalance ?? 0) > 0 && (
-              <button
-                type="button"
-                disabled={executing}
-                onClick={() =>
-                  onPatchDraft({
-                    ...op,
-                    warnings: (op.warnings ?? []).filter(
-                      (msg) => !/protecci[oó]n|d[oó]lares|usd/i.test(msg)
-                    ),
-                    finance_account_data: {
-                      ...op.finance_account_data!,
-                      secondary_balance: null,
-                      secondary_statement_balance: null,
-                      secondary_minimum_payment: null,
-                    },
-                  })
-                }
-                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
+      {(() => {
+        const hasRenderedCardAuditBanner = Boolean(
+          op.operation_type === "FINANCE_ACCOUNT" &&
+            op.finance_account_data?.sub_action === "MARK_CARD_PAID" &&
+            draft.cardPaymentDiscrepancy &&
+            ((draft.cardPaymentBreakdown?.primaryPaid ?? 0) > 0 ||
+              (draft.cardPaymentBreakdown?.secondaryPaid ?? 0) > 0)
+        );
+        const deduplicatedWarning = hasRenderedCardAuditBanner
+          ? draft.cardPaymentDiscrepancy?.warningText ?? null
+          : null;
+        const visibleWarnings = deduplicatedWarning
+          ? draft.warnings.filter((w) => w !== deduplicatedWarning)
+          : draft.warnings;
+        if (visibleWarnings.length === 0) return null;
+        return (
+          <div className="space-y-1.5">
+            {visibleWarnings.map((w, idx) => (
+              <div
+                key={idx}
+                className="rounded-lg border border-warning-line bg-warning-soft px-2.5 py-2 text-xs text-warning flex items-start gap-1.5"
               >
-                Conservar{" "}
-                {draft.resolvedFinanceAccount.secondaryCurrency}{" "}
-                {(draft.resolvedFinanceAccount.secondaryBalance ?? 0).toFixed(2)}{" "}
-                (no tocar dólares)
-              </button>
-            )}
-        </div>
-      )}
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>{w}</span>
+              </div>
+            ))}
+            {op.operation_type === "FINANCE_ACCOUNT" &&
+              op.finance_account_data &&
+              (op.finance_account_data.sub_action === "UPDATE" ||
+                op.finance_account_data.sub_action === "SET_BALANCE") &&
+              op.finance_account_data.secondary_balance === 0 &&
+              draft.resolvedFinanceAccount?.accountType === "credit_card" &&
+              draft.resolvedFinanceAccount.secondaryCurrency &&
+              (draft.resolvedFinanceAccount.secondaryBalance ?? 0) > 0 && (
+                <button
+                  type="button"
+                  disabled={executing}
+                  onClick={() =>
+                    onPatchDraft({
+                      ...op,
+                      warnings: (op.warnings ?? []).filter(
+                        (msg) => !/protecci[oó]n|d[oó]lares|usd/i.test(msg)
+                      ),
+                      finance_account_data: {
+                        ...op.finance_account_data!,
+                        secondary_balance: null,
+                        secondary_statement_balance: null,
+                        secondary_minimum_payment: null,
+                      },
+                    })
+                  }
+                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface-raised px-3 py-1.5 text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
+                >
+                  Conservar{" "}
+                  {draft.resolvedFinanceAccount.secondaryCurrency}{" "}
+                  {(draft.resolvedFinanceAccount.secondaryBalance ?? 0).toFixed(2)}{" "}
+                  (no tocar dólares)
+                </button>
+              )}
+          </div>
+        );
+      })()}
 
       {/* Missing data guidance */}
       {!draft.isReadyToConfirm && draft.followUpQuestion && (

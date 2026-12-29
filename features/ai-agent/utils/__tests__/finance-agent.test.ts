@@ -2375,5 +2375,133 @@ describe("Colibrí personal finance integration", () => {
     );
     expect(plainEstimateOp.finance_account_data?.secondary_source_amount).toBeNull();
     expect(plainEstimateOp.finance_account_data?.fx_rate).toBeNull();
+
+    // 9) Exact live 23:46:43Z regression: typo "quetzles" + model dropped paid_amount=null while writing Q645.00 in human_summary
+    const liveDroppedGtqOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        human_summary:
+          "Registrar pago mínimo de Banrural Sueña Visa: Q645.00 + $25.00 (Q195.00 debitados a TC 7.80), total Q840.00 desde Ahorros Banrural.",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: null,
+          secondary_paid_amount: 25,
+          fx_rate: 7.8,
+          secondary_source_amount: 195,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "Hice el pago mínimo de la tarjeta de crédito banrural,  adjunta la imagen están tanto el pago en dolares ocmo en quetzles, haz el total, el dinero lo tomé de cuenta de ahorros banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(liveDroppedGtqOp.finance_account_data?.paid_amount).toBe(645);
+    expect(liveDroppedGtqOp.finance_account_data?.secondary_paid_amount).toBe(25);
+    expect(liveDroppedGtqOp.finance_account_data?.fx_rate).toBe(7.8);
+    expect(liveDroppedGtqOp.finance_account_data?.secondary_source_amount).toBe(195);
+
+    const liveDroppedGtqDraft = buildBosqueActionDraft(
+      liveDroppedGtqOp,
+      banruralCatalogs,
+      "2026-12-29"
+    );
+    expect(liveDroppedGtqDraft.cardPaymentBreakdown?.totalDebitInSource).toBe(840);
+    expect(liveDroppedGtqDraft.cardPaymentDiscrepancy?.auditStatus).toBe("matched");
+    expect(liveDroppedGtqDraft.cardPaymentDiscrepancy?.auditTitle).toContain(
+      "Coincide con tu mínimo registrado"
+    );
+    expect(liveDroppedGtqDraft.cardPaymentDiscrepancy?.auditDetail).toContain(
+      "No requiere arqueo"
+    );
+    const liveDebtRow = liveDroppedGtqDraft.detailRows.find(
+      (r) => r.label === "Deuda tras el pago"
+    );
+    expect(liveDebtRow?.value).toContain("Mínimo cubierto");
+
+    // 10) Real bank discrepancy recovered from prose (Q700.00 != registered Q645.00) must NOT silently overwrite with 645 and MUST propose Arqueo
+    const discrepancyProseOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        human_summary:
+          "Registrar pago mínimo de Banrural Sueña Visa: Q700.00 + $25.00 (Q195.00 debitados a TC 7.80), total Q895.00 desde Ahorros Banrural.",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: null,
+          secondary_paid_amount: 25,
+          fx_rate: 7.8,
+          secondary_source_amount: 195,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "Hice el pago mínimo en dólares y en quetzles de la tarjeta banrural desde ahorros banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(discrepancyProseOp.finance_account_data?.paid_amount).toBe(700);
+    expect(discrepancyProseOp.finance_account_data?.secondary_paid_amount).toBe(25);
+
+    const discrepancyDraft = buildBosqueActionDraft(
+      discrepancyProseOp,
+      banruralCatalogs,
+      "2026-12-29"
+    );
+    expect(discrepancyDraft.cardPaymentBreakdown?.totalDebitInSource).toBe(895);
+    expect(discrepancyDraft.cardPaymentDiscrepancy?.auditStatus).toBe(
+      "needs_reconciliation"
+    );
+    expect(discrepancyDraft.cardPaymentDiscrepancy?.primaryMinDelta).toBe(55);
+    expect(discrepancyDraft.cardPaymentDiscrepancy?.postExecutionPrompt).toContain(
+      "¿Quieres hacer arqueo"
+    );
+    expect(isAutoExecutableOperation(discrepancyProseOp, discrepancyDraft)).toBe(false);
+
+    // 11) Explicit USD-only minimum keeps paid_amount=null, marks partial_pocket, and NEVER shows "Mínimo cubierto"
+    const usdOnlyOp = normalizeBosqueOperation(
+      {
+        ...rawDictationOp,
+        human_summary:
+          "Registrar pago mínimo en dólares de Banrural Sueña Visa: $25.00 (Q195.00 a TC 7.80) desde Ahorros Banrural.",
+        finance_account_data: {
+          ...rawDictationOp.finance_account_data!,
+          paid_amount: null,
+          secondary_paid_amount: 25,
+          fx_rate: 7.8,
+          secondary_source_amount: 195,
+          from_account_ref: "Ahorros Banrural",
+        },
+      },
+      "2026-12-29",
+      {
+        rawMessage:
+          "pagué solo el pago mínimo en dólares de la tarjeta Banrural desde ahorros Banrural",
+        knownFinanceAccounts: banruralCatalogs.finance!.accounts,
+        knownFinanceFxRates: banruralCatalogs.finance!.fxRates,
+      }
+    );
+    expect(usdOnlyOp.finance_account_data?.paid_amount).toBeNull();
+    expect(usdOnlyOp.finance_account_data?.secondary_paid_amount).toBe(25);
+
+    const usdOnlyDraft = buildBosqueActionDraft(
+      usdOnlyOp,
+      banruralCatalogs,
+      "2026-12-29"
+    );
+    expect(usdOnlyDraft.cardPaymentDiscrepancy?.hasPartialMinimumPocket).toBe(true);
+    expect(usdOnlyDraft.cardPaymentDiscrepancy?.missingPrimaryMinimum).toBe(true);
+    expect(usdOnlyDraft.cardPaymentDiscrepancy?.auditStatus).toBe("partial_pocket");
+    const usdOnlyDebtRow = usdOnlyDraft.detailRows.find(
+      (r) => r.label === "Deuda tras el pago"
+    );
+    expect(usdOnlyDebtRow?.value).toContain("Mínimo parcial (falta Q645.00)");
+    expect(usdOnlyDebtRow?.value).not.toContain("Mínimo cubierto");
+    expect(isAutoExecutableOperation(usdOnlyOp, usdOnlyDraft)).toBe(false);
   });
 });

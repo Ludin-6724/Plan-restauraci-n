@@ -2553,11 +2553,25 @@ export function buildBosqueActionDraft(
               );
               debtParts.push(formatMoney(nextSecDebt, breakdown.secondaryCurrency));
             }
+            const primaryMinCovered =
+              breakdown.registeredPrimaryMin <= 0 ||
+              breakdown.primaryPaid + 0.01 >= breakdown.registeredPrimaryMin;
+            const secondaryMinCovered =
+              !breakdown.secondaryCurrency ||
+              breakdown.registeredSecondaryMin <= 0 ||
+              breakdown.secondaryPaid + 0.01 >= breakdown.registeredSecondaryMin;
+
             const statusSuffix =
               breakdown.tier === "full"
                 ? " · Ciclo pagado"
                 : breakdown.tier === "minimum"
-                  ? " · Mínimo cubierto"
+                  ? discrepancy.missingPrimaryMinimum
+                    ? ` · Mínimo parcial (falta ${formatMoney(breakdown.registeredPrimaryMin, breakdown.primaryCurrency)})`
+                    : discrepancy.missingSecondaryMinimum && breakdown.secondaryCurrency
+                      ? ` · Mínimo parcial (falta ${formatMoney(breakdown.registeredSecondaryMin, breakdown.secondaryCurrency)})`
+                      : primaryMinCovered && secondaryMinCovered
+                        ? " · Mínimo cubierto"
+                        : " · Mínimo parcial"
                   : "";
             detailRows.push({
               label: "Deuda tras el pago",

@@ -103,6 +103,11 @@ describe("card-payment-reconciliation", () => {
       sourceAccount: ahorrosBanrural,
     });
     expect(discrepancy.hasDiscrepancy).toBe(false);
+    expect(discrepancy.hasPartialMinimumPocket).toBe(false);
+    expect(discrepancy.auditStatus).toBe("matched");
+    expect(discrepancy.auditTitle).toContain("Coincide con tu mínimo registrado");
+    expect(discrepancy.auditDetail).toContain("Q840.00");
+    expect(discrepancy.auditDetail).toContain("No requiere arqueo");
     expect(discrepancy.requiresConfirmationReason).toBeNull();
     expect(discrepancy.postExecutionPrompt).toBeNull();
   });
@@ -132,6 +137,9 @@ describe("card-payment-reconciliation", () => {
       sourceAccount: ahorrosBanrural,
     });
     expect(discrepancy.hasDiscrepancy).toBe(false);
+    expect(discrepancy.auditStatus).toBe("fx_pending");
+    expect(discrepancy.auditTitle).toContain("Confirma el tipo de cambio");
+    expect(discrepancy.auditDetail).toContain("7.75");
     expect(discrepancy.requiresConfirmationReason).toBe("fx_unconfirmed");
   });
 
@@ -158,6 +166,9 @@ describe("card-payment-reconciliation", () => {
 
     expect(discrepancy.hasDiscrepancy).toBe(true);
     expect(discrepancy.hasMinimumMismatch).toBe(true);
+    expect(discrepancy.auditStatus).toBe("needs_reconciliation");
+    expect(discrepancy.auditTitle).toContain("Diferencia con el mínimo registrado");
+    expect(discrepancy.auditDetail).toContain("Q645.00 + $25.00");
     expect(discrepancy.primaryMinDelta).toBe(75);
     expect(discrepancy.secondaryMinDelta).toBe(10);
     expect(discrepancy.requiresConfirmationReason).toBe("minimum_mismatch");
@@ -204,6 +215,8 @@ describe("card-payment-reconciliation", () => {
     expect(discrepancy.hasDiscrepancy).toBe(true);
     expect(discrepancy.isStaleCutoff).toBe(true);
     expect(discrepancy.hasSourceShortfall).toBe(true);
+    expect(discrepancy.auditStatus).toBe("needs_reconciliation");
+    expect(discrepancy.auditTitle).toContain("Corte sin actualizar");
     expect(discrepancy.requiresConfirmationReason).toBe("stale_cutoff");
     expect(discrepancy.warningText).toContain("Corte sin actualizar");
     expect(discrepancy.warningText).toContain("Q500.00");
@@ -231,5 +244,63 @@ describe("card-payment-reconciliation", () => {
     expect(op.finance_account_data?.paid_amount).toBe(645);
     expect(op.finance_account_data?.secondary_paid_amount).toBe(25);
     expect(op.finance_account_data?.from_account_ref).toBe("Ahorros Banrural");
+  });
+
+  it("flags partial_pocket when only USD or only GTQ minimum is paid on a bimonetary card", () => {
+    const missingGtqBreakdown = resolveCardPaymentBreakdown({
+      data: {
+        sub_action: "MARK_CARD_PAID",
+        payment_tier: "minimum",
+        paid_amount: null,
+        secondary_paid_amount: 25,
+        fx_rate: 7.8,
+        secondary_source_amount: 195,
+      },
+      card: banruralCard,
+      sourceAccount: ahorrosBanrural,
+      baseCurrency: "GTQ",
+      fxRates: { USD: 7.75 },
+    });
+
+    const missingGtqAudit = evaluateCardPaymentDiscrepancy({
+      breakdown: missingGtqBreakdown,
+      card: banruralCard,
+      sourceAccount: ahorrosBanrural,
+    });
+    expect(missingGtqAudit.hasDiscrepancy).toBe(true);
+    expect(missingGtqAudit.missingPrimaryMinimum).toBe(true);
+    expect(missingGtqAudit.missingSecondaryMinimum).toBe(false);
+    expect(missingGtqAudit.hasPartialMinimumPocket).toBe(true);
+    expect(missingGtqAudit.requiresConfirmationReason).toBe("partial_pocket");
+    expect(missingGtqAudit.auditStatus).toBe("partial_pocket");
+    expect(missingGtqAudit.auditTitle).toContain("Falta cubrir el mínimo en GTQ (Q645.00)");
+    expect(missingGtqAudit.auditDetail).toContain("Q645.00 + $25.00");
+    expect(missingGtqAudit.postExecutionPrompt).toContain("GTQ (Q645.00)");
+
+    const missingUsdBreakdown = resolveCardPaymentBreakdown({
+      data: {
+        sub_action: "MARK_CARD_PAID",
+        payment_tier: "minimum",
+        paid_amount: 645,
+        secondary_paid_amount: null,
+      },
+      card: banruralCard,
+      sourceAccount: ahorrosBanrural,
+      baseCurrency: "GTQ",
+      fxRates: { USD: 7.75 },
+    });
+
+    const missingUsdAudit = evaluateCardPaymentDiscrepancy({
+      breakdown: missingUsdBreakdown,
+      card: banruralCard,
+      sourceAccount: ahorrosBanrural,
+    });
+    expect(missingUsdAudit.hasDiscrepancy).toBe(true);
+    expect(missingUsdAudit.missingPrimaryMinimum).toBe(false);
+    expect(missingUsdAudit.missingSecondaryMinimum).toBe(true);
+    expect(missingUsdAudit.hasPartialMinimumPocket).toBe(true);
+    expect(missingUsdAudit.requiresConfirmationReason).toBe("partial_pocket");
+    expect(missingUsdAudit.auditStatus).toBe("partial_pocket");
+    expect(missingUsdAudit.auditTitle).toContain("Falta cubrir el mínimo en USD ($25.00)");
   });
 });
