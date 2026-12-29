@@ -1607,11 +1607,21 @@ export function FinanceWorkspace() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-muted">
               Capital:{" "}
-              <strong className="text-ink">{fmtDisplay(summary.liquidAssetsInBase)}</strong>
+              <strong
+                className={
+                  summary.liquidAssetsInBase > 0
+                    ? "text-success"
+                    : summary.liquidAssetsInBase < 0
+                      ? "text-danger-text"
+                      : "text-ink"
+                }
+              >
+                {fmtDisplay(summary.liquidAssetsInBase)}
+              </strong>
             </span>
             <span className="text-muted">
               Deudas:{" "}
-              <strong className={summary.totalDebtInBase > 0 ? "text-warning" : "text-ink"}>
+              <strong className={summary.totalDebtInBase > 0 ? "text-danger-text" : "text-ink"}>
                 {fmtDisplay(summary.totalDebtInBase, { compact: true })}
               </strong>
             </span>
@@ -1743,7 +1753,15 @@ export function FinanceWorkspace() {
               </div>
             ) : (
               <>
-                <p className="text-2xl sm:text-3xl font-bold text-ink tabular-nums tracking-tight">
+                <p
+                  className={`text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${
+                    (summary?.liquidAssetsInBase ?? 0) > 0
+                      ? "text-success"
+                      : (summary?.liquidAssetsInBase ?? 0) < 0
+                        ? "text-danger-text"
+                        : "text-ink"
+                  }`}
+                >
                   {summary ? fmtDisplay(summary.liquidAssetsInBase) : fmtDisplay(0)}
                 </p>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -1810,7 +1828,13 @@ export function FinanceWorkspace() {
                     <span className="text-success font-semibold">
                       +{fmtDisplay(summary.monthIncomeInBase, { compact: true })} ingresos
                     </span>
-                    <span className="text-muted">
+                    <span
+                      className={
+                        summary.monthExpenseInBase > 0
+                          ? "text-danger-text font-medium"
+                          : "text-muted"
+                      }
+                    >
                       −{fmtDisplay(summary.monthExpenseInBase, { compact: true })} gastos
                     </span>
                   </div>
@@ -1832,7 +1856,11 @@ export function FinanceWorkspace() {
                   Deudas totales
                 </p>
                 <span className="inline-flex items-center gap-0.5 shrink-0">
-                  <HandCoins size={12} className="text-warning" aria-hidden="true" />
+                  <HandCoins
+                    size={12}
+                    className={(summary?.totalDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-muted"}
+                    aria-hidden="true"
+                  />
                   <ChevronRight
                     size={12}
                     className="text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
@@ -1846,7 +1874,7 @@ export function FinanceWorkspace() {
                 <>
                   <p
                     className={`text-base sm:text-lg font-bold tabular-nums ${
-                      (summary?.totalDebtInBase ?? 0) > 0 ? "text-warning" : "text-ink"
+                      (summary?.totalDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
                     }`}
                   >
                     {summary ? fmtDisplay(summary.totalDebtInBase) : fmtDisplay(0)}
@@ -1882,7 +1910,11 @@ export function FinanceWorkspace() {
                 <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
               ) : (
                 <>
-                  <p className="text-base sm:text-lg font-bold text-ink tabular-nums">
+                  <p
+                    className={`text-base sm:text-lg font-bold tabular-nums ${
+                      (summary?.monthExpenseInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
+                    }`}
+                  >
                     {summary ? fmtDisplay(summary.monthExpenseInBase) : fmtDisplay(0)}
                   </p>
                   {summary && (
@@ -1928,10 +1960,20 @@ export function FinanceWorkspace() {
                   {summary && (
                     <p className="text-[11px] text-subtle tabular-nums truncate">
                       Retorno:{" "}
-                      {fmtDisplay(summary.totalInvestmentsReturnInBase, {
-                        signed: true,
-                        compact: true,
-                      })}
+                      <span
+                        className={
+                          summary.totalInvestmentsReturnInBase > 0
+                            ? "text-success font-medium"
+                            : summary.totalInvestmentsReturnInBase < 0
+                              ? "text-danger-text font-medium"
+                              : ""
+                        }
+                      >
+                        {fmtDisplay(summary.totalInvestmentsReturnInBase, {
+                          signed: true,
+                          compact: true,
+                        })}
+                      </span>
                     </p>
                   )}
                 </>
@@ -1949,7 +1991,11 @@ export function FinanceWorkspace() {
               <>
                 <p
                   className={`text-base sm:text-lg font-bold tabular-nums ${
-                    (summary?.netWorthInBase ?? 0) >= 0 ? "text-ink" : "text-danger-text"
+                    (summary?.netWorthInBase ?? 0) > 0
+                      ? "text-success"
+                      : (summary?.netWorthInBase ?? 0) < 0
+                        ? "text-danger-text"
+                        : "text-ink"
                   }`}
                 >
                   {summary ? fmtDisplay(summary.netWorthInBase) : fmtDisplay(0)}
@@ -2111,6 +2157,13 @@ export function FinanceWorkspace() {
                         : ob.daysUntil <= 5
                           ? "border-warning-line bg-warning-soft text-warning"
                           : "border-line bg-surface-soft text-muted";
+                    const badgeDot = ob.isPaid
+                      ? "bg-chart-gain"
+                      : ob.daysUntil <= 1
+                        ? "bg-danger"
+                        : ob.daysUntil <= 5
+                          ? "bg-warning-accent"
+                          : "bg-subtle";
                     return (
                       <div
                         key={ob.id}
@@ -2119,8 +2172,12 @@ export function FinanceWorkspace() {
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}
                             >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${badgeDot}`}
+                                aria-hidden="true"
+                              />
                               {ob.isPaid
                                 ? "Pagado"
                                 : ob.daysUntil <= 0
@@ -2850,7 +2907,11 @@ export function FinanceWorkspace() {
                 </span>
                 <span
                   className={`font-bold ${
-                    filteredSummary.netInBase >= 0 ? "text-primary-bright" : "text-warning"
+                    filteredSummary.netInBase > 0
+                      ? "text-success"
+                      : filteredSummary.netInBase < 0
+                        ? "text-danger-text"
+                        : "text-ink"
                   }`}
                 >
                   Neto {fmtDisplay(filteredSummary.netInBase, { signed: true, compact: true })}
@@ -3247,7 +3308,11 @@ export function FinanceWorkspace() {
                 <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
                   Deuda total tarjetas ({creditCards.length})
                 </p>
-                <p className="text-sm sm:text-base font-bold text-warning sm:mt-0.5">
+                <p
+                  className={`text-sm sm:text-base font-bold sm:mt-0.5 ${
+                    summary.totalCardDebtInBase > 0 ? "text-danger-text" : "text-ink"
+                  }`}
+                >
                   {fmtDisplay(summary.totalCardDebtInBase)}
                 </p>
               </div>
@@ -3845,7 +3910,9 @@ export function FinanceWorkspace() {
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
                     <span className="text-ink">Total consolidado</span>
-                    <span className="text-warning">{fmtDisplay(summary.totalDebtInBase)}</span>
+                    <span className={summary.totalDebtInBase > 0 ? "text-danger-text" : "text-ink"}>
+                      {fmtDisplay(summary.totalDebtInBase)}
+                    </span>
                   </div>
                 </div>
 
@@ -3875,7 +3942,9 @@ export function FinanceWorkspace() {
                   ))}
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
                     <span className="text-ink">Total en {displayCur}</span>
-                    <span className="text-warning">{fmtDisplay(summary.totalDebtInBase)}</span>
+                    <span className={summary.totalDebtInBase > 0 ? "text-danger-text" : "text-ink"}>
+                      {fmtDisplay(summary.totalDebtInBase)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -3889,7 +3958,11 @@ export function FinanceWorkspace() {
               </h2>
               <p className="text-xs text-subtle">
                 Subtotal deudas generales:{" "}
-                <strong className="text-warning tabular-nums">
+                <strong
+                  className={`tabular-nums ${
+                    (summary?.totalGeneralDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
+                  }`}
+                >
                   {summary ? fmtDisplay(summary.totalGeneralDebtInBase) : "—"}
                 </strong>{" "}
                 · {activeDebts.length + legacyLoanAccounts.length}{" "}
@@ -4005,7 +4078,11 @@ export function FinanceWorkspace() {
                             {debt.currency}
                           </span>
                         </div>
-                        <p className="text-base font-bold text-warning tabular-nums">
+                        <p
+                          className={`text-base font-bold tabular-nums ${
+                            debt.remaining_balance > 0 ? "text-danger-text" : "text-ink"
+                          }`}
+                        >
                           {formatMoney(debt.remaining_balance, debt.currency)}
                         </p>
                         {debt.currency !== displayCur && (

@@ -134,6 +134,13 @@ describe("Monochrome Notion semantic accents (Calendar palette + R1 red)", () =>
       // Donut categories match the exact 6 Calendar dot colors
       const chartCats = [1, 2, 3, 4, 5, 6].map((n) => v[`--chart-cat-${n}`].toLowerCase()).sort();
       expect(chartCats).toEqual(calendarColors);
+
+      // Warning accent exists and Papel warning uses crisp Notion ink (AAA ≥ 7) over luminous yellow highlight
+      expect(v["--warning-accent"]).toMatch(/^#/);
+      if (isLight) {
+        expect(v["--warning"]).toBe("#37352f");
+        expect(contrastRatio(v["--warning"], solid(v["--warning-soft"], v["--surface-1"]))).toBeGreaterThanOrEqual(7);
+      }
     }
   );
 });

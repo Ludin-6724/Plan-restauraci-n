@@ -299,7 +299,11 @@ export function MonthlyCashflowChart({
                 </span>
                 <span
                   className={`font-semibold ${
-                    activePoint.netInBase >= 0 ? "text-ink" : "text-warning"
+                    activePoint.netInBase > 0
+                      ? "text-success"
+                      : activePoint.netInBase < 0
+                        ? "text-danger-text"
+                        : "text-ink"
                   }`}
                 >
                   Neto {fmtDisplay(activePoint.netInBase, { signed: true, compact: true })}
@@ -746,7 +750,11 @@ export function WealthAndCoverageCard({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-ink">Pasivos (Tarjetas + Deudas)</span>
-            <span className="font-bold text-warning">
+            <span
+              className={`font-bold ${
+                balance.totalLiabilitiesInBase > 0 ? "text-danger-text" : "text-ink"
+              }`}
+            >
               {fmtDisplay(balance.totalLiabilitiesInBase)}
             </span>
           </div>

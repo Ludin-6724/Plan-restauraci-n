@@ -600,9 +600,9 @@ const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
   flatDark: { success: "#7db89c", warning: "#d4b178", danger: "#d98d96", info: "#8daec8", spiritual: "#cab892" },
   light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
-  /* Monochrome Notion themes reuse the Calendar hue families + pure red (R1), keeping spiritual neutral. */
-  monoLight: { success: "#15803d", warning: "#b45309", danger: "#c81e1e", info: "#0369a1", spiritual: "#3b3a36" },
-  monoDark: { success: "#4ade80", warning: "#fbbf24", danger: "#f87171", info: "#38bdf8", spiritual: "#d4d4d0" },
+  /* Monochrome Notion themes reuse Calendar hues + pure red (R1); Papel warning uses crisp Notion ink over luminous yellow highlight (zero muddy brown). */
+  monoLight: { success: "#15803d", warning: "#37352f", danger: "#c81e1e", info: "#0369a1", spiritual: "#3b3a36" },
+  monoDark: { success: "#4ade80", warning: "#fde047", danger: "#f87171", info: "#38bdf8", spiritual: "#d4d4d0" },
 } as const;
 
 /** Solid status fills keep white text at ≥ 5:1 in every theme. */
@@ -702,22 +702,53 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
 
     /* Status */
     "--success": status.success,
-    "--success-soft": rgba(status.success, softA),
-    "--success-line": rgba(status.success, lineA),
+    "--success-soft": isMono
+      ? isLight
+        ? "rgba(34, 197, 94, 0.1)"
+        : "rgba(34, 197, 94, 0.11)"
+      : rgba(status.success, softA),
+    "--success-line": isMono
+      ? isLight
+        ? "rgba(34, 197, 94, 0.2)"
+        : "rgba(74, 222, 128, 0.2)"
+      : rgba(status.success, lineA),
     "--success-solid": statusSolid.success,
     "--warning": status.warning,
-    "--warning-soft": rgba(status.warning, softA),
-    "--warning-line": rgba(status.warning, lineA),
+    "--warning-accent": isMono ? (isLight ? "#eab308" : "#fde047") : status.warning,
+    "--warning-soft": isMono
+      ? isLight
+        ? "rgba(250, 204, 21, 0.22)"
+        : "rgba(250, 204, 21, 0.12)"
+      : rgba(status.warning, softA),
+    "--warning-line": isMono
+      ? isLight
+        ? "rgba(234, 179, 8, 0.28)"
+        : "rgba(250, 204, 21, 0.22)"
+      : rgba(status.warning, lineA),
     "--warning-solid": statusSolid.warning,
     "--danger-text": status.danger,
-    "--danger-soft": rgba(status.danger, softA),
-    "--danger-line": rgba(status.danger, lineA),
+    "--danger-soft": isMono
+      ? isLight
+        ? "rgba(239, 68, 68, 0.09)"
+        : "rgba(239, 68, 68, 0.12)"
+      : rgba(status.danger, softA),
+    "--danger-line": isMono
+      ? isLight
+        ? "rgba(239, 68, 68, 0.18)"
+        : "rgba(248, 113, 113, 0.2)"
+      : rgba(status.danger, lineA),
     "--danger-solid": statusSolid.danger,
     "--danger": isMono ? monoLossChart : isLight ? statusSolid.danger : isFlatDark ? "#c26c78" : "#e05268",
     "--danger-deep": isMono ? (isLight ? "#991b1b" : "#7f1d1d") : isLight ? "#9f1239" : "#6f2634",
     "--info": status.info,
-    "--info-soft": rgba(status.info, softA),
-    "--info-line": rgba(status.info, lineA),
+    "--info-soft": isMono
+      ? "rgba(56, 189, 248, 0.11)"
+      : rgba(status.info, softA),
+    "--info-line": isMono
+      ? isLight
+        ? "rgba(56, 189, 248, 0.22)"
+        : "rgba(56, 189, 248, 0.2)"
+      : rgba(status.info, lineA),
     "--info-solid": statusSolid.info,
     "--on-solid": "#ffffff",
 

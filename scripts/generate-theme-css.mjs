@@ -44,6 +44,7 @@ const COLORS = {
   "success-line": "--success-line",
   "success-solid": "--success-solid",
   warning: "--warning",
+  "warning-accent": "--warning-accent",
   "warning-soft": "--warning-soft",
   "warning-line": "--warning-line",
   "warning-solid": "--warning-solid",
