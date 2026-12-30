@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useData } from "@/lib/data-context";
 import { AUTO_THEME, getTheme, getThemePayload } from "@/lib/themes";
 import { applyThemePayload, writeThemeMirror } from "@/lib/theme-boot";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { useResolvedTheme } from "./use-resolved-theme";
 
@@ -26,9 +27,12 @@ export function ThemeEffect() {
     // Only write the authenticated `bosque-theme` mirror when signed in (so anonymous
     // visits to /finanzas never clobber the owner's saved Bosque preference).
     if (!user) return;
-    const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+    const isDedicatedFinanceHost =
+      typeof window !== "undefined" && isFinanceHost(window.location.host);
+    const isSaasSurface =
+      isDedicatedFinanceHost || Boolean(saasSession && !saasSession.isOwner);
     const effectivePref =
-      isSaasCustomer && (!preference || preference === "bosque")
+      isSaasSurface && (!preference || preference === "bosque")
         ? theme.id
         : preference;
 

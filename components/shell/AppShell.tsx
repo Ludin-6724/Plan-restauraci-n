@@ -14,6 +14,7 @@ import { useCloudStatus, useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { signOut } from "@/lib/supabase/auth";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import { shouldRenderColibriSaasShell } from "@/lib/pwa/app-surface";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { BootRecoveryHint } from "@/components/ui/BootRecoveryHint";
 
@@ -210,10 +211,9 @@ export function AppShell({
     getIsFinanceHostClient,
     () => initialIsFinanceHost
   );
+  const isDedicatedFinanceHost = initialIsFinanceHost || isFinanceHostClient;
   const isFinanceSurface =
-    initialIsFinanceHost ||
-    isFinanceHostClient ||
-    (pathname?.startsWith("/finanzas") ?? false);
+    isDedicatedFinanceHost || (pathname?.startsWith("/finanzas") ?? false);
 
   const panicActive = pathname?.startsWith("/panico") ?? false;
   const fullWidth = pathname?.startsWith("/calendario") ?? false;
@@ -335,8 +335,17 @@ export function AppShell({
     );
   }
 
-  // Authenticated non-owner customer -> dedicated Colibrí Finanzas SaaS shell (never mounts Bosque)
-  if (supabaseConfigured && user && saasSession && !saasSession.isOwner) {
+  // Authenticated non-owner customer OR any session on the dedicated Colibrí Finanzas host
+  // -> dedicated Colibrí Finanzas SaaS shell (never mounts Bosque or Bosque <Onboarding />)
+  if (
+    supabaseConfigured &&
+    user &&
+    saasSession &&
+    shouldRenderColibriSaasShell({
+      isOwner: saasSession.isOwner,
+      isDedicatedFinanceHost,
+    })
+  ) {
     return (
       <Suspense fallback={<ColibriBootSkeleton />}>
         <ColibriSaasShell

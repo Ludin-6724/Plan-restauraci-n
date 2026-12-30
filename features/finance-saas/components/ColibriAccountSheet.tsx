@@ -22,6 +22,7 @@ import { saveColibriThemeMetadata, signOut } from "@/lib/supabase/auth";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
+import { resolveBosqueOrigin } from "@/lib/pwa/app-surface";
 import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import type { ThemeId } from "@/lib/types";
 import {
@@ -127,8 +128,9 @@ export function ColibriAccountSheet({
     `Hola, necesito soporte en Colibrí Finanzas (${session.userEmail}).`
   );
 
-  const planSummary =
-    access?.effectiveTier === "paid"
+  const planSummary = session.isOwner
+    ? "Cuenta propietaria · Acceso ilimitado"
+    : access?.effectiveTier === "paid"
       ? `Plan Fundador · ${access.daysRemaining}d restantes`
       : access?.effectiveTier === "provisional"
         ? `Pase provisional · ${access.hoursRemaining}h`
@@ -161,32 +163,56 @@ export function ColibriAccountSheet({
           </div>
         </div>
 
-        {/* Core Account Actions: Plan + Financial Preferences */}
+        {/* Core Account Actions: Plan (customers) or Bosque link (owner) + Financial Preferences */}
         <div className="rounded-2xl border border-line bg-surface-raised divide-y divide-line overflow-hidden">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              window.requestAnimationFrame(onOpenPlan);
-            }}
-            className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-3 min-w-0">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary-bright">
-                <Layers size={16} aria-hidden="true" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-xs font-semibold text-ink">
-                  Mi Plan y Cuotas IA
+          {session.isOwner ? (
+            <a
+              href={resolveBosqueOrigin()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition"
+            >
+              <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-success-soft text-success">
+                  <Layers size={16} aria-hidden="true" />
                 </span>
-                <span className="block text-[11px] text-subtle truncate tabular-nums">
-                  {planSummary}
-                  {quota ? ` · ${quota.chatUsed}/${quota.chatLimit} chats` : ""}
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-ink">
+                    Abrir mi espacio Bosque
+                  </span>
+                  <span className="block text-[11px] text-subtle truncate">
+                    {planSummary}
+                  </span>
                 </span>
               </span>
-            </span>
-            <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
-          </button>
+              <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.requestAnimationFrame(onOpenPlan);
+              }}
+              className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary-bright">
+                  <Layers size={16} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-ink">
+                    Mi Plan y Cuotas IA
+                  </span>
+                  <span className="block text-[11px] text-subtle truncate tabular-nums">
+                    {planSummary}
+                    {quota ? ` · ${quota.chatUsed}/${quota.chatLimit} chats` : ""}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight size={15} className="text-subtle shrink-0" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"

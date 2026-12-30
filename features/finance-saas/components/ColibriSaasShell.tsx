@@ -300,6 +300,13 @@ export function ColibriSaasShell({
   const quota = session.quota;
 
   const statusMeta = (() => {
+    if (session.isOwner) {
+      return {
+        short: "Propietario",
+        tone: "border-success-line bg-success-soft text-success",
+        needsAction: false,
+      };
+    }
     if (!access || access.effectiveTier === "trial") {
       return {
         short: `Prueba · ${access?.daysRemaining ?? 0}d`,
@@ -461,7 +468,13 @@ export function ColibriSaasShell({
         <div className="border-t border-line p-2.5 space-y-2">
           <button
             type="button"
-            onClick={statusMeta.needsAction ? onOpenPaymentModal : onOpenPlanModal}
+            onClick={
+              session.isOwner
+                ? () => setAccountOpen(true)
+                : statusMeta.needsAction
+                  ? onOpenPaymentModal
+                  : onOpenPlanModal
+            }
             className="w-full rounded-xl border border-line bg-surface-raised p-2.5 text-left hover:border-line-strong transition space-y-1.5 cursor-pointer"
           >
             <div className="flex items-center justify-between gap-1.5">
@@ -476,10 +489,16 @@ export function ColibriSaasShell({
                 </span>
               )}
             </div>
-            {quota && (
-              <p className="text-[11px] text-subtle tabular-nums">
-                IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} OCR
+            {session.isOwner ? (
+              <p className="text-[11px] text-subtle">
+                Acceso ilimitado · Vista SaaS
               </p>
+            ) : (
+              quota && (
+                <p className="text-[11px] text-subtle tabular-nums">
+                  IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} OCR
+                </p>
+              )
             )}
           </button>
 
@@ -568,10 +587,10 @@ export function ColibriSaasShell({
                 </span>
               )}
 
-              {/* Single clean plan pill on mobile (opens Mi Plan; no duplicate "Activar" button) */}
+              {/* Single clean plan pill on mobile (opens Mi Plan for customers, Cuenta for owner) */}
               <button
                 type="button"
-                onClick={onOpenPlanModal}
+                onClick={session.isOwner ? () => setAccountOpen(true) : onOpenPlanModal}
                 className={`lg:hidden inline-flex min-h-11 items-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition cursor-pointer ${statusMeta.tone}`}
               >
                 {statusMeta.short}
@@ -864,21 +883,23 @@ export function ColibriSaasShell({
                   window.requestAnimationFrame(() => setInstallGuideOpen(true));
                 }}
               />
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(onOpenPlanModal);
-                }}
-                className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
-              >
-                <span>Mi Plan y Cuotas IA</span>
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${statusMeta.tone}`}
+              {!session.isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    window.requestAnimationFrame(onOpenPlanModal);
+                  }}
+                  className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
                 >
-                  {statusMeta.short}
-                </span>
-              </button>
+                  <span>Mi Plan y Cuotas IA</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${statusMeta.tone}`}
+                  >
+                    {statusMeta.short}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

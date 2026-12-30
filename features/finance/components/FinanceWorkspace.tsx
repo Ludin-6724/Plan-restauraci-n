@@ -112,6 +112,7 @@ import {
   subscribeColibriCalendarVisited,
 } from "@/features/finance-saas/utils/tour-storage";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
+import { shouldRenderColibriSaasShell } from "@/lib/pwa/app-surface";
 import {
   FINANCE_SHELL_ACTION_EVENT,
   formatShortDateEs,
@@ -239,6 +240,9 @@ const COLIBRI_VOICE_EXAMPLES = [
 ];
 
 const DISPLAY_CUR_STORAGE_KEY = "bosque:finance-display-currency:v1";
+const noopFinanceHostSubscribe = () => () => {};
+const getIsFinanceHostSnapshot = () =>
+  typeof window !== "undefined" ? isFinanceHost(window.location.host) : false;
 
 function subscribeDisplayCurrency(cb: () => void) {
   if (typeof window === "undefined") return () => {};
@@ -675,8 +679,19 @@ export function FinanceWorkspace() {
     openPlanModal,
     openPaymentModal,
   } = useSaasSession();
+  const isDedicatedFinanceHost = useSyncExternalStore(
+    noopFinanceHostSubscribe,
+    getIsFinanceHostSnapshot,
+    () => false
+  );
   const isOwner = Boolean(saasSession?.isOwner);
-  const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+  const isSaasCustomer = Boolean(
+    saasSession &&
+      shouldRenderColibriSaasShell({
+        isOwner: saasSession.isOwner,
+        isDedicatedFinanceHost,
+      })
+  );
   const saasUserId = saasSession?.subscription?.user_id ?? null;
 
   const hasVisitedCalendar = useSyncExternalStore(
@@ -1592,8 +1607,9 @@ export function FinanceWorkspace() {
         </div>
       )}
 
-      {/* Owner alert: pending SaaS transfer proofs or unclaimed card payments */}
+      {/* Owner alert: pending SaaS transfer proofs or unclaimed card payments (Bosque host only) */}
       {isOwner &&
+        !isDedicatedFinanceHost &&
         ((saasSession?.pendingProofsCount ?? 0) > 0 ||
           (saasSession?.unclaimedPaymentsCount ?? 0) > 0) && (
           <div className="rounded-xl border border-warning-line bg-warning-soft/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">

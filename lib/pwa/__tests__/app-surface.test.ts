@@ -6,6 +6,7 @@ import {
   resolveColibriChatOrigin,
   resolveFinanceOrigin,
   resolveHostRouting,
+  shouldRenderColibriSaasShell,
 } from "../app-surface";
 
 const BOSQUE = "plan-restauraci-n.vercel.app";
@@ -71,5 +72,37 @@ describe("app-surface", () => {
 
     vi.stubEnv("NEXT_PUBLIC_FINANCE_URL", "https://finanzas-colibri.vercel.app/finanzas");
     expect(resolveFinanceOrigin()).toBe(DEFAULT_FINANCE_ORIGIN);
+  });
+
+  it("forces ColibriSaasShell on dedicated finance hosts (even for owner) and for all non-owners everywhere", () => {
+    // Owner on Bosque host -> stays in Bosque
+    expect(
+      shouldRenderColibriSaasShell({
+        isOwner: true,
+        isDedicatedFinanceHost: false,
+      })
+    ).toBe(false);
+
+    // Owner on finanzas-colibri.vercel.app -> MUST mount ColibriSaasShell (never Bosque <Onboarding />)
+    expect(
+      shouldRenderColibriSaasShell({
+        isOwner: true,
+        isDedicatedFinanceHost: true,
+      })
+    ).toBe(true);
+
+    // Non-owner customer -> ALWAYS ColibriSaasShell on every host
+    expect(
+      shouldRenderColibriSaasShell({
+        isOwner: false,
+        isDedicatedFinanceHost: true,
+      })
+    ).toBe(true);
+    expect(
+      shouldRenderColibriSaasShell({
+        isOwner: false,
+        isDedicatedFinanceHost: false,
+      })
+    ).toBe(true);
   });
 });

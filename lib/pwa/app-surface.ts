@@ -99,6 +99,26 @@ export type HostRoutingDecision =
   | { type: "redirect"; pathname: string; preserveSearchWithTab?: string };
 
 /**
+ * Determines whether the authenticated AppShell MUST render `ColibriSaasShell`
+ * instead of Bosque (`AppNav` / `<Onboarding />`).
+ *
+ * Invariants:
+ * - Any non-owner customer (`!isOwner`) ALWAYS gets `ColibriSaasShell` on every host
+ *   (never Bosque, never Bosque `<Onboarding />`).
+ * - Any authenticated visit on a dedicated Colibrí Finanzas host
+ *   (`finanzas-colibri.vercel.app`) ALWAYS gets `ColibriSaasShell`, even when signed
+ *   in with a Bosque owner email, because `DataProvider` skips Bosque hydration on
+ *   dedicated finance hosts (`onboarding_done: false`).
+ * - Bosque (`plan-restauraci-n.vercel.app`) renders Bosque ONLY for verified owners.
+ */
+export function shouldRenderColibriSaasShell(params: {
+  isOwner: boolean;
+  isDedicatedFinanceHost: boolean;
+}): boolean {
+  return !params.isOwner || params.isDedicatedFinanceHost;
+}
+
+/**
  * Pure host routing rules used by `proxy.ts` (unit-testable without Next.js).
  * Never intended for `/auth/*`, `/api/*`, static assets, `sw.js`, the manifest or
  * `/colibri/share-target` (those are excluded by the proxy matcher).
