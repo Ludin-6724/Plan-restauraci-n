@@ -34,6 +34,8 @@ export function encodeFramesToMp4AndPoster({
   outputPosterJpg,
   speedFactor = 0.85,
   maxDurationSec = 14.5,
+  posterAtSec = null,
+  posterFromEndSec = 0.4,
 }) {
   mkdirSync(OUTPUT_VIDEOS_DIR, { recursive: true });
   if (!frames || frames.length < 2) {
@@ -55,53 +57,49 @@ export function encodeFramesToMp4AndPoster({
   const concatPath = join(rawDir, "frames.ffconcat");
   writeFileSync(concatPath, concatLines.join("\n") + "\n", "utf8");
 
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      concatPath,
-      "-vf",
-      `setpts=${speedFactor}*PTS,fps=24`,
-      "-t",
-      String(maxDurationSec),
-      "-c:v",
-      "libx264",
-      "-preset",
-      "slow",
-      "-crf",
-      "21",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      "-an",
-      outputMp4,
-    ],
-    { stdio: "pipe" }
-  );
+  const crfLadder = [21, 22, 23, 24, 25, 26];
+  for (const crf of crfLadder) {
+    execFileSync(
+      "ffmpeg",
+      [
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        concatPath,
+        "-vf",
+        `setpts=${speedFactor}*PTS,fps=24`,
+        "-t",
+        String(maxDurationSec),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "slow",
+        "-crf",
+        String(crf),
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-an",
+        outputMp4,
+      ],
+      { stdio: "pipe" }
+    );
+    if (statSync(outputMp4).size <= MAX_CLIP_BYTES) {
+      break;
+    }
+  }
 
-  // Extract settled result poster frame near the end of the clip
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-sseof",
-      "-0.4",
-      "-i",
-      outputMp4,
-      "-frames:v",
-      "1",
-      "-q:v",
-      "2",
-      outputPosterJpg,
-    ],
-    { stdio: "pipe" }
-  );
+  // Extract crisp poster frame either at an explicit highlight timestamp or near the settled end
+  const posterArgs =
+    typeof posterAtSec === "number" && Number.isFinite(posterAtSec) && posterAtSec >= 0
+      ? ["-y", "-ss", String(posterAtSec), "-i", outputMp4, "-frames:v", "1", "-q:v", "2", outputPosterJpg]
+      : ["-y", "-sseof", String(-Math.abs(posterFromEndSec)), "-i", outputMp4, "-frames:v", "1", "-q:v", "2", outputPosterJpg];
+
+  execFileSync("ffmpeg", posterArgs, { stdio: "pipe" });
 }
 
 export function buildHeroReelFromEncodedClips() {
@@ -136,7 +134,7 @@ export function buildHeroReelFromEncodedClips() {
       "-i",
       debtMp4,
       "-ss",
-      "1.0",
+      "4.2",
       "-t",
       "3.75",
       "-i",
@@ -199,7 +197,44 @@ export function checkEncodedVideoBudgets() {
 
     const sizeBytes = statSync(mp4).size;
     const sizeKb = Math.round(sizeBytes / 1024);
-    report.push(`  • ${id}.mp4 — ${sizeKb} KB`);
+    let metaSummary = "";
+
+    try {
+      const probeOut = execFileSync(
+        "ffprobe",
+        [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=width,height,duration",
+          "-of",
+          "csv=p=0",
+          mp4,
+        ],
+        { encoding: "utf8" }
+      ).trim();
+      const [wStr, hStr, durStr] = probeOut.split(",");
+      const w = Number(wStr);
+      const h = Number(hStr);
+      const dur = Number(durStr);
+      metaSummary = ` (${w}x${h}, ${dur.toFixed(1)}s)`;
+      if (w !== 780 || h !== 1688) {
+        failures.push(
+          `Unexpected resolution for ${id}.mp4: ${w}x${h} (expected 780x1688)`
+        );
+      }
+      if (!Number.isFinite(dur) || dur < 7.0) {
+        failures.push(
+          `Clip too short for ${id}.mp4: ${Number.isFinite(dur) ? dur.toFixed(1) : "NaN"}s (minimum 7.0s)`
+        );
+      }
+    } catch (err) {
+      failures.push(`ffprobe failed for ${id}.mp4: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    report.push(`  • ${id}.mp4 — ${sizeKb} KB${metaSummary}`);
 
     if (sizeBytes === 0 || sizeBytes > MAX_CLIP_BYTES) {
       failures.push(

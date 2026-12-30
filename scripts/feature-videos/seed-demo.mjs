@@ -356,7 +356,7 @@ export async function seedDemoAccount() {
     throw new Error(`Failed seeding receivables: ${rcvErr.message}`);
   }
 
-  // 7) Investments with monthly cashflow & payback metrics
+  // 7) Investments with real monthly cashflow & payback metrics
   const { data: createdInv, error: invErr } = await admin
     .from("finance_investments")
     .insert([
@@ -371,9 +371,9 @@ export async function seedDemoAccount() {
         quantity: 1,
         avg_cost_unit: 10000,
         invested_capital: 10000,
-        current_value: 10225,
+        current_value: 10000,
         realized_gains: 0,
-        dividends_received: 225,
+        dividends_received: 300,
         operating_expenses: 0,
         expected_monthly_yield: 75,
         yield_payout_day: 28,
@@ -390,7 +390,7 @@ export async function seedDemoAccount() {
         avg_cost_unit: 4800,
         invested_capital: 4800,
         current_value: 4800,
-        realized_gains: 1200,
+        realized_gains: 1680,
         dividends_received: 0,
         operating_expenses: 0,
         expected_monthly_yield: 420,
@@ -402,7 +402,8 @@ export async function seedDemoAccount() {
     throw new Error(`Failed seeding investments: ${invErr.message}`);
   }
 
-  const fixedDeposit = createdInv?.[0];
+  const fixedDeposit = createdInv?.find((i) => i.name.includes("Plazo Fijo"));
+  const coffeeEquipment = createdInv?.find((i) => i.name.includes("cafetería"));
 
   // 8) Rich 6-month history + 6 diverse current-month categories so Cashflow 6m & 6-color Calendar Donut shine
   const historicalMonths = [
@@ -586,21 +587,40 @@ export async function seedDemoAccount() {
       tx_date: isoDateDaysOffset(-1),
     },
     ...(fixedDeposit
-      ? [
-          {
-            user_id: uid,
-            account_id: biAccount?.id ?? null,
-            investment_id: fixedDeposit.id,
-            tx_type: "income",
-            amount: 75,
-            currency: "GTQ",
-            amount_in_base: 75,
-            category_slug: "rendimientos",
-            merchant: "Intereses Plazo Fijo BI",
-            description: "Rendimiento mensual",
-            tx_date: isoDateDaysOffset(-4),
-          },
-        ]
+      ? [3, 2, 1, 0].map((monthsAgo) => ({
+          user_id: uid,
+          account_id: biAccount?.id ?? null,
+          investment_id: fixedDeposit.id,
+          tx_type: "investment_yield",
+          amount: 75,
+          currency: "GTQ",
+          amount_in_base: 75,
+          category_slug: "rendimientos",
+          merchant: "Intereses Plazo Fijo BI",
+          description: "Rendimiento mensual 9% anual",
+          tx_date:
+            monthsAgo === 0
+              ? isoDateDaysOffset(-2)
+              : isoDateMonthsAgo(monthsAgo, 26),
+        }))
+      : []),
+    ...(coffeeEquipment
+      ? [3, 2, 1, 0].map((monthsAgo) => ({
+          user_id: uid,
+          account_id: biAccount?.id ?? null,
+          investment_id: coffeeEquipment.id,
+          tx_type: "investment_yield",
+          amount: 420,
+          currency: "GTQ",
+          amount_in_base: 420,
+          category_slug: "rendimientos",
+          merchant: "Renta equipo cafetería",
+          description: "Flujo mensual del equipo",
+          tx_date:
+            monthsAgo === 0
+              ? isoDateDaysOffset(-3)
+              : isoDateMonthsAgo(monthsAgo, 15),
+        }))
       : []),
   ];
 

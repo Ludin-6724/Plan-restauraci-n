@@ -69,14 +69,19 @@ async function startDedicatedDevServer() {
 
 /**
  * Captures crisp 2x Retina (780x1688) PNG frames via Chrome CDP while `scene.run`
- * executes, avoiding Playwright's 1x 390px WebM downsampling blur.
+ * executes, reading the live visual viewport scroll offset (`pageX`, `pageY`)
+ * before each frame so scrolled pages and top-layer `<dialog>` modals never clip
+ * to white document space.
  */
 function createRetinaFrameRecorder(context, page, rawDir, targetFps = 20) {
   let cdp = null;
   let running = false;
   let loopPromise = null;
+  let captureError = null;
   const frames = [];
   const intervalMs = Math.round(1000 / targetFps);
+  const EXPECTED_W = 780;
+  const EXPECTED_H = 1688;
 
   const start = async () => {
     if (running) return;
@@ -88,15 +93,30 @@ function createRetinaFrameRecorder(context, page, rawDir, targetFps = 20) {
       while (running) {
         const frameStart = performance.now();
         try {
+          const metrics = await cdp.send("Page.getLayoutMetrics");
+          const vp = metrics?.cssVisualViewport ?? metrics?.visualViewport ?? {};
+          const x = Math.max(0, Math.round(vp.pageX ?? 0));
+          const y = Math.max(0, Math.round(vp.pageY ?? 0));
+
           const { data } = await cdp.send("Page.captureScreenshot", {
             format: "png",
             fromSurface: true,
-            clip: { x: 0, y: 0, width: 390, height: 844, scale: 2 },
+            clip: { x, y, width: 390, height: 844, scale: 2 },
           });
           if (!running) break;
+          const pngBuffer = Buffer.from(data, "base64");
+          const width = pngBuffer.readUInt32BE(16);
+          const height = pngBuffer.readUInt32BE(20);
+          if (width !== EXPECTED_W || height !== EXPECTED_H) {
+            captureError = new Error(
+              `Unexpected PNG frame size ${width}x${height}; expected ${EXPECTED_W}x${EXPECTED_H}`
+            );
+            running = false;
+            break;
+          }
           idx += 1;
           const filename = `frame_${String(idx).padStart(5, "0")}.png`;
-          writeFileSync(join(rawDir, filename), Buffer.from(data, "base64"));
+          writeFileSync(join(rawDir, filename), pngBuffer);
           frames.push({ filename, tMs: frameStart - t0 });
         } catch {
           if (!running) break;
@@ -112,6 +132,7 @@ function createRetinaFrameRecorder(context, page, rawDir, targetFps = 20) {
     running = false;
     if (loopPromise) await loopPromise.catch(() => {});
     if (cdp) await cdp.detach().catch(() => {});
+    if (captureError) throw captureError;
     return frames;
   };
 
@@ -128,13 +149,22 @@ async function main() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  const wantsHeroReel =
+    onlyFilter.length === 0 || onlyFilter.includes("hero-reel");
   const scenesToRun =
     onlyFilter.length > 0
       ? FEATURE_VIDEO_SCENES.filter((s) => onlyFilter.includes(s.id))
       : FEATURE_VIDEO_SCENES;
 
-  if (scenesToRun.length === 0) {
+  if (scenesToRun.length === 0 && !wantsHeroReel) {
     throw new Error(`VIDEO_ONLY matched no scenes: ${process.env.VIDEO_ONLY}`);
+  }
+
+  if (scenesToRun.length === 0 && wantsHeroReel) {
+    console.log("• Rebuilding 15s Retina hero-reel highlight video in Papel…");
+    buildHeroReelFromEncodedClips();
+    rmSync(TMP_DIR, { recursive: true, force: true });
+    return;
   }
 
   const serverProcess = await startDedicatedDevServer();
@@ -225,12 +255,14 @@ async function main() {
         outputPosterJpg,
         speedFactor: scene.speedFactor ?? 0.85,
         maxDurationSec: scene.maxDurationSec ?? 14.5,
+        posterAtSec: scene.posterAtSec ?? null,
+        posterFromEndSec: scene.posterFromEndSec ?? 0.4,
       });
       writeWebVtt(outputVtt, scene.captions);
       console.log(`  ✓ Encoded 780x1688 ${scene.id}.{mp4,jpg,vtt} (${frames.length} raw frames)`);
     }
 
-    if (onlyFilter.length === 0 || onlyFilter.includes("hero-reel")) {
+    if (wantsHeroReel) {
       console.log("• Building 15s Retina hero-reel highlight video in Papel…");
       buildHeroReelFromEncodedClips();
     }
