@@ -648,6 +648,7 @@ export function AccountFormModal({
     cut_off_reminder_enabled: boolean;
     notes: string;
     is_default: boolean;
+    is_favorite: boolean;
   }) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
@@ -719,6 +720,7 @@ export function AccountFormModal({
     initial?.cut_off_reminder_enabled ?? true
   );
   const [isDefault, setIsDefault] = useState(initial?.is_default ?? false);
+  const [isFavorite, setIsFavorite] = useState(initial?.is_favorite ?? false);
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
 
@@ -777,6 +779,7 @@ export function AccountFormModal({
         cut_off_reminder_enabled: cutOffReminder,
         notes: notes.trim(),
         is_default: isDefault,
+        is_favorite: isFavorite,
       });
       onClose();
     } catch (submitErr) {
@@ -1094,6 +1097,16 @@ export function AccountFormModal({
             </label>
           </>
         )}
+
+        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isFavorite}
+            onChange={(e) => setIsFavorite(e.target.checked)}
+            className="rounded border-line"
+          />
+          <span>Marcar como favorita (acceso rápido en Inicio y primero en Cuentas)</span>
+        </label>
 
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
           <input

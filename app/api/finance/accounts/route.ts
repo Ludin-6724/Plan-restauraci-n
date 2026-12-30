@@ -35,6 +35,8 @@ const createAccountSchema = z.object({
   last_statement_captured_at: z.string().nullable().optional(),
   notes: z.string().max(1000).optional().default(""),
   is_default: z.boolean().optional().default(false),
+  is_favorite: z.boolean().optional().default(false),
+  sort_order: z.number().int().min(0).max(10000).optional().default(0),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 

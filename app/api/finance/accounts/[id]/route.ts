@@ -41,6 +41,8 @@ const patchAccountSchema = z.object({
   last_statement_captured_at: z.string().nullable().optional(),
   notes: z.string().max(1000).optional(),
   is_default: z.boolean().optional(),
+  is_favorite: z.boolean().optional(),
+  sort_order: z.number().int().min(0).max(10000).optional(),
   is_active: z.boolean().optional(),
   // Optional fields for `action: "mark_paid"`
   payment_tier: z.enum(["full", "minimum", "custom"]).optional().default("full"),

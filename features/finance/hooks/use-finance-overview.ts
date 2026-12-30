@@ -421,6 +421,8 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       last_statement_captured_at?: string | null;
       notes?: string;
       is_default?: boolean;
+      is_favorite?: boolean;
+      sort_order?: number;
       today?: string;
     }) =>
       mutate("/api/finance/accounts", {
@@ -437,6 +439,42 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         body: JSON.stringify({ ...payload, today }),
       }),
     [mutate, today]
+  );
+
+  const toggleAccountFavorite = useCallback(
+    async (id: string, nextFavorite: boolean) => {
+      const currentEntry = memoryCache.get(cacheKey);
+      const prevData = currentEntry?.data ?? lastByUser.get(userScope) ?? null;
+
+      if (prevData) {
+        const patched: FinanceOverviewPayload = {
+          ...prevData,
+          accounts: prevData.accounts.map((acc) =>
+            acc.id === id ? { ...acc, is_favorite: nextFavorite } : acc
+          ),
+        };
+        writeCachedEntry(cacheKey, userScope, patched);
+      }
+
+      try {
+        const res = await fetch(`/api/finance/accounts/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_favorite: nextFavorite, today }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          throw new Error(json.error || "No se pudo actualizar favorita.");
+        }
+        notifyFinanceUpdated();
+      } catch (err) {
+        if (prevData) {
+          writeCachedEntry(cacheKey, userScope, prevData);
+        }
+        throw err;
+      }
+    },
+    [cacheKey, userScope, today]
   );
 
   const reconcileAccount = useCallback(
@@ -1036,6 +1074,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     deleteTransaction,
     createAccount,
     updateAccount,
+    toggleAccountFavorite,
     reconcileAccount,
     markCardPaid,
     scanStatementImage,

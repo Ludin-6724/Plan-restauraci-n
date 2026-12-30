@@ -251,6 +251,8 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
       : null,
     notes: String(row.notes ?? ""),
     is_default: Boolean(row.is_default),
+    is_favorite: Boolean(row.is_favorite),
+    sort_order: Math.max(0, Math.round(num(row.sort_order, 0))),
     is_active: row.is_active !== false,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
@@ -697,6 +699,18 @@ export interface CreateFinanceAccountInput {
   last_statement_captured_at?: string | null;
   notes?: string;
   is_default?: boolean;
+  is_favorite?: boolean;
+  sort_order?: number;
+}
+
+function accountDefaultScopeTypes(accountType: FinanceAccountType): FinanceAccountType[] {
+  if (accountType === "checking" || accountType === "savings" || accountType === "cash") {
+    return ["checking", "savings", "cash"];
+  }
+  if (accountType === "credit_card" || accountType === "loan") {
+    return ["credit_card", "loan"];
+  }
+  return ["investment"];
 }
 
 export async function listFinanceAccounts(
@@ -708,7 +722,9 @@ export async function listFinanceAccounts(
     .from("finance_accounts")
     .select("*")
     .eq("user_id", userId)
+    .order("is_favorite", { ascending: false })
     .order("is_default", { ascending: false })
+    .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true });
   if (!includeInactive) q = q.eq("is_active", true);
   const { data, error } = await q;
@@ -744,6 +760,7 @@ export async function createFinanceAccount(
       .from("finance_accounts")
       .update({ is_default: false })
       .eq("user_id", userId)
+      .in("account_type", accountDefaultScopeTypes(input.account_type))
       .eq("is_default", true);
   }
 
@@ -820,6 +837,8 @@ export async function createFinanceAccount(
       last_statement_captured_at: input.last_statement_captured_at ?? null,
       notes: (input.notes ?? "").trim().slice(0, 1000),
       is_default: Boolean(input.is_default),
+      is_favorite: Boolean(input.is_favorite),
+      sort_order: Math.max(0, Math.round(input.sort_order ?? 0)),
       is_active: true,
     })
     .select("*")
@@ -869,10 +888,14 @@ export async function updateFinanceAccount(
 
   const admin = createAdminClient();
   if (patch.is_default) {
+    const scopeTypes = accountDefaultScopeTypes(
+      patch.account_type ?? previous.account_type
+    );
     await admin
       .from("finance_accounts")
       .update({ is_default: false })
       .eq("user_id", userId)
+      .in("account_type", scopeTypes)
       .neq("id", accountId);
   }
 
@@ -976,6 +999,10 @@ export async function updateFinanceAccount(
       : {}),
     ...(patch.notes !== undefined ? { notes: patch.notes.trim().slice(0, 1000) } : {}),
     ...(patch.is_default !== undefined ? { is_default: patch.is_default } : {}),
+    ...(patch.is_favorite !== undefined ? { is_favorite: Boolean(patch.is_favorite) } : {}),
+    ...(patch.sort_order !== undefined
+      ? { sort_order: Math.max(0, Math.min(10000, Math.round(patch.sort_order))) }
+      : {}),
     ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),
   };
 
@@ -3710,7 +3737,9 @@ export async function getFinanceOverview(params: {
       .select("*")
       .eq("user_id", userId)
       .eq("is_active", true)
+      .order("is_favorite", { ascending: false })
       .order("is_default", { ascending: false })
+      .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
     admin
       .from("finance_categories")

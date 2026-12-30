@@ -659,6 +659,8 @@ export interface FinanceAccount {
   last_statement_captured_at?: string | null;
   notes: string;
   is_default: boolean;
+  is_favorite?: boolean;
+  sort_order?: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;
