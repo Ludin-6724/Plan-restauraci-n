@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { resolvePwaInstallIdentity } from "../host-manifest";
 import {
   detectPwaInstallGuidance,
   isInAppBrowser,
   isIosDevice,
+  isIosGuidanceMode,
+  isMobileBrowserGuidance,
 } from "../install-platform";
 
 describe("install-platform", () => {
@@ -156,5 +159,38 @@ describe("install-platform", () => {
         isInstalled: false,
       })
     ).toBe("desktop_manual");
+  });
+
+  it("classifies iOS 26 Safari UA and exposes mobile / iOS guidance helpers", () => {
+    const ios26Safari =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    const mode = detectPwaInstallGuidance({
+      userAgent: ios26Safari,
+      canPromptNative: false,
+      isStandalone: false,
+      isInstalled: false,
+    });
+    expect(mode).toBe("ios_safari");
+    expect(isIosGuidanceMode(mode)).toBe(true);
+    expect(isMobileBrowserGuidance(mode)).toBe(true);
+    expect(isMobileBrowserGuidance("standalone")).toBe(false);
+    expect(isMobileBrowserGuidance("desktop_safari")).toBe(false);
+  });
+
+  it("resolves host-aware PWA install identity for Bosque, Finanzas, and Colibrí", () => {
+    const bosque = resolvePwaInstallIdentity("plan-restauraci-n.vercel.app");
+    expect(bosque.surface).toBe("bosque");
+    expect(bosque.homeScreenName).toBe("Bosque");
+    expect(bosque.startPath).toBe("/");
+
+    const finanzas = resolvePwaInstallIdentity("finanzas-colibri.vercel.app");
+    expect(finanzas.surface).toBe("finanzas");
+    expect(finanzas.homeScreenName).toBe("Finanzas");
+    expect(finanzas.startPath).toBe("/finanzas");
+
+    const colibri = resolvePwaInstallIdentity("colibri-bosque.vercel.app");
+    expect(colibri.surface).toBe("colibri");
+    expect(colibri.homeScreenName).toBe("Colibrí");
+    expect(colibri.startPath).toBe("/");
   });
 });

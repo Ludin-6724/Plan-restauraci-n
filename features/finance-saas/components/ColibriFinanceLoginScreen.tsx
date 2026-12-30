@@ -22,7 +22,10 @@ import { ColibriLiveSimulator } from "./ColibriLiveSimulator";
 import {
   InstallFinanceAppModal,
 } from "./InstallFinanceAppModal";
-import { useFinanceInstallGuidance } from "./InstallFinanceAppButton";
+import {
+  InstallFinanceAppButton,
+  useFinanceInstallGuidance,
+} from "./InstallFinanceAppButton";
 import { FinalCtaBand } from "./landing/FinalCtaBand";
 import { HeroCadaCentavo } from "./landing/HeroCadaCentavo";
 import { HeroFlightScene } from "./landing/HeroFlightScene";
@@ -226,6 +229,9 @@ export function ColibriFinanceLoginScreen({
           </div>
         </div>
       </header>
+
+      {/* Mobile Install Banner (iOS Safari guided + Android 1-tap, auto-hidden when installed) */}
+      <InstallFinanceAppButton variant="banner" />
 
       <main id="inicio" className="scroll-mt-20 relative">
         {/* SECTION 1: FULL-BLEED THESIS HERO — "CADA CENTAVO CUENTA" OVER ANIMATED PATHS */}

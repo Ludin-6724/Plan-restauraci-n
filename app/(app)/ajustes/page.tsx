@@ -12,6 +12,7 @@ import { FOCUS_AREAS, buildPlanSummary, type FocusId } from "@/lib/focus-areas";
 import { AiUsagePanel } from "@/features/ai-agent/components/ai-usage-panel";
 import { ColibriMemoryPanel } from "@/features/ai-agent/components/colibri-memory-panel";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
+import { InstallFinanceAppButton } from "@/features/finance-saas/components/InstallFinanceAppButton";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 const CLOUD_STATUS_LABELS: Record<
@@ -96,6 +97,10 @@ export default function AjustesPage() {
         </p>
         <ThemePicker />
       </GlassCard>
+      </div>
+
+      <div id="instalar">
+        <InstallFinanceAppButton variant="card" />
       </div>
 
       <div id="colibri">

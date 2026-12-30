@@ -41,6 +41,11 @@ import {
 import { purposeLabelFor, tradingEnabledFor } from "@/lib/purpose";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import { InstallColibriAction } from "@/features/ai-agent/components/install-colibri-action";
+import {
+  InstallFinanceAppButton,
+  useFinanceInstallGuidance,
+} from "@/features/finance-saas/components/InstallFinanceAppButton";
+import { InstallFinanceAppModal } from "@/features/finance-saas/components/InstallFinanceAppModal";
 
 type NavIcon = ComponentType<{ size?: number; className?: string }>;
 
@@ -301,6 +306,7 @@ export function AppNav() {
     open: boolean;
     openedPath: string;
   }>({ open: false, openedPath: pathname });
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
   const menuOpen = menuState.openedPath === pathname ? menuState.open : false;
   const setMenuOpen = useCallback(
@@ -567,7 +573,8 @@ export function AppNav() {
             <div className="space-y-0.5">
               <DesktopLink item={NAV_BY_HREF["/ajustes"]} pathname={pathname} />
             </div>
-            <div className="pt-2">
+            <div className="pt-2 space-y-1.5">
+              <InstallFinanceAppButton variant="sidebar" />
               <InstallColibriAction variant="sidebar-link" />
             </div>
           </div>
@@ -666,12 +673,36 @@ export function AppNav() {
                 pathname={pathname}
                 onGo={goFromSheet}
                 onCloseSheet={() => setMenuOpen(false)}
+                onOpenInstallGuide={() => {
+                  setMenuOpen(false);
+                  setInstallGuideOpen(true);
+                }}
               />
             </div>
           </div>
         </div>
       )}
+
+      {installGuideOpen && (
+        <AppNavInstallModal onClose={() => setInstallGuideOpen(false)} />
+      )}
     </>
+  );
+}
+
+function AppNavInstallModal({ onClose }: { onClose: () => void }) {
+  const guidance = useFinanceInstallGuidance();
+  return (
+    <InstallFinanceAppModal
+      mode={guidance.mode}
+      canPromptNative={guidance.canPromptNative}
+      identityOverride={guidance.identity}
+      onTriggerNative={async () => {
+        const res = await guidance.triggerNativeInstallPrompt();
+        if (res === "accepted") onClose();
+      }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -748,11 +779,13 @@ function MoreMenu({
   pathname,
   onGo,
   onCloseSheet,
+  onOpenInstallGuide,
 }: {
   tasks: NavItem[];
   pathname: string;
   onGo: (href: string) => (e: MouseEvent) => void;
   onCloseSheet: () => void;
+  onOpenInstallGuide: () => void;
 }) {
   const { user, forceSync } = useData();
   const cloudStatus = useCloudStatus();
@@ -910,10 +943,16 @@ function MoreMenu({
         </div>
       </section>
 
-      {/* Standalone Colibrí install */}
+      {/* Install current PWA + Standalone Colibrí */}
       <section className="space-y-2">
-        <p className="text-xs font-semibold text-ink px-0.5">Asistente Colibrí</p>
-        <div className="nav-menu-group rounded-2xl border border-primary/35 overflow-hidden">
+        <p className="text-xs font-semibold text-ink px-0.5">
+          Instalar app en tu teléfono
+        </p>
+        <div className="nav-menu-group rounded-2xl border border-primary/35 overflow-hidden divide-y divide-line">
+          <InstallFinanceAppButton
+            variant="menu-row"
+            onOpenExternalGuide={onOpenInstallGuide}
+          />
           <InstallColibriAction variant="menu-tile" onOpened={onCloseSheet} />
         </div>
       </section>

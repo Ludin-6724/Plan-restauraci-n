@@ -72,6 +72,25 @@ export function detectPwaInstallGuidance(
   return "desktop_manual";
 }
 
+export function isIosGuidanceMode(mode: PwaInstallGuidanceMode): boolean {
+  return (
+    mode === "ios_safari" ||
+    mode === "ios_chrome" ||
+    mode === "ios_in_app_browser"
+  );
+}
+
+export function isMobileBrowserGuidance(mode: PwaInstallGuidanceMode): boolean {
+  return (
+    mode === "ios_safari" ||
+    mode === "ios_chrome" ||
+    mode === "ios_in_app_browser" ||
+    mode === "android_in_app_browser" ||
+    mode === "android_manual" ||
+    mode === "native_prompt"
+  );
+}
+
 const INSTALL_BANNER_SNOOZE_KEY = "colibri-finanzas-install-snooze-until";
 
 export function isInstallBannerSnoozed(nowMs = Date.now()): boolean {

@@ -139,6 +139,55 @@ export function buildBosqueCanonicalUrl(pathOrUrl: string): string {
   return new URL(safePath, resolveBosqueOrigin()).toString();
 }
 
+export interface PwaInstallIdentity {
+  surface: "finanzas" | "colibri" | "bosque";
+  appName: string;
+  homeScreenName: string;
+  iconSrc: string;
+  startPath: string;
+  pushBenefitNote: string;
+}
+
+/**
+ * Resolves the exact branding, Home Screen label, icon, and canonical start path
+ * for PWA install banners and iOS Safari instructions based on the active host.
+ */
+export function resolvePwaInstallIdentity(
+  hostHeader: string | null | undefined
+): PwaInstallIdentity {
+  if (isFinanceHost(hostHeader)) {
+    return {
+      surface: "finanzas",
+      appName: "Colibrí Finanzas",
+      homeScreenName: "Finanzas",
+      iconSrc: "/icons/colibri-apple-touch-180.png?v=5",
+      startPath: "/finanzas",
+      pushBenefitNote:
+        "podrás activar notificaciones push en tu iPhone para cortes de tarjeta y pagos",
+    };
+  }
+  if (isColibriHost(hostHeader)) {
+    return {
+      surface: "colibri",
+      appName: "Colibrí",
+      homeScreenName: "Colibrí",
+      iconSrc: "/icons/colibri-apple-touch-180.png?v=5",
+      startPath: "/",
+      pushBenefitNote:
+        "podrás abrir Colibrí al instante para dictar gastos, notas o subir capturas",
+    };
+  }
+  return {
+    surface: "bosque",
+    appName: "Bosque de Restauración",
+    homeScreenName: "Bosque",
+    iconSrc: "/icons/bosque-192.png?v=3",
+    startPath: "/",
+    pushBenefitNote:
+      "podrás activar notificaciones push en tu iPhone para tu rutina, calendario y finanzas",
+  };
+}
+
 /**
  * Dynamically builds the Web App Manifest based on the incoming request host so
  * `colibri-bosque.vercel.app` and `plan-restauraci-n.vercel.app` mint completely

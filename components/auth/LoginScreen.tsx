@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { signInWithEmail, signInWithGoogle } from "@/lib/supabase/auth";
+import { InstallFinanceAppButton } from "@/features/finance-saas/components/InstallFinanceAppButton";
 import {
   TreePine,
   HeartPulse,
@@ -97,6 +98,10 @@ export function LoginScreen({ errorHint }: { errorHint?: string | null }) {
     <div className="landing">
       <div className="landing-scrim" aria-hidden />
       <div className="landing-vignette" aria-hidden />
+
+      <div className="relative z-20 lg:hidden">
+        <InstallFinanceAppButton variant="banner" />
+      </div>
 
       {/* ——— Héroe + acceso ——— */}
       <div className="landing-shell">

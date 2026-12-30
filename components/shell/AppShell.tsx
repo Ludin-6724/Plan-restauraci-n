@@ -69,6 +69,14 @@ const PushOnboardingBanner = dynamic(
   { ssr: false }
 );
 
+const InstallFinanceAppButton = dynamic(
+  () =>
+    import("@/features/finance-saas/components/InstallFinanceAppButton").then(
+      (m) => m.InstallFinanceAppButton
+    ),
+  { ssr: false }
+);
+
 const AiAgentShellLauncher = dynamic(
   () =>
     import("@/features/ai-agent/components/ai-agent-shell-launcher").then(
@@ -388,7 +396,15 @@ export function AppShell({
               <NotificationBell scope="app" />
             </div>
           </header>
-          {user && <PushOnboardingBanner variant="bosque" />}
+          <div className="lg:hidden mb-3 -mx-3.5 sm:-mx-6 overflow-hidden">
+            <InstallFinanceAppButton variant="banner" />
+          </div>
+          {user && (
+            <PushOnboardingBanner
+              variant="bosque"
+              suppressWhenInstallBannerActive
+            />
+          )}
           <div className="relative z-10">{children}</div>
         </div>
       </main>

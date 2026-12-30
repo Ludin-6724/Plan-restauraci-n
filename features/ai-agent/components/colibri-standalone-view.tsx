@@ -19,7 +19,9 @@ import { HummingbirdMascot } from "./hummingbird-mascot";
 import { consumeSharedColibriPayload } from "../utils/share-payload";
 import { compressImageForVision } from "../utils/image-compressor";
 import { MAX_COMPRESSED_IMAGE_BYTES } from "@/components/media/camera-capture-utils";
-import { usePwaInstallState } from "../utils/pwa-install-store";
+import { useFinanceInstallGuidance } from "@/features/finance-saas/components/InstallFinanceAppButton";
+import { InstallFinanceAppModal } from "@/features/finance-saas/components/InstallFinanceAppModal";
+import { isIosGuidanceMode } from "@/lib/pwa/install-platform";
 import { useMobileKeyboardViewport } from "../hooks/use-mobile-keyboard-viewport";
 import { BootRecoveryHint } from "@/components/ui/BootRecoveryHint";
 
@@ -99,8 +101,16 @@ export function ColibriStandaloneView() {
     variant: "fullscreen",
   });
 
-  const { canPromptNative, isInstalled, isStandalone, triggerNativeInstallPrompt } =
-    usePwaInstallState();
+  const {
+    mode: installMode,
+    identity: installIdentity,
+    canPromptNative,
+    isInstalled,
+    isStandalone,
+    triggerNativeInstallPrompt,
+  } = useFinanceInstallGuidance();
+  const isIosBrowser = isIosGuidanceMode(installMode);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
   const [autoListenToken] = useState(() =>
     searchParams.get("voice") === "1" ? 1 : 0
@@ -314,7 +324,7 @@ export function ColibriStandaloneView() {
     !isStandalone &&
     !isInstalled &&
     !dismissedInstallBanner &&
-    (installRequested || canPromptNative);
+    (installRequested || canPromptNative || isIosBrowser);
 
   return (
     <div
@@ -422,7 +432,7 @@ export function ColibriStandaloneView() {
                       Instala Colibrí como app aparte
                     </p>
                     <p className="text-[11px] text-muted">
-                      Ícono propio en tu pantalla de inicio de Android.
+                      Ícono propio en tu pantalla de inicio.
                     </p>
                   </div>
                   <button
@@ -434,11 +444,30 @@ export function ColibriStandaloneView() {
                     <span>Instalar Colibrí</span>
                   </button>
                 </div>
+              ) : isIosBrowser ? (
+                <div className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink">
+                      Instala Colibrí en tu iPhone
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Guía visual en 3 toques desde Safari.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInstallGuideOpen(true)}
+                    className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary/90 active:scale-95 shrink-0 cursor-pointer"
+                  >
+                    <Smartphone size={13} aria-hidden="true" />
+                    <span>Cómo instalar</span>
+                  </button>
+                </div>
               ) : (
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
                     <Smartphone size={13} className="text-primary-bright shrink-0" />
-                    <span>Instalar Colibrí en Android</span>
+                    <span>Instalar Colibrí en tu teléfono</span>
                   </p>
                   <p className="text-[11px] text-muted leading-snug">
                     Toca el menú <strong className="text-ink">⋮</strong> arriba a la derecha →{" "}
@@ -514,6 +543,16 @@ export function ColibriStandaloneView() {
           onHasMessagesChange={setHasMessages}
         />
       </main>
+
+      {installGuideOpen && (
+        <InstallFinanceAppModal
+          mode={installMode}
+          canPromptNative={canPromptNative}
+          identityOverride={installIdentity}
+          onTriggerNative={handleInstallClick}
+          onClose={() => setInstallGuideOpen(false)}
+        />
+      )}
     </div>
   );
 }
