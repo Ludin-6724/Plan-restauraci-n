@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { reconcileFinanceAccountBalance } from "@/features/finance/services/finance-repository";
+import { ACCOUNT_RECONCILE_REASONS } from "@/features/finance/utils/reconcile-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,8 @@ const reconcileBodySchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  reason_code: z.enum(ACCOUNT_RECONCILE_REASONS).optional(),
+  counterparty_account_id: z.string().uuid().nullable().optional(),
   notes: z.string().trim().max(300).optional(),
 });
 
@@ -55,6 +58,8 @@ export async function POST(
     const result = await reconcileFinanceAccountBalance(user.id, id, {
       counted_balance: parsed.data.counted_balance,
       tx_date: txDate,
+      reason_code: parsed.data.reason_code,
+      counterparty_account_id: parsed.data.counterparty_account_id ?? null,
       notes: parsed.data.notes,
       source: "MANUAL",
     });
@@ -62,6 +67,7 @@ export async function POST(
     outcome = "success";
     metric("finance.account.reconciled", 1, {
       outcome: "success",
+      reason: result.reason_code,
       direction:
         result.delta < 0 ? "shortfall" : result.delta > 0 ? "surplus" : "exact",
     });
@@ -69,19 +75,18 @@ export async function POST(
     return NextResponse.json({
       account: result.account,
       delta: result.delta,
+      reason_code: result.reason_code,
       transaction: result.transaction,
     });
   } catch (err) {
     metric("finance.account.reconciled", 1, { outcome: "error" });
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : "No se pudo completar el ajuste de saldo.",
-      },
-      { status: 500 }
-    );
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "No se pudo completar el ajuste de saldo.";
+    const status =
+      msg.includes("contraparte") || msg.includes("transferencia") ? 400 : 500;
+    return NextResponse.json({ error: msg }, { status });
   } finally {
     metric(
       "finance.account.reconcile_duration_ms",

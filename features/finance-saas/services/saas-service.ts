@@ -75,12 +75,20 @@ import {
 import {
   cancelRecurrenteSubscriptionAtPeriodEnd,
   createRecurrenteCardSetupCheckout,
+  extractRecurrentePaymentMeta,
   fetchRecurrenteIntentInvoiceUrl,
   isRecurrenteConfigured,
   updateRecurrenteSubscriptionPaymentMethod,
   validateRecurrenteEventSecurity,
   type ParsedRecurrenteWebhookEvent,
 } from "./recurrente-client";
+import { computeMaintenanceSummary } from "@/features/client-maintenance/utils/maintenance-rules";
+import {
+  listConfirmedMaintenanceEventsForContracts,
+  listMaintenanceContractsByOwner,
+} from "@/features/client-maintenance/services/maintenance-repository";
+import { listExternalBillingAppsByOwner } from "@/features/client-maintenance/services/billing-hub-repository";
+import { listRecordedFeeEventIdsForOwner } from "@/features/client-maintenance/services/maintenance-billing-service";
 import { listSatInvoicesBySaasUser } from "@/features/sat-invoices/services/sat-invoices-repository";
 import { buildInvoiceDownloadUrl } from "@/features/sat-invoices/utils/sat-invoice-rules";
 import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
@@ -1039,7 +1047,18 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   const now = new Date();
   const { monthStartIso } = getMonthBoundariesUtc(now);
 
-  const [proofsRes, subsRes, eventsRes, feedbackRes, bankDetails] = await Promise.all([
+  const [
+    proofsRes,
+    subsRes,
+    eventsRes,
+    feedbackRes,
+    bankDetails,
+    maintContracts,
+    maintApps,
+    ownerPrefs,
+    ownerAccounts,
+    feeEventIds,
+  ] = await Promise.all([
     admin
       .from("finance_payment_proofs")
       .select("*")
@@ -1061,7 +1080,17 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       .order("created_at", { ascending: false })
       .limit(120),
     getSaasBankTransferDetails(ownerUserId),
+    listMaintenanceContractsByOwner(ownerUserId).catch(() => []),
+    listExternalBillingAppsByOwner(ownerUserId).catch(() => []),
+    getOrInitFinancePreferences(ownerUserId).catch(() => null),
+    listFinanceAccounts(ownerUserId).catch(() => []),
+    listRecordedFeeEventIdsForOwner(ownerUserId).catch(() => new Set<string>()),
   ]);
+
+  const maintEvents = await listConfirmedMaintenanceEventsForContracts(
+    maintContracts.map((c) => c.id),
+    100
+  ).catch(() => []);
 
   if (proofsRes.error) {
     throw new Error(`No se pudieron cargar comprobantes: ${proofsRes.error.message}`);
@@ -1157,11 +1186,24 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     };
   });
 
-  const billingEvents: SaasBillingEventAdminView[] = (
+  const colibriBillingEvents: SaasBillingEventAdminView[] = (
     (eventsRes.data ?? []) as Array<Record<string, unknown>>
   ).map((row) => {
     const uid = typeof row.user_id === "string" ? row.user_id : null;
     const sub = uid ? subByUser.get(uid) : undefined;
+    const payloadObj =
+      row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+        ? (row.payload as Record<string, unknown>)
+        : null;
+    const meta = extractRecurrentePaymentMeta(payloadObj);
+    const amountGtq =
+      row.amount_gtq !== null && row.amount_gtq !== undefined
+        ? Number(row.amount_gtq)
+        : null;
+    const netGtq =
+      amountGtq !== null && meta.totalFeesGtq !== null
+        ? Math.round(Math.max(0, amountGtq - meta.totalFeesGtq) * 100) / 100
+        : amountGtq;
     return {
       id: String(row.id),
       provider: row.provider === "stripe" ? "stripe" : "recurrente",
@@ -1173,19 +1215,25 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       customer_name: sub?.customer_name || sub?.customer_email || "",
       provider_subscription_id: String(row.provider_subscription_id ?? ""),
       provider_customer_id: String(row.provider_customer_id ?? ""),
-      amount_gtq:
-        row.amount_gtq !== null && row.amount_gtq !== undefined
-          ? Number(row.amount_gtq)
-          : null,
+      amount_gtq: amountGtq,
       currency: String(row.currency ?? "GTQ"),
       status: String(row.status ?? "received") as SaasBillingEventStatus,
       tax_invoice_url: String(row.tax_invoice_url ?? ""),
-      receipt_number: String(row.receipt_number ?? ""),
+      receipt_number: String(row.receipt_number ?? "") || meta.receiptNumber,
       error_message: String(row.error_message ?? ""),
       claimed_by_user_id:
         typeof row.claimed_by_user_id === "string" ? row.claimed_by_user_id : null,
       claimed_at: typeof row.claimed_at === "string" ? row.claimed_at : null,
       created_at: String(row.created_at),
+      source_scope: "colibri",
+      source_app_label: "Colibrí Finanzas",
+      contract_id: null,
+      gateway_fee_gtq: meta.gatewayFeeGtq,
+      fel_fee_gtq: meta.felFeeGtq,
+      total_fees_gtq: meta.totalFeesGtq,
+      net_amount_gtq: netGtq,
+      card_label: meta.cardLabel,
+      fee_recorded: false,
     };
   });
 
@@ -1200,14 +1248,140 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     }
   );
 
-  const { subscriberViews, summary, churnSummary } = computeSaasSubscriberMetrics({
+  const {
+    subscriberViews,
+    summary: baseSummary,
+    churnSummary,
+  } = computeSaasSubscriberMetrics({
     subscribers: rawSubscribers,
     proofs: rawProofs,
-    billingEvents,
+    billingEvents: colibriBillingEvents,
     cancellationFeedback: rawFeedback,
     usageByUser,
     now,
   });
+
+  // Consolidate connected SaaS Apps / Maintenance contracts & Recurrente events
+  const contractById = new Map(maintContracts.map((c) => [c.id, c]));
+  const appById = new Map(maintApps.map((a) => [a.id, a]));
+  const maintSummary = computeMaintenanceSummary(maintContracts);
+
+  const monthStartMs = Date.parse(monthStartIso);
+  let maintenanceCollectedThisMonthGtq = 0;
+  let totalFeesThisMonthGtq = 0;
+
+  for (const ev of colibriBillingEvents) {
+    const isPaid =
+      (ev.status === "processed" || ev.status === "claimed") &&
+      (ev.event_type.includes("succeeded") || ev.event_type === "checkout.completed");
+    if (isPaid && Date.parse(ev.created_at) >= monthStartMs && ev.total_fees_gtq) {
+      totalFeesThisMonthGtq += ev.total_fees_gtq;
+    }
+  }
+
+  const maintBillingEvents: SaasBillingEventAdminView[] = [];
+  const seenMaintIntents = new Set<string>();
+  for (const ev of maintEvents) {
+    const intentKey = (ev.provider_intent_id || "").trim();
+    if (intentKey && seenMaintIntents.has(intentKey)) continue;
+    if (intentKey) seenMaintIntents.add(intentKey);
+
+    const contract = ev.contract_id ? contractById.get(ev.contract_id) : undefined;
+    const app = contract?.app_id ? appById.get(contract.app_id) : undefined;
+    const amount = ev.amount ?? contract?.amount ?? 0;
+    const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
+    const amountGtq =
+      (ev.currency || contract?.currency || "GTQ").toUpperCase() === "USD"
+        ? Math.round(amount * fxUsd * 100) / 100
+        : amount;
+
+    const eventTs = Date.parse(ev.processed_at || ev.created_at);
+    if (Number.isFinite(eventTs) && eventTs >= monthStartMs) {
+      maintenanceCollectedThisMonthGtq += amountGtq;
+      if (ev.total_fees) totalFeesThisMonthGtq += ev.total_fees;
+    }
+
+    maintBillingEvents.push({
+      id: ev.id,
+      provider: "recurrente",
+      provider_event_id: ev.provider_event_id,
+      provider_intent_id: ev.provider_intent_id,
+      event_type: ev.event_type,
+      user_id: null,
+      customer_email: contract?.client_email ?? "",
+      customer_name: contract?.client_name ?? "Cliente mantenimiento",
+      provider_subscription_id: contract?.provider_subscription_id ?? "",
+      provider_customer_id: contract?.provider_customer_id ?? "",
+      amount_gtq: amountGtq,
+      currency: ev.currency || contract?.currency || "GTQ",
+      status: "processed",
+      tax_invoice_url: ev.invoice_url || "",
+      receipt_number: ev.receipt_number || "",
+      error_message: ev.error_message || "",
+      claimed_by_user_id: null,
+      claimed_at: null,
+      created_at: ev.processed_at || ev.created_at,
+      source_scope: "maintenance",
+      source_app_label: app?.display_name || contract?.project_name || "Mantenimiento",
+      contract_id: ev.contract_id,
+      gateway_fee_gtq: ev.gateway_fee ?? null,
+      fel_fee_gtq: ev.fel_fee ?? null,
+      total_fees_gtq: ev.total_fees ?? null,
+      net_amount_gtq: ev.net_amount ?? amountGtq,
+      card_label: ev.card_label || "",
+      fee_recorded: feeEventIds.has(ev.id),
+    });
+  }
+
+  const billingEvents: SaasBillingEventAdminView[] = [
+    ...colibriBillingEvents,
+    ...maintBillingEvents,
+  ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
+  const holdingAcc = resolveRecurrenteHoldingAccount(
+    ownerAccounts,
+    ownerPrefs?.recurrente_holding_account_id ?? null
+  );
+
+  const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
+  const maintenanceMrrGtq =
+    Math.round(
+      (maintSummary.recurring30dGtq + maintSummary.recurring30dUsd * fxUsd) * 100
+    ) / 100;
+  maintenanceCollectedThisMonthGtq =
+    Math.round(maintenanceCollectedThisMonthGtq * 100) / 100;
+  totalFeesThisMonthGtq = Math.round(totalFeesThisMonthGtq * 100) / 100;
+  const totalCollectedThisMonthGtq =
+    Math.round(
+      (baseSummary.collectedThisMonthGtq + maintenanceCollectedThisMonthGtq) * 100
+    ) / 100;
+  const totalNetCollectedThisMonthGtq =
+    Math.round(
+      Math.max(0, totalCollectedThisMonthGtq - totalFeesThisMonthGtq) * 100
+    ) / 100;
+
+  const summary: SaasDashboardSummary = {
+    ...baseSummary,
+    maintenanceActiveCount: maintSummary.activeCount,
+    maintenanceTrialingCount: maintSummary.trialingCount,
+    maintenancePendingCount: maintSummary.pendingCount,
+    maintenancePastDueCount: maintSummary.pastDueCount,
+    maintenanceMrrGtq,
+    maintenanceCollectedThisMonthGtq,
+    totalActiveMrrGtq:
+      Math.round((baseSummary.activeMrrGtq + maintenanceMrrGtq) * 100) / 100,
+    totalCollectedThisMonthGtq,
+    totalFeesThisMonthGtq,
+    totalNetCollectedThisMonthGtq,
+    recurrenteAccount: holdingAcc
+      ? {
+          id: holdingAcc.id,
+          name: holdingAcc.name,
+          currentBalance: Number(holdingAcc.current_balance ?? 0),
+          currency: holdingAcc.currency || "GTQ",
+        }
+      : null,
+  };
 
   const health: SaasSystemHealthStatus = {
     recurrenteConfigured: Boolean((process.env.RECURRENTE_SECRET_KEY ?? "").trim()),

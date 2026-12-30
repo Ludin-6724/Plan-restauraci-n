@@ -3,9 +3,12 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  Boxes,
+  CheckCircle2,
   CreditCard,
   ExternalLink,
   Link2,
+  Percent,
   RefreshCw,
 } from "lucide-react";
 import { formatMoney } from "@/features/finance/types";
@@ -31,6 +34,10 @@ interface SaasCardEventsTabProps {
     taxInvoiceUrl?: string;
     syncFromRecurrente?: boolean;
   }) => Promise<void> | void;
+  onRecordMaintenanceFees?: (
+    contractId: string,
+    eventId: string
+  ) => Promise<void> | void;
 }
 
 export function SaasCardEventsTab({
@@ -40,6 +47,7 @@ export function SaasCardEventsTab({
   busyId,
   onClaimUnclaimed,
   onInvoiceAction,
+  onRecordMaintenanceFees,
 }: SaasCardEventsTabProps) {
   const [claimTargets, setClaimTargets] = useState<Record<string, string>>({});
   const [editingInvoiceKey, setEditingInvoiceKey] = useState<string | null>(null);
@@ -138,7 +146,7 @@ export function SaasCardEventsTab({
       {/* Recurrente Audit Ledger */}
       <div className="space-y-2">
         <h3 className="text-xs font-semibold text-ink">
-          Historial de eventos Recurrente ({regularCardEvents.length})
+          Historial unificado de cobros Recurrente ({regularCardEvents.length})
         </h3>
 
         {regularCardEvents.length === 0 ? (
@@ -147,8 +155,9 @@ export function SaasCardEventsTab({
               Aún no hay cobros con tarjeta registrados
             </p>
             <p className="text-xs text-muted max-w-md mx-auto leading-relaxed">
-              En cuanto un cliente pague con tarjeta desde «Mi Plan» o el enlace directo,
-              aparecerá aquí con su recibo, estado FEL y saldo en Cuenta Recurrente.
+              En cuanto un cliente pague con tarjeta desde «Mi Plan» o una app SaaS
+              conectada, aparecerá aquí con su desglose de comisiones, enlace FEL y
+              saldo en Cuenta Recurrente.
             </p>
           </div>
         ) : (
@@ -157,12 +166,15 @@ export function SaasCardEventsTab({
               const invKey = `card:${ev.id}`;
               const isEditingInv = editingInvoiceKey === invKey;
               const invBusy = busyId === `inv:card:${ev.id}`;
+              const feeBusy = busyId === `fees:${ev.id}`;
+              const isMaintenance = ev.source_scope === "maintenance";
               const isSuccess =
                 (ev.status === "processed" || ev.status === "claimed") &&
                 (ev.event_type.includes("succeeded") ||
                   ev.event_type === "checkout.completed");
               const isFailed =
                 ev.status === "failed" || ev.event_type.includes("failed");
+              const hasFees = Boolean(ev.total_fees_gtq && ev.total_fees_gtq > 0);
 
               return (
                 <li
@@ -175,6 +187,12 @@ export function SaasCardEventsTab({
                         <span className="font-semibold text-ink truncate">
                           {ev.customer_name || ev.customer_email || "Sin cliente"}
                         </span>
+                        {ev.source_app_label && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-medium text-muted">
+                            <Boxes size={10} aria-hidden="true" />
+                            {ev.source_app_label}
+                          </span>
+                        )}
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                             isSuccess
@@ -184,7 +202,7 @@ export function SaasCardEventsTab({
                                 : "border-line bg-surface-raised text-muted"
                           }`}
                         >
-                          {ev.event_type}
+                          {isSuccess ? "Cobrado" : ev.event_type}
                         </span>
                         {ev.receipt_number && (
                           <span className="font-mono text-[10px] text-subtle">
@@ -194,15 +212,41 @@ export function SaasCardEventsTab({
                       </div>
                       <p className="text-[11px] text-subtle tabular-nums">
                         {formatShortDateEs(ev.created_at)}
+                        {ev.card_label ? ` · ${ev.card_label}` : ""}
                         {ev.customer_email ? ` · ${ev.customer_email}` : ""}
                         {ev.error_message ? ` · ${ev.error_message}` : ""}
                       </p>
+                      {hasFees && ev.amount_gtq !== null && (
+                        <p className="text-[11px] text-muted tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5">
+                          <span>
+                            Bruto SAT:{" "}
+                            <strong className="text-ink">
+                              {formatMoney(ev.amount_gtq, ev.currency || "GTQ")}
+                            </strong>
+                          </span>
+                          {ev.gateway_fee_gtq ? (
+                            <span className="text-subtle">
+                              Recurrente −{formatMoney(ev.gateway_fee_gtq, "GTQ")}
+                            </span>
+                          ) : null}
+                          {ev.fel_fee_gtq ? (
+                            <span className="text-subtle">
+                              FEL INFILE −{formatMoney(ev.fel_fee_gtq, "GTQ")}
+                            </span>
+                          ) : null}
+                          {ev.net_amount_gtq !== null && ev.net_amount_gtq !== undefined && (
+                            <span className="text-success font-semibold">
+                              Neto {formatMoney(ev.net_amount_gtq, ev.currency || "GTQ")}
+                            </span>
+                          )}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0 tabular-nums">
                       {ev.amount_gtq !== null && (
                         <span className="font-semibold text-ink">
-                          {formatMoney(ev.amount_gtq, "GTQ")}
+                          {formatMoney(ev.amount_gtq, ev.currency || "GTQ")}
                         </span>
                       )}
                       {ev.tax_invoice_url && (
@@ -210,13 +254,37 @@ export function SaasCardEventsTab({
                           href={ev.tax_invoice_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2 text-[11px] font-semibold text-success"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 text-[11px] font-semibold text-success"
                         >
                           <ExternalLink size={11} aria-hidden="true" />
                           <span>FEL PDF</span>
                         </a>
                       )}
-                      {isSuccess && !ev.tax_invoice_url && (
+                      {isMaintenance && hasFees && ev.contract_id && onRecordMaintenanceFees && (
+                        ev.fee_recorded ? (
+                          <span className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line/60 bg-success-soft/45 px-2 text-[11px] font-medium text-success">
+                            <CheckCircle2 size={11} aria-hidden="true" />
+                            <span>Comisiones descontadas</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={feeBusy}
+                            onClick={() =>
+                              void onRecordMaintenanceFees(ev.contract_id!, ev.id)
+                            }
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-warning-line bg-warning-soft/70 px-2.5 text-[11px] font-semibold text-warning hover:opacity-90 cursor-pointer disabled:opacity-50"
+                          >
+                            <Percent size={11} aria-hidden="true" />
+                            <span>
+                              {feeBusy
+                                ? "Registrando…"
+                                : `Descontar ${formatMoney(ev.total_fees_gtq ?? 0, "GTQ")}`}
+                            </span>
+                          </button>
+                        )
+                      )}
+                      {!isMaintenance && isSuccess && !ev.tax_invoice_url && (
                         <button
                           type="button"
                           disabled={invBusy}
@@ -237,7 +305,7 @@ export function SaasCardEventsTab({
                           <span>Sincronizar FEL</span>
                         </button>
                       )}
-                      {isSuccess && (
+                      {!isMaintenance && isSuccess && (
                         <button
                           type="button"
                           onClick={() => {
@@ -258,7 +326,7 @@ export function SaasCardEventsTab({
                     </div>
                   </div>
 
-                  {isEditingInv && (
+                  {!isMaintenance && isEditingInv && (
                     <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-line">
                       <input
                         type="url"

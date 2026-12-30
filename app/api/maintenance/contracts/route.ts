@@ -12,6 +12,7 @@ import {
 import { computeMaintenanceSummary } from "@/features/client-maintenance/utils/maintenance-rules";
 import {
   createMaintenanceContractForOwner,
+  enrichMaintenanceContractsForOwner,
   listMaintenanceContractsByOwner,
 } from "@/features/client-maintenance/services/maintenance-billing-service";
 import { listExternalBillingAppsByOwner } from "@/features/client-maintenance/services/billing-hub-service";
@@ -66,15 +67,17 @@ export async function GET() {
       );
     }
 
-    const [contracts, apps] = await Promise.all([
+    const [rawContracts, apps] = await Promise.all([
       listMaintenanceContractsByOwner(user.id),
       listExternalBillingAppsByOwner(user.id),
     ]);
+    const { contracts, recurrenteAccount } =
+      await enrichMaintenanceContractsForOwner(user.id, rawContracts);
     const summary = computeMaintenanceSummary(contracts);
     outcome = "success";
     metric("client_maintenance.contracts.loaded", 1, { outcome: "success" });
     return NextResponse.json(
-      { contracts, summary, apps },
+      { contracts, summary, apps, recurrenteAccount },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

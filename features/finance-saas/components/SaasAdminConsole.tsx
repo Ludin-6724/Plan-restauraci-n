@@ -6,6 +6,8 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRightLeft,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -18,6 +20,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Users,
+  Wallet,
   Wrench,
   X,
 } from "lucide-react";
@@ -327,11 +330,57 @@ export function SaasAdminConsole({
   const allSystemsHealthy =
     healthItems.length > 0 && healthyCount === healthItems.length;
 
+  const handleRecordMaintenanceFees = async (
+    contractId: string,
+    eventId: string
+  ) => {
+    setBusyId(`fees:${eventId}`);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/maintenance/contracts/${contractId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "record_event_fees",
+          event_id: eventId,
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        alreadyRecorded?: boolean;
+        totalFees?: number;
+        currency?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(
+          body?.error || "No se pudieron registrar las comisiones del cobro."
+        );
+      }
+      onToast(
+        body?.alreadyRecorded
+          ? "Estas comisiones ya estaban registradas en Cuenta Recurrente."
+          : `Comisiones (${formatMoney(body?.totalFees ?? 0, body?.currency ?? "GTQ")}) descontadas de Cuenta Recurrente.`
+      );
+      await loadDashboard(true);
+      onMutated?.();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error registrando comisiones."
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSelectDrilldown = (key: KpiDrilldownKey) => {
     setActiveDrilldown(key);
     if (key === "mrr") {
-      setActiveTab("subscribers");
-      setSubFilter("active");
+      if ((summary?.maintenanceMrrGtq ?? 0) > summary!.activeMrrGtq) {
+        setActiveTab("maintenance");
+      } else {
+        setActiveTab("subscribers");
+        setSubFilter("active");
+      }
     } else if (key === "collected") {
       setActiveTab(pendingProofs.length > 0 ? "proofs" : "card");
     } else if (key === "trial") {
@@ -340,7 +389,9 @@ export function SaasAdminConsole({
         (summary?.expiringSoonCount ?? 0) > 0 ? "expiring" : "trial"
       );
     } else if (key === "attention") {
-      if (pendingProofs.length > 0) {
+      if ((summary?.maintenancePastDueCount ?? 0) > 0) {
+        setActiveTab("maintenance");
+      } else if (pendingProofs.length > 0) {
         setActiveTab("proofs");
       } else if (unclaimedEvents.length > 0) {
         setActiveTab("card");
@@ -668,10 +719,10 @@ export function SaasAdminConsole({
               className="text-primary-bright shrink-0"
               aria-hidden="true"
             />
-            <span>Suscriptores · Colibrí Finanzas</span>
+            <span>Hub SaaS · Suscriptores y Cobros</span>
           </h1>
           <p className="text-xs text-muted">
-            Clientes, cobros con tarjeta Recurrente, boletas de transferencia y facturas FEL.
+            Colibrí Finanzas, apps SaaS conectadas, Cuenta Recurrente y facturas FEL.
           </p>
         </div>
 
@@ -905,6 +956,65 @@ export function SaasAdminConsole({
         />
       )}
 
+      {/* Live Cuenta Recurrente & Receivables Quick Strip */}
+      {summary?.recurrenteAccount && (
+        <div
+          aria-label="Estado de Cuenta Recurrente y accesos rápidos a Finanzas"
+          className="rounded-2xl border border-line bg-surface-raised px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0 tabular-nums">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-line bg-surface-soft text-primary-bright shrink-0">
+                <Landmark size={15} aria-hidden="true" />
+              </span>
+              <div>
+                <span className="block text-[11px] text-subtle leading-tight">
+                  {summary.recurrenteAccount.name}
+                </span>
+                <strong className="text-sm font-bold text-ink">
+                  {formatMoney(
+                    summary.recurrenteAccount.currentBalance,
+                    summary.recurrenteAccount.currency
+                  )}
+                </strong>
+              </div>
+            </div>
+            {(summary.totalFeesThisMonthGtq ?? 0) > 0 && (
+              <span className="text-[11px] text-muted">
+                Comisiones mes (Recurrente + FEL):{" "}
+                <strong className="text-warning">
+                  −{formatMoney(summary.totalFeesThisMonthGtq ?? 0, "GTQ")}
+                </strong>
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <Link
+              href={`/finanzas?tab=tarjetas&scanCard=${summary.recurrenteAccount.id}`}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition"
+            >
+              <Camera size={13} className="text-primary-bright" aria-hidden="true" />
+              <span>Arqueo con foto</span>
+            </Link>
+            <Link
+              href="/finanzas?tab=tarjetas"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition"
+            >
+              <ArrowRightLeft size={13} className="text-muted" aria-hidden="true" />
+              <span>Cuentas / Retirar</span>
+            </Link>
+            <Link
+              href="/finanzas?tab=cobrar"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition"
+            >
+              <Wallet size={13} className="text-muted" aria-hidden="true" />
+              <span>Por cobrar</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
       {actionError && (
         <div
           role="alert"
@@ -923,11 +1033,11 @@ export function SaasAdminConsole({
 
       {/* Main Console Card */}
       <GlassCard className="border-line-strong space-y-4">
-        <div className="border-b border-line pb-3">
+        <div className="border-b border-line pb-3 overflow-x-auto">
           <div
             role="tablist"
             aria-label="Secciones de administración"
-            className="inline-flex flex-wrap rounded-xl border border-line bg-surface-soft p-0.5 gap-0.5"
+            className="inline-flex flex-nowrap rounded-xl border border-line bg-surface-soft p-0.5 gap-0.5 min-w-max"
           >
             <TabButton
               active={activeTab === "subscribers"}
@@ -988,6 +1098,13 @@ export function SaasAdminConsole({
               }}
               icon={Wrench}
               label="Mantenimientos"
+              count={
+                (summary?.maintenanceActiveCount ?? 0) +
+                (summary?.maintenanceTrialingCount ?? 0) +
+                (summary?.maintenancePendingCount ?? 0) +
+                (summary?.maintenancePastDueCount ?? 0) || undefined
+              }
+              highlight={(summary?.maintenancePastDueCount ?? 0) > 0}
             />
             <TabButton
               active={activeTab === "invoices"}
@@ -1045,6 +1162,7 @@ export function SaasAdminConsole({
             busyId={busyId}
             onClaimUnclaimed={handleClaimUnclaimed}
             onInvoiceAction={handleInvoiceAction}
+            onRecordMaintenanceFees={handleRecordMaintenanceFees}
           />
         )}
 
@@ -1069,7 +1187,15 @@ export function SaasAdminConsole({
           />
         )}
 
-        {activeTab === "maintenance" && <MaintenanceTab onToast={onToast} />}
+        {activeTab === "maintenance" && (
+          <MaintenanceTab
+            onToast={onToast}
+            onMutated={() => {
+              void loadDashboard(true);
+              onMutated?.();
+            }}
+          />
+        )}
 
         {activeTab === "invoices" && (
           <SatInvoicesTab
@@ -1232,7 +1358,7 @@ function TabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+      className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
         active
           ? "bg-surface-raised text-ink border border-line"
           : "text-muted hover:text-ink"

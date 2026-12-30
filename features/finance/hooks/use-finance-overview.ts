@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
+import type { AccountReconcileReasonCode } from "../utils/reconcile-rules";
 import { useData } from "@/lib/data-context";
 import { shiftYearMonth } from "../engine/billing-cycle";
 import type {
@@ -435,7 +436,15 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   );
 
   const reconcileAccount = useCallback(
-    (id: string, payload: { counted_balance: number; notes?: string }) =>
+    (
+      id: string,
+      payload: {
+        counted_balance: number;
+        reason_code?: AccountReconcileReasonCode;
+        counterparty_account_id?: string | null;
+        notes?: string;
+      }
+    ) =>
       mutate(`/api/finance/accounts/${id}/reconcile`, {
         method: "POST",
         body: JSON.stringify({ ...payload, tx_date: today }),

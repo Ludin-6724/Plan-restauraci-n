@@ -1,8 +1,10 @@
 import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getConfiguredOwnerEmail } from "@/lib/auth/owner";
 import { resolveRecurrenteHoldingAccount } from "@/features/finance/engine/sat-tax-summary";
 import {
   createFinanceReceivable,
+  createFinanceTransaction,
   deleteFinanceReceivable,
   getFinanceReceivableById,
   getOrCreateRecurrenteHoldingAccount,
@@ -18,8 +20,10 @@ import {
 import type {
   ClientMaintenanceContract,
   ClientMaintenanceCurrency,
+  ClientMaintenanceEvent,
   ClientMaintenanceEventKind,
   ClientMaintenancePublicStatus,
+  MaintenanceRecurrenteAccountSnapshot,
 } from "../types";
 import {
   computeNextDueDate,
@@ -44,9 +48,11 @@ import {
   findMaintenanceContractById,
   findMaintenanceContractBySubscriptionId,
   findMaintenanceContractByToken,
+  findMaintenanceEventById,
   generatePublicToken,
   hasProcessedSuccessForIntent,
   insertMaintenanceContract,
+  listConfirmedMaintenanceEventsForContracts,
   listMaintenanceContractsByOwner,
   listMaintenanceEventsByContract,
   markMaintenanceEventFailed,
@@ -875,6 +881,227 @@ export async function createPublicMaintenanceCheckoutByToken(
     ok: true,
     checkoutUrl: checkout.checkoutUrl,
     checkoutId: checkout.checkoutId,
+  };
+}
+
+export async function listRecordedFeeEventIdsForOwner(
+  ownerUserId: string
+): Promise<Set<string>> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("finance_transactions")
+    .select("tags")
+    .eq("user_id", ownerUserId)
+    .eq("tx_type", "expense")
+    .eq("category_slug", "impuestos_comisiones")
+    .limit(500);
+
+  const ids = new Set<string>();
+  for (const row of (data ?? []) as Array<{ tags?: unknown }>) {
+    if (!Array.isArray(row.tags)) continue;
+    for (const tag of row.tags) {
+      if (typeof tag === "string" && tag.startsWith("fee_event:")) {
+        ids.add(tag.slice("fee_event:".length));
+      }
+    }
+  }
+  return ids;
+}
+
+export async function enrichMaintenanceContractsForOwner(
+  ownerUserId: string,
+  contracts: ClientMaintenanceContract[]
+): Promise<{
+  contracts: ClientMaintenanceContract[];
+  recurrenteAccount: MaintenanceRecurrenteAccountSnapshot | null;
+}> {
+  const contractIds = contracts.map((c) => c.id);
+  const receivableIds = Array.from(
+    new Set(
+      contracts
+        .map((c) => c.current_receivable_id)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const admin = createAdminClient();
+
+  const [events, feeEventIds, ownerPrefs, ownerAccounts, receivablesRes] =
+    await Promise.all([
+      listConfirmedMaintenanceEventsForContracts(contractIds, 200),
+      listRecordedFeeEventIdsForOwner(ownerUserId),
+      getOrInitFinancePreferences(ownerUserId),
+      listFinanceAccounts(ownerUserId),
+      receivableIds.length > 0
+        ? admin
+            .from("finance_receivables")
+            .select("id, status")
+            .eq("user_id", ownerUserId)
+            .in("id", receivableIds)
+        : Promise.resolve({ data: [] as Array<{ id: string; status: string }> }),
+    ]);
+
+  const holdingAcc = resolveRecurrenteHoldingAccount(
+    ownerAccounts,
+    ownerPrefs.recurrente_holding_account_id
+  );
+  const recurrenteAccount: MaintenanceRecurrenteAccountSnapshot | null = holdingAcc
+    ? {
+        id: holdingAcc.id,
+        name: holdingAcc.name,
+        current_balance: Number(holdingAcc.current_balance ?? 0),
+        currency: holdingAcc.currency || "GTQ",
+      }
+    : null;
+
+  const receivableStatusById = new Map<string, string>();
+  for (const r of (receivablesRes.data ?? []) as Array<{ id?: string; status?: string }>) {
+    if (r.id && r.status) receivableStatusById.set(String(r.id), String(r.status));
+  }
+
+  // Latest confirmed event per contract (events are ordered created_at DESC)
+  const latestEventByContract = new Map<string, ClientMaintenanceEvent>();
+  for (const ev of events) {
+    if (ev.contract_id && !latestEventByContract.has(ev.contract_id)) {
+      latestEventByContract.set(ev.contract_id, ev);
+    }
+  }
+
+  const enriched = contracts.map((c) => {
+    const latest = latestEventByContract.get(c.id) ?? null;
+    const gross = latest?.amount ?? c.last_payment_amount ?? c.amount;
+    const totalFees = latest?.total_fees ?? null;
+    const net =
+      totalFees !== null
+        ? Math.round(Math.max(0, gross - totalFees) * 100) / 100
+        : gross;
+
+    return {
+      ...c,
+      current_receivable_status: c.current_receivable_id
+        ? (receivableStatusById.get(c.current_receivable_id) ?? null)
+        : null,
+      latest_payment: latest
+        ? {
+            event_id: latest.id,
+            paid_at: latest.processed_at || latest.created_at,
+            gross_amount: gross,
+            currency: latest.currency || c.currency,
+            gateway_fee: latest.gateway_fee ?? null,
+            fel_fee: latest.fel_fee ?? null,
+            total_fees: totalFees,
+            net_amount: net,
+            invoice_url: latest.invoice_url || "",
+            receipt_number: latest.receipt_number || "",
+            card_label: latest.card_label || "",
+            transaction_id: latest.transaction_id,
+            receivable_id: latest.receivable_id,
+            fee_recorded: feeEventIds.has(latest.id),
+          }
+        : null,
+    };
+  });
+
+  return { contracts: enriched, recurrenteAccount };
+}
+
+export async function listEnrichedMaintenanceEventsForOwner(
+  ownerUserId: string,
+  contractId: string,
+  limit = 50
+): Promise<ClientMaintenanceEvent[]> {
+  const [events, feeEventIds] = await Promise.all([
+    listMaintenanceEventsByContract(contractId, limit),
+    listRecordedFeeEventIdsForOwner(ownerUserId),
+  ]);
+  return events.map((ev) => ({
+    ...ev,
+    fee_recorded: feeEventIds.has(ev.id),
+  }));
+}
+
+/**
+ * Idempotently records Recurrente gateway + INFILE FEL fees from a confirmed maintenance
+ * payment as an `impuestos_comisiones` expense against `Cuenta Recurrente` (leaving the
+ * gross SAT-invoiced income intact for Guatemala 5% Pequeño Contribuyente reporting).
+ */
+export async function recordMaintenanceEventFeesForOwner(
+  ownerUserId: string,
+  contractId: string,
+  eventId: string
+): Promise<{
+  alreadyRecorded: boolean;
+  totalFees: number;
+  currency: string;
+  transactionId: string | null;
+}> {
+  const contract = await findMaintenanceContractById(contractId);
+  if (!contract || contract.owner_user_id !== ownerUserId) {
+    throw new Error("No se encontró el contrato de mantenimiento.");
+  }
+
+  const event = await findMaintenanceEventById(eventId);
+  if (
+    !event ||
+    event.contract_id !== contract.id ||
+    event.kind !== "payment_succeeded" ||
+    event.status !== "processed"
+  ) {
+    throw new Error("No se encontró un cobro confirmado válido para registrar comisiones.");
+  }
+
+  const totalFees = event.total_fees ?? 0;
+  if (totalFees <= 0) {
+    throw new Error("Este cobro no reporta comisiones de Recurrente ni FEL INFILE.");
+  }
+
+  const feeTag = `fee_event:${event.id}`;
+  const admin = createAdminClient();
+  const { data: existingTx } = await admin
+    .from("finance_transactions")
+    .select("id")
+    .eq("user_id", ownerUserId)
+    .contains("tags", [feeTag])
+    .limit(1)
+    .maybeSingle();
+
+  if (existingTx?.id) {
+    return {
+      alreadyRecorded: true,
+      totalFees,
+      currency: event.currency || contract.currency,
+      transactionId: String(existingTx.id),
+    };
+  }
+
+  const { holdingAccountId } = await defaultResolveHoldingAccountId(ownerUserId);
+  const feeParts: string[] = [];
+  if (event.gateway_fee && event.gateway_fee > 0) {
+    feeParts.push(`Recurrente Q${event.gateway_fee.toFixed(2)}`);
+  }
+  if (event.fel_fee && event.fel_fee > 0) {
+    feeParts.push(`FEL INFILE Q${event.fel_fee.toFixed(2)}`);
+  }
+  const receiptPart = event.receipt_number ? ` · Recibo #${event.receipt_number}` : "";
+  const txDate = (event.processed_at || event.created_at || "").slice(0, 10) || todayInGuatemala();
+
+  const res = await createFinanceTransaction(ownerUserId, {
+    tx_type: "expense",
+    amount: totalFees,
+    currency: event.currency || contract.currency || "GTQ",
+    tx_date: txDate,
+    account_id: holdingAccountId,
+    category_slug: "impuestos_comisiones",
+    merchant: "Comisión Recurrente + FEL INFILE",
+    description: `${feeParts.join(" + ")} · ${contract.client_name}${receiptPart}`,
+    tags: ["recurrente", "comision", "infile", "fel", feeTag],
+    source: "MANUAL",
+  });
+
+  return {
+    alreadyRecorded: false,
+    totalFees,
+    currency: event.currency || contract.currency,
+    transactionId: res.transaction.id,
   };
 }
 

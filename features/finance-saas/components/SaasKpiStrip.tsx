@@ -27,13 +27,20 @@ export function SaasKpiStrip({
   activeDrilldown,
   onSelectDrilldown,
 }: SaasKpiStripProps) {
+  const maintPastDue = summary.maintenancePastDueCount ?? 0;
   const attentionCount =
     pendingProofsCount +
     unclaimedEventsCount +
     summary.expiredCount +
-    summary.unreviewedFeedbackCount;
+    summary.unreviewedFeedbackCount +
+    maintPastDue;
 
   const attentionParts: string[] = [];
+  if (maintPastDue > 0) {
+    attentionParts.push(
+      `${maintPastDue} ${maintPastDue === 1 ? "contrato atrasado" : "contratos atrasados"}`
+    );
+  }
   if (pendingProofsCount > 0) {
     attentionParts.push(
       `${pendingProofsCount} ${pendingProofsCount === 1 ? "boleta" : "boletas"}`
@@ -56,56 +63,77 @@ export function SaasKpiStrip({
       ? attentionParts.slice(0, 2).join(" · ")
       : summary.suspendedCount > 0
         ? `Todo al día (${summary.suspendedCount} pausados)`
-        : "Sin pendientes";
+        : "Todo al día";
 
-  const trialTotal = summary.trialingCount + summary.provisionalCount;
+  const maintTrialCount = summary.maintenanceTrialingCount ?? 0;
+  const colibriTrialTotal = summary.trialingCount + summary.provisionalCount;
+  const totalTrialCount = colibriTrialTotal + maintTrialCount;
   const trialSub =
-    summary.expiringSoonCount > 0
-      ? `${summary.expiringSoonCount} por vencer (≤3d)`
-      : summary.provisionalCount > 0
-        ? `${summary.provisionalCount} con pase 48h`
-        : "Prueba gratis 14 días";
+    maintTrialCount > 0
+      ? `${colibriTrialTotal} Colibrí · ${maintTrialCount} Apps SaaS`
+      : summary.expiringSoonCount > 0
+        ? `${summary.expiringSoonCount} por vencer (≤3d)`
+        : summary.provisionalCount > 0
+          ? `${summary.provisionalCount} con pase 48h`
+          : "Prueba gratis 14 días";
 
+  const totalMrr = summary.totalActiveMrrGtq ?? summary.activeMrrGtq;
+  const maintMrr = summary.maintenanceMrrGtq ?? 0;
   const mrrSub =
-    summary.autoRenewCardCount > 0
-      ? `${summary.activePaidCount} activos · ${summary.autoRenewCardCount} tarjeta auto`
-      : `${summary.activePaidCount} ${summary.activePaidCount === 1 ? "activo" : "activos"} al día`;
+    maintMrr > 0
+      ? `Colibrí ${formatMoney(summary.activeMrrGtq, "GTQ")} · Apps ${formatMoney(maintMrr, "GTQ")}`
+      : summary.autoRenewCardCount > 0
+        ? `${summary.activePaidCount} activos · ${summary.autoRenewCardCount} tarjeta auto`
+        : `${summary.activePaidCount} ${summary.activePaidCount === 1 ? "activo" : "activos"} al día`;
+
+  const totalCollected =
+    summary.totalCollectedThisMonthGtq ?? summary.collectedThisMonthGtq;
+  const totalFees = summary.totalFeesThisMonthGtq ?? 0;
+  const totalNet =
+    summary.totalNetCollectedThisMonthGtq ??
+    Math.max(0, totalCollected - totalFees);
+  const collectedSub =
+    totalCollected > 0 && totalFees > 0
+      ? `Bruto SAT · Neto est. ${formatMoney(totalNet, "GTQ")}`
+      : totalCollected > 0
+        ? "Recurrente y transferencias"
+        : "Tarjeta y transferencias";
 
   const attentionTone: "success" | "warning" | "danger" =
-    pendingProofsCount > 0 || unclaimedEventsCount > 0
-      ? "warning"
-      : summary.expiredCount > 0
-        ? "danger"
+    maintPastDue > 0 || summary.expiredCount > 0
+      ? "danger"
+      : pendingProofsCount > 0 || unclaimedEventsCount > 0
+        ? "warning"
         : "success";
 
   return (
     <div
-      aria-label="Resumen operativo de suscripciones"
+      aria-label="Resumen operativo unificado de suscripciones SaaS"
       className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 tabular-nums"
     >
       <KpiDrillCard
-        label="MRR activo"
-        value={formatMoney(summary.activeMrrGtq, "GTQ")}
+        label="MRR activo total"
+        value={formatMoney(totalMrr, "GTQ")}
         sub={mrrSub}
         icon={TrendingUp}
-        tone={summary.activeMrrGtq > 0 ? "success" : "neutral"}
+        tone={totalMrr > 0 ? "success" : "neutral"}
         selected={activeDrilldown === "mrr"}
         onClick={() => onSelectDrilldown("mrr")}
       />
 
       <KpiDrillCard
         label="Cobrado este mes"
-        value={formatMoney(summary.collectedThisMonthGtq, "GTQ")}
-        sub="Tarjeta y transferencias"
+        value={formatMoney(totalCollected, "GTQ")}
+        sub={collectedSub}
         icon={Wallet}
-        tone="neutral"
+        tone={totalCollected > 0 ? "success" : "neutral"}
         selected={activeDrilldown === "collected"}
         onClick={() => onSelectDrilldown("collected")}
       />
 
       <KpiDrillCard
         label="En prueba"
-        value={String(trialTotal)}
+        value={String(totalTrialCount)}
         sub={trialSub}
         icon={Clock}
         tone={summary.expiringSoonCount > 0 ? "warning" : "neutral"}

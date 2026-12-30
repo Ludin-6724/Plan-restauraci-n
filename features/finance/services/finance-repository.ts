@@ -2,6 +2,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveOwnerUserId } from "@/lib/auth/owner";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
 import {
+  buildReconcileTransactionSpec,
+  type AccountReconcileReasonCode,
+} from "../utils/reconcile-rules";
+import {
   DEFAULT_FINANCE_CATEGORIES,
   FINANCE_INVOICE_SOURCES,
   ONBOARDING_GOALS,
@@ -3556,6 +3560,8 @@ export async function reconcileFinanceAccountBalance(
   input: {
     counted_balance: number;
     tx_date: string;
+    reason_code?: AccountReconcileReasonCode;
+    counterparty_account_id?: string | null;
     notes?: string;
     source?: FinanceTxSource;
   }
@@ -3563,6 +3569,7 @@ export async function reconcileFinanceAccountBalance(
   account: FinanceAccount;
   previous: FinanceAccount;
   delta: number;
+  reason_code: AccountReconcileReasonCode;
   transaction: FinanceTransaction | null;
 }> {
   const previous = await getFinanceAccountById(userId, accountId);
@@ -3570,39 +3577,58 @@ export async function reconcileFinanceAccountBalance(
     throw new Error("No se encontró la cuenta para ajustar el saldo.");
   }
 
-  const counted = round2(input.counted_balance);
-  if (!Number.isFinite(counted)) {
-    throw new Error("El saldo real contado no es válido.");
+  let counterparty: FinanceAccount | null = null;
+  if (input.reason_code === "account_transfer") {
+    const targetId = (input.counterparty_account_id ?? "").trim();
+    if (!targetId) {
+      throw new Error(
+        "Selecciona la otra cuenta involucrada en la transferencia para cuadrar el arqueo."
+      );
+    }
+    if (targetId === previous.id) {
+      throw new Error(
+        "La cuenta contraparte debe ser distinta a la cuenta que estás cuadrando."
+      );
+    }
+    counterparty = await getFinanceAccountById(userId, targetId);
+    if (!counterparty) {
+      throw new Error("No se encontró la cuenta contraparte seleccionada.");
+    }
   }
 
-  const delta = round2(counted - previous.current_balance);
-  if (Math.abs(delta) < 0.01) {
+  const { delta, spec } = buildReconcileTransactionSpec({
+    account: previous,
+    countedBalance: input.counted_balance,
+    reasonCode: input.reason_code,
+    counterpartyAccount: counterparty,
+    notes: input.notes,
+  });
+
+  if (!spec) {
     return {
       account: previous,
       previous,
       delta: 0,
+      reason_code: input.reason_code ?? "other",
       transaction: null,
     };
   }
 
-  const directionTag = delta < 0 ? "faltante" : "sobrante";
-  const directionLabel = delta < 0 ? "Faltante" : "Sobrante";
-  const extraNote = input.notes?.trim() ? ` · ${input.notes.trim()}` : "";
-  const description = `${directionLabel}: ${formatMoney(previous.current_balance, previous.currency)} → ${formatMoney(counted, previous.currency)} (${formatMoney(delta, previous.currency, { signed: true })})${extraNote}`;
-
   const res = await createFinanceTransaction(userId, {
-    tx_type: "balance_adjustment",
-    amount: round2(Math.abs(delta)),
-    currency: previous.currency,
+    tx_type: spec.tx_type,
+    amount: spec.amount,
+    currency: spec.currency,
     tx_date: input.tx_date,
-    account_id: previous.id,
-    category_slug: "ajuste_arqueo",
-    merchant: `Ajuste de saldo · ${formatAccountDisplayName(previous)}`,
-    description,
-    tags: ["arqueo", directionTag],
+    account_id: spec.account_id,
+    counterparty_account_id: spec.counterparty_account_id,
+    category_slug: spec.category_slug,
+    merchant: spec.merchant,
+    description: spec.description,
+    tags: spec.tags,
     source: input.source ?? "MANUAL",
   });
 
+  const counted = round2(input.counted_balance);
   const refreshed = (await getFinanceAccountById(userId, accountId)) ?? {
     ...previous,
     current_balance: counted,
@@ -3612,6 +3638,7 @@ export async function reconcileFinanceAccountBalance(
     account: refreshed,
     previous,
     delta,
+    reason_code: spec.reason_code,
     transaction: res.transaction,
   };
 }

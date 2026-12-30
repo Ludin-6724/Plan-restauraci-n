@@ -80,6 +80,30 @@ export interface ExternalBillingAppRow extends ExternalBillingApp {
   api_key_hash: string;
 }
 
+export interface MaintenanceLatestPaymentSummary {
+  event_id: string;
+  paid_at: string;
+  gross_amount: number;
+  currency: string;
+  gateway_fee: number | null;
+  fel_fee: number | null;
+  total_fees: number | null;
+  net_amount: number | null;
+  invoice_url: string;
+  receipt_number: string;
+  card_label: string;
+  transaction_id: string | null;
+  receivable_id: string | null;
+  fee_recorded: boolean;
+}
+
+export interface MaintenanceRecurrenteAccountSnapshot {
+  id: string;
+  name: string;
+  current_balance: number;
+  currency: string;
+}
+
 /**
  * Public-safe DTO for a maintenance contract (never exposes `public_token_hash`).
  */
@@ -111,6 +135,8 @@ export interface ClientMaintenanceContract {
   cancelled_at: string | null;
   created_at: string;
   updated_at: string;
+  latest_payment?: MaintenanceLatestPaymentSummary | null;
+  current_receivable_status?: string | null;
 }
 
 /**
@@ -136,6 +162,13 @@ export interface ClientMaintenanceEvent {
   error_message: string;
   created_at: string;
   processed_at: string | null;
+  gateway_fee?: number | null;
+  fel_fee?: number | null;
+  total_fees?: number | null;
+  net_amount?: number | null;
+  receipt_number?: string;
+  card_label?: string;
+  fee_recorded?: boolean;
 }
 
 export interface ClientMaintenanceSummary {

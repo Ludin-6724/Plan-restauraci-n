@@ -7,7 +7,8 @@ import { CLIENT_MAINTENANCE_CURRENCIES } from "@/features/client-maintenance/typ
 import {
   deleteMaintenanceContractForOwner,
   findMaintenanceContractById,
-  listMaintenanceEventsByContract,
+  listEnrichedMaintenanceEventsForOwner,
+  recordMaintenanceEventFeesForOwner,
   rotateMaintenanceContractTokenForOwner,
   updateMaintenanceContractForOwner,
 } from "@/features/client-maintenance/services/maintenance-billing-service";
@@ -36,9 +37,15 @@ const patchContractSchema = z.object({
   notes: z.string().max(1000).optional(),
 });
 
-const postActionSchema = z.object({
-  action: z.literal("rotate_token"),
-});
+const postActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("rotate_token"),
+  }),
+  z.object({
+    action: z.literal("record_event_fees"),
+    event_id: z.string().uuid(),
+  }),
+]);
 
 async function requireOwner() {
   const sb = await createClient();
@@ -88,7 +95,11 @@ export async function GET(
       );
     }
 
-    const events = await listMaintenanceEventsByContract(contract.id, 50);
+    const events = await listEnrichedMaintenanceEventsForOwner(
+      auth.user.id,
+      contract.id,
+      50
+    );
     return NextResponse.json(
       { contract, events },
       { headers: { "Cache-Control": "no-store" } }
@@ -211,6 +222,22 @@ export async function POST(
         { error: "Acción inválida." },
         { status: 400 }
       );
+    }
+
+    if (parsed.data.action === "record_event_fees") {
+      const feeRes = await recordMaintenanceEventFeesForOwner(
+        auth.user.id,
+        id,
+        parsed.data.event_id
+      );
+      outcome = "success";
+      metric("client_maintenance.contracts.mutated", 1, {
+        action: "record_event_fees",
+        outcome: "success",
+      });
+      return NextResponse.json(feeRes, {
+        headers: { "Cache-Control": "no-store" },
+      });
     }
 
     const { contract, plainToken } =

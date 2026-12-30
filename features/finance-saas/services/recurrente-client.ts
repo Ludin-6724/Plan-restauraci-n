@@ -17,6 +17,16 @@ export type RecurrenteNormalizedEventKind =
   | "setup_succeeded"
   | "ignored";
 
+export interface RecurrentePaymentMeta {
+  gatewayFeeGtq: number | null;
+  felFeeGtq: number | null;
+  totalFeesGtq: number | null;
+  receiptNumber: string;
+  cardBrand: string;
+  cardLast4: string;
+  cardLabel: string;
+}
+
 export interface ParsedRecurrenteWebhookEvent {
   eventId: string;
   eventType: string;
@@ -36,6 +46,10 @@ export interface ParsedRecurrenteWebhookEvent {
   metadataPurpose: string;
   amountGtq: number | null;
   currency: string;
+  gatewayFeeGtq: number | null;
+  felFeeGtq: number | null;
+  receiptNumber: string;
+  cardLabel: string;
   rawPayload: Record<string, unknown>;
 }
 
@@ -165,6 +179,100 @@ function readNestedBoolean(obj: unknown, paths: string[][]): boolean | null {
     if (typeof val === "boolean") return val;
   }
   return null;
+}
+
+function formatCardBrandLabel(raw: string): string {
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return "";
+  if (clean === "visa") return "Visa";
+  if (clean === "mastercard" || clean === "master_card") return "Mastercard";
+  if (clean === "amex" || clean === "american_express") return "Amex";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+/**
+ * Pure extractor for Recurrente gateway fees (`fee`), INFILE FEL certification fees
+ * (`tax_invoicing_fee`), receipt number, and masked card info from either legacy (`2024-04-24`)
+ * or unified (`2026-06-01`) webhook JSON payloads.
+ */
+export function extractRecurrentePaymentMeta(
+  payload: Record<string, unknown> | null | undefined
+): RecurrentePaymentMeta {
+  if (!payload || typeof payload !== "object") {
+    return {
+      gatewayFeeGtq: null,
+      felFeeGtq: null,
+      totalFeesGtq: null,
+      receiptNumber: "",
+      cardBrand: "",
+      cardLast4: "",
+      cardLabel: "",
+    };
+  }
+
+  const feeCents = readNestedNumber(payload, [
+    ["fee"],
+    ["details", "fee"],
+    ["payment", "fees"],
+    ["data", "fee"],
+    ["data", "details", "fee"],
+  ]);
+  const felCents = readNestedNumber(payload, [
+    ["tax_invoicing_fee"],
+    ["details", "tax_invoicing_fee"],
+    ["data", "tax_invoicing_fee"],
+    ["data", "details", "tax_invoicing_fee"],
+  ]);
+
+  const gatewayFeeGtq =
+    feeCents !== null && feeCents > 0 ? Math.round(feeCents) / 100 : null;
+  const felFeeGtq =
+    felCents !== null && felCents > 0 ? Math.round(felCents) / 100 : null;
+  const sumFees = (gatewayFeeGtq ?? 0) + (felFeeGtq ?? 0);
+  const totalFeesGtq = sumFees > 0 ? Math.round(sumFees * 100) / 100 : null;
+
+  const receiptNumber =
+    readNestedString(payload, [
+      ["receipt_number"],
+      ["data", "receipt_number"],
+    ]) ?? "";
+
+  const rawBrand =
+    readNestedString(payload, [
+      ["checkout", "payment_method", "card", "network"],
+      ["payment_method", "card", "network"],
+      ["data", "checkout", "payment_method", "card", "network"],
+      ["data", "payment_method", "card", "network"],
+    ]) ?? "";
+  const cardBrand = formatCardBrandLabel(rawBrand);
+
+  const cardLast4 = (
+    readNestedString(payload, [
+      ["checkout", "payment_method", "card", "last4"],
+      ["payment_method", "card", "last4"],
+      ["data", "checkout", "payment_method", "card", "last4"],
+      ["data", "payment_method", "card", "last4"],
+    ]) ?? ""
+  )
+    .replace(/\D/g, "")
+    .slice(-4);
+
+  const cardLabel =
+    cardBrand && cardLast4
+      ? `${cardBrand} ••••${cardLast4}`
+      : cardLast4
+        ? `Tarjeta ••••${cardLast4}`
+        : cardBrand;
+
+  return {
+    gatewayFeeGtq,
+    felFeeGtq,
+    totalFeesGtq,
+    receiptNumber,
+    cardBrand,
+    cardLast4,
+    cardLabel,
+  };
 }
 
 /**
@@ -394,6 +502,8 @@ export function parseRecurrenteWebhookPayload(
     normalizedKind = "setup_succeeded";
   }
 
+  const paymentMeta = extractRecurrentePaymentMeta(payload);
+
   return {
     eventId,
     eventType,
@@ -413,6 +523,10 @@ export function parseRecurrenteWebhookPayload(
     metadataPurpose,
     amountGtq,
     currency,
+    gatewayFeeGtq: paymentMeta.gatewayFeeGtq,
+    felFeeGtq: paymentMeta.felFeeGtq,
+    receiptNumber: paymentMeta.receiptNumber,
+    cardLabel: paymentMeta.cardLabel,
     rawPayload: payload,
   };
 }

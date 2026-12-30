@@ -36,6 +36,7 @@ const CameraCaptureModal = dynamic(
   { ssr: false }
 );
 import { FinanceModalFrame } from "./FinanceModalFrame";
+import { AccountReconcileReasonPicker } from "./AccountReconcileReasonPicker";
 import type { StatementOcrMatchedItem } from "@/app/api/finance/statement-ocr/route";
 import {
   applyExistingCardDualCurrencyGuard,
@@ -43,6 +44,10 @@ import {
   type PrimaryDropGuardState,
   type SecondaryDropGuardState,
 } from "../utils/card-statement-guard";
+import {
+  getDefaultReconcileReasonForAccount,
+  type AccountReconcileReasonCode,
+} from "../utils/reconcile-rules";
 import type { StatementOcrResponse } from "../hooks/use-finance-overview";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import {
@@ -87,6 +92,11 @@ interface EditableOcrRow {
   paymentDueDay: string;
   dueDate: string;
   notes: string;
+  // Guided balance reconciliation ("Arqueo") state for matched liquid accounts
+  reconcileAsArqueo: boolean;
+  reconcileReasonCode: AccountReconcileReasonCode;
+  reconcileCounterpartyAccountId: string;
+  reconcileNote: string;
 }
 
 function toOptionalNum(raw: string): number | null {
@@ -103,12 +113,38 @@ function toOptionalSignedNum(raw: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
-function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrRow {
+function toEditableRow(
+  item: StatementOcrMatchedItem,
+  idx: number,
+  accounts: FinanceAccountWithCycle[]
+): EditableOcrRow {
   const ex = item.extracted;
   const guard = applyExistingCardDualCurrencyGuard(
     ex,
     item.action === "update" ? item.existingSnapshot : null
   );
+  const prevBalance = item.existingSnapshot?.current_balance ?? 0;
+  const delta = Math.round((ex.current_balance - prevBalance) * 100) / 100;
+  const defaultReason =
+    ex.kind === "bank_account" && item.action === "update" && item.existingSnapshot
+      ? getDefaultReconcileReasonForAccount({
+          accountName: item.existingSnapshot.name || ex.name,
+          institution: ex.institution,
+          delta,
+        })
+      : "other";
+  const recurrenteCandidate = accounts.find(
+    (a) =>
+      a.id !== item.matchedAccountId &&
+      a.account_type !== "credit_card" &&
+      (a.name.toLowerCase().includes("recurrente") ||
+        a.institution.toLowerCase().includes("recurrente"))
+  );
+  const defaultCounterparty =
+    defaultReason === "account_transfer" && delta > 0 && recurrenteCandidate
+      ? recurrenteCandidate.id
+      : "";
+
   return {
     key: `${ex.kind}-${ex.last4 || ex.name}-${idx}`,
     selected: true,
@@ -148,6 +184,10 @@ function toEditableRow(item: StatementOcrMatchedItem, idx: number): EditableOcrR
     paymentDueDay: ex.payment_due_day !== null ? String(ex.payment_due_day) : "",
     dueDate: ex.due_date ?? "",
     notes: ex.notes,
+    reconcileAsArqueo: ex.kind === "bank_account" && item.action === "update",
+    reconcileReasonCode: defaultReason,
+    reconcileCounterpartyAccountId: defaultCounterparty,
+    reconcileNote: "",
   };
 }
 
@@ -175,6 +215,15 @@ export interface StatementScannerModalProps {
     accountId: string | null;
     payload: Record<string, unknown>;
   }) => Promise<void>;
+  onReconcileAccount?: (
+    accountId: string,
+    payload: {
+      counted_balance: number;
+      reason_code: AccountReconcileReasonCode;
+      counterparty_account_id?: string | null;
+      notes?: string;
+    }
+  ) => Promise<void>;
   onApplyDebt: (params: {
     action: "create" | "update";
     debtId: string | null;
@@ -192,6 +241,7 @@ export function StatementScannerModal({
   onClose,
   onScan,
   onApplyAccount,
+  onReconcileAccount,
   onApplyDebt,
   onDone,
 }: StatementScannerModalProps) {
@@ -303,7 +353,7 @@ export function StatementScannerModal({
         summaryNote: res.summaryNote,
         confidence: res.extractionConfidence,
       });
-      const mapped = res.items.map((item, idx) => toEditableRow(item, idx));
+      const mapped = res.items.map((item, idx) => toEditableRow(item, idx, accounts));
       setRows(mapped);
       // Progressive disclosure: auto-expand edit fields only when confidence is not high
       const initialExpanded: Record<string, boolean> = {};
@@ -322,7 +372,7 @@ export function StatementScannerModal({
     } finally {
       setScanning(false);
     }
-  }, [stagedImages, scanning, compressing, onScan, targetAccount, hintText]);
+  }, [stagedImages, scanning, compressing, onScan, targetAccount, hintText, accounts]);
 
   // Global clipboard paste support (Cmd+V / Ctrl+V) — checks both items and files, appends up to 4 images!
   useEffect(() => {
@@ -397,11 +447,38 @@ export function StatementScannerModal({
       return;
     }
 
+    const missingTransferTarget = toApply.find((r) => {
+      if (
+        r.kind !== "bank_account" ||
+        r.action !== "update" ||
+        !r.matchedAccountId ||
+        !r.reconcileAsArqueo ||
+        !onReconcileAccount ||
+        !r.existingSnapshot
+      ) {
+        return false;
+      }
+      const nextBal = Number(r.currentBalance) || 0;
+      const delta = Math.round((nextBal - r.existingSnapshot.current_balance) * 100) / 100;
+      return (
+        Math.abs(delta) >= 0.01 &&
+        r.reconcileReasonCode === "account_transfer" &&
+        !r.reconcileCounterpartyAccountId
+      );
+    });
+    if (missingTransferTarget) {
+      setError(
+        `Selecciona la cuenta contraparte para la transferencia del arqueo en ${missingTransferTarget.name || "la cuenta bancaria"}.`
+      );
+      return;
+    }
+
     setError(null);
     setApplying(true);
     const capturedIso = new Date().toISOString();
     let updatedCount = 0;
     let createdCount = 0;
+    let reconciledCount = 0;
 
     try {
       for (const row of toApply) {
@@ -428,6 +505,24 @@ export function StatementScannerModal({
             debtId: row.action === "update" ? row.matchedDebtId : null,
             payload: debtPayload,
           });
+        } else if (
+          row.kind === "bank_account" &&
+          row.action === "update" &&
+          row.matchedAccountId &&
+          row.reconcileAsArqueo &&
+          onReconcileAccount
+        ) {
+          await onReconcileAccount(row.matchedAccountId, {
+            counted_balance: currentBalance,
+            reason_code: row.reconcileReasonCode,
+            counterparty_account_id:
+              row.reconcileReasonCode === "account_transfer"
+                ? row.reconcileCounterpartyAccountId || null
+                : null,
+            notes: row.reconcileNote.trim() || undefined,
+          });
+          reconciledCount += 1;
+          continue;
         } else {
           const isCard = row.kind === "credit_card";
           const secEnabled =
@@ -485,6 +580,11 @@ export function StatementScannerModal({
       }
 
       const parts: string[] = [];
+      if (reconciledCount > 0) {
+        parts.push(
+          `${reconciledCount} ${reconciledCount === 1 ? "arqueo registrado" : "arqueos registrados"}`
+        );
+      }
       if (updatedCount > 0) {
         parts.push(
           `${updatedCount} ${updatedCount === 1 ? "registro actualizado" : "registros actualizados"}`
@@ -530,7 +630,7 @@ export function StatementScannerModal({
           </span>
         </span>
       }
-      subtitle={`Sube o pega de 1 a ${MAX_SCAN_IMAGES} capturas juntas (BI, BAC, Banrural). Fusiona saldos Q/US$, disponible, corte, pago contado y mínimo.`}
+      subtitle={`Sube o pega de 1 a ${MAX_SCAN_IMAGES} capturas (Banrural, BI, BAC o Recurrente). Para bancos y Recurrente te permite hacer arqueo con motivo (FEL INFILE, comisión, transferencia u otro).`}
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-subtle">
@@ -1169,8 +1269,69 @@ export function StatementScannerModal({
                           </div>
                         )}
 
-                      {/* Before -> After Diff Banner for Updates */}
-                      {row.action === "update" && snap && (
+                      {/* Guided Arqueo Panel for Matched Liquid Bank / Recurrente Accounts */}
+                      {!isCard &&
+                        !isDebt &&
+                        row.action === "update" &&
+                        snap &&
+                        onReconcileAccount && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <label className="inline-flex items-center gap-2 font-semibold text-ink cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={row.reconcileAsArqueo}
+                                  onChange={(e) =>
+                                    updateRow(idx, {
+                                      reconcileAsArqueo: e.target.checked,
+                                    })
+                                  }
+                                  className="rounded border-line"
+                                />
+                                <span>Hacer arqueo registrado (recomendado)</span>
+                              </label>
+                              <span className="text-[11px] text-subtle">
+                                {row.reconcileAsArqueo
+                                  ? "Guarda el motivo exacto del cuadre o descuadre"
+                                  : "Solo sobrescribirá el saldo sin movimiento"}
+                              </span>
+                            </div>
+
+                            {row.reconcileAsArqueo && (
+                              <AccountReconcileReasonPicker
+                                compact
+                                accountName={snap.name || row.name}
+                                currency={row.currency}
+                                registeredBalance={snap.current_balance}
+                                countedBalance={primaryNum}
+                                reasonCode={row.reconcileReasonCode}
+                                counterpartyAccountId={
+                                  row.reconcileCounterpartyAccountId
+                                }
+                                note={row.reconcileNote}
+                                otherAccounts={compatibleLiquid.filter(
+                                  (a) => a.id !== row.matchedAccountId
+                                )}
+                                onReasonChange={(code) =>
+                                  updateRow(idx, { reconcileReasonCode: code })
+                                }
+                                onCounterpartyChange={(id) =>
+                                  updateRow(idx, {
+                                    reconcileCounterpartyAccountId: id,
+                                  })
+                                }
+                                onNoteChange={(note) =>
+                                  updateRow(idx, { reconcileNote: note })
+                                }
+                              />
+                            )}
+                          </div>
+                        )}
+
+                      {/* Before -> After Diff Banner for Updates (Cards / Debts / Non-Arqueo) */}
+                      {row.action === "update" &&
+                        snap &&
+                        (isCard || isDebt || !row.reconcileAsArqueo || !onReconcileAccount) && (
                         <div className="rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-[11px] text-ink space-y-0.5 tabular-nums">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-muted font-medium">Saldo anterior:</span>

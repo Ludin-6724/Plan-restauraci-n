@@ -168,7 +168,8 @@ REGLAS CRÍTICAS PARA TARJETAS DE CRÉDITO (kind="credit_card"):
    - Si las capturas muestran tarjetas CLARAMENTE distintas (distintos last4, bancos o productos distintos), emite un objeto por cada tarjeta distinta.
 
 OTROS DOCUMENTOS:
-- Cuentas monetarias / ahorro / saldo bancario -> kind="bank_account", account_type="checking"|"savings", current_balance.
+- Cuentas monetarias / ahorro / saldo bancario (incluyendo Banrural "Ahorros Banrural" / "Saldo disponible" / "Saldo actual", Bi en Línea, BAC) -> kind="bank_account", account_type="checking"|"savings", institution=(ej. "Banrural", "Banco Industrial"), current_balance=saldo real disponible/actual visible.
+- Pasarela Recurrente (capturas del panel de Recurrente mostrando saldo disponible, balance por retirar, actividad o liquidaciones) -> kind="bank_account", account_type="checking", institution="Recurrente", name="Cuenta Recurrente", current_balance=saldo disponible/actual visible; si aparecen comisiones o cargos FEL visibles, inclúyelos brevemente en notes.
 - Préstamos, cuotas bancarias, impuestos (SAT) o facturas/deudas pendientes -> kind="debt", name=acreedor/entidad, current_balance=saldo pendiente, minimum_payment=cuota mensual (si visible), due_date="YYYY-MM-DD" (si visible).
 `.trim();
 

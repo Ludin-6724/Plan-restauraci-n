@@ -20,6 +20,7 @@ import {
   normalizeSafeInvoiceUrl,
 } from "../saas-csv";
 import {
+  extractRecurrentePaymentMeta,
   parseRecurrenteWebhookPayload,
   validateRecurrenteEventSecurity,
   verifyRecurrenteWebhookSignature,
@@ -564,6 +565,44 @@ describe("Recurrente Svix webhook signature & payload parser", () => {
       "svix_only_1"
     );
     expect(unifiedOnly.providerIntentId).toBe("in_only_999");
+  });
+
+  it("extracts Recurrente gateway fee, INFILE FEL fee, receipt, and card label from legacy and unified payloads", () => {
+    const legacyMeta = extractRecurrentePaymentMeta({
+      id: "pa_9japccyf",
+      fee: 1325,
+      tax_invoicing_fee: 25,
+      receipt_number: "6661-9527",
+      checkout: {
+        payment_method: {
+          card: { network: "visa", last4: "0553" },
+        },
+      },
+    });
+    expect(legacyMeta).toEqual({
+      gatewayFeeGtq: 13.25,
+      felFeeGtq: 0.25,
+      totalFeesGtq: 13.5,
+      receiptNumber: "6661-9527",
+      cardBrand: "Visa",
+      cardLast4: "0553",
+      cardLabel: "Visa ••••0553",
+    });
+
+    const unifiedMeta = extractRecurrentePaymentMeta({
+      id: "in_7kbuthky",
+      details: { fee: 1325, tax_invoicing_fee: 25 },
+      receipt_number: "6661-9527",
+      checkout: {
+        payment_method: {
+          card: { network: "mastercard", last4: "8842" },
+        },
+      },
+    });
+    expect(unifiedMeta.gatewayFeeGtq).toBe(13.25);
+    expect(unifiedMeta.felFeeGtq).toBe(0.25);
+    expect(unifiedMeta.totalFeesGtq).toBe(13.5);
+    expect(unifiedMeta.cardLabel).toBe("Mastercard ••••8842");
   });
 });
 

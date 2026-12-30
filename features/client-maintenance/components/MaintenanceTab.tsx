@@ -1,20 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Boxes,
   CalendarClock,
+  Camera,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   History,
   KeyRound,
+  Landmark,
   Pencil,
+  Percent,
   Plus,
   RefreshCw,
   ShieldAlert,
   Trash2,
+  Wallet,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -28,12 +34,14 @@ import {
   type ClientMaintenanceStatus,
   type ClientMaintenanceSummary,
   type ExternalBillingApp,
+  type MaintenanceRecurrenteAccountSnapshot,
 } from "../types";
 import { ExternalBillingAppModal } from "./ExternalBillingAppModal";
 import { MaintenanceContractModal } from "./MaintenanceContractModal";
 
 interface MaintenanceTabProps {
   onToast: (msg: string) => void;
+  onMutated?: () => void;
 }
 
 function statusBadgeClass(status: ClientMaintenanceStatus): string {
@@ -92,10 +100,12 @@ function formatYmdShort(ymd: string | null): string {
   });
 }
 
-export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
+export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
   const [contracts, setContracts] = useState<ClientMaintenanceContract[]>([]);
   const [apps, setApps] = useState<ExternalBillingApp[]>([]);
   const [summary, setSummary] = useState<ClientMaintenanceSummary | null>(null);
+  const [recurrenteAccount, setRecurrenteAccount] =
+    useState<MaintenanceRecurrenteAccountSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +156,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         contracts?: ClientMaintenanceContract[];
         apps?: ExternalBillingApp[];
         summary?: ClientMaintenanceSummary;
+        recurrenteAccount?: MaintenanceRecurrenteAccountSnapshot | null;
         error?: string;
       } | null;
       if (!res.ok) {
@@ -156,6 +167,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
       setContracts(body?.contracts ?? []);
       setApps(body?.apps ?? []);
       setSummary(body?.summary ?? null);
+      setRecurrenteAccount(body?.recurrenteAccount ?? null);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Error cargando mantenimientos."
@@ -177,6 +189,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
           contracts?: ClientMaintenanceContract[];
           apps?: ExternalBillingApp[];
           summary?: ClientMaintenanceSummary;
+          recurrenteAccount?: MaintenanceRecurrenteAccountSnapshot | null;
           error?: string;
         } | null;
         if (cancelled) return;
@@ -188,6 +201,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
         setContracts(body?.contracts ?? []);
         setApps(body?.apps ?? []);
         setSummary(body?.summary ?? null);
+        setRecurrenteAccount(body?.recurrenteAccount ?? null);
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -249,6 +263,47 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
       );
     } finally {
       setLoadingEvents(false);
+    }
+  };
+
+  const handleRecordEventFees = async (contractId: string, eventId: string) => {
+    setBusyId(`fees:${eventId}`);
+    try {
+      const res = await fetch(`/api/maintenance/contracts/${contractId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "record_event_fees",
+          event_id: eventId,
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        alreadyRecorded?: boolean;
+        totalFees?: number;
+        currency?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(
+          body?.error || "No se pudieron registrar las comisiones del cobro."
+        );
+      }
+      onToast(
+        body?.alreadyRecorded
+          ? "Estas comisiones ya estaban descontadas en Cuenta Recurrente."
+          : `Comisiones (${formatMoney(body?.totalFees ?? 0, body?.currency ?? "GTQ")}) descontadas de Cuenta Recurrente.`
+      );
+      await loadData(true);
+      onMutated?.();
+      if (inspectingContract?.id === contractId) {
+        void openHistory(inspectingContract);
+      }
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "Error registrando comisiones."
+      );
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -833,13 +888,161 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                     <span className="block text-subtle">
                       Suscripción Recurrente
                     </span>
-                    <span className="font-medium text-ink truncate block">
+                    <span className="font-medium text-ink truncate block font-mono text-[10px]">
                       {c.provider_subscription_id || "Sin vincular"}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                {/* Auto-collection, Fee Breakdown & Direct FEL Traceability Strip */}
+                {c.latest_payment ? (
+                  <div className="rounded-xl border border-success-line/55 bg-success-soft/25 px-3 py-2.5 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-success font-semibold">
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        <span>
+                          Cobro automático acreditado en{" "}
+                          {recurrenteAccount?.name || "Cuenta Recurrente"}
+                        </span>
+                        {c.latest_payment.receivable_id && (
+                          <span className="font-normal text-muted">
+                            · CxC cobrada automáticamente
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {c.latest_payment.invoice_url && (
+                          <a
+                            href={c.latest_payment.invoice_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-surface-raised px-2.5 text-[11px] font-semibold text-success hover:bg-success-soft/50 transition"
+                          >
+                            <ExternalLink size={11} aria-hidden="true" />
+                            <span>Ver FEL PDF</span>
+                          </a>
+                        )}
+                        {c.latest_payment.total_fees &&
+                          c.latest_payment.total_fees > 0 &&
+                          (c.latest_payment.fee_recorded ? (
+                            <span className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line/60 bg-surface-raised px-2 text-[11px] font-medium text-success">
+                              <Check size={11} aria-hidden="true" />
+                              <span>Comisiones descontadas</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                busyId === `fees:${c.latest_payment.event_id}`
+                              }
+                              onClick={() =>
+                                void handleRecordEventFees(
+                                  c.id,
+                                  c.latest_payment!.event_id
+                                )
+                              }
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-warning-line bg-surface-raised px-2.5 text-[11px] font-semibold text-warning hover:bg-warning-soft/50 transition cursor-pointer disabled:opacity-50"
+                            >
+                              <Percent size={11} aria-hidden="true" />
+                              <span>
+                                {busyId === `fees:${c.latest_payment.event_id}`
+                                  ? "Registrando…"
+                                  : `Descontar comisiones (${formatMoney(c.latest_payment.total_fees, c.latest_payment.currency)})`}
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted tabular-nums">
+                      <span>
+                        Bruto SAT:{" "}
+                        <strong className="text-ink">
+                          {formatMoney(
+                            c.latest_payment.gross_amount,
+                            c.latest_payment.currency
+                          )}
+                        </strong>
+                      </span>
+                      {c.latest_payment.gateway_fee !== null && (
+                        <span>
+                          Recurrente:{" "}
+                          <strong className="text-ink">
+                            −{formatMoney(c.latest_payment.gateway_fee, "GTQ")}
+                          </strong>
+                        </span>
+                      )}
+                      {c.latest_payment.fel_fee !== null && (
+                        <span>
+                          FEL INFILE:{" "}
+                          <strong className="text-ink">
+                            −{formatMoney(c.latest_payment.fel_fee, "GTQ")}
+                          </strong>
+                        </span>
+                      )}
+                      {c.latest_payment.net_amount !== null && (
+                        <span className="text-success font-semibold">
+                          Neto real:{" "}
+                          {formatMoney(
+                            c.latest_payment.net_amount,
+                            c.latest_payment.currency
+                          )}
+                        </span>
+                      )}
+                      {c.latest_payment.card_label && (
+                        <span>{c.latest_payment.card_label}</span>
+                      )}
+                      {c.latest_payment.receipt_number && (
+                        <span className="font-mono text-[10px]">
+                          Recibo #{c.latest_payment.receipt_number}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  c.current_receivable_id &&
+                  c.status !== "cancelled" && (
+                    <div className="rounded-xl border border-line bg-surface-soft/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                      <span>
+                        Cuenta por cobrar programada para{" "}
+                        <strong className="text-ink">
+                          {formatYmdShort(c.next_due_date)}
+                        </strong>{" "}
+                        · se cobrará sola al entrar el pago en Recurrente.
+                      </span>
+                      <Link
+                        href="/finanzas?tab=cobrar"
+                        className="inline-flex items-center gap-1 font-semibold text-primary-bright hover:underline shrink-0"
+                      >
+                        <Wallet size={11} aria-hidden="true" />
+                        <span>Ver en Por cobrar</span>
+                      </Link>
+                    </div>
+                  )
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {recurrenteAccount && c.latest_payment && (
+                      <Link
+                        href={`/finanzas?tab=tarjetas&scanCard=${recurrenteAccount.id}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 text-[11px] font-medium text-muted hover:text-ink transition"
+                      >
+                        <Camera size={12} aria-hidden="true" />
+                        <span>Cuadrar con foto</span>
+                      </Link>
+                    )}
+                    {recurrenteAccount && (
+                      <Link
+                        href="/finanzas?tab=tarjetas"
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-soft px-2.5 text-[11px] font-medium text-muted hover:text-ink transition"
+                      >
+                        <Landmark size={12} aria-hidden="true" />
+                        <span>Ver Cuenta Recurrente</span>
+                      </Link>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
                     disabled={isBusy}
@@ -898,6 +1101,7 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                       Eliminar
                     </button>
                   )}
+                  </div>
                 </div>
               </li>
             );
@@ -1227,19 +1431,67 @@ export function MaintenanceTab({ onToast }: MaintenanceTabProps) {
                           ? formatMoney(ev.amount, ev.currency)
                           : "—"}{" "}
                         · <code>{ev.event_type}</code>
+                        {ev.receipt_number ? ` · #${ev.receipt_number}` : ""}
+                        {ev.card_label ? ` · ${ev.card_label}` : ""}
                       </span>
-                      {ev.invoice_url && (
-                        <a
-                          href={ev.invoice_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-info underline"
-                        >
-                          Ver FEL
-                          <ExternalLink size={11} aria-hidden="true" />
-                        </a>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ev.kind === "payment_succeeded" &&
+                          ev.status === "processed" &&
+                          ev.total_fees &&
+                          ev.total_fees > 0 &&
+                          inspectingContract &&
+                          (ev.fee_recorded ? (
+                            <span className="text-success font-medium">
+                              Comisiones descontadas
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyId === `fees:${ev.id}`}
+                              onClick={() =>
+                                void handleRecordEventFees(
+                                  inspectingContract.id,
+                                  ev.id
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-warning underline font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {busyId === `fees:${ev.id}`
+                                ? "Registrando…"
+                                : `Descontar ${formatMoney(ev.total_fees, ev.currency)}`}
+                            </button>
+                          ))}
+                        {ev.invoice_url && (
+                          <a
+                            href={ev.invoice_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-info underline"
+                          >
+                            Ver FEL
+                            <ExternalLink size={11} aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
                     </div>
+
+                    {ev.kind === "payment_succeeded" &&
+                      ev.total_fees !== null &&
+                      ev.total_fees !== undefined &&
+                      ev.total_fees > 0 && (
+                        <p className="text-[11px] text-subtle tabular-nums">
+                          {ev.gateway_fee !== null && ev.gateway_fee !== undefined
+                            ? `Recurrente −${formatMoney(ev.gateway_fee, "GTQ")}`
+                            : ""}
+                          {ev.gateway_fee && ev.fel_fee ? " · " : ""}
+                          {ev.fel_fee !== null && ev.fel_fee !== undefined
+                            ? `FEL INFILE −${formatMoney(ev.fel_fee, "GTQ")}`
+                            : ""}
+                          {ev.net_amount !== null && ev.net_amount !== undefined
+                            ? ` → Neto ${formatMoney(ev.net_amount, ev.currency)}`
+                            : ""}
+                        </p>
+                      )}
 
                     {ev.error_message && (
                       <p className="text-[11px] text-warning">

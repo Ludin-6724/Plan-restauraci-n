@@ -3,8 +3,10 @@
 import {
   ArrowDownLeft,
   ArrowRight,
+  ArrowRightLeft,
   ArrowUpRight,
   Banknote,
+  Camera,
   ChevronDown,
   ChevronUp,
   Landmark,
@@ -144,6 +146,8 @@ export function LiquidAccountCard({
   saving,
   onToggleExpanded,
   onAdjustBalance,
+  onScanBalance,
+  onWithdraw,
   onEdit,
   onDelete,
   onViewAllMovements,
@@ -160,6 +164,8 @@ export function LiquidAccountCard({
   saving: boolean;
   onToggleExpanded: () => void;
   onAdjustBalance: () => void;
+  onScanBalance?: () => void;
+  onWithdraw?: () => void;
   onEdit: () => void;
   onDelete: () => Promise<void>;
   onViewAllMovements: () => void;
@@ -311,13 +317,35 @@ export function LiquidAccountCard({
             )}
           </button>
 
+          {onWithdraw && account.current_balance > 0 && (
+            <button
+              type="button"
+              onClick={onWithdraw}
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+            >
+              <ArrowRightLeft size={12} aria-hidden="true" />
+              <span>Retirar a banco</span>
+            </button>
+          )}
+
+          {onScanBalance && (
+            <button
+              type="button"
+              onClick={onScanBalance}
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+            >
+              <Camera size={12} aria-hidden="true" />
+              <span>Arqueo con foto</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onAdjustBalance}
             className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
           >
             <SlidersHorizontal size={12} aria-hidden="true" />
-            <span>Ajustar saldo</span>
+            <span>Arqueo</span>
           </button>
         </div>
       </div>

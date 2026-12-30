@@ -89,6 +89,11 @@ import {
   AccountMonthlyLedgerPanel,
   LiquidAccountCard,
 } from "./LiquidAccountCard";
+import { AccountReconcileReasonPicker } from "./AccountReconcileReasonPicker";
+import {
+  getDefaultReconcileReasonForAccount,
+  type AccountReconcileReasonCode,
+} from "../utils/reconcile-rules";
 import { DailyPulseAndBudgetsCard } from "./DailyPulseAndBudgetsCard";
 import { SavingsGoalsPanel } from "./SavingsGoalsPanel";
 import { InvestmentsTab } from "./investments/InvestmentsTab";
@@ -552,7 +557,23 @@ export function FinanceWorkspace() {
   // Cash reconciliation ("Arqueo de caja") inline state for Capital actual accounts
   const [quickBalanceAcc, setQuickBalanceAcc] = useState<FinanceAccountWithCycle | null>(null);
   const [quickBalanceValue, setQuickBalanceValue] = useState("");
+  const [quickBalanceReason, setQuickBalanceReason] =
+    useState<AccountReconcileReasonCode>("other");
+  const [quickBalanceCounterpartyId, setQuickBalanceCounterpartyId] = useState("");
   const [quickBalanceNote, setQuickBalanceNote] = useState("");
+  const openQuickReconcile = (acc: FinanceAccountWithCycle) => {
+    setQuickBalanceAcc(acc);
+    setQuickBalanceValue(String(acc.current_balance));
+    setQuickBalanceReason(
+      getDefaultReconcileReasonForAccount({
+        accountName: acc.name,
+        institution: acc.institution,
+        delta: -1,
+      })
+    );
+    setQuickBalanceCounterpartyId("");
+    setQuickBalanceNote("");
+  };
   const [expandedAccountLedgers, setExpandedAccountLedgers] = useState<Record<string, boolean>>({});
   const toggleAccountLedger = (accountId: string) => {
     setExpandedAccountLedgers((prev) => ({
@@ -3139,16 +3160,26 @@ export function FinanceWorkspace() {
                 · Toca <strong>Movimientos</strong> en cada tarjeta para ver lo que se movió en {monthLabel}.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setAccountModal({ open: true, editing: null, defaultType: "checking" })
-              }
-              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={14} />
-              Agregar capital / cuenta
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerModal({ open: true, targetAccount: null })}
+                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera size={14} aria-hidden="true" />
+                Arqueo con foto
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAccountModal({ open: true, editing: null, defaultType: "checking" })
+                }
+                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={14} />
+                Agregar capital / cuenta
+              </button>
+            </div>
           </div>
 
           {quickBalanceAcc && (() => {
@@ -3158,60 +3189,64 @@ export function FinanceWorkspace() {
             const previewDelta = hasValidCounted
               ? Math.round((parsedCounted - quickBalanceAcc.current_balance) * 100) / 100
               : null;
+            const otherLiquidAccounts = liquidAccounts.filter(
+              (a) => a.id !== quickBalanceAcc.id
+            );
+            const needsCounterparty =
+              previewDelta !== null &&
+              Math.abs(previewDelta) >= 0.01 &&
+              quickBalanceReason === "account_transfer" &&
+              !quickBalanceCounterpartyId;
             return (
-              <GlassCard className="!p-3.5">
+              <GlassCard className="!p-4 border-line-strong">
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!hasValidCounted) return;
+                    if (!hasValidCounted || needsCounterparty) return;
                     await reconcileAccount(quickBalanceAcc.id, {
                       counted_balance: parsedCounted,
+                      reason_code: quickBalanceReason,
+                      counterparty_account_id:
+                        quickBalanceReason === "account_transfer"
+                          ? quickBalanceCounterpartyId || null
+                          : null,
                       notes: quickBalanceNote.trim() || undefined,
                     });
                     const deltaLabel =
                       previewDelta !== null && Math.abs(previewDelta) >= 0.01
                         ? ` (${formatMoney(previewDelta, quickBalanceAcc.currency, { signed: true })} registrado en Movimientos)`
                         : " (cuadrado sin diferencia)";
-                    showToast(`Saldo ajustado en ${quickBalanceAcc.name}${deltaLabel}.`);
+                    showToast(`Arqueo aplicado en ${quickBalanceAcc.name}${deltaLabel}.`);
                     setQuickBalanceAcc(null);
                     setQuickBalanceValue("");
+                    setQuickBalanceReason("other");
+                    setQuickBalanceCounterpartyId("");
                     setQuickBalanceNote("");
                   }}
-                  className="space-y-2.5"
+                  className="space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-ink">
-                      Ajuste de saldo · {formatAccountDisplayName(quickBalanceAcc)}
+                      Arqueo de saldo · {formatAccountDisplayName(quickBalanceAcc)}
                     </span>
-                    <span className="text-[11px] text-subtle tabular-nums">
-                      Registrado:{" "}
-                      <strong className="text-ink">
-                        {formatMoney(quickBalanceAcc.current_balance, quickBalanceAcc.currency)}
-                      </strong>
-                      {previewDelta !== null && (
-                        <>
-                          {" · "}Diferencia:{" "}
-                          <strong
-                            className={
-                              previewDelta < 0
-                                ? "text-warning"
-                                : previewDelta > 0
-                                  ? "text-success"
-                                  : "text-ink"
-                            }
-                          >
-                            {Math.abs(previewDelta) < 0.01
-                              ? formatMoney(0, quickBalanceAcc.currency)
-                              : `${formatMoney(previewDelta, quickBalanceAcc.currency, { signed: true })} (${previewDelta < 0 ? "faltante" : "sobrante"})`}
-                          </strong>
-                        </>
-                      )}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const acc = quickBalanceAcc;
+                        setQuickBalanceAcc(null);
+                        setScannerModal({ open: true, targetAccount: acc });
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-primary-bright hover:border-primary/50 transition cursor-pointer"
+                    >
+                      <Camera size={12} aria-hidden="true" />
+                      <span>Leer saldo desde foto</span>
+                    </button>
                   </div>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="flex-1 min-w-[150px] space-y-1">
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                    <label className="space-y-1">
                       <span className="text-[11px] font-medium text-ink">
-                        Saldo real contado ({quickBalanceAcc.currency})
+                        Saldo real en banco / caja ({quickBalanceAcc.currency})
                       </span>
                       <input
                         type="number"
@@ -3220,42 +3255,84 @@ export function FinanceWorkspace() {
                         inputMode="decimal"
                         step="0.01"
                         value={quickBalanceValue}
-                        onChange={(e) => setQuickBalanceValue(e.target.value)}
-                        className="input-field !py-1.5 text-xs font-bold tabular-nums"
+                        onChange={(e) => {
+                          const nextRaw = e.target.value;
+                          setQuickBalanceValue(nextRaw);
+                          const parsedNext = Number(nextRaw);
+                          if (nextRaw.trim() !== "" && Number.isFinite(parsedNext)) {
+                            const nextDelta =
+                              Math.round((parsedNext - quickBalanceAcc.current_balance) * 100) /
+                              100;
+                            if (Math.abs(nextDelta) >= 0.01) {
+                              const suggested = getDefaultReconcileReasonForAccount({
+                                accountName: quickBalanceAcc.name,
+                                institution: quickBalanceAcc.institution,
+                                delta: nextDelta,
+                              });
+                              setQuickBalanceReason(suggested);
+                              if (
+                                suggested === "account_transfer" &&
+                                nextDelta > 0 &&
+                                !quickBalanceCounterpartyId
+                              ) {
+                                const recAcc = otherLiquidAccounts.find(
+                                  (a) =>
+                                    a.name.toLowerCase().includes("recurrente") ||
+                                    a.institution.toLowerCase().includes("recurrente")
+                                );
+                                if (recAcc) setQuickBalanceCounterpartyId(recAcc.id);
+                              }
+                            }
+                          }
+                        }}
+                        className="input-field min-h-10 sm:min-h-9 !py-1.5 text-xs font-bold tabular-nums"
                         required
                       />
                     </label>
-                    <label className="flex-1 min-w-[160px] space-y-1">
-                      <span className="text-[11px] font-medium text-subtle">
-                        Motivo / nota (opcional)
-                      </span>
-                      <input
-                        type="text"
-                        name="quick-reconcile-note"
-                        autoComplete="off"
-                        value={quickBalanceNote}
-                        onChange={(e) => setQuickBalanceNote(e.target.value)}
-                        placeholder="Ej. Gastos menores sin anotar…"
-                        className="input-field !py-1.5 text-xs"
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={saving || !hasValidCounted}
-                      className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs cursor-pointer"
-                    >
-                      Confirmar ajuste
-                    </button>
+                    <p className="text-[11px] text-subtle pb-1 tabular-nums">
+                      Registrado en Colibrí:{" "}
+                      <strong className="text-ink">
+                        {formatMoney(quickBalanceAcc.current_balance, quickBalanceAcc.currency)}
+                      </strong>
+                    </p>
+                  </div>
+
+                  {hasValidCounted && (
+                    <AccountReconcileReasonPicker
+                      accountName={quickBalanceAcc.name}
+                      currency={quickBalanceAcc.currency}
+                      registeredBalance={quickBalanceAcc.current_balance}
+                      countedBalance={parsedCounted}
+                      reasonCode={quickBalanceReason}
+                      counterpartyAccountId={quickBalanceCounterpartyId}
+                      note={quickBalanceNote}
+                      otherAccounts={otherLiquidAccounts}
+                      onReasonChange={setQuickBalanceReason}
+                      onCounterpartyChange={setQuickBalanceCounterpartyId}
+                      onNoteChange={setQuickBalanceNote}
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => {
                         setQuickBalanceAcc(null);
                         setQuickBalanceValue("");
+                        setQuickBalanceReason("other");
+                        setQuickBalanceCounterpartyId("");
                         setQuickBalanceNote("");
                       }}
-                      className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs cursor-pointer"
+                      className="btn-secondary min-h-11 sm:min-h-9 !py-1.5 !px-3.5 text-xs cursor-pointer"
                     >
                       Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving || !hasValidCounted || needsCounterparty}
+                      className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-4 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Confirmar arqueo
                     </button>
                   </div>
                 </form>
@@ -3283,6 +3360,10 @@ export function FinanceWorkspace() {
                   net: 0,
                   count: 0,
                 };
+                const isRecurrenteAcc =
+                  acc.id === overview?.satOverview?.recurrenteAccountId ||
+                  acc.name.toLowerCase().includes("recurrente") ||
+                  acc.institution.toLowerCase().includes("recurrente");
                 return (
                   <LiquidAccountCard
                     key={acc.id}
@@ -3294,11 +3375,41 @@ export function FinanceWorkspace() {
                     expanded={Boolean(expandedAccountLedgers[acc.id])}
                     saving={saving}
                     onToggleExpanded={() => toggleAccountLedger(acc.id)}
-                    onAdjustBalance={() => {
-                      setQuickBalanceAcc(acc);
-                      setQuickBalanceValue(String(acc.current_balance));
-                      setQuickBalanceNote("");
-                    }}
+                    onAdjustBalance={() => openQuickReconcile(acc)}
+                    onScanBalance={() =>
+                      setScannerModal({ open: true, targetAccount: acc })
+                    }
+                    onWithdraw={
+                      isRecurrenteAcc
+                        ? () => {
+                            const defaultBank =
+                              liquidAccounts.find(
+                                (a) => a.id !== acc.id && a.is_default
+                              ) ??
+                              liquidAccounts.find(
+                                (a) =>
+                                  a.id !== acc.id &&
+                                  a.account_type !== "cash"
+                              ) ??
+                              liquidAccounts.find((a) => a.id !== acc.id) ??
+                              null;
+                            setTxModal({
+                              open: true,
+                              editing: null,
+                              preset: {
+                                tx_type: "transfer",
+                                amount: acc.current_balance,
+                                currency: acc.currency,
+                                account_id: acc.id,
+                                counterparty_account_id: defaultBank?.id ?? null,
+                                merchant: "Retiro Recurrente a banco",
+                                description:
+                                  "Transferencia de saldo de Recurrente hacia cuenta bancaria",
+                              },
+                            });
+                          }
+                        : undefined
+                    }
                     onEdit={() => setAccountModal({ open: true, editing: acc })}
                     onDelete={async () => {
                       await deleteAccount(acc.id);
@@ -3820,11 +3931,10 @@ export function FinanceWorkspace() {
                       expanded={Boolean(expandedAccountLedgers[acc.id])}
                       saving={saving}
                       onToggleExpanded={() => toggleAccountLedger(acc.id)}
-                      onAdjustBalance={() => {
-                        setQuickBalanceAcc(acc);
-                        setQuickBalanceValue(String(acc.current_balance));
-                        setQuickBalanceNote("");
-                      }}
+                      onAdjustBalance={() => openQuickReconcile(acc)}
+                      onScanBalance={() =>
+                        setScannerModal({ open: true, targetAccount: acc })
+                      }
                       onEdit={() => setAccountModal({ open: true, editing: acc })}
                       onDelete={async () => {
                         await deleteAccount(acc.id);
@@ -4788,6 +4898,9 @@ export function FinanceWorkspace() {
                 payload as Parameters<typeof createAccount>[0]
               );
             }
+          }}
+          onReconcileAccount={async (accountId, payload) => {
+            await reconcileAccount(accountId, payload);
           }}
           onApplyDebt={async ({ action, debtId, payload }) => {
             if (action === "update" && debtId) {

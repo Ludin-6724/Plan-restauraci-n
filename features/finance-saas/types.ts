@@ -254,6 +254,15 @@ export interface SaasBillingEventAdminView {
   claimed_by_user_id: string | null;
   claimed_at: string | null;
   created_at: string;
+  source_scope?: "colibri" | "maintenance";
+  source_app_label?: string;
+  contract_id?: string | null;
+  gateway_fee_gtq?: number | null;
+  fel_fee_gtq?: number | null;
+  total_fees_gtq?: number | null;
+  net_amount_gtq?: number | null;
+  card_label?: string;
+  fee_recorded?: boolean;
 }
 
 export interface SaasSystemHealthStatus {
@@ -327,6 +336,13 @@ export interface SaasChurnSummary {
   reasonBreakdown: SaasChurnReasonBucket[];
 }
 
+export interface SaasRecurrenteAccountSnapshot {
+  id: string;
+  name: string;
+  currentBalance: number;
+  currency: string;
+}
+
 export interface SaasDashboardSummary {
   totalSubscribers: number;
   activePaidCount: number;
@@ -344,6 +360,17 @@ export interface SaasDashboardSummary {
   unreviewedFeedbackCount: number;
   activeMrrGtq: number;
   collectedThisMonthGtq: number;
+  maintenanceActiveCount?: number;
+  maintenanceTrialingCount?: number;
+  maintenancePendingCount?: number;
+  maintenancePastDueCount?: number;
+  maintenanceMrrGtq?: number;
+  maintenanceCollectedThisMonthGtq?: number;
+  totalActiveMrrGtq?: number;
+  totalCollectedThisMonthGtq?: number;
+  totalFeesThisMonthGtq?: number;
+  totalNetCollectedThisMonthGtq?: number;
+  recurrenteAccount?: SaasRecurrenteAccountSnapshot | null;
 }
 
 export interface SaasBankTransferDetails {

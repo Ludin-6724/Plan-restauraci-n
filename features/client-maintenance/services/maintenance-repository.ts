@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { extractRecurrentePaymentMeta } from "@/features/finance-saas/services/recurrente-client";
 import type {
   ClientMaintenanceContract,
   ClientMaintenanceContractRow,
@@ -102,6 +103,20 @@ function mapEventRow(row: Record<string, unknown>): ClientMaintenanceEvent {
       ? rawStatus
       : "received";
 
+  const amount =
+    row.amount !== null && row.amount !== undefined
+      ? Number(row.amount)
+      : null;
+  const payloadObj =
+    row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+      ? (row.payload as Record<string, unknown>)
+      : null;
+  const meta = extractRecurrentePaymentMeta(payloadObj);
+  const netAmount =
+    amount !== null && meta.totalFeesGtq !== null
+      ? Math.round(Math.max(0, amount - meta.totalFeesGtq) * 100) / 100
+      : amount;
+
   return {
     id: String(row.id),
     contract_id: typeof row.contract_id === "string" ? row.contract_id : null,
@@ -110,10 +125,7 @@ function mapEventRow(row: Record<string, unknown>): ClientMaintenanceEvent {
     event_type: String(row.event_type ?? ""),
     kind,
     status,
-    amount:
-      row.amount !== null && row.amount !== undefined
-        ? Number(row.amount)
-        : null,
+    amount,
     currency: String(row.currency ?? "GTQ"),
     transaction_id:
       typeof row.transaction_id === "string" ? row.transaction_id : null,
@@ -124,6 +136,12 @@ function mapEventRow(row: Record<string, unknown>): ClientMaintenanceEvent {
     created_at: String(row.created_at ?? ""),
     processed_at:
       typeof row.processed_at === "string" ? row.processed_at : null,
+    gateway_fee: meta.gatewayFeeGtq,
+    fel_fee: meta.felFeeGtq,
+    total_fees: meta.totalFeesGtq,
+    net_amount: netAmount,
+    receipt_number: meta.receiptNumber,
+    card_label: meta.cardLabel,
   };
 }
 
@@ -328,7 +346,7 @@ export async function listMaintenanceEventsByContract(
   const { data, error } = await admin
     .from("client_maintenance_events")
     .select(
-      "id, contract_id, provider_event_id, provider_intent_id, event_type, kind, status, amount, currency, transaction_id, receivable_id, invoice_url, error_message, created_at, processed_at"
+      "id, contract_id, provider_event_id, provider_intent_id, event_type, kind, status, amount, currency, transaction_id, receivable_id, invoice_url, error_message, payload, created_at, processed_at"
     )
     .eq("contract_id", contractId)
     .order("created_at", { ascending: false })
@@ -336,6 +354,47 @@ export async function listMaintenanceEventsByContract(
 
   if (error) {
     throw new Error(`Could not load maintenance events: ${error.message}`);
+  }
+  return (data ?? []).map((r) => mapEventRow(r as Record<string, unknown>));
+}
+
+export async function findMaintenanceEventById(
+  eventId: string
+): Promise<ClientMaintenanceEvent | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("client_maintenance_events")
+    .select(
+      "id, contract_id, provider_event_id, provider_intent_id, event_type, kind, status, amount, currency, transaction_id, receivable_id, invoice_url, error_message, payload, created_at, processed_at"
+    )
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return mapEventRow(data as Record<string, unknown>);
+}
+
+export async function listConfirmedMaintenanceEventsForContracts(
+  contractIds: string[],
+  limit = 120
+): Promise<ClientMaintenanceEvent[]> {
+  if (contractIds.length === 0) return [];
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("client_maintenance_events")
+    .select(
+      "id, contract_id, provider_event_id, provider_intent_id, event_type, kind, status, amount, currency, transaction_id, receivable_id, invoice_url, error_message, payload, created_at, processed_at"
+    )
+    .in("contract_id", contractIds)
+    .eq("kind", "payment_succeeded")
+    .eq("status", "processed")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(
+      `Could not load confirmed maintenance events: ${error.message}`
+    );
   }
   return (data ?? []).map((r) => mapEventRow(r as Record<string, unknown>));
 }
