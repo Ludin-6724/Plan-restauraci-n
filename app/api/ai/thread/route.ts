@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_MESSAGES = 30;
 const MAX_THREAD_PAYLOAD_BYTES = 120_000;
-const THREAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const THREAD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const threadMessageSchema = z
   .object({
@@ -25,7 +25,10 @@ function sanitizeMessages(raw: Array<Record<string, unknown>>): Array<Record<str
     const clone = { ...m };
     // Never persist heavy base64 image payloads in Postgres JSONB
     delete clone.imagePreviewUrl;
+    delete clone.imagePreviewUrls;
     delete clone.retryImageDataUrl;
+    delete clone.retryImageDataUrls;
+    delete clone.queuedImageDataUrls;
     return clone;
   });
 }

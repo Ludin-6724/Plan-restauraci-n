@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Gauge, Mic, SquarePen, X } from "lucide-react";
+import { Brain, Gauge, Mic, Search, SquarePen, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import type {
@@ -643,6 +643,26 @@ export function AiAgentShellLauncher({
                 onNavigate={handleClose}
               />
             ) : null}
+            <button
+              type="button"
+              onClick={() => assistantApiRef.current?.toggleMemory()}
+              aria-label="Memoria de Colibrí"
+              title="Memoria de Colibrí"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+            >
+              <Brain size={14} aria-hidden="true" />
+            </button>
+            {hasMessages && (
+              <button
+                type="button"
+                onClick={() => assistantApiRef.current?.toggleSearch()}
+                aria-label="Buscar en el chat"
+                title="Buscar en el historial (⌘F)"
+                className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-soft text-muted transition hover:border-primary hover:text-ink"
+              >
+                <Search size={14} aria-hidden="true" />
+              </button>
+            )}
             {hasMessages &&
               (isResetConfirmVisible ? (
                 <div className="inline-flex items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-1.5 py-0.5">

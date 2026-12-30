@@ -292,25 +292,44 @@ export async function getMonthlyAiUsageCounts(
   chatUsed: number;
   ocrUsed: number;
   coachUsed: number;
+  dailyTotalCount: number;
 }> {
   const { monthKey, monthStartIso, resetsAtIso } = getMonthBoundariesUtc(now);
+  const startOfDayIso = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
   const admin = createAdminClient();
   const { data } = await admin
     .from("ai_usage_logs")
-    .select("feature_source, conversation_action")
+    .select("created_at, status, feature_source, conversation_action")
     .eq("user_id", userId)
-    .eq("status", "ok")
     .gte("created_at", monthStartIso)
     .limit(2000);
 
-  const { chatUsed, ocrUsed, coachUsed } = countBillableMonthlyAiUsage(
-    (data ?? []) as Array<{
-      feature_source?: string | null;
-      conversation_action?: string | null;
-    }>
-  );
+  const rows = (data ?? []) as Array<{
+    created_at?: string | null;
+    status?: string | null;
+    feature_source?: string | null;
+    conversation_action?: string | null;
+  }>;
 
-  return { monthKey, resetsAt: resetsAtIso, chatUsed, ocrUsed, coachUsed };
+  const okRows = rows.filter((r) => r.status === "ok");
+  const { chatUsed, ocrUsed, coachUsed } = countBillableMonthlyAiUsage(okRows);
+
+  let dailyTotalCount = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const ts = rows[i]?.created_at;
+    if (typeof ts === "string" && ts >= startOfDayIso) {
+      dailyTotalCount += 1;
+    }
+  }
+
+  return {
+    monthKey,
+    resetsAt: resetsAtIso,
+    chatUsed,
+    ocrUsed,
+    coachUsed,
+    dailyTotalCount,
+  };
 }
 
 const BANK_DETAILS_CACHE_TTL_MS = 60_000;

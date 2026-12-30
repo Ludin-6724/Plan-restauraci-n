@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -23,6 +24,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   CreditCard,
   ExternalLink,
   Image as ImageIcon,
@@ -35,6 +37,7 @@ import {
   SlidersHorizontal,
   Square,
   Undo2,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -75,11 +78,23 @@ import {
 import {
   formatAccountDisplayName,
   formatMoney,
+  type FinanceOverviewPayload,
 } from "@/features/finance/types";
 import {
   interpretLocalFollowUp,
   type BosqueLocalPatch,
 } from "../utils/local-fast-path";
+import {
+  formatDeterministicFinanceReply,
+  matchDeterministicFinanceQuery,
+} from "../utils/finance-query-fast-path";
+import {
+  formatDateDividerLabel,
+  formatMessageTime,
+  getLocalDayKey,
+  mergeColibriThreads,
+  searchColibriMessages,
+} from "../utils/chat-timeline";
 import { buildBosqueActionDraft } from "../utils/map-to-domain";
 import {
   extractClipboardImagesFromDataTransfer,
@@ -91,12 +106,19 @@ import { compressImageForVision } from "../utils/image-compressor";
 import {
   clearCloudColibriThread,
   clearPersistedColibriThread,
+  computeThreadCloudDigest,
   fetchCloudColibriThread,
+  hasTransientColibriMessages,
   loadPersistedColibriThread,
   saveCloudColibriThread,
   savePersistedColibriThread,
   type PersistedChatMessage,
 } from "../utils/thread-storage";
+import {
+  clearLocalChatArchive,
+  loadLocalChatArchive,
+  saveLocalChatArchive,
+} from "../services/chat-history-store";
 import { formatUsd } from "../utils/usage-pricing";
 import { decodePcm16kWav } from "../utils/voice-audio";
 import { getTinyAsrEngine } from "../services/tinyasr-engine";
@@ -114,10 +136,34 @@ import {
   type ChatComposerHandle,
   type ComposerPendingImage,
 } from "./chat-composer";
+import { ColibriChatSearchBar } from "./colibri-chat-search-bar";
+import { ColibriMemoryDrawer } from "./colibri-memory-drawer";
 import { DraftCard } from "./draft-card";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { MarkdownMessage } from "./markdown-message";
 import { VoiceNoteBubble } from "./voice-note-bubble";
+
+const INITIAL_VISIBLE_MESSAGES = 40;
+const LOAD_MORE_STEP = 40;
+
+function subscribeOnlineStatus(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", onStoreChange);
+  window.addEventListener("offline", onStoreChange);
+  return () => {
+    window.removeEventListener("online", onStoreChange);
+    window.removeEventListener("offline", onStoreChange);
+  };
+}
+const getIsOfflineClient = () =>
+  typeof navigator !== "undefined" && navigator.onLine === false;
+const getIsOfflineServer = () => false;
+
+function isNetworkOfflineError(err: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  if (err instanceof TypeError) return true;
+  return false;
+}
 
 const CLIENT_TIMEOUT_MS = 24_000;
 
@@ -208,6 +254,8 @@ export interface BosqueAiAssistantHandle {
   attachSharedPayload: (payload: { imageDataUrl?: string | null; text?: string | null }) => void;
   startVoice: () => void;
   resetThread: () => void;
+  toggleSearch: () => void;
+  toggleMemory: () => void;
 }
 
 export interface BosqueAiAssistantProps {
@@ -433,10 +481,23 @@ export function BosqueAiAssistant({
   const localEditedRef = useRef(false);
   const skipNextCloudSaveRef = useRef(true);
   const cloudSaveTimerRef = useRef<number | null>(null);
+  const archiveSaveTimerRef = useRef<number | null>(null);
+  const lastCloudDigestRef = useRef<string>("");
+  const flushingQueueRef = useRef(false);
+  const isOffline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    getIsOfflineClient,
+    getIsOfflineServer
+  );
 
   const [messages, setMessages] = useState<PersistedChatMessage[]>(() =>
     loadPersistedColibriThread(userId).messages
   );
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_MESSAGES);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearchIdx, setActiveSearchIdx] = useState(0);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [catalogs, setCatalogs] = useState<AgentContextCatalogs>(() => ({
     ...EMPTY_CATALOGS,
     today: todayISO(),
@@ -624,31 +685,49 @@ export function BosqueAiAssistant({
     });
   }, [dismissedCardReminderKeys, guidedStep, proactiveDueCards]);
 
-  // Hydrate cross-device thread from Supabase when user session is ready
+  // Hydrate local IndexedDB archive (up to 500 msgs) + cloud thread (30 msgs) with non-destructive merge
   useEffect(() => {
     if (!userId || hydratedUserIdRef.current === userId) return;
     hydratedUserIdRef.current = userId;
     let cancelled = false;
-    const local = loadPersistedColibriThread(userId);
+    const localQuick = loadPersistedColibriThread(userId);
 
     void (async () => {
-      const cloud = await fetchCloudColibriThread();
-      if (cancelled || localEditedRef.current) return;
+      const [archive, cloud] = await Promise.all([
+        loadLocalChatArchive(userId),
+        fetchCloudColibriThread(),
+      ]);
+      if (cancelled) return;
 
+      const localCombined = mergeColibriThreads(
+        archive.messages,
+        localQuick.messages
+      );
+      const cloudMessages = cloud?.messages ?? [];
+      if (cloudMessages.length > 0) {
+        lastCloudDigestRef.current = computeThreadCloudDigest(cloudMessages);
+      }
+
+      const merged = mergeColibriThreads(localCombined, cloudMessages);
+      if (merged.length === 0) return;
+
+      skipNextCloudSaveRef.current = true;
+      setMessages((prev) => {
+        const finalMerged = localEditedRef.current
+          ? mergeColibriThreads(merged, prev)
+          : merged;
+        savePersistedColibriThread(finalMerged, userId);
+        void saveLocalChatArchive(finalMerged, userId);
+        return finalMerged;
+      });
+
+      const mergedDigest = computeThreadCloudDigest(merged);
       if (
-        cloud &&
-        cloud.messages.length > 0 &&
-        (cloud.updatedAt > local.updatedAt || local.messages.length === 0)
+        !hasTransientColibriMessages(merged) &&
+        mergedDigest !== lastCloudDigestRef.current
       ) {
-        skipNextCloudSaveRef.current = true;
-        savePersistedColibriThread(cloud.messages, userId);
-        setMessages(cloud.messages);
-      } else if (local.messages.length > 0) {
-        skipNextCloudSaveRef.current = true;
-        setMessages((prev) => (prev.length > 0 ? prev : local.messages));
-        if (cloud && (cloud.messages.length === 0 || local.updatedAt > cloud.updatedAt)) {
-          void saveCloudColibriThread(local.messages);
-        }
+        lastCloudDigestRef.current = mergedDigest;
+        void saveCloudColibriThread(merged);
       }
     })();
 
@@ -657,10 +736,20 @@ export function BosqueAiAssistant({
     };
   }, [userId]);
 
-  // Persist thread cleanly on message mutations (local cache + debounced cloud sync) & notify host header
+  // Persist thread cleanly on message mutations:
+  // - localStorage: instant 30-msg sync cache
+  // - IndexedDB: up to 500-msg local-first archive (debounced 400ms, 0 Postgres cost)
+  // - Supabase agent_threads: debounced 800ms, skipped on transient states or identical digest
   useEffect(() => {
     if (userId) {
       savePersistedColibriThread(messages, userId);
+      if (archiveSaveTimerRef.current) {
+        window.clearTimeout(archiveSaveTimerRef.current);
+      }
+      archiveSaveTimerRef.current = window.setTimeout(() => {
+        archiveSaveTimerRef.current = null;
+        void saveLocalChatArchive(messages, userId);
+      }, 400);
     }
     onHasMessagesChange?.(messages.length > 0);
     onHasUndoableReceiptsChange?.(
@@ -673,11 +762,21 @@ export function BosqueAiAssistant({
       return;
     }
 
+    if (hasTransientColibriMessages(messages)) {
+      return;
+    }
+
+    const nextDigest = computeThreadCloudDigest(messages);
+    if (nextDigest === lastCloudDigestRef.current) {
+      return;
+    }
+
     if (cloudSaveTimerRef.current) {
       window.clearTimeout(cloudSaveTimerRef.current);
     }
     cloudSaveTimerRef.current = window.setTimeout(() => {
       cloudSaveTimerRef.current = null;
+      lastCloudDigestRef.current = nextDigest;
       void saveCloudColibriThread(messages);
     }, 800);
 
@@ -685,6 +784,10 @@ export function BosqueAiAssistant({
       if (cloudSaveTimerRef.current) {
         window.clearTimeout(cloudSaveTimerRef.current);
         cloudSaveTimerRef.current = null;
+      }
+      if (archiveSaveTimerRef.current) {
+        window.clearTimeout(archiveSaveTimerRef.current);
+        archiveSaveTimerRef.current = null;
       }
     };
   }, [messages, userId, onHasMessagesChange, onHasUndoableReceiptsChange]);
@@ -914,6 +1017,7 @@ export function BosqueAiAssistant({
           {
             id: makeId(),
             kind: "receipt",
+            createdAt: Date.now(),
             title: payload.receiptTitle || "Operación guardada",
             detail: payload.receiptDetail || "",
             detailLines: payload.detailLines || [],
@@ -1147,9 +1251,13 @@ export function BosqueAiAssistant({
             ? `Analiza estas ${imagesToSend.length} capturas juntas. Si son partes desplazadas (scroll) de la misma tarjeta o estado de cuenta bancario, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT; si son distintas posiciones de IBKR o recibos, clasifica cada una en el módulo correcto.`
             : "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).");
 
+      const userMsgId = existingUserMsgId ?? makeId();
+      const nowTs = Date.now();
+
       const appendOrUpdateUserMessage = (
         prev: PersistedChatMessage[],
-        extraMessages: PersistedChatMessage[] = []
+        extraMessages: PersistedChatMessage[] = [],
+        deliveryStatus: "sent" | "queued" = "sent"
       ): PersistedChatMessage[] => {
         if (existingUserMsgId) {
           const updated = prev.map((m) =>
@@ -1157,6 +1265,12 @@ export function BosqueAiAssistant({
               ? {
                   ...m,
                   text: effectiveMessage,
+                  createdAt: m.createdAt ?? nowTs,
+                  deliveryStatus,
+                  queuedImageDataUrls:
+                    deliveryStatus === "queued" && imagesToSend.length > 0
+                      ? imagesToSend
+                      : undefined,
                   ...(m.voiceNote
                     ? {
                         voiceNote: {
@@ -1175,12 +1289,18 @@ export function BosqueAiAssistant({
         return [
           ...prev,
           {
-            id: makeId(),
+            id: userMsgId,
             kind: "user" as const,
             text: effectiveMessage,
+            createdAt: nowTs,
             hadImage: hasImagesToSend,
             imagePreviewUrl: imagesToSend[0] ?? null,
             imagePreviewUrls: imagesToSend.length > 1 ? imagesToSend : undefined,
+            deliveryStatus,
+            queuedImageDataUrls:
+              deliveryStatus === "queued" && imagesToSend.length > 0
+                ? imagesToSend
+                : undefined,
           },
           ...extraMessages,
         ];
@@ -1204,6 +1324,7 @@ export function BosqueAiAssistant({
                 id: makeId(),
                 kind: "assistant",
                 text: buildGuidedStepIntro(nextStep),
+                createdAt: Date.now(),
               },
             ])
           );
@@ -1227,6 +1348,7 @@ export function BosqueAiAssistant({
                   id: makeId(),
                   kind: "assistant",
                   text: fast.summary || "Borrador descartado.",
+                  createdAt: Date.now(),
                 },
               ])
             );
@@ -1256,6 +1378,7 @@ export function BosqueAiAssistant({
                   id: makeId(),
                   kind: "assistant",
                   text: fast.summary || "Borrador actualizado.",
+                  createdAt: Date.now(),
                 },
               ])
             );
@@ -1274,8 +1397,81 @@ export function BosqueAiAssistant({
         }
       }
 
+      // 1.5) WhatsApp-style Offline Queue: if disconnected, hold the bubble cleanly and auto-send on reconnect
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setMessages((prev) => appendOrUpdateUserMessage(prev, [], "queued"));
+        return;
+      }
+
+      // 1.75) Deterministic 0-token financial query fast-path (<180ms, zero Gemini quota)
+      if (!hasImagesToSend && !resolvedActiveDraftId && !guidedStep) {
+        const deterministicIntent = matchDeterministicFinanceQuery(effectiveMessage);
+        if (deterministicIntent) {
+          setMessages((prev) => appendOrUpdateUserMessage(prev, [], "sent"));
+          setAnalyzingHasImage(false);
+          setIsAnalyzing(true);
+          try {
+            const today = todayISO();
+            const res = await fetch(
+              `/api/finance/overview?today=${encodeURIComponent(today)}&month=${encodeURIComponent(today.slice(0, 7))}`,
+              { cache: "no-store" }
+            );
+            if (res.ok) {
+              const overview = (await res.json()) as FinanceOverviewPayload;
+              const instantReply = formatDeterministicFinanceReply(
+                deterministicIntent,
+                overview
+              );
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: makeId(),
+                  kind: "assistant",
+                  text: instantReply,
+                  createdAt: Date.now(),
+                  instantZeroQuota: true,
+                },
+              ]);
+              setIsAnalyzing(false);
+              return;
+            }
+          } catch (fastErr) {
+            if (isNetworkOfflineError(fastErr)) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === userMsgId && m.kind === "user"
+                    ? { ...m, deliveryStatus: "queued" as const }
+                    : m
+                )
+              );
+              setIsAnalyzing(false);
+              return;
+            }
+            // Fall through cleanly to Gemini router if overview endpoint returned an unexpected error
+          } finally {
+            setIsAnalyzing(false);
+          }
+        }
+      }
+
       // 2) Remote Gemini Multi-Intent Router with 24s client AbortController
-      setMessages((prev) => appendOrUpdateUserMessage(prev));
+      setMessages((prev) => {
+        const alreadyInserted = prev.some((m) => m.id === userMsgId);
+        if (alreadyInserted) {
+          return prev.map((m) =>
+            m.id === userMsgId && m.kind === "user"
+              ? {
+                  ...m,
+                  text: effectiveMessage,
+                  createdAt: m.createdAt ?? nowTs,
+                  deliveryStatus: "sent" as const,
+                  queuedImageDataUrls: undefined,
+                }
+              : m
+          );
+        }
+        return appendOrUpdateUserMessage(prev, [], "sent");
+      });
 
       userAbortedRef.current = false;
       abortRef.current?.abort();
@@ -1399,6 +1595,7 @@ export function BosqueAiAssistant({
           const receiptMsgs: PersistedChatMessage[] = autoReceipts.map((r) => ({
             id: makeId(),
             kind: "receipt",
+            createdAt: Date.now(),
             title: r.receiptTitle,
             detail: r.receiptDetail,
             detailLines: r.detailLines,
@@ -1519,6 +1716,7 @@ export function BosqueAiAssistant({
           const receiptMsgs: PersistedChatMessage[] = autoReceipts.map((r) => ({
             id: makeId(),
             kind: "receipt",
+            createdAt: Date.now(),
             title: r.receiptTitle,
             detail: r.receiptDetail,
             detailLines: r.detailLines,
@@ -1530,6 +1728,7 @@ export function BosqueAiAssistant({
           const createdDraftMsgs: PersistedChatMessage[] = env.operations.map((op) => ({
             id: makeId(),
             kind: "draft",
+            createdAt: Date.now(),
             operation: op,
           }));
           const lastCreatedId =
@@ -1639,6 +1838,7 @@ export function BosqueAiAssistant({
           {
             id: makeId(),
             kind: "assistant",
+            createdAt: Date.now(),
             text:
               env.assistant_reply ||
               (isSaasCustomer
@@ -1650,6 +1850,24 @@ export function BosqueAiAssistant({
         const isAbort = err instanceof DOMException && err.name === "AbortError";
         const stoppedByUser = isAbort && userAbortedRef.current;
         userAbortedRef.current = false;
+
+        // Convert sudden connectivity drops into a clean WhatsApp-style queued bubble
+        if (!isAbort && isNetworkOfflineError(err)) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === userMsgId && m.kind === "user"
+                ? {
+                    ...m,
+                    deliveryStatus: "queued" as const,
+                    queuedImageDataUrls:
+                      imagesToSend.length > 0 ? imagesToSend : undefined,
+                  }
+                : m
+            )
+          );
+          return;
+        }
+
         const isQuotaOrPlanError = Boolean(
           err &&
             typeof err === "object" &&
@@ -1661,6 +1879,7 @@ export function BosqueAiAssistant({
           {
             id: makeId(),
             kind: "error",
+            createdAt: Date.now(),
             text: stoppedByUser
               ? "Solicitud detenida. Puedes reintentar cuando quieras."
               : isAbort
@@ -1826,6 +2045,7 @@ export function BosqueAiAssistant({
           id: voiceMsgId,
           kind: "user",
           text: "",
+          createdAt: Date.now(),
           hadImage: attachedImages.length > 0,
           imagePreviewUrl: attachedImages[0] ?? null,
           imagePreviewUrls: attachedImages.length > 1 ? attachedImages : undefined,
@@ -2098,8 +2318,15 @@ export function BosqueAiAssistant({
     }
     clearPersistedColibriThread(userId);
     void clearCloudColibriThread();
+    void clearLocalChatArchive(userId);
     void clearVoiceNotesForUser(userId);
+    lastCloudDigestRef.current = "";
     setMessages([]);
+    setVisibleCount(INITIAL_VISIBLE_MESSAGES);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setActiveSearchIdx(0);
+    setMemoryOpen(false);
     setActiveDraftMsgId(null);
     setPendingImages([]);
     setShowCameraQuickCta(false);
@@ -2136,9 +2363,133 @@ export function BosqueAiAssistant({
         void voiceRecorder.startRecording("locked");
       },
       resetThread: handleResetThread,
+      toggleSearch: () => {
+        setMemoryOpen(false);
+        setSearchOpen((prev) => {
+          if (prev) {
+            setSearchQuery("");
+            setActiveSearchIdx(0);
+          }
+          return !prev;
+        });
+      },
+      toggleMemory: () => {
+        setSearchOpen(false);
+        setMemoryOpen((prev) => !prev);
+      },
     }),
     [handleResetThread, voiceRecorder]
   );
+
+  // Flush queued offline messages FIFO automatically when connection returns
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  const handleFlushQueuedMessages = useCallback(async () => {
+    if (flushingQueueRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const queued = messagesRef.current.filter(
+      (m): m is Extract<PersistedChatMessage, { kind: "user" }> =>
+        m.kind === "user" && m.deliveryStatus === "queued" && m.text.trim().length > 0
+    );
+    if (queued.length === 0) return;
+
+    flushingQueueRef.current = true;
+    try {
+      for (const item of queued) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+        await sendMessageRef.current(
+          item.text,
+          item.queuedImageDataUrls ?? [],
+          { existingUserMsgId: item.id }
+        );
+      }
+    } finally {
+      flushingQueueRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+    const onOnline = () => {
+      void handleFlushQueuedMessages();
+    };
+    window.addEventListener("online", onOnline);
+    if (!isOffline) {
+      const hasQueued = messagesRef.current.some(
+        (m) => m.kind === "user" && m.deliveryStatus === "queued"
+      );
+      if (hasQueued) {
+        void handleFlushQueuedMessages();
+      }
+    }
+    return () => window.removeEventListener("online", onOnline);
+  }, [handleFlushQueuedMessages, isOffline, isOpen]);
+
+  // In-chat Cmd/Ctrl+F opens WhatsApp-style search over the full local archive
+  useEffect(() => {
+    if (!isOpen || typeof document === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        if (lightboxImageUrl !== null) return;
+        e.preventDefault();
+        setMemoryOpen(false);
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [isOpen, lightboxImageUrl]);
+
+  const searchMatchIds = useMemo(
+    () => (searchOpen ? searchColibriMessages(messages, searchQuery) : []),
+    [messages, searchOpen, searchQuery]
+  );
+
+  const clampedSearchIdx =
+    searchMatchIds.length > 0
+      ? Math.min(activeSearchIdx, searchMatchIds.length - 1)
+      : 0;
+  const activeSearchMsgId =
+    searchMatchIds.length > 0 ? searchMatchIds[clampedSearchIdx]! : null;
+
+  const scrollToSearchMatch = useCallback(
+    (targetId: string) => {
+      const idx = messagesRef.current.findIndex((m) => m.id === targetId);
+      if (idx >= 0) {
+        const neededVisible = messagesRef.current.length - idx;
+        setVisibleCount((prev) =>
+          neededVisible > prev ? neededVisible + 10 : prev
+        );
+      }
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const el = scrollRef.current?.querySelector<HTMLElement>(
+            `[data-colibri-msg-id="${targetId}"]`
+          );
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    },
+    []
+  );
+
+  const handleSearchNext = useCallback(() => {
+    if (searchMatchIds.length === 0) return;
+    const nextIdx = (clampedSearchIdx + 1) % searchMatchIds.length;
+    setActiveSearchIdx(nextIdx);
+    scrollToSearchMatch(searchMatchIds[nextIdx]!);
+  }, [clampedSearchIdx, scrollToSearchMatch, searchMatchIds]);
+
+  const handleSearchPrev = useCallback(() => {
+    if (searchMatchIds.length === 0) return;
+    const prevIdx =
+      (clampedSearchIdx - 1 + searchMatchIds.length) % searchMatchIds.length;
+    setActiveSearchIdx(prevIdx);
+    scrollToSearchMatch(searchMatchIds[prevIdx]!);
+  }, [clampedSearchIdx, scrollToSearchMatch, searchMatchIds]);
 
   const handleSelectImageFiles = useCallback(async (files: Array<File | Blob>) => {
     if (files.length === 0) return;
@@ -2315,61 +2666,122 @@ export function BosqueAiAssistant({
     lightboxImageUrl,
   ]);
 
-  // CRITICAL 60fps optimization: memoize message thread strictly WITHOUT `inputText`
+  const hiddenOlderCount = Math.max(0, messages.length - visibleCount);
+  const visibleMessages = useMemo(
+    () => (hiddenOlderCount > 0 ? messages.slice(hiddenOlderCount) : messages),
+    [hiddenOlderCount, messages]
+  );
+
+  // CRITICAL 60fps optimization: memoize visible message thread strictly WITHOUT `inputText`
   const renderedMessages = useMemo(() => {
-    return messages.map((msg) => {
+    const now = new Date();
+    let lastDayKey: string | null = null;
+
+    return visibleMessages.map((msg) => {
+      const msgDayKey =
+        typeof msg.createdAt === "number" && msg.createdAt > 0
+          ? getLocalDayKey(msg.createdAt)
+          : null;
+      const showDateDivider = msgDayKey !== null && msgDayKey !== lastDayKey;
+      if (msgDayKey !== null) {
+        lastDayKey = msgDayKey;
+      }
+      const dateDividerNode = showDateDivider ? (
+        <div
+          key={`date-${msg.id}`}
+          className="flex justify-center py-1"
+          aria-label={`Mensajes de ${formatDateDividerLabel(msg.createdAt!, now)}`}
+        >
+          <span className="rounded-full border border-line bg-surface-raised/90 px-2.5 py-0.5 text-[10px] font-semibold text-subtle shadow-2xs">
+            {formatDateDividerLabel(msg.createdAt!, now)}
+          </span>
+        </div>
+      ) : null;
+
+      const timeLabel = formatMessageTime(msg.createdAt);
+      const isSearchHit = activeSearchMsgId === msg.id;
+      const hitRingClass = isSearchHit
+        ? "ring-2 ring-primary/70 rounded-2xl transition-shadow"
+        : "";
+
       if (msg.kind === "user") {
+        const isQueued = msg.deliveryStatus === "queued";
         return (
-          <div key={msg.id} className="colibri-msg-in flex justify-end">
-            <div className="max-w-[85%] rounded-2xl rounded-br-md border border-line-strong bg-surface-soft px-3.5 py-2.5 text-xs sm:text-sm text-ink space-y-2">
-              {msg.imagePreviewUrls && msg.imagePreviewUrls.length > 1 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {msg.imagePreviewUrls.map((url, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setLightboxImageUrl(url)}
-                      aria-label={`Ver captura ${idx + 1} en pantalla completa`}
-                      className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={url}
-                        alt={`Captura adjunta ${idx + 1}`}
-                        className="h-24 w-24 object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-              ) : msg.imagePreviewUrl ? (
-                <button
-                  type="button"
-                  onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
-                  aria-label="Ver captura en pantalla completa"
-                  className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={msg.imagePreviewUrl}
-                    alt="Captura adjunta"
-                    className="max-h-36 object-contain"
+          <div key={msg.id} data-colibri-msg-id={msg.id} className="space-y-2">
+            {dateDividerNode}
+            <div className="colibri-msg-in flex justify-end">
+              <div
+                className={`max-w-[85%] rounded-2xl rounded-br-md border border-line-strong bg-surface-soft px-3.5 py-2.5 text-xs sm:text-sm text-ink space-y-2 ${hitRingClass}`}
+              >
+                {msg.imagePreviewUrls && msg.imagePreviewUrls.length > 1 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {msg.imagePreviewUrls.map((url, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setLightboxImageUrl(url)}
+                        aria-label={`Ver captura ${idx + 1} en pantalla completa`}
+                        className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Captura adjunta ${idx + 1}`}
+                          className="h-24 w-24 object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                ) : msg.imagePreviewUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImageUrl(msg.imagePreviewUrl!)}
+                    aria-label="Ver captura en pantalla completa"
+                    className="block rounded-lg overflow-hidden border border-line bg-surface-raised hover:opacity-95 transition"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={msg.imagePreviewUrl}
+                      alt="Captura adjunta"
+                      className="max-h-36 object-contain"
+                    />
+                  </button>
+                ) : msg.hadImage ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[10px] text-muted">
+                    <ImageIcon size={11} /> Imagen adjunta
+                  </span>
+                ) : null}
+                {msg.voiceNote ? (
+                  <VoiceNoteBubble
+                    messageId={msg.id}
+                    voiceNote={msg.voiceNote}
+                    transcript={msg.text}
+                    onRetryTranscribe={handleRetryVoiceNote}
                   />
-                </button>
-              ) : msg.hadImage ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-raised px-2 py-0.5 text-[10px] text-muted">
-                  <ImageIcon size={11} /> Imagen adjunta
-                </span>
-              ) : null}
-              {msg.voiceNote ? (
-                <VoiceNoteBubble
-                  messageId={msg.id}
-                  voiceNote={msg.voiceNote}
-                  transcript={msg.text}
-                  onRetryTranscribe={handleRetryVoiceNote}
-                />
-              ) : (
-                <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
-              )}
+                ) : (
+                  <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                )}
+                {(isQueued || timeLabel) && (
+                  <div className="flex items-center justify-end gap-2 pt-0.5 text-[10px] text-subtle tabular-nums">
+                    {isQueued && (
+                      <span className="inline-flex items-center gap-1 text-warning font-medium">
+                        <Clock size={10} aria-hidden="true" />
+                        <span>Pendiente de conexión</span>
+                        {!isOffline && (
+                          <button
+                            type="button"
+                            onClick={() => void handleFlushQueuedMessages()}
+                            className="ml-1 underline hover:text-ink cursor-pointer"
+                          >
+                            Enviar ahora
+                          </button>
+                        )}
+                      </span>
+                    )}
+                    {timeLabel && <span>{timeLabel}</span>}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         );
@@ -2377,13 +2789,24 @@ export function BosqueAiAssistant({
 
       if (msg.kind === "assistant") {
         return (
-          <div key={msg.id} className="colibri-msg-in flex items-start gap-2">
-            {/* Static hummingbird on historical messages -> zero composited animation lag */}
-            <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-raised">
-              <HummingbirdMascot size={22} animated={false} facing="right" />
-            </span>
-            <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink">
-              <MarkdownMessage text={msg.text} />
+          <div key={msg.id} data-colibri-msg-id={msg.id} className="space-y-2">
+            {dateDividerNode}
+            <div className="colibri-msg-in flex items-start gap-2">
+              {/* Static hummingbird on historical messages -> zero composited animation lag */}
+              <span className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-raised">
+                <HummingbirdMascot size={22} animated={false} facing="right" />
+              </span>
+              <div
+                className={`max-w-[88%] rounded-2xl rounded-bl-md border border-line bg-surface-raised px-3.5 py-2.5 text-xs sm:text-sm text-ink ${hitRingClass}`}
+              >
+                <MarkdownMessage
+                  text={msg.text}
+                  timestampLabel={timeLabel || undefined}
+                  badgeLabel={
+                    msg.instantZeroQuota ? "Instantáneo · 0 cuota" : undefined
+                  }
+                />
+              </div>
             </div>
           </div>
         );
@@ -2430,9 +2853,11 @@ export function BosqueAiAssistant({
 
       if (msg.kind === "receipt") {
         return (
-          <div key={msg.id} className="colibri-msg-in pl-7">
+          <div key={msg.id} data-colibri-msg-id={msg.id} className="space-y-2">
+            {dateDividerNode}
+            <div className="colibri-msg-in pl-7">
             <div
-              className={`rounded-2xl border p-3 space-y-1.5 text-xs ${
+              className={`rounded-2xl border p-3 space-y-1.5 text-xs ${hitRingClass} ${
                 msg.undone
                   ? "border-line bg-surface-soft/35 opacity-70"
                   : "border-line bg-surface-raised"
@@ -2609,6 +3034,12 @@ export function BosqueAiAssistant({
                   )}
                 </div>
               )}
+              {timeLabel && (
+                <div className="flex justify-end pt-0.5">
+                  <span className="text-[10px] text-subtle tabular-nums">{timeLabel}</span>
+                </div>
+              )}
+            </div>
             </div>
           </div>
         );
@@ -2656,6 +3087,7 @@ export function BosqueAiAssistant({
       );
     });
   }, [
+    activeSearchMsgId,
     batchConfirming,
     catalogs,
     editingReceiptBalance,
@@ -2663,6 +3095,7 @@ export function BosqueAiAssistant({
     executingId,
     handleConfirmDraft,
     handleDiscardDraft,
+    handleFlushQueuedMessages,
     handleOpenManual,
     handlePatchDraft,
     handleSaveInlineAccountBalance,
@@ -2670,13 +3103,14 @@ export function BosqueAiAssistant({
     handleRestoreDraft,
     handleRetryVoiceNote,
     handleUndoReceipt,
+    isOffline,
     isSaasCustomer,
-    messages,
     onCloseModal,
     openPlanModal,
     resolvedActiveDraftId,
     sendMessage,
     undoingId,
+    visibleMessages,
   ]);
 
   const readyDraftsCount = useMemo(
@@ -2770,6 +3204,52 @@ export function BosqueAiAssistant({
 
   return (
     <div onPaste={handlePaste} className="relative flex min-h-0 flex-1 flex-col">
+      {/* In-Chat Search Ribbon (Cmd/Ctrl+F or Header Search Button) */}
+      {searchOpen && (
+        <ColibriChatSearchBar
+          query={searchQuery}
+          onChangeQuery={(next) => {
+            setSearchQuery(next);
+            setActiveSearchIdx(0);
+            const hits = searchColibriMessages(messages, next);
+            if (hits.length > 0) {
+              scrollToSearchMatch(hits[0]!);
+            }
+          }}
+          matchCount={searchMatchIds.length}
+          activeMatchIndex={clampedSearchIdx}
+          onPrev={handleSearchPrev}
+          onNext={handleSearchNext}
+          onClose={() => {
+            setSearchOpen(false);
+            setSearchQuery("");
+            setActiveSearchIdx(0);
+          }}
+        />
+      )}
+
+      {/* Calm Offline Status Strip (WhatsApp-style queuing notice) */}
+      {isOffline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="shrink-0 flex items-center gap-2 border-b border-warning-line bg-warning-soft px-3.5 py-1.5 text-[11px] font-medium text-warning"
+        >
+          <WifiOff size={12} className="shrink-0" aria-hidden="true" />
+          <span>
+            Sin conexión · Puedes escribir o grabar notas de voz y se enviarán solas al volver la señal.
+          </span>
+        </div>
+      )}
+
+      {/* In-Chat Personal Memory Drawer */}
+      {memoryOpen && (
+        <ColibriMemoryDrawer
+          isSaasSurface={isSaasSurface}
+          onClose={() => setMemoryOpen(false)}
+        />
+      )}
+
       {/* Compact Guided Onboarding Step Progress Strip (4 clickable steps) */}
       {guidedStep && (
         <div className="shrink-0 border-b border-line bg-surface-soft/55 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -3028,7 +3508,20 @@ export function BosqueAiAssistant({
             </div>
           </div>
         ) : (
-          renderedMessages
+          <>
+            {hiddenOlderCount > 0 && (
+              <div className="flex justify-center pb-1">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + LOAD_MORE_STEP)}
+                  className="inline-flex min-h-9 items-center rounded-full border border-line bg-surface-raised px-3.5 text-[11px] font-semibold text-muted hover:border-primary hover:text-ink transition cursor-pointer"
+                >
+                  Cargar mensajes anteriores ({hiddenOlderCount})
+                </button>
+              </div>
+            )}
+            {renderedMessages}
+          </>
         )}
 
         {/* Active staged thinking indicator — animated flying hummingbird ONLY here */}

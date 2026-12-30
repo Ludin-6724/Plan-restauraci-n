@@ -22,20 +22,28 @@ export type PersistedChatMessage =
       id: string;
       kind: "user";
       text: string;
+      createdAt?: number;
       hadImage?: boolean;
       imagePreviewUrl?: string | null;
       imagePreviewUrls?: string[];
       voiceNote?: VoiceNoteMessageMeta;
+      deliveryStatus?: "sent" | "queued";
+      /** Ephemeral offline attachment retry payload (never synced to Postgres). */
+      queuedImageDataUrls?: string[];
     }
   | {
       id: string;
       kind: "assistant";
       text: string;
+      createdAt?: number;
+      /** True when resolved deterministically without Gemini tokens or SaaS quota. */
+      instantZeroQuota?: boolean;
     }
   | {
       id: string;
       kind: "draft";
       operation: BosqueOperation;
+      createdAt?: number;
       dismissed?: boolean;
       confirmed?: boolean;
     }
@@ -46,6 +54,7 @@ export type PersistedChatMessage =
       detail: string;
       detailLines: string[];
       undoTarget: ReceiptUndoTarget;
+      createdAt?: number;
       domainHref?: string;
       undone?: boolean;
       followUpNote?: string | null;
@@ -55,6 +64,7 @@ export type PersistedChatMessage =
       id: string;
       kind: "error";
       text: string;
+      createdAt?: number;
       retryText?: string;
       retryImageDataUrl?: string | null;
       retryImageDataUrls?: string[];
@@ -63,7 +73,7 @@ export type PersistedChatMessage =
 
 const LEGACY_STORAGE_KEY = "bosque:colibri-thread:v1";
 const MAX_STORED_MESSAGES = 30;
-const THREAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const THREAD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface StoredThreadEnvelope {
   v: 2;
@@ -76,9 +86,10 @@ function storageKeyForUser(userId?: string | null): string {
 }
 
 export function sanitizeColibriMessages(
-  messages: PersistedChatMessage[]
+  messages: PersistedChatMessage[],
+  maxMessages = MAX_STORED_MESSAGES
 ): PersistedChatMessage[] {
-  return messages.slice(-MAX_STORED_MESSAGES).map((msg) => {
+  return messages.slice(-maxMessages).map((msg) => {
     if (msg.kind === "user") {
       const cleanedVoiceNote: VoiceNoteMessageMeta | undefined = msg.voiceNote
         ? {
@@ -102,8 +113,10 @@ export function sanitizeColibriMessages(
         id: msg.id,
         kind: "user",
         text: msg.text,
+        ...(typeof msg.createdAt === "number" ? { createdAt: msg.createdAt } : {}),
         hadImage: Boolean(msg.hadImage || msg.imagePreviewUrl),
         ...(cleanedVoiceNote ? { voiceNote: cleanedVoiceNote } : {}),
+        ...(msg.deliveryStatus === "queued" ? { deliveryStatus: "queued" as const } : {}),
       };
     }
     if (msg.kind === "error") {
@@ -111,12 +124,45 @@ export function sanitizeColibriMessages(
         id: msg.id,
         kind: "error",
         text: msg.text,
+        ...(typeof msg.createdAt === "number" ? { createdAt: msg.createdAt } : {}),
         retryText: msg.retryText,
         isQuotaOrPlanError: msg.isQuotaOrPlanError,
       };
     }
     return msg;
   });
+}
+
+/**
+ * Returns true when any message is mid-download, mid-transcription, or queued offline
+ * so debounced cloud PUTs wait until the turn reaches a stable state.
+ */
+export function hasTransientColibriMessages(
+  messages: readonly PersistedChatMessage[]
+): boolean {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i]!;
+    if (m.kind === "user") {
+      if (m.deliveryStatus === "queued") return true;
+      if (
+        m.voiceNote &&
+        (m.voiceNote.status === "downloading" || m.voiceNote.status === "transcribing")
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Computes a stable JSON signature of the cloud-synced tail so identical payloads
+ * never trigger redundant `PUT /api/ai/thread` writes to Supabase.
+ */
+export function computeThreadCloudDigest(
+  messages: PersistedChatMessage[]
+): string {
+  return JSON.stringify(sanitizeColibriMessages(messages, MAX_STORED_MESSAGES));
 }
 
 export function loadPersistedColibriThread(

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeThreadCloudDigest,
+  hasTransientColibriMessages,
   sanitizeColibriMessages,
   type PersistedChatMessage,
 } from "../thread-storage";
@@ -106,5 +108,49 @@ describe("sanitizeColibriMessages", () => {
     expect(
       (cleaned[1] as Extract<PersistedChatMessage, { kind: "user" }>).voiceNote?.status
     ).toBe("error");
+  });
+
+  it("detects transient voice/offline messages and produces stable cloud digests", () => {
+    const stable: PersistedChatMessage[] = [
+      { id: "m1", kind: "user", text: "Hola", createdAt: 1000, deliveryStatus: "sent" },
+    ];
+    const queued: PersistedChatMessage[] = [
+      { id: "m1", kind: "user", text: "Hola", createdAt: 1000, deliveryStatus: "queued" },
+    ];
+    const downloading: PersistedChatMessage[] = [
+      {
+        id: "v1",
+        kind: "user",
+        text: "",
+        voiceNote: {
+          audioId: "vn-1",
+          durationSec: 3,
+          waveform: [20, 40],
+          status: "downloading",
+          downloadProgress: 42,
+        },
+      },
+    ];
+
+    expect(hasTransientColibriMessages(stable)).toBe(false);
+    expect(hasTransientColibriMessages(queued)).toBe(true);
+    expect(hasTransientColibriMessages(downloading)).toBe(true);
+
+    // Identical logical payloads produce identical digests even with ephemeral preview URLs
+    const withPreview: PersistedChatMessage[] = [
+      {
+        id: "m1",
+        kind: "user",
+        text: "Hola",
+        createdAt: 1000,
+        imagePreviewUrl: "data:image/png;base64,AAA",
+      },
+    ];
+    const withoutPreview: PersistedChatMessage[] = [
+      { id: "m1", kind: "user", text: "Hola", createdAt: 1000, hadImage: true },
+    ];
+    expect(computeThreadCloudDigest(withPreview)).toBe(
+      computeThreadCloudDigest(withoutPreview)
+    );
   });
 });

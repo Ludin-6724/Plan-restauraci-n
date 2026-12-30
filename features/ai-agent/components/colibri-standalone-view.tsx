@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Gauge, Mic, RotateCcw, Smartphone, Wallet, X } from "lucide-react";
+import { Brain, Download, Gauge, Mic, RotateCcw, Search, Smartphone, Wallet, X } from "lucide-react";
 import { useCloudStatus, useData } from "@/lib/data-context";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isColibriHost, isFinanceHost } from "@/lib/pwa/host-manifest";
@@ -389,6 +389,26 @@ export function ColibriStandaloneView() {
               sessionDeltaTokens={sessionSpend.tokens}
               lastUsage={lastUsage}
             />
+          )}
+          <button
+            type="button"
+            onClick={() => assistantApiRef.current?.toggleMemory()}
+            aria-label="Memoria de Colibrí"
+            title="Memoria de Colibrí"
+            className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:border-primary hover:text-ink transition cursor-pointer"
+          >
+            <Brain size={14} aria-hidden="true" />
+          </button>
+          {hasMessages && (
+            <button
+              type="button"
+              onClick={() => assistantApiRef.current?.toggleSearch()}
+              aria-label="Buscar en el chat"
+              title="Buscar en el historial (⌘F)"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:border-primary hover:text-ink transition cursor-pointer"
+            >
+              <Search size={14} aria-hidden="true" />
+            </button>
           )}
           {hasMessages && (
             <button

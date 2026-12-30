@@ -82,7 +82,11 @@ export async function assertAiQuota(params: {
   displayName?: string | null;
   feature: MeteredAiFeature;
   source?: "default" | "onboarding";
-}): Promise<{ isOwner: boolean; onboardingExempt: boolean }> {
+}): Promise<{
+  isOwner: boolean;
+  onboardingExempt: boolean;
+  dailyTotalCount?: number;
+}> {
   const isOwner = isBosqueOwnerEmail(params.email, { allowWhenUnconfigured: true });
   if (isOwner) {
     return { isOwner: true, onboardingExempt: false };
@@ -137,5 +141,9 @@ export async function assertAiQuota(params: {
     });
   }
 
-  return { isOwner: false, onboardingExempt: false };
+  return {
+    isOwner: false,
+    onboardingExempt: false,
+    dailyTotalCount: usage.dailyTotalCount,
+  };
 }

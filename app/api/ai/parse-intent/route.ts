@@ -138,25 +138,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const { isOwner, onboardingExempt } = await assertAiQuota({
-      userId: user.id,
-      email: user.email,
-      displayName,
-      feature: "colibri_chat",
-      source: parsedBody.data.source,
-    });
-
-    if (await isDailyAiQuotaExceeded(user.id)) {
-      outcome = "rate_limited";
-      return NextResponse.json(
-        {
-          error:
-            "Alcanzaste el límite diario de solicitudes al asistente IA. Intenta de nuevo mañana.",
-        },
-        { status: 429 }
-      );
-    }
-
     const {
       message,
       history,
@@ -167,6 +148,7 @@ export async function POST(request: Request) {
       imageDataUrls,
     } = parsedBody.data;
 
+    // Validate image attachments synchronously before spending any DB round-trips
     const rawImageUrls =
       imageDataUrls.length > 0
         ? imageDataUrls
@@ -205,6 +187,26 @@ export async function POST(request: Request) {
     }
     hasImage = parsedImages.length > 0;
 
+    const { isOwner, onboardingExempt, dailyTotalCount } = await assertAiQuota({
+      userId: user.id,
+      email: user.email,
+      displayName,
+      feature: "colibri_chat",
+      source: parsedBody.data.source,
+    });
+
+    const dailyLimit = resolveDailyAiQuota();
+    if (typeof dailyTotalCount === "number" && dailyTotalCount >= dailyLimit) {
+      outcome = "rate_limited";
+      return NextResponse.json(
+        {
+          error:
+            "Alcanzaste el límite diario de solicitudes al asistente IA. Intenta de nuevo mañana.",
+        },
+        { status: 429 }
+      );
+    }
+
     const now = new Date();
     const today =
       parsedBody.data.clientDate ??
@@ -219,14 +221,31 @@ export async function POST(request: Request) {
       ? resolveContextScope(scopeInput)
       : resolveFinanceSaasAgentScope(scopeInput);
 
-    const hydrated = await hydrateAgentContext({
-      userId: user.id,
-      today,
-      nowIso: now.toISOString(),
-      clientTimezoneOffsetMin,
-      scope,
-      isSaasCustomer: !isOwner,
-    });
+    // Parallelize owner daily quota check with context hydration (SaaS already checked above in 0 extra queries)
+    const [dailyExceeded, hydrated] = await Promise.all([
+      typeof dailyTotalCount === "number"
+        ? Promise.resolve(false)
+        : isDailyAiQuotaExceeded(user.id),
+      hydrateAgentContext({
+        userId: user.id,
+        today,
+        nowIso: now.toISOString(),
+        clientTimezoneOffsetMin,
+        scope,
+        isSaasCustomer: !isOwner,
+      }),
+    ]);
+
+    if (dailyExceeded) {
+      outcome = "rate_limited";
+      return NextResponse.json(
+        {
+          error:
+            "Alcanzaste el límite diario de solicitudes al asistente IA. Intenta de nuevo mañana.",
+        },
+        { status: 429 }
+      );
+    }
 
     const scopedSchema = buildAgentResponseSchema(scope);
     const messageHasNumericAmount = /\d+/.test(message);

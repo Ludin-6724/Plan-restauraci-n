@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, memo, useCallback, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Zap } from "lucide-react";
 
 /**
  * Renders inline Markdown tokens (**bold**, *italic*, `code`) into safe React
@@ -102,11 +102,15 @@ function parseMarkdownBlocks(raw: string): Block[] {
 interface MarkdownMessageProps {
   text: string;
   showCopy?: boolean;
+  timestampLabel?: string;
+  badgeLabel?: string;
 }
 
 export const MarkdownMessage = memo(function MarkdownMessage({
   text,
   showCopy = true,
+  timestampLabel,
+  badgeLabel,
 }: MarkdownMessageProps) {
   const [copied, setCopied] = useState(false);
 
@@ -157,26 +161,43 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         );
       })}
 
-      {showCopy && text.length >= 24 && (
-        <div className="flex justify-end pt-0.5">
-          <button
-            type="button"
-            onClick={handleCopy}
-            aria-label={copied ? "Copiado" : "Copiar respuesta"}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-subtle opacity-75 transition hover:bg-surface-soft hover:text-ink hover:opacity-100 focus-visible:opacity-100"
-          >
-            {copied ? (
-              <>
-                <Check size={10} className="text-primary-bright" />
-                <span>Copiado</span>
-              </>
-            ) : (
-              <>
-                <Copy size={10} />
-                <span>Copiar</span>
-              </>
+      {(badgeLabel || timestampLabel || (showCopy && text.length >= 24)) && (
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {badgeLabel && (
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-brand-accent-line bg-brand-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink">
+                <Zap size={9} className="text-brand-accent shrink-0" aria-hidden="true" />
+                <span>{badgeLabel}</span>
+              </span>
             )}
-          </button>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {showCopy && text.length >= 24 && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                aria-label={copied ? "Copiado" : "Copiar respuesta"}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-subtle opacity-75 transition hover:bg-surface-soft hover:text-ink hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check size={10} className="text-primary-bright" />
+                    <span>Copiado</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={10} />
+                    <span>Copiar</span>
+                  </>
+                )}
+              </button>
+            )}
+            {timestampLabel && (
+              <span className="text-[10px] text-subtle tabular-nums">
+                {timestampLabel}
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>
