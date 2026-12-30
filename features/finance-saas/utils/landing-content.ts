@@ -50,6 +50,11 @@ export const COLIBRI_LANDING_FAQ_ITEMS: readonly LandingFaqItem[] = [
     a: "No. Nunca pedimos claves ni accesos bancarios. Registras dictando por voz, escribiendo o subiendo una captura de pantalla para que la lectura automática (OCR) extraiga los montos.",
   },
   {
+    id: "calendar-included",
+    q: "¿El calendario de eventos y pagos tiene algún costo extra?",
+    a: "No. El calendario viene incluido gratis como regalo para todos los usuarios: reúne automáticamente tus cortes y fechas límite de tarjetas, gastos fijos, deudas y cobros esperados junto a tus eventos personales, citas recurrentes y recordatorios Web Push sin gastar cuota IA.",
+  },
+  {
     id: "installable-pwa",
     q: "¿Funciona en Android y iPhone sin descargar nada de tiendas?",
     a: "Sí. Puedes instalar Colibrí Finanzas directo en tu pantalla de inicio en Android y iPhone (desde Safari) y abrirla a pantalla completa como una app normal.",
@@ -76,8 +81,8 @@ export const COLIBRI_TRUST_GUARANTEES = [
 export const COLIBRI_TRUST_STRIP_ITEMS = [
   { label: "Lee capturas de BI, BAC y Banrural", highlight: true },
   { label: "Bimoneda real Q y US$", highlight: true },
+  { label: "Calendario de eventos y pagos incluido", highlight: true },
   { label: "Cero claves bancarias", highlight: false },
-  { label: "Tarjeta mensual o transferencia 0%", highlight: false },
 ] as const;
 
 export interface HowItWorksStep {

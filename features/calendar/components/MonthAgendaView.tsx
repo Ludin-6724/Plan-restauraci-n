@@ -6,11 +6,13 @@ import { es } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
+import type { FinanceTabId } from "@/features/finance-saas/navigation";
 import { CALENDAR_CATEGORY_META, type CalendarEvent } from "../types";
 import {
   buildMonthGridDays,
   toLocalDateKey,
 } from "../utils/calendar-math";
+import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
 import { DayAgendaDrawer, DayAgendaInlineCard } from "./DayAgendaPanel";
 
 const WEEKDAY_LABELS = [
@@ -28,6 +30,8 @@ interface MonthAgendaViewProps {
   selectedDate: string;
   highlightedEventId: string | null;
   eventsByDay: Map<string, CalendarEvent[]>;
+  financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onChangeMonth: (next: Date) => void;
   onSelectDate: (ymd: string) => void;
   onCreateForDate: (ymd: string) => void;
@@ -49,6 +53,8 @@ export function MonthAgendaView({
   selectedDate,
   highlightedEventId,
   eventsByDay,
+  financeMetaByEventId,
+  onOpenFinanceTarget,
   onChangeMonth,
   onSelectDate,
   onCreateForDate,
@@ -231,6 +237,7 @@ export function MonthAgendaView({
                   <div className="flex-1 flex flex-col gap-[3px] sm:gap-1 min-w-0">
                     {previewChips.map((ev, idx) => {
                       const meta = CALENDAR_CATEGORY_META[ev.category];
+                      const finMeta = financeMetaByEventId?.[ev.id];
                       const done = ev.status === "COMPLETED";
                       const highlighted = highlightedEventId === ev.id;
                       const startLabel = compactStartTime(ev);
@@ -241,10 +248,14 @@ export function MonthAgendaView({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectDate(key);
-                            onEditEvent(ev);
+                            if (finMeta) {
+                              handleDayClick(key);
+                            } else {
+                              onSelectDate(key);
+                              onEditEvent(ev);
+                            }
                           }}
-                          title={`${startLabel ? `${startLabel} · ` : "Todo el día · "}${ev.title} (${meta.label})`}
+                          title={`${startLabel ? `${startLabel} · ` : "Todo el día · "}${ev.title}${finMeta?.amountLabel ? ` · ${finMeta.amountLabel}` : ""} (${finMeta ? finMeta.kindLabel : meta.label})`}
                           style={{
                             borderLeftColor: meta.dotColor,
                             backgroundColor: meta.tintBg,
@@ -263,6 +274,11 @@ export function MonthAgendaView({
                           <span className="truncate text-[9px] sm:text-[11px] font-medium leading-[1.15] text-ink">
                             {ev.title}
                           </span>
+                          {finMeta?.amountLabel && (
+                            <span className="hidden md:inline shrink-0 ml-auto font-mono text-[9px] font-semibold tabular-nums text-ink/80">
+                              {finMeta.amountLabel}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -298,6 +314,8 @@ export function MonthAgendaView({
         selectedDate={selectedDate}
         events={selectedEvents}
         highlightedEventId={highlightedEventId}
+        financeMetaByEventId={financeMetaByEventId}
+        onOpenFinanceTarget={onOpenFinanceTarget}
         onCreateForDate={onCreateForDate}
         onEditEvent={onEditEvent}
         onToggleComplete={onToggleComplete}
@@ -312,6 +330,11 @@ export function MonthAgendaView({
         selectedDate={selectedDate}
         events={selectedEvents}
         highlightedEventId={highlightedEventId}
+        financeMetaByEventId={financeMetaByEventId}
+        onOpenFinanceTarget={(targetTab) => {
+          setDesktopDrawerOpen(false);
+          onOpenFinanceTarget?.(targetTab);
+        }}
         onCreateForDate={(ymd) => {
           setDesktopDrawerOpen(false);
           onCreateForDate(ymd);

@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Briefcase,
+  CalendarDays,
   Compass,
   CreditCard,
   HandCoins,
@@ -13,6 +14,7 @@ import {
 export type FinanceTabId =
   | "resumen"
   | "movimientos"
+  | "calendario"
   | "tarjetas"
   | "cobrar"
   | "deudas"
@@ -29,6 +31,7 @@ export interface FinanceNavDestination {
   description: string;
   icon: FinanceNavIcon;
   group: "diario" | "patrimonio" | "estrategia";
+  badge?: string;
 }
 
 export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
@@ -55,6 +58,15 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
     description: "Gastos fijos, variables y cuotas",
     icon: Repeat,
     group: "diario",
+  },
+  {
+    id: "calendario",
+    label: "Calendario",
+    shortLabel: "Calendario",
+    description: "Eventos, recordatorios y fechas de pago",
+    icon: CalendarDays,
+    group: "diario",
+    badge: "Incluido",
   },
   {
     id: "tarjetas",
@@ -153,6 +165,7 @@ export function isPatrimonioTab(id: FinanceTabId): boolean {
 
 export type FinanceShellAction =
   | "new-tx"
+  | "new-event"
   | "new-account"
   | "new-card"
   | "new-debt"

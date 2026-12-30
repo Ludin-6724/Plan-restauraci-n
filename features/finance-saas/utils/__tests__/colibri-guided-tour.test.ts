@@ -68,11 +68,12 @@ describe("colibri-guided-tour", () => {
     expect(matchGuidedStepTransitionIntent("obligations", "listo, ver guía")).toBe("guide");
   });
 
-  it("provides all 5 interactive Colibri Finanzas guide topics", () => {
+  it("provides all 6 interactive Colibri Finanzas guide topics including Calendario", () => {
     expect(COLIBRI_GUIDE_TOPICS.map((t) => t.id)).toEqual([
       "patrimonio",
       "operaciones",
       "deudas",
+      "calendario",
       "inversiones",
       "plan_ia",
     ]);
@@ -82,6 +83,8 @@ describe("colibri-guided-tour", () => {
     expect(getColibriGuideTopic("operaciones").videoId).toBe("receipt-photo");
     expect(getColibriGuideTopic("deudas").body).toMatch(/Deudas/i);
     expect(getColibriGuideTopic("deudas").videoId).toBe("debt-payment");
+    expect(getColibriGuideTopic("calendario").body).toMatch(/Calendario integrado/i);
+    expect(getColibriGuideTopic("calendario").videoId).toBe("voice-recurring");
     expect(getColibriGuideTopic("inversiones").body).toMatch(/Inversiones/i);
     expect(getColibriGuideTopic("inversiones").videoId).toBe("investments");
     expect(getColibriGuideTopic("plan_ia").body).toMatch(/Plan con IA/i);

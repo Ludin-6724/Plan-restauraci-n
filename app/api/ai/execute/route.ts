@@ -72,6 +72,7 @@ export async function POST(request: Request) {
       nowIso: now.toISOString(),
       clientTimezoneOffsetMin: parsed.data.clientTimezoneOffsetMin,
       scope: scopeForSingleOperation(parsed.data.operation.operation_type),
+      isSaasCustomer: !isOwner,
     });
 
     const receipt = await executeBosqueOperation({
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
       operation: parsed.data.operation,
       catalogs: hydrated.catalogs,
       clientTimezoneOffsetMin: parsed.data.clientTimezoneOffsetMin,
+      isSaasCustomer: !isOwner,
     });
 
     if (receipt.advisorUsage) {

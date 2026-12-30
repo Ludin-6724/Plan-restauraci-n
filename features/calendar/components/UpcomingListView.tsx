@@ -3,9 +3,10 @@
 import { useMemo } from "react";
 import { addDays, format } from "date-fns";
 import { es } from "date-fns/locale";
-import { Bell, Check, ExternalLink, MapPin, Mic, Pencil } from "lucide-react";
+import { ArrowUpRight, Bell, Check, ExternalLink, MapPin, Mic, Pencil } from "lucide-react";
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { parseLocalDate, todayISO } from "@/lib/plan-calendar";
+import type { FinanceTabId } from "@/features/finance-saas/navigation";
 import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
@@ -16,9 +17,12 @@ import {
   normalizeSafeUrl,
   toLocalDateKey,
 } from "../utils/calendar-math";
+import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
 
 interface UpcomingListViewProps {
   events: CalendarEvent[];
+  financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onEditEvent: (ev: CalendarEvent) => void;
   onToggleComplete: (ev: CalendarEvent) => void;
   onAskColibriVoice: () => void;
@@ -35,6 +39,8 @@ const BUCKET_META: Array<{ id: BucketId; label: string }> = [
 
 export function UpcomingListView({
   events,
+  financeMetaByEventId,
+  onOpenFinanceTarget,
   onEditEvent,
   onToggleComplete,
   onAskColibriVoice,
@@ -114,6 +120,7 @@ export function UpcomingListView({
             <div className="space-y-2">
               {list.map((ev) => {
                 const meta = CALENDAR_CATEGORY_META[ev.category];
+                const finMeta = financeMetaByEventId?.[ev.id];
                 const done = ev.status === "COMPLETED";
                 const linkUrl = normalizeSafeUrl(ev.location);
                 const dayLabel = format(new Date(ev.starts_at), "EEE d MMM", { locale: es });
@@ -146,8 +153,19 @@ export function UpcomingListView({
                             className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: meta.dotColor }}
                           />
-                          {meta.label}
+                          {finMeta ? finMeta.kindLabel : meta.label}
                         </span>
+                        {finMeta?.amountLabel && (
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              finMeta.isIncome
+                                ? "border-success-line bg-success-soft text-success"
+                                : "border-line bg-surface-raised text-ink"
+                            }`}
+                          >
+                            {finMeta.amountLabel}
+                          </span>
+                        )}
                       </div>
 
                       <h3
@@ -157,6 +175,10 @@ export function UpcomingListView({
                       >
                         {ev.title}
                       </h3>
+
+                      {finMeta && ev.notes && (
+                        <p className="text-[11px] text-muted">{ev.notes}</p>
+                      )}
 
                       {(ev.reminder_minutes_before !== null || ev.location) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
@@ -187,28 +209,41 @@ export function UpcomingListView({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onToggleComplete(ev)}
-                        title={done ? "Marcar pendiente" : "Completar"}
-                        className={`rounded-lg border p-1.5 transition ${
-                          done
-                            ? "border-success-line bg-success-soft text-success"
-                            : "border-line bg-surface-raised text-muted hover:text-ink"
-                        }`}
-                      >
-                        <Check size={13} strokeWidth={2.5} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditEvent(ev)}
-                        title="Editar"
-                        className="rounded-lg border border-line bg-surface-raised p-1.5 text-muted hover:text-ink transition"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                    </div>
+                    {finMeta ? (
+                      onOpenFinanceTarget && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenFinanceTarget(finMeta.targetTab)}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary hover:bg-hover transition cursor-pointer"
+                        >
+                          <span>{finMeta.actionLabel}</span>
+                          <ArrowUpRight size={12} aria-hidden="true" />
+                        </button>
+                      )
+                    ) : (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleComplete(ev)}
+                          title={done ? "Marcar pendiente" : "Completar"}
+                          className={`rounded-lg border p-1.5 transition cursor-pointer ${
+                            done
+                              ? "border-success-line bg-success-soft text-success"
+                              : "border-line bg-surface-raised text-muted hover:text-ink"
+                          }`}
+                        >
+                          <Check size={13} strokeWidth={2.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditEvent(ev)}
+                          title="Editar"
+                          className="rounded-lg border border-line bg-surface-raised p-1.5 text-muted hover:text-ink transition cursor-pointer"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                      </div>
+                    )}
                   </article>
                 );
               })}

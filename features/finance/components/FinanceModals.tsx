@@ -2216,7 +2216,6 @@ export function FinancePrefsModal({
         {/* Device Web Push activation (iPhone Home Screen PWA, Android & Desktop) */}
         <PushToggleCard variant="finance" compact />
 
-        {!isSaasCustomer && (
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
           <input
             type="checkbox"
@@ -2224,9 +2223,12 @@ export function FinancePrefsModal({
             onChange={(e) => setSyncCalendar(e.target.checked)}
             className="rounded border-line"
           />
-          <span>Mostrar fechas límite de tarjetas y gastos recurrentes en /calendario</span>
+          <span>
+            {isSaasCustomer
+              ? "Sincronizar fechas límite de pagos y cobros en mi Calendario"
+              : "Mostrar fechas límite de tarjetas y gastos recurrentes en /calendario"}
+          </span>
         </label>
-        )}
 
         <div className="space-y-2 rounded-xl border border-line bg-surface-soft/50 p-3">
           <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">

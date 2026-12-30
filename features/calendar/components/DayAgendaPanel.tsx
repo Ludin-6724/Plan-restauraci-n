@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import {
   AlarmClockPlus,
+  ArrowUpRight,
   Bell,
   Check,
   ExternalLink,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { formatDisplayDate, parseLocalDate, todayISO } from "@/lib/plan-calendar";
+import type { FinanceTabId } from "@/features/finance-saas/navigation";
 import {
   CALENDAR_CATEGORY_META,
   formatReminderLabel,
@@ -26,11 +28,14 @@ import {
   formatEventTimeRange,
   normalizeSafeUrl,
 } from "../utils/calendar-math";
+import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
 
 interface DayAgendaContentProps {
   selectedDate: string;
   events: CalendarEvent[];
   highlightedEventId: string | null;
+  financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onCreateForDate: (ymd: string) => void;
   onEditEvent: (ev: CalendarEvent) => void;
   onToggleComplete: (ev: CalendarEvent) => void;
@@ -43,6 +48,8 @@ export function DayAgendaContent({
   selectedDate,
   events,
   highlightedEventId,
+  financeMetaByEventId,
+  onOpenFinanceTarget,
   onCreateForDate,
   onEditEvent,
   onToggleComplete,
@@ -144,6 +151,7 @@ export function DayAgendaContent({
         <div className="space-y-2.5">
           {events.map((ev) => {
             const meta = CALENDAR_CATEGORY_META[ev.category];
+            const finMeta = financeMetaByEventId?.[ev.id];
             const isDone = ev.status === "COMPLETED";
             const linkUrl = normalizeSafeUrl(ev.location);
             const isHighlighted = highlightedEventId === ev.id;
@@ -176,9 +184,20 @@ export function DayAgendaContent({
                           className="h-1.5 w-1.5 rounded-full"
                           style={{ backgroundColor: meta.dotColor }}
                         />
-                        {meta.label}
+                        {finMeta ? finMeta.kindLabel : meta.label}
                       </span>
-                      {ev.source === "AGENT" && (
+                      {finMeta?.amountLabel && (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                            finMeta.isIncome
+                              ? "border-success-line bg-success-soft text-success"
+                              : "border-line bg-surface-raised text-ink"
+                          }`}
+                        >
+                          {finMeta.amountLabel}
+                        </span>
+                      )}
+                      {!finMeta && ev.source === "AGENT" && (
                         <span
                           title="Creado por Colibrí"
                           className="inline-flex items-center gap-0.5 rounded-full border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] text-subtle"
@@ -198,28 +217,41 @@ export function DayAgendaContent({
                     </h4>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleComplete(ev)}
-                      title={isDone ? "Marcar pendiente" : "Marcar completado"}
-                      className={`rounded-lg border p-1.5 transition ${
-                        isDone
-                          ? "border-success-line bg-success-soft text-success"
-                          : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/50"
-                      }`}
-                    >
-                      <Check size={13} strokeWidth={2.5} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditEvent(ev)}
-                      title="Editar evento"
-                      className="rounded-lg border border-line bg-surface-raised p-1.5 text-muted hover:text-ink hover:border-primary/50 transition"
-                    >
-                      <Pencil size={13} />
-                    </button>
-                  </div>
+                  {finMeta ? (
+                    onOpenFinanceTarget && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenFinanceTarget(finMeta.targetTab)}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary hover:bg-hover transition cursor-pointer"
+                      >
+                        <span>{finMeta.actionLabel}</span>
+                        <ArrowUpRight size={12} aria-hidden="true" />
+                      </button>
+                    )
+                  ) : (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onToggleComplete(ev)}
+                        title={isDone ? "Marcar pendiente" : "Marcar completado"}
+                        className={`rounded-lg border p-1.5 transition cursor-pointer ${
+                          isDone
+                            ? "border-success-line bg-success-soft text-success"
+                            : "border-line bg-surface-raised text-muted hover:text-ink hover:border-primary/50"
+                        }`}
+                      >
+                        <Check size={13} strokeWidth={2.5} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditEvent(ev)}
+                        title="Editar evento"
+                        className="rounded-lg border border-line bg-surface-raised p-1.5 text-muted hover:text-ink hover:border-primary/50 transition cursor-pointer"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {(ev.reminder_minutes_before !== null || ev.location) && (
@@ -261,7 +293,7 @@ export function DayAgendaContent({
                   </p>
                 )}
 
-                {!isDone && !ev.all_day && onSnoozeEvent && (
+                {!finMeta && !isDone && !ev.all_day && onSnoozeEvent && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/50">
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-subtle">
                       <AlarmClockPlus size={11} className="text-primary-bright" />

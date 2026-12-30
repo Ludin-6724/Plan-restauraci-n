@@ -11,9 +11,10 @@ import {
 } from "../navigation";
 
 describe("Colibrí SaaS navigation configuration", () => {
-  it("groups all 8 finance destinations cleanly across Operación diaria, Patrimonio, and Estrategia", () => {
+  it("groups all finance destinations cleanly across Operación diaria, Patrimonio, and Estrategia", () => {
     const groupedIds = DESKTOP_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
     expect(groupedIds).toHaveLength(FINANCE_NAV_DESTINATIONS.length);
+    expect(groupedIds).toContain("calendario");
     expect(new Set(groupedIds).size).toBe(FINANCE_NAV_DESTINATIONS.length);
     expect(DESKTOP_SIDEBAR_GROUPS.map((g) => g.title)).toEqual([
       "Operación diaria",
@@ -26,6 +27,7 @@ describe("Colibrí SaaS navigation configuration", () => {
     expect(resolveFinanceTabParam(null)).toBe("resumen");
     expect(resolveFinanceTabParam("unknown-tab")).toBe("resumen");
     expect(resolveFinanceTabParam("capital")).toBe("tarjetas");
+    expect(resolveFinanceTabParam("calendario")).toBe("calendario");
     expect(resolveFinanceTabParam("deudas", "cobrar")).toBe("cobrar");
     expect(resolveFinanceTabParam("movimientos", null, "card-123")).toBe("tarjetas");
     expect(resolveFinanceTabParam("estrategia")).toBe("estrategia");
@@ -37,8 +39,11 @@ describe("Colibrí SaaS navigation configuration", () => {
     }
     expect(isPatrimonioTab("resumen")).toBe(false);
     expect(isPatrimonioTab("movimientos")).toBe(false);
+    expect(isPatrimonioTab("calendario")).toBe(false);
     expect(isPatrimonioTab("suscripciones")).toBe(false);
     expect(isPatrimonioTab("estrategia")).toBe(false);
+    expect(getDestinationById("calendario").label).toBe("Calendario");
+    expect(getDestinationById("calendario").badge).toBe("Incluido");
     expect(getDestinationById("tarjetas").label).toBe("Cuentas y tarjetas");
     expect(getDestinationById("suscripciones").shortLabel).toBe("Compromisos");
     expect(formatShortDateEs("2026-05-01")).toContain("2026");

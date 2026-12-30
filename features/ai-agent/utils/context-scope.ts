@@ -320,3 +320,30 @@ export function scopeForSingleOperation(opType: BosqueOperationType): AgentConte
     compactOverview: false,
   };
 }
+
+/**
+ * Strictly isolated agent scope for Colibrí Finanzas SaaS customers:
+ * - Never enables any Bosque personal modules (trading, routines, activity, reflection, palabra, partner, settings, progress, spend).
+ * - Enables `calendar` on demand whenever the turn mentions events, reminders, meetings, or schedule, keeping pure finance turns under the constrained schema FSM budget.
+ */
+export function resolveFinanceSaasAgentScope(
+  input: Parameters<typeof resolveContextScope>[0]
+): AgentContextScope {
+  const detected = resolveContextScope(input);
+  const calendarOnlyTurn =
+    detected.calendar && !detected.finance && !input.hasImage;
+  return {
+    trading: false,
+    routines: false,
+    activity: false,
+    reflection: false,
+    calendar: detected.calendar,
+    palabra: false,
+    partner: false,
+    settings: false,
+    progress: false,
+    spend: false,
+    finance: !calendarOnlyTurn,
+    compactOverview: false,
+  };
+}

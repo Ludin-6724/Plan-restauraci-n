@@ -1,20 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { addMonths, endOfMonth, startOfMonth, subMonths } from "date-fns";
+import { addMonths, endOfMonth, format, startOfMonth, subMonths } from "date-fns";
 import {
   CalendarDays,
   Columns3,
+  Gift,
   ListTodo,
   MessageSquare,
   Mic,
   Plus,
   Search,
+  X,
 } from "lucide-react";
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { parseLocalDate, todayISO } from "@/lib/plan-calendar";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
+import type { FinanceTabId } from "@/features/finance-saas/navigation";
+import {
+  formatMoney,
+  type FinanceOverviewPayload,
+} from "@/features/finance/types";
 import {
   CALENDAR_CATEGORIES,
   CALENDAR_CATEGORY_META,
@@ -26,6 +33,11 @@ import {
   groupEventsByLocalDay,
 } from "../utils/calendar-math";
 import {
+  buildFinanceCalendarItems,
+  mergeCalendarWithFinanceOverlay,
+  summarizeCalendarMonth,
+} from "../utils/finance-calendar-overlay";
+import {
   openColibriAssistant,
   useCalendarEvents,
 } from "../hooks/use-calendar-events";
@@ -35,8 +47,44 @@ import { UpcomingListView } from "./UpcomingListView";
 import { WeekGridView } from "./WeekGridView";
 
 type CalendarViewMode = "month" | "week" | "upcoming";
+type CalendarOriginFilter = "all" | "payments" | "events";
 
-export function CalendarWorkspace() {
+const GIFT_BANNER_STORAGE_KEY = "colibri-calendar-gift-banner-dismissed:v1";
+const GIFT_BANNER_EVENT = "colibri:calendar-gift-banner-dismissed";
+
+function subscribeGiftBannerDismissed(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", cb);
+  window.addEventListener(GIFT_BANNER_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(GIFT_BANNER_EVENT, cb);
+  };
+}
+
+function readGiftBannerDismissed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(GIFT_BANNER_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export interface CalendarWorkspaceProps {
+  mode?: "bosque" | "finance-saas";
+  financeOverview?: FinanceOverviewPayload | null;
+  onNavigateFinanceTab?: (tab: FinanceTabId) => void;
+  createTriggerToken?: number;
+}
+
+export function CalendarWorkspace({
+  mode = "bosque",
+  financeOverview = null,
+  onNavigateFinanceTab,
+  createTriggerToken = 0,
+}: CalendarWorkspaceProps = {}) {
+  const isSaasMode = mode === "finance-saas";
   const searchParams = useSearchParams();
   const initialDateParam = searchParams.get("date");
   const initialEventId = searchParams.get("event");
@@ -47,6 +95,7 @@ export function CalendarWorkspace() {
       : todayISO();
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
+  const [originFilter, setOriginFilter] = useState<CalendarOriginFilter>("all");
   const [dateState, setDateState] = useState<{
     param: string | null;
     selected: string;
@@ -74,6 +123,25 @@ export function CalendarWorkspace() {
   const [modalInitialDate, setModalInitialDate] = useState(validInitialDate);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const lastCreateTokenRef = useRef(0);
+
+  const giftBannerDismissed = useSyncExternalStore(
+    subscribeGiftBannerDismissed,
+    readGiftBannerDismissed,
+    () => true
+  );
+
+  useEffect(() => {
+    if (createTriggerToken > 0 && createTriggerToken !== lastCreateTokenRef.current) {
+      lastCreateTokenRef.current = createTriggerToken;
+      const timer = window.setTimeout(() => {
+        setEditingEvent(null);
+        setModalInitialDate(selectedDate);
+        setModalOpen(true);
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [createTriggerToken, selectedDate]);
 
   const rangeWindow = useMemo(() => {
     const from = startOfMonth(subMonths(anchorDate, 1));
@@ -81,16 +149,58 @@ export function CalendarWorkspace() {
     return {
       fromIso: from.toISOString(),
       toIso: to.toISOString(),
+      fromYmd: format(from, "yyyy-MM-dd"),
+      toYmd: format(to, "yyyy-MM-dd"),
     };
   }, [anchorDate]);
 
   const { events, loading, error, saving, createEvent, updateEvent, deleteEvent } =
     useCalendarEvents(rangeWindow);
 
+  const { allMergedEvents, financeMetaByEventId } = useMemo(() => {
+    if (!isSaasMode || !financeOverview) {
+      return {
+        allMergedEvents: events,
+        financeMetaByEventId: {} as Record<string, ReturnType<typeof buildFinanceCalendarItems>[number]["meta"]>,
+      };
+    }
+    const projected = buildFinanceCalendarItems(
+      financeOverview,
+      rangeWindow.fromYmd,
+      rangeWindow.toYmd
+    );
+    const merged = mergeCalendarWithFinanceOverlay(events, projected);
+    return {
+      allMergedEvents: merged.mergedEvents,
+      financeMetaByEventId: merged.financeMetaByEventId,
+    };
+  }, [events, financeOverview, isSaasMode, rangeWindow.fromYmd, rangeWindow.toYmd]);
+
+  const activeMonthYm = format(anchorDate, "yyyy-MM");
+  const monthSummary = useMemo(
+    () =>
+      isSaasMode
+        ? summarizeCalendarMonth(
+            allMergedEvents,
+            financeMetaByEventId,
+            activeMonthYm,
+            financeOverview?.preferences?.base_currency || "GTQ"
+          )
+        : null,
+    [activeMonthYm, allMergedEvents, financeMetaByEventId, financeOverview?.preferences?.base_currency, isSaasMode]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return events.filter((ev) => {
+    return allMergedEvents.filter((ev) => {
       if (ev.status === "CANCELLED") return false;
+      const isProjectedFinance = Boolean(financeMetaByEventId[ev.id]);
+      if (originFilter === "payments" && !isProjectedFinance && ev.category !== "finanzas") {
+        return false;
+      }
+      if (originFilter === "events" && isProjectedFinance) {
+        return false;
+      }
       if (categoryFilter !== "all" && ev.category !== categoryFilter) return false;
       if (q) {
         const hay = `${ev.title} ${ev.location} ${ev.notes}`.toLowerCase();
@@ -98,7 +208,7 @@ export function CalendarWorkspace() {
       }
       return true;
     });
-  }, [events, categoryFilter, searchQuery]);
+  }, [allMergedEvents, categoryFilter, financeMetaByEventId, originFilter, searchQuery]);
 
   const eventsByDay = useMemo(
     () => groupEventsByLocalDay(filteredEvents),
@@ -119,11 +229,21 @@ export function CalendarWorkspace() {
   };
 
   const handleOpenEdit = (ev: CalendarEvent) => {
+    const finMeta = financeMetaByEventId[ev.id];
+    if (finMeta) {
+      onNavigateFinanceTab?.(finMeta.targetTab);
+      return;
+    }
     setEditingEvent(ev);
     setModalOpen(true);
   };
 
   const handleToggleComplete = async (ev: CalendarEvent) => {
+    const finMeta = financeMetaByEventId[ev.id];
+    if (finMeta) {
+      onNavigateFinanceTab?.(finMeta.targetTab);
+      return;
+    }
     const nextStatus = ev.status === "COMPLETED" ? "CONFIRMED" : "COMPLETED";
     try {
       await updateEvent(ev.id, { status: nextStatus });
@@ -139,12 +259,13 @@ export function CalendarWorkspace() {
 
   const handleSnoozeEvent = async (
     ev: CalendarEvent,
-    mode: "15m" | "60m" | "tomorrow_9am"
+    modeSnooze: "15m" | "60m" | "tomorrow_9am"
   ) => {
+    if (financeMetaByEventId[ev.id]) return;
     const next = computeSnoozeInterval({
       currentStartsAtIso: ev.starts_at,
       currentEndsAtIso: ev.ends_at,
-      mode,
+      mode: modeSnooze,
     });
     const labels = {
       "15m": "+15 min",
@@ -158,20 +279,58 @@ export function CalendarWorkspace() {
         status: "CONFIRMED",
         reminder_minutes_before: ev.reminder_minutes_before ?? 0,
       });
-      showToast(`Pospuesto (${labels[mode]}): ${ev.title}`);
+      showToast(`Pospuesto (${labels[modeSnooze]}): ${ev.title}`);
     } catch {
       showToast("No se pudo posponer el recordatorio.");
     }
   };
 
+  const handleDismissGiftBanner = () => {
+    try {
+      window.localStorage.setItem(GIFT_BANNER_STORAGE_KEY, "1");
+      window.dispatchEvent(new Event(GIFT_BANNER_EVENT));
+    } catch {
+      /* ignore */
+    }
+  };
+
   return (
     <div className="space-y-3">
+      {/* Included Gift Welcome Strip (Colibrí Finanzas SaaS only, dismissible) */}
+      {isSaasMode && !giftBannerDismissed && (
+        <div className="rounded-2xl border border-line bg-surface-raised px-3.5 py-3 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary-bright">
+              <Gift size={16} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs sm:text-sm font-semibold text-ink">
+                Calendario incluido gratis en tu cuenta
+              </p>
+              <p className="text-xs text-muted leading-relaxed">
+                Tus cortes y pagos de tarjetas, gastos fijos, deudas y cobros aparecen aquí automáticamente junto a tus eventos y recordatorios personales, sin gastar tu cuota IA.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismissGiftBanner}
+            aria-label="Cerrar aviso del calendario incluido"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Compact Command Bar: Keeps the full calendar grid immediately above the fold */}
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-start lg:gap-4">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
-            Calendario
-          </h1>
+          {!isSaasMode && (
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+              Calendario
+            </h1>
+          )}
 
           {/* View Mode Switcher */}
           <div className="inline-flex rounded-xl border border-line bg-surface-soft/65 p-0.5">
@@ -188,18 +347,44 @@ export function CalendarWorkspace() {
                   key={id}
                   type="button"
                   onClick={() => setViewMode(id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                     active
                       ? "bg-primary text-on-primary shadow-xs"
                       : "text-muted hover:text-ink"
                   }`}
                 >
-                  <Icon size={13} />
+                  <Icon size={13} aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               );
             })}
           </div>
+
+          {/* SaaS Origin Quick Filter (All / Payments / Personal Events) */}
+          {isSaasMode && (
+            <div className="inline-flex rounded-xl border border-line bg-surface-soft/55 p-0.5">
+              {(
+                [
+                  { id: "all", label: "Todo" },
+                  { id: "payments", label: "Pagos y cobros" },
+                  { id: "events", label: "Eventos" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setOriginFilter(opt.id)}
+                  className={`min-h-9 sm:min-h-8 rounded-lg px-2.5 text-xs font-medium transition cursor-pointer ${
+                    originFilter === opt.id
+                      ? "bg-surface-raised text-ink font-semibold shadow-xs"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Actions: Dictate to Colibri + Chat + New Event */}
@@ -207,29 +392,72 @@ export function CalendarWorkspace() {
           <button
             type="button"
             onClick={() => openColibriAssistant({ voice: true })}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/50 bg-primary/14 px-3 py-2 text-xs font-semibold text-ink hover:bg-primary/22 transition"
+            className="flex-1 sm:flex-none inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-primary/50 bg-primary/14 px-3 py-2 text-xs font-semibold text-ink hover:bg-primary/22 transition cursor-pointer"
           >
-            <Mic size={14} className="text-primary-bright shrink-0" />
+            <Mic size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
             <span>Dictar a Colibrí</span>
           </button>
           <button
             type="button"
             onClick={() => openColibriAssistant({ voice: false })}
             title="Abrir chat de Colibrí"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-soft/70 px-2.5 py-2 text-xs font-medium text-ink hover:border-primary/55 transition"
+            className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-soft/70 px-2.5 py-2 text-xs font-medium text-ink hover:border-primary/55 transition cursor-pointer"
           >
-            <MessageSquare size={14} className="text-primary-bright shrink-0" />
+            <MessageSquare size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">Chat</span>
           </button>
           <PrimaryButton
             onClick={() => handleOpenCreate(selectedDate)}
-            className="!py-2 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+            className="min-h-10 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
           >
-            <Plus size={14} />
-            <span>Nuevo</span>
+            <Plus size={14} aria-hidden="true" />
+            <span>Nuevo evento</span>
           </PrimaryButton>
         </div>
       </div>
+
+      {/* Compact Monthly Summary Strip for SaaS (Payments · Collections · Personal Events) */}
+      {isSaasMode && monthSummary && (
+        <div className="grid grid-cols-3 gap-2 tabular-nums">
+          <div className="rounded-xl border border-line bg-surface-raised px-3 py-2">
+            <span className="block text-[11px] text-muted truncate">
+              Pagos del mes
+            </span>
+            <strong className="block text-sm sm:text-base font-bold text-ink truncate">
+              {formatMoney(monthSummary.paymentTotalInBase, monthSummary.baseCurrency)}
+            </strong>
+            <span className="block text-[10px] text-subtle">
+              {monthSummary.paymentCount}{" "}
+              {monthSummary.paymentCount === 1 ? "fecha" : "fechas"}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-line bg-surface-raised px-3 py-2">
+            <span className="block text-[11px] text-muted truncate">
+              Cobros esperados
+            </span>
+            <strong className="block text-sm sm:text-base font-bold text-success truncate">
+              {formatMoney(monthSummary.collectionTotalInBase, monthSummary.baseCurrency)}
+            </strong>
+            <span className="block text-[10px] text-subtle">
+              {monthSummary.collectionCount}{" "}
+              {monthSummary.collectionCount === 1 ? "cobro" : "cobros"}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-line bg-surface-raised px-3 py-2">
+            <span className="block text-[11px] text-muted truncate">
+              Eventos personales
+            </span>
+            <strong className="block text-sm sm:text-base font-bold text-ink truncate">
+              {monthSummary.personalEventCount}
+            </strong>
+            <span className="block text-[10px] text-subtle">
+              En agenda del mes
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Single-Row Scrollable Category Pills + Compact Search */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -306,7 +534,7 @@ export function CalendarWorkspace() {
       )}
 
       {/* Main Calendar Canvas */}
-      {loading && events.length === 0 ? (
+      {loading && allMergedEvents.length === 0 ? (
         <GlassCard className="p-8 text-center text-sm text-muted">
           Cargando tu calendario...
         </GlassCard>
@@ -316,6 +544,8 @@ export function CalendarWorkspace() {
           selectedDate={selectedDate}
           highlightedEventId={initialEventId}
           eventsByDay={eventsByDay}
+          financeMetaByEventId={financeMetaByEventId}
+          onOpenFinanceTarget={onNavigateFinanceTab}
           onChangeMonth={setAnchorDate}
           onSelectDate={setSelectedDate}
           onCreateForDate={handleOpenCreate}
@@ -330,6 +560,8 @@ export function CalendarWorkspace() {
           selectedDate={selectedDate}
           highlightedEventId={initialEventId}
           eventsByDay={eventsByDay}
+          financeMetaByEventId={financeMetaByEventId}
+          onOpenFinanceTarget={onNavigateFinanceTab}
           onChangeWeek={setAnchorDate}
           onSelectDate={setSelectedDate}
           onCreateForDate={handleOpenCreate}
@@ -341,6 +573,8 @@ export function CalendarWorkspace() {
       ) : (
         <UpcomingListView
           events={filteredEvents}
+          financeMetaByEventId={financeMetaByEventId}
+          onOpenFinanceTarget={onNavigateFinanceTab}
           onEditEvent={handleOpenEdit}
           onToggleComplete={handleToggleComplete}
           onAskColibriVoice={() => openColibriAssistant({ voice: true })}
@@ -348,7 +582,7 @@ export function CalendarWorkspace() {
       )}
 
       {/* Push Notifications Compact Status Card */}
-      <PushToggleCard compact />
+      <PushToggleCard variant={isSaasMode ? "finance" : "bosque"} compact />
 
       {modalOpen && (
         <EventFormModal
@@ -359,6 +593,7 @@ export function CalendarWorkspace() {
           }
           open={modalOpen}
           initialDate={modalInitialDate}
+          defaultCategory={isSaasMode ? "personal" : "empresa"}
           editingEvent={editingEvent}
           existingEvents={events}
           saving={saving}

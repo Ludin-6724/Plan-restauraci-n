@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveContextScope, type AgentContextScope } from "../context-scope";
+import {
+  resolveContextScope,
+  resolveFinanceSaasAgentScope,
+  type AgentContextScope,
+} from "../context-scope";
 import {
   BOSQUE_AGENT_RESPONSE_SCHEMA,
   MAX_CONSTRAINED_SCHEMA_OPS,
@@ -470,5 +474,40 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(saasRules).not.toMatch(/IBKR|TRADING_EXPOSURE|operar opciones/i);
     expect(saasRules).not.toMatch(/WORD_CAPTURE|pasaje bíblico|santuario_nocturno|mayordomía/i);
     expect(saasRules).not.toMatch(/arqueo de caja/i);
+  });
+
+  it("enables CALENDAR_EVENT on demand for SaaS customers while keeping Bosque modules isolated and pure finance turns within schema budget", () => {
+    const pureExpenseScope = resolveFinanceSaasAgentScope({
+      message: "Gasté Q85 en almuerzo con efectivo",
+    });
+    expect(pureExpenseScope.finance).toBe(true);
+    expect(pureExpenseScope.calendar).toBe(false);
+    expect(pureExpenseScope.trading).toBe(false);
+    expect(pureExpenseScope.routines).toBe(false);
+    expect(pureExpenseScope.palabra).toBe(false);
+
+    const builtFinance = buildAgentResponseSchema(pureExpenseScope);
+    expect(builtFinance.mode).toBe("scoped");
+    expect(builtFinance.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+
+    const pureCalendarScope = resolveFinanceSaasAgentScope({
+      message: "Recuérdame mañana a las 3 pm llamar al contador",
+    });
+    expect(pureCalendarScope.calendar).toBe(true);
+    expect(pureCalendarScope.finance).toBe(false);
+    expect(pureCalendarScope.trading).toBe(false);
+
+    const builtCal = buildAgentResponseSchema(pureCalendarScope);
+    expect(builtCal.mode).toBe("scoped");
+    expect(builtCal.activeOperations).toContain("CALENDAR_EVENT");
+
+    const saasCalRules = buildScopedAgentRules(pureCalendarScope, {
+      isSaasCustomer: true,
+    });
+    expect(saasCalRules).toContain("CALENDAR_EVENT");
+    expect(saasCalRules).toContain("Calendario integrado");
+    expect(saasCalRules).not.toMatch(/IBKR|TRADE_REMINDER|Bosque de Restauración/i);
   });
 });

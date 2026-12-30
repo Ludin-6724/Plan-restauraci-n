@@ -158,9 +158,14 @@ export async function executeBosqueOperation(params: {
   operation: BosqueOperation;
   catalogs: AgentContextCatalogs;
   clientTimezoneOffsetMin?: number;
+  isSaasCustomer?: boolean;
 }): Promise<ExecutionReceiptResult> {
   const { userId, operation, catalogs } = params;
   const tzOffset = params.clientTimezoneOffsetMin ?? 360;
+  const buildCalendarEventHref = (dateYmd: string, eventId: string) =>
+    params.isSaasCustomer
+      ? `/finanzas?tab=calendario&date=${dateYmd}&event=${eventId}`
+      : `/calendario?date=${dateYmd}&event=${eventId}`;
   const mapped = buildBosqueActionDraft(operation, catalogs, catalogs.today);
   if (!mapped.isReadyToConfirm) {
     throw new DisciplineGateError(
@@ -1242,7 +1247,12 @@ export async function executeBosqueOperation(params: {
               recurrenceGroupId: groupId,
             },
             domainRefresh: "calendar",
-            domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(first.starts_at, tzOffset)?.date || first.starts_at.slice(0, 10)}&event=${first.id}`,
+            domainHref: buildCalendarEventHref(
+              d.local_date ||
+                formatIsoWithClientOffset(first.starts_at, tzOffset)?.date ||
+                first.starts_at.slice(0, 10),
+              first.id
+            ),
           };
         }
 
@@ -1278,7 +1288,12 @@ export async function executeBosqueOperation(params: {
             eventId: created.id,
           },
           domainRefresh: "calendar",
-          domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(created.starts_at, tzOffset)?.date || created.starts_at.slice(0, 10)}&event=${created.id}`,
+          domainHref: buildCalendarEventHref(
+            d.local_date ||
+              formatIsoWithClientOffset(created.starts_at, tzOffset)?.date ||
+              created.starts_at.slice(0, 10),
+            created.id
+          ),
         };
       }
 
@@ -1364,7 +1379,12 @@ export async function executeBosqueOperation(params: {
           previousPatch,
         },
         domainRefresh: "calendar",
-        domainHref: `/calendario?date=${d.local_date || formatIsoWithClientOffset(updated.starts_at, tzOffset)?.date || updated.starts_at.slice(0, 10)}&event=${updated.id}`,
+        domainHref: buildCalendarEventHref(
+          d.local_date ||
+            formatIsoWithClientOffset(updated.starts_at, tzOffset)?.date ||
+            updated.starts_at.slice(0, 10),
+          updated.id
+        ),
       };
     }
 

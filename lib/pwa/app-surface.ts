@@ -96,7 +96,7 @@ function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
 export type HostRoutingDecision =
   | { type: "next" }
   | { type: "rewrite"; pathname: string }
-  | { type: "redirect"; pathname: string };
+  | { type: "redirect"; pathname: string; preserveSearchWithTab?: string };
 
 /**
  * Pure host routing rules used by `proxy.ts` (unit-testable without Next.js).
@@ -111,6 +111,13 @@ export function resolveHostRouting(
 
   if (surface === "finanzas") {
     if (pathname === "/") return { type: "rewrite", pathname: "/finanzas" };
+    if (pathname === "/calendario" || pathname.startsWith("/calendario/")) {
+      return {
+        type: "redirect",
+        pathname: "/finanzas",
+        preserveSearchWithTab: "calendario",
+      };
+    }
     if (matchesPrefix(pathname, BOSQUE_PRIVATE_PATHS)) {
       return { type: "redirect", pathname: "/finanzas" };
     }

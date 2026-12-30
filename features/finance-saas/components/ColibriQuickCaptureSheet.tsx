@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   Briefcase,
+  CalendarPlus,
   Camera,
   Check,
   ChevronDown,
@@ -254,10 +255,19 @@ export function ColibriQuickCaptureSheet({
             <button
               type="button"
               onClick={() => triggerAction("new-tx")}
-              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer col-span-2 justify-center"
+              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
             >
               <ArrowLeftRight size={16} className="shrink-0 text-primary-bright" aria-hidden="true" />
-              <span>Formulario manual de gasto / ingreso</span>
+              <span>Gasto / ingreso manual</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => triggerAction("new-event")}
+              className="min-h-12 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-left flex items-center gap-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+            >
+              <CalendarPlus size={16} className="shrink-0 text-primary-bright" aria-hidden="true" />
+              <span>Evento en calendario</span>
             </button>
           </div>
         </div>

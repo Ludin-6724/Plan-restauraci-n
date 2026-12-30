@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   CalendarCheck2,
+  CalendarDays,
   Compass,
   Menu,
   Mic,
@@ -420,7 +421,12 @@ export function ColibriSaasShell({
                       aria-hidden="true"
                       className={active ? "text-primary-bright shrink-0" : "shrink-0"}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1">{item.label}</span>
+                    {item.badge && (
+                      <span className="shrink-0 rounded-full border border-line bg-surface-soft px-1.5 py-0.5 text-[9px] font-semibold text-subtle">
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -695,6 +701,7 @@ export function ColibriSaasShell({
             }
             active={
               mobileMenuOpen ||
+              activeTab === "calendario" ||
               activeTab === "suscripciones" ||
               activeTab === "estrategia"
             }
@@ -712,6 +719,29 @@ export function ColibriSaasShell({
           maxWidthClass="max-w-md"
         >
           <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => navigateTab("calendario")}
+              className={`w-full min-h-14 rounded-2xl border p-3 text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                activeTab === "calendario"
+                  ? "border-primary bg-primary/12 text-primary-bright"
+                  : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2.5 min-w-0">
+                <CalendarDays size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold">Calendario</span>
+                  <span className="block text-[10px] text-subtle truncate">
+                    Eventos personales, recordatorios y fechas de pago
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
+                Incluido
+              </span>
+            </button>
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"

@@ -1,6 +1,7 @@
 import { handleSchedule } from "@vercel/schedules";
 import { metric } from "@vercel/functions";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveOwnerUserId } from "@/lib/auth/owner";
 import { isWebPushConfigured, sendPushToUser } from "@/lib/push/web-push";
 import {
   CALENDAR_CATEGORY_META,
@@ -115,6 +116,7 @@ export const POST = handleSchedule(async (metadata) => {
     .select("user_id, timezone")
     .in("user_id", userIds);
 
+  const ownerUserId = await resolveOwnerUserId();
   const tzByUser = new Map<string, string>();
   for (const row of prefsRows ?? []) {
     if (row.user_id && row.timezone) {
@@ -163,11 +165,16 @@ export const POST = handleSchedule(async (metadata) => {
       bodyParts.push(ev.location.trim().slice(0, 80));
     }
 
+    const isNonOwnerSaas = Boolean(ownerUserId && ev.user_id !== ownerUserId);
+    const targetUrl = isNonOwnerSaas
+      ? `/finanzas?tab=calendario&date=${localDate}&event=${ev.id}`
+      : `/calendario?date=${localDate}&event=${ev.id}`;
+
     try {
       const pushRes = await sendPushToUser(ev.user_id, {
         title: `📅 ${ev.title}`,
         body: bodyParts.join(" · "),
-        url: `/calendario?date=${localDate}&event=${ev.id}`,
+        url: targetUrl,
         tag: `cal-${ev.id}`,
         urgency: "high",
         actionLabel: "Abrir calendario",

@@ -193,6 +193,21 @@ const StewardshipPanel = dynamic(
     ),
   }
 );
+const LazyCalendarWorkspace = dynamic(
+  () =>
+    import("@/features/calendar/components/CalendarWorkspace").then(
+      (m) => m.CalendarWorkspace
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <GlassCard className="space-y-3 animate-pulse">
+        <div className="h-5 w-40 rounded bg-surface-soft" />
+        <div className="h-64 w-full rounded-xl bg-surface-soft" />
+      </GlassCard>
+    ),
+  }
+);
 
 type FinanceTab = FinanceTabId;
 
@@ -491,6 +506,7 @@ export function FinanceWorkspace() {
 
   // Modal states
   const [showLibreInfo, setShowLibreInfo] = useState(false);
+  const [calendarCreateToken, setCalendarCreateToken] = useState(0);
   const [txModal, setTxModal] = useState<{
     open: boolean;
     editing: FinanceTransaction | null;
@@ -964,6 +980,10 @@ export function FinanceWorkspace() {
           break;
         case "open-weekly-close":
           setWeeklyCloseOpen(true);
+          break;
+        case "new-event":
+          selectTab("calendario");
+          setCalendarCreateToken((n) => n + 1);
           break;
       }
     };
@@ -2802,6 +2822,22 @@ export function FinanceWorkspace() {
             }
             onAskColibri={() => openColibriForFinance({ voice: false })}
             onToast={(msg) => showToast(msg)}
+          />
+        </div>
+      )}
+
+      {/* TAB 1C: CALENDARIO DE EVENTOS Y PAGOS (INCLUIDO EN COLIBRÍ FINANZAS) */}
+      {tab === "calendario" && (
+        <div
+          id={isSaasCustomer ? undefined : "finance-panel-calendario"}
+          role={isSaasCustomer ? undefined : "tabpanel"}
+          aria-labelledby={isSaasCustomer ? undefined : "finance-tab-calendario"}
+        >
+          <LazyCalendarWorkspace
+            mode="finance-saas"
+            financeOverview={overview}
+            onNavigateFinanceTab={(targetTab) => selectTab(targetTab)}
+            createTriggerToken={calendarCreateToken}
           />
         </div>
       )}

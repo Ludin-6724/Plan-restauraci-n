@@ -459,7 +459,7 @@ export async function getOrInitFinancePreferences(
         reminder_hour_local: "08:30",
         default_card_reminder_days: [5, 2, 0],
         default_sub_reminder_days: [1, 0],
-        sync_due_dates_to_calendar: !isNonOwnerSaas,
+        sync_due_dates_to_calendar: true,
         weekly_digest_enabled: true,
         weekly_digest_day: 1,
         giving_pct: isNonOwnerSaas ? 0 : 10,

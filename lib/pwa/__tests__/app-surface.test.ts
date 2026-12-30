@@ -38,6 +38,11 @@ describe("app-surface", () => {
 
   it("keeps Colibrí Finanzas isolated from Bosque personal routes", () => {
     expect(resolveHostRouting(FINANZAS, "/")).toEqual({ type: "rewrite", pathname: "/finanzas" });
+    expect(resolveHostRouting(FINANZAS, "/calendario")).toEqual({
+      type: "redirect",
+      pathname: "/finanzas",
+      preserveSearchWithTab: "calendario",
+    });
     expect(resolveHostRouting(FINANZAS, "/diario")).toEqual({ type: "redirect", pathname: "/finanzas" });
     expect(resolveHostRouting(FINANZAS, "/rutina/hoy")).toEqual({ type: "redirect", pathname: "/finanzas" });
     expect(resolveHostRouting(FINANZAS, "/colibri")).toEqual({ type: "next" });

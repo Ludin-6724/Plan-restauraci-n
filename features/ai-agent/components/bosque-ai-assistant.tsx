@@ -1054,22 +1054,28 @@ export function BosqueAiAssistant({
   const handleOpenManual = useCallback(
     (href: string) => {
       onCloseModal();
+      const normalizedHref =
+        isSaasCustomer && (href === "/calendario" || href.startsWith("/calendario?"))
+          ? href.includes("?")
+            ? `/finanzas?tab=calendario&${href.slice(href.indexOf("?") + 1)}`
+            : "/finanzas?tab=calendario"
+          : href;
       if (
         typeof window !== "undefined" &&
         isColibriHost(window.location.host) &&
-        href.startsWith("/") &&
-        !href.startsWith("/colibri")
+        normalizedHref.startsWith("/") &&
+        !normalizedHref.startsWith("/colibri")
       ) {
-        const canonical = buildBosqueCanonicalUrl(href);
+        const canonical = buildBosqueCanonicalUrl(normalizedHref);
         const opened = window.open(canonical, "_blank", "noopener,noreferrer");
         if (!opened) {
           window.location.assign(canonical);
         }
         return;
       }
-      router.push(href);
+      router.push(normalizedHref);
     },
-    [onCloseModal, router]
+    [isSaasCustomer, onCloseModal, router]
   );
 
   const buildTrimmedHistory = useCallback((): ChatTurn[] => {

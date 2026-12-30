@@ -3,9 +3,10 @@
 import { useMemo } from "react";
 import { addWeeks, format, subWeeks } from "date-fns";
 import { es } from "date-fns/locale";
-import { Bell, Check, ChevronLeft, ChevronRight, ExternalLink, Plus } from "lucide-react";
+import { ArrowUpRight, Bell, Check, ChevronLeft, ChevronRight, ExternalLink, Plus } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
+import type { FinanceTabId } from "@/features/finance-saas/navigation";
 import { CALENDAR_CATEGORY_META, type CalendarEvent } from "../types";
 import {
   buildWeekDays,
@@ -13,6 +14,7 @@ import {
   normalizeSafeUrl,
   toLocalDateKey,
 } from "../utils/calendar-math";
+import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
 import { DayAgendaInlineCard } from "./DayAgendaPanel";
 
 interface WeekGridViewProps {
@@ -20,6 +22,8 @@ interface WeekGridViewProps {
   selectedDate: string;
   highlightedEventId: string | null;
   eventsByDay: Map<string, CalendarEvent[]>;
+  financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onChangeWeek: (next: Date) => void;
   onSelectDate: (ymd: string) => void;
   onCreateForDate: (ymd: string) => void;
@@ -34,6 +38,8 @@ export function WeekGridView({
   selectedDate,
   highlightedEventId,
   eventsByDay,
+  financeMetaByEventId,
+  onOpenFinanceTarget,
   onChangeWeek,
   onSelectDate,
   onCreateForDate,
@@ -203,6 +209,7 @@ export function WeekGridView({
                   <div className="space-y-2">
                     {dayEvents.map((ev) => {
                       const meta = CALENDAR_CATEGORY_META[ev.category];
+                      const finMeta = financeMetaByEventId?.[ev.id];
                       const done = ev.status === "COMPLETED";
                       const linkUrl = normalizeSafeUrl(ev.location);
 
@@ -211,7 +218,11 @@ export function WeekGridView({
                           key={ev.id}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onEditEvent(ev);
+                            if (finMeta) {
+                              onOpenFinanceTarget?.(finMeta.targetTab);
+                            } else {
+                              onEditEvent(ev);
+                            }
                           }}
                           style={{
                             borderLeftColor: meta.dotColor,
@@ -224,40 +235,45 @@ export function WeekGridView({
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono text-[10px] font-semibold tabular-nums text-primary-bright">
-                              {formatEventTimeRange(ev.starts_at, ev.ends_at, ev.all_day)}
+                              {finMeta?.amountLabel ??
+                                formatEventTimeRange(ev.starts_at, ev.ends_at, ev.all_day)}
                             </span>
-                            <div className="flex items-center gap-1">
-                              {ev.reminder_minutes_before !== null && (
-                                <Bell size={10} className="text-subtle" />
-                              )}
-                              {linkUrl && (
-                                <a
-                                  href={linkUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  title="Abrir enlace"
-                                  className="text-primary-bright hover:opacity-80"
+                            {finMeta ? (
+                              <ArrowUpRight size={11} className="text-muted shrink-0" aria-hidden="true" />
+                            ) : (
+                              <div className="flex items-center gap-1">
+                                {ev.reminder_minutes_before !== null && (
+                                  <Bell size={10} className="text-subtle" />
+                                )}
+                                {linkUrl && (
+                                  <a
+                                    href={linkUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title="Abrir enlace"
+                                    className="text-primary-bright hover:opacity-80"
+                                  >
+                                    <ExternalLink size={10} />
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onToggleComplete(ev);
+                                  }}
+                                  title={done ? "Marcar pendiente" : "Completar"}
+                                  className={`rounded p-0.5 transition ${
+                                    done
+                                      ? "bg-success-soft text-success"
+                                      : "text-subtle hover:text-ink"
+                                  }`}
                                 >
-                                  <ExternalLink size={10} />
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onToggleComplete(ev);
-                                }}
-                                title={done ? "Marcar pendiente" : "Completar"}
-                                className={`rounded p-0.5 transition ${
-                                  done
-                                    ? "bg-success-soft text-success"
-                                    : "text-subtle hover:text-ink"
-                                }`}
-                              >
-                                <Check size={11} strokeWidth={2.5} />
-                              </button>
-                            </div>
+                                  <Check size={11} strokeWidth={2.5} />
+                                </button>
+                              </div>
+                            )}
                           </div>
                           <p
                             className={`text-xs font-semibold text-ink leading-snug line-clamp-2 ${
@@ -266,7 +282,9 @@ export function WeekGridView({
                           >
                             {ev.title}
                           </p>
-                          <p className="text-[10px] text-muted truncate">{meta.label}</p>
+                          <p className="text-[10px] text-muted truncate">
+                            {finMeta ? finMeta.kindLabel : meta.label}
+                          </p>
                         </div>
                       );
                     })}
@@ -283,6 +301,8 @@ export function WeekGridView({
         selectedDate={selectedDate}
         events={selectedDayEvents}
         highlightedEventId={highlightedEventId}
+        financeMetaByEventId={financeMetaByEventId}
+        onOpenFinanceTarget={onOpenFinanceTarget}
         onCreateForDate={onCreateForDate}
         onEditEvent={onEditEvent}
         onToggleComplete={onToggleComplete}

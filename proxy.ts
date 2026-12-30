@@ -32,7 +32,11 @@ export async function proxy(request: NextRequest) {
   if (decision.type === "redirect") {
     const url = request.nextUrl.clone();
     url.pathname = decision.pathname;
-    url.search = "";
+    if (decision.preserveSearchWithTab) {
+      url.searchParams.set("tab", decision.preserveSearchWithTab);
+    } else {
+      url.search = "";
+    }
     return NextResponse.redirect(url);
   }
 

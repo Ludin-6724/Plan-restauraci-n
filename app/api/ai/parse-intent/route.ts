@@ -31,11 +31,13 @@ import {
 } from "@/features/ai-agent/utils/map-to-domain";
 import { logAiUsageSafely } from "@/features/ai-agent/services/usage-service";
 import { ONBOARDING_FREE_ACTION_PREFIX } from "@/features/finance-saas/services/saas-service";
-import { resolveContextScope } from "@/features/ai-agent/utils/context-scope";
+import {
+  resolveContextScope,
+  resolveFinanceSaasAgentScope,
+} from "@/features/ai-agent/utils/context-scope";
 import {
   AiQuotaError,
   assertAiQuota,
-  FINANCE_ONLY_AGENT_SCOPE,
   isFinanceSaasAllowedOperation,
 } from "@/features/ai-agent/services/quota-guard";
 
@@ -207,14 +209,15 @@ export async function POST(request: Request) {
     const today =
       parsedBody.data.clientDate ??
       localDateIsoFromUtc(now.toISOString(), clientTimezoneOffsetMin);
+    const scopeInput = {
+      message,
+      hasImage,
+      draftQueueTypes: draftQueue.map((d) => d.operation_type),
+      recentHistoryText: history.slice(-2).map((h) => h.text).join(" "),
+    };
     const scope = isOwner
-      ? resolveContextScope({
-          message,
-          hasImage,
-          draftQueueTypes: draftQueue.map((d) => d.operation_type),
-          recentHistoryText: history.slice(-2).map((h) => h.text).join(" "),
-        })
-      : FINANCE_ONLY_AGENT_SCOPE;
+      ? resolveContextScope(scopeInput)
+      : resolveFinanceSaasAgentScope(scopeInput);
 
     const hydrated = await hydrateAgentContext({
       userId: user.id,
@@ -301,8 +304,8 @@ export async function POST(request: Request) {
         }),
       defaultConversationFallback: !isOwner
         ? hasImage
-          ? "No pude extraer los montos de la captura con suficiente claridad. Intenta con una imagen más nítida o díctame el gasto, ingreso o saldo."
-          : "Puedo registrar tus gastos, ingresos, tarjetas bimoneda, deudas, cuentas por cobrar y hacer tu cierre semanal. ¿Qué deseas registrar?"
+          ? "No pude extraer los montos o fechas de la captura con suficiente claridad. Intenta con una imagen más nítida o díctame el gasto, ingreso, saldo o evento."
+          : "Puedo registrar tus gastos, ingresos, tarjetas bimoneda, deudas, cobros, eventos o recordatorios en tu calendario y hacer tu cierre semanal. ¿Qué deseas registrar?"
         : hasImage
           ? "No pude extraer los campos de la imagen con suficiente claridad. Intenta recortarla un poco más cerca o indícame el símbolo, strike y precio de entrada."
           : "Puedo revisar tus tickets y trades de IBKR, programar recordatorios, evaluar rentabilidad o registrar tus actividades del día. ¿Qué necesitas?",
@@ -337,6 +340,7 @@ export async function POST(request: Request) {
               operation: op,
               catalogs: currentCatalogs,
               clientTimezoneOffsetMin,
+              isSaasCustomer: !isOwner,
             });
             autoExecutedReceipts.push(receipt);
             metric("ai_agent.auto_execute.completed", 1, {

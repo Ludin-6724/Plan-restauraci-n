@@ -88,6 +88,13 @@ function renderNotificationIcon(item: FinanceReminderNotification) {
       </span>
     );
   }
+  if (item.href.includes("tab=calendario")) {
+    return (
+      <span className="mt-0.5 shrink-0 text-primary-bright">
+        <CalendarClock size={15} aria-hidden="true" />
+      </span>
+    );
+  }
   if (
     item.href.includes("cierre-semanal") ||
     lower.includes("corta ") ||
@@ -177,16 +184,27 @@ export function FinanceNotificationBell() {
     if (!sb) return;
 
     const cutoffIso = new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString();
-    const { data } = await sb
-      .from("finance_reminder_log")
-      .select("id, title, body, action_url, sent_at")
-      .eq("user_id", user.id)
-      .eq("status", "SENT")
-      .gte("sent_at", cutoffIso)
-      .order("sent_at", { ascending: false })
-      .limit(20);
+    const [{ data: finRows }, { data: calRows }] = await Promise.all([
+      sb
+        .from("finance_reminder_log")
+        .select("id, title, body, action_url, sent_at")
+        .eq("user_id", user.id)
+        .eq("status", "SENT")
+        .gte("sent_at", cutoffIso)
+        .order("sent_at", { ascending: false })
+        .limit(20),
+      sb
+        .from("calendar_events")
+        .select("id, title, starts_at, all_day, location, reminded_at")
+        .eq("user_id", user.id)
+        .eq("status", "CONFIRMED")
+        .eq("reminder_status", "SENT")
+        .gte("reminded_at", cutoffIso)
+        .order("reminded_at", { ascending: false })
+        .limit(15),
+    ]);
 
-    const mapped: FinanceReminderNotification[] = (data ?? []).map((row) => ({
+    const mappedFinance: FinanceReminderNotification[] = (finRows ?? []).map((row) => ({
       id: `fin:${String(row.id)}`,
       title: stripDecorativeEmojis(String(row.title ?? "Aviso financiero")) || "Aviso financiero",
       body: stripDecorativeEmojis(String(row.body ?? "")),
@@ -197,7 +215,33 @@ export function FinanceNotificationBell() {
       createdAt: String(row.sent_at ?? new Date().toISOString()),
     }));
 
-    setItems(mapped);
+    const mappedCalendar: FinanceReminderNotification[] = (calRows ?? []).map((row) => {
+      const startsAt = String(row.starts_at ?? new Date().toISOString());
+      const dt = new Date(startsAt);
+      const dateKey = Number.isNaN(dt.getTime())
+        ? startsAt.slice(0, 10)
+        : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      const timeLabel = row.all_day
+        ? "Todo el día"
+        : Number.isNaN(dt.getTime())
+          ? ""
+          : dt.toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" });
+      const loc = typeof row.location === "string" ? row.location.trim() : "";
+      const bodyParts = ["Recordatorio de calendario", timeLabel, loc].filter(Boolean);
+      return {
+        id: `cal:${String(row.id)}`,
+        title: stripDecorativeEmojis(String(row.title ?? "Evento de calendario")) || "Evento de calendario",
+        body: bodyParts.join(" · "),
+        href: `/finanzas?tab=calendario&date=${encodeURIComponent(dateKey)}&event=${encodeURIComponent(String(row.id))}`,
+        createdAt: String(row.reminded_at ?? startsAt),
+      };
+    });
+
+    const combined = [...mappedFinance, ...mappedCalendar]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 25);
+
+    setItems(combined);
     setNowMs(Date.now());
   }, [user]);
 
@@ -220,6 +264,18 @@ export function FinanceNotificationBell() {
           event: "INSERT",
           schema: "public",
           table: "finance_reminder_log",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          if (active) void fetchReminders();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "calendar_events",
           filter: `user_id=eq.${user.id}`,
         },
         () => {

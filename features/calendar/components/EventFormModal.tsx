@@ -25,6 +25,7 @@ import type {
 interface EventFormModalProps {
   open: boolean;
   initialDate: string; // YYYY-MM-DD
+  defaultCategory?: CalendarCategory;
   editingEvent: CalendarEvent | null;
   existingEvents: CalendarEvent[];
   saving: boolean;
@@ -49,6 +50,7 @@ function addMinutesHHMM(hhmm: string, mins: number): string {
 export function EventFormModal({
   open,
   initialDate,
+  defaultCategory = "empresa",
   editingEvent,
   existingEvents,
   saving,
@@ -69,7 +71,7 @@ export function EventFormModal({
   );
   const [allDay, setAllDay] = useState(() => editingEvent?.all_day ?? false);
   const [category, setCategory] = useState<CalendarCategory>(
-    () => editingEvent?.category ?? "empresa"
+    () => editingEvent?.category ?? defaultCategory
   );
   const [reminderMinutes, setReminderMinutes] = useState<number | null>(() =>
     editingEvent ? editingEvent.reminder_minutes_before : 15

@@ -5,6 +5,7 @@ export type ColibriGuideTopicId =
   | "patrimonio"
   | "operaciones"
   | "deudas"
+  | "calendario"
   | "inversiones"
   | "plan_ia";
 
@@ -54,6 +55,18 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
       "- **Tarjetas de crédito:** registra cada tarjeta con su banco, últimos 4 dígitos, deuda (soporta Q y US$ juntos), día de corte y fecha de pago. Al pagar, dile *«Pagué el contado/mínimo de mi tarjeta»* y se descuenta de tu banco sin duplicar el gasto del mes.",
       "- **Deudas y préstamos:** en **Deudas** registras préstamos bancarios, cuotas o deudas personales. Cada abono reduce el saldo pendiente y lleva tu historial.",
       "- **Por cobrar:** lo que otras personas o clientes te deben se lleva aparte para que nunca se mezcle con tus deudas ni infle tu pisto disponible antes de cobrarlo.",
+    ].join("\n"),
+  },
+  {
+    id: "calendario",
+    shortLabel: "Calendario",
+    title: "Calendario de eventos y pagos (incluido gratis)",
+    videoId: "voice-recurring",
+    body: [
+      "**4. Calendario integrado de eventos y pagos (regalo incluido)**",
+      "- **Todo en un mismo lugar:** ve tus cortes y fechas límite de tarjetas, gastos fijos, deudas y cobros esperados junto a tus citas, reuniones y recordatorios personales.",
+      "- **Avisos Push 24/7:** agenda eventos manuales o recurrentes con recordatorios a la hora exacta, 15 min, 1 hora o 1 día antes — **sin consumir tu cuota IA**.",
+      "- **También por voz:** dile a Colibrí *«Recuérdame el martes a las 10 am llamar al contador»* y queda agendado con notificación automática.",
     ].join("\n"),
   },
   {
