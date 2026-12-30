@@ -1,5 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveOwnerUserId } from "@/lib/auth/owner";
+import { hasValidImageMagicBytes } from "@/lib/security/image-validation";
+import {
+  extensionForInvoiceMime,
+  validateInvoiceUploadFile,
+  type AllowedSatInvoiceMime,
+} from "@/features/sat-invoices/utils/sat-invoice-rules";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
 import {
   buildReconcileTransactionSpec,
@@ -4548,10 +4555,65 @@ function mapSatDeclaration(row: Record<string, unknown>): FinanceSatDeclaration 
     sat_form_reference: String(row.sat_form_reference ?? ""),
     declared_at: row.declared_at ? String(row.declared_at) : null,
     tax_tx_id: row.tax_tx_id ? String(row.tax_tx_id) : null,
+    receipt_storage_path: String(row.receipt_storage_path ?? ""),
+    receipt_file_name: String(row.receipt_file_name ?? ""),
+    receipt_mime_type: String(row.receipt_mime_type ?? ""),
+    receipt_uploaded_at: row.receipt_uploaded_at
+      ? String(row.receipt_uploaded_at)
+      : null,
     notes: String(row.notes ?? ""),
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
   };
+}
+
+const SAT_DECLARATION_RECEIPT_BUCKET = "sat-fel-invoices";
+
+function hasValidSatReceiptMagicBytes(
+  bytes: Uint8Array,
+  mimeType: AllowedSatInvoiceMime
+): boolean {
+  if (!bytes || bytes.byteLength < 5) return false;
+  if (mimeType === "application/pdf") {
+    return (
+      bytes[0] === 0x25 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x44 &&
+      bytes[3] === 0x46 &&
+      bytes[4] === 0x2d
+    );
+  }
+  return hasValidImageMagicBytes(Buffer.from(bytes), mimeType);
+}
+
+export async function getFinanceSatDeclarationById(
+  userId: string,
+  declarationId: string
+): Promise<FinanceSatDeclaration | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("finance_sat_declarations")
+    .select("*")
+    .eq("id", declarationId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return mapSatDeclaration(data as Record<string, unknown>);
+}
+
+export async function downloadSatDeclarationReceiptBytes(
+  storagePath: string
+): Promise<Uint8Array | null> {
+  const clean = storagePath.trim();
+  if (!clean) return null;
+  const admin = createAdminClient();
+  const { data, error } = await admin.storage
+    .from(SAT_DECLARATION_RECEIPT_BUCKET)
+    .download(clean);
+  if (error || !data) return null;
+  const ab = await data.arrayBuffer();
+  return new Uint8Array(ab);
 }
 
 export async function listFinanceSatDeclarations(
@@ -4725,6 +4787,12 @@ export async function upsertFinanceSatDeclaration(
     notes?: string;
     txDate?: string;
     logExpenseFromAccountId?: string | null;
+    receiptFile?: {
+      bytes: Uint8Array;
+      fileName: string;
+      mimeType: string;
+    } | null;
+    removeReceipt?: boolean;
   }
 ): Promise<{
   declaration: FinanceSatDeclaration;
@@ -4816,10 +4884,71 @@ export async function upsertFinanceSatDeclaration(
           ? ` (Form. ${input.satFormReference.trim()})`
           : ""
       }`,
+      tags: ["sat", "impuesto", "declaracion", `period:${input.periodMonth}`],
       source: "MANUAL",
     });
     taxTransaction = txRes.transaction;
     taxTxId = txRes.transaction.id;
+  }
+
+  const prevStoragePath =
+    existingRow && typeof existingRow.receipt_storage_path === "string"
+      ? existingRow.receipt_storage_path
+      : "";
+  let nextStoragePath = prevStoragePath;
+  let nextFileName =
+    existingRow && typeof existingRow.receipt_file_name === "string"
+      ? existingRow.receipt_file_name
+      : "";
+  let nextMimeType =
+    existingRow && typeof existingRow.receipt_mime_type === "string"
+      ? existingRow.receipt_mime_type
+      : "";
+  let nextUploadedAt: string | null =
+    existingRow && typeof existingRow.receipt_uploaded_at === "string"
+      ? existingRow.receipt_uploaded_at
+      : null;
+
+  let newlyUploadedPath = "";
+
+  if (input.receiptFile) {
+    const fileCheck = validateInvoiceUploadFile({
+      mimeType: input.receiptFile.mimeType,
+      sizeBytes: input.receiptFile.bytes.byteLength,
+    });
+    if (!fileCheck.ok) {
+      throw new Error(fileCheck.error);
+    }
+    if (!hasValidSatReceiptMagicBytes(input.receiptFile.bytes, fileCheck.mimeType)) {
+      throw new Error(
+        "El archivo no coincide con un PDF o imagen válida (PNG, JPG o WEBP)."
+      );
+    }
+    const ext = extensionForInvoiceMime(fileCheck.mimeType);
+    const objectPath = `sat-declarations/${userId}/${input.periodMonth}/${randomUUID()}.${ext}`;
+    const { error: uploadErr } = await admin.storage
+      .from(SAT_DECLARATION_RECEIPT_BUCKET)
+      .upload(objectPath, input.receiptFile.bytes, {
+        contentType: fileCheck.mimeType,
+        upsert: false,
+      });
+    if (uploadErr) {
+      throw new Error(
+        `No se pudo guardar el comprobante de pago SAT: ${uploadErr.message}`
+      );
+    }
+    newlyUploadedPath = objectPath;
+    nextStoragePath = objectPath;
+    nextFileName =
+      input.receiptFile.fileName.trim().slice(0, 200) ||
+      `declaracion-sat-${input.periodMonth}.${ext}`;
+    nextMimeType = fileCheck.mimeType;
+    nextUploadedAt = new Date().toISOString();
+  } else if (input.removeReceipt) {
+    nextStoragePath = "";
+    nextFileName = "";
+    nextMimeType = "";
+    nextUploadedAt = null;
   }
 
   const { data: saved, error } = await admin
@@ -4840,6 +4969,10 @@ export async function upsertFinanceSatDeclaration(
         declared_at:
           input.status === "pending" ? null : new Date().toISOString(),
         tax_tx_id: taxTxId,
+        receipt_storage_path: nextStoragePath,
+        receipt_file_name: nextFileName,
+        receipt_mime_type: nextMimeType,
+        receipt_uploaded_at: nextUploadedAt,
         notes: (input.notes ?? "").trim().slice(0, 500),
       },
       { onConflict: "user_id,period_month" }
@@ -4848,9 +4981,22 @@ export async function upsertFinanceSatDeclaration(
     .single();
 
   if (error || !saved) {
+    if (newlyUploadedPath) {
+      await admin.storage
+        .from(SAT_DECLARATION_RECEIPT_BUCKET)
+        .remove([newlyUploadedPath])
+        .catch(() => undefined);
+    }
     throw new Error(
       `No se pudo guardar la declaración SAT: ${error?.message ?? "error"}`
     );
+  }
+
+  if (prevStoragePath && prevStoragePath !== nextStoragePath) {
+    await admin.storage
+      .from(SAT_DECLARATION_RECEIPT_BUCKET)
+      .remove([prevStoragePath])
+      .catch(() => undefined);
   }
 
   return {

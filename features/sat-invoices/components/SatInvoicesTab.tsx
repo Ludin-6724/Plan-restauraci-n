@@ -16,7 +16,14 @@ import {
   Upload,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
-import { formatMoney } from "@/features/finance/types";
+import {
+  SatDeclarationPaymentModal,
+  type SaveSatDeclarationPayload,
+} from "@/features/finance/components/SatDeclarationPaymentModal";
+import {
+  formatMoney,
+  type FinanceSatDeclaration,
+} from "@/features/finance/types";
 import { formatPeriodMonthLabelEs } from "@/features/finance/engine/sat-tax-summary";
 import { todayInGuatemala } from "@/features/client-maintenance/utils/maintenance-rules";
 import {
@@ -57,6 +64,25 @@ export function SatInvoicesTab({
   >(null);
   const [confirmDelete, setConfirmDelete] =
     useState<SatInvoiceAdminView | null>(null);
+  const [declarations, setDeclarations] = useState<FinanceSatDeclaration[]>([]);
+  const [declarationModalOpen, setDeclarationModalOpen] = useState(false);
+  const [savingDeclaration, setSavingDeclaration] = useState(false);
+
+  const loadDeclarations = useCallback(async () => {
+    try {
+      const res = await fetch("/api/finance/sat-declarations", {
+        cache: "no-store",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        declarations?: FinanceSatDeclaration[];
+      } | null;
+      if (res.ok && Array.isArray(body?.declarations)) {
+        setDeclarations(body.declarations);
+      }
+    } catch {
+      /* non-fatal */
+    }
+  }, []);
 
   const loadDashboard = useCallback(
     async (month: string, isRefresh = false) => {
@@ -78,6 +104,7 @@ export function SatInvoicesTab({
         }
         setDashboard(body);
         onPendingCountChange?.(body.summary.pendingFelCount);
+        void loadDeclarations();
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Error cargando facturas SAT."
@@ -87,7 +114,7 @@ export function SatInvoicesTab({
         setRefreshing(false);
       }
     },
-    [onPendingCountChange]
+    [onPendingCountChange, loadDeclarations]
   );
 
   useEffect(() => {
@@ -109,6 +136,7 @@ export function SatInvoicesTab({
         }
         setDashboard(body);
         onPendingCountChange?.(body.summary.pendingFelCount);
+        void loadDeclarations();
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -122,7 +150,67 @@ export function SatInvoicesTab({
     return () => {
       cancelled = true;
     };
-  }, [periodMonth, onPendingCountChange]);
+  }, [periodMonth, onPendingCountChange, loadDeclarations]);
+
+  const activePeriodDeclaration = useMemo(
+    () => declarations.find((d) => d.period_month === periodMonth) ?? null,
+    [declarations, periodMonth]
+  );
+
+  const handleSaveDeclaration = async (payload: SaveSatDeclarationPayload) => {
+    setSavingDeclaration(true);
+    try {
+      let res: Response;
+      if (payload.receiptFile) {
+        const fd = new FormData();
+        fd.append("periodMonth", payload.periodMonth);
+        fd.append("status", payload.status);
+        if (payload.paidTaxGtq !== undefined && payload.paidTaxGtq !== null) {
+          fd.append("paidTaxGtq", String(payload.paidTaxGtq));
+        }
+        if (payload.satFormReference) {
+          fd.append("satFormReference", payload.satFormReference);
+        }
+        if (payload.notes) {
+          fd.append("notes", payload.notes);
+        }
+        if (payload.txDate) {
+          fd.append("txDate", payload.txDate);
+        }
+        if (payload.logExpenseFromAccountId) {
+          fd.append("logExpenseFromAccountId", payload.logExpenseFromAccountId);
+        }
+        if (payload.removeReceipt) {
+          fd.append("removeReceipt", "true");
+        }
+        fd.append("file", payload.receiptFile);
+        res = await fetch("/api/finance/sat-declarations", {
+          method: "POST",
+          body: fd,
+        });
+      } else {
+        res = await fetch("/api/finance/sat-declarations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(body?.error || "No se pudo guardar la declaración SAT.");
+      }
+      onToast(
+        payload.receiptFile
+          ? `Declaración y comprobante de ${formatPeriodMonthLabelEs(payload.periodMonth)} guardados.`
+          : `Declaración de ${formatPeriodMonthLabelEs(payload.periodMonth)} guardada.`
+      );
+      await loadDeclarations();
+    } finally {
+      setSavingDeclaration(false);
+    }
+  };
 
   const filteredInvoices = useMemo(() => {
     const list = dashboard?.invoices ?? [];
@@ -294,15 +382,44 @@ export function SatInvoicesTab({
               Impuesto SAT est. ({summary.taxRatePct}%)
             </span>
             <p className="mt-1 text-lg font-semibold text-warning tabular-nums">
-              {formatMoney(summary.estimatedTaxGtq, "GTQ")}
+              {formatMoney(
+                activePeriodDeclaration?.paid_tax_gtq ?? summary.estimatedTaxGtq,
+                "GTQ"
+              )}
             </p>
-            <Link
-              href="/finanzas?tab=resumen&sat=1"
-              className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-info hover:underline"
-            >
-              Ir a declarar mes
-              <ArrowUpRight size={11} aria-hidden="true" />
-            </Link>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <button
+                type="button"
+                onClick={() => setDeclarationModalOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-bright hover:underline cursor-pointer"
+              >
+                <Upload size={11} aria-hidden="true" />
+                <span>
+                  {activePeriodDeclaration?.receipt_storage_path
+                    ? "Actualizar pago"
+                    : "Subir pago declaración"}
+                </span>
+              </button>
+              {activePeriodDeclaration?.receipt_storage_path ? (
+                <a
+                  href={`/api/finance/sat-declarations/${activePeriodDeclaration.id}/receipt`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-success hover:underline"
+                >
+                  <span>Comprobante</span>
+                  <ExternalLink size={10} aria-hidden="true" />
+                </a>
+              ) : (
+                <Link
+                  href="/finanzas?tab=resumen&sat=1"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-info hover:underline"
+                >
+                  Finanzas
+                  <ArrowUpRight size={11} aria-hidden="true" />
+                </Link>
+              )}
+            </div>
           </div>
 
           <div
@@ -582,6 +699,21 @@ export function SatInvoicesTab({
             );
             void loadDashboard(periodMonth, true);
           }}
+        />
+      )}
+
+      {declarationModalOpen && summary && (
+        <SatDeclarationPaymentModal
+          periodMonth={periodMonth}
+          periodLabel={formatPeriodMonthLabelEs(periodMonth)}
+          totalInvoicedGtq={summary.totalInvoicedGtq}
+          taxRatePct={summary.taxRatePct}
+          estimatedTaxGtq={summary.estimatedTaxGtq}
+          existingDeclaration={activePeriodDeclaration}
+          today={todayInGuatemala()}
+          saving={savingDeclaration}
+          onClose={() => setDeclarationModalOpen(false)}
+          onSave={handleSaveDeclaration}
         />
       )}
 

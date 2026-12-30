@@ -322,12 +322,16 @@ export function useFinanceOverview(params: { month: string; today: string }) {
   const mutate = useCallback(async (url: string, init: RequestInit) => {
     setSaving(true);
     try {
+      const isFormData =
+        typeof FormData !== "undefined" && init.body instanceof FormData;
       const res = await fetch(url, {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          ...(init.headers ?? {}),
-        },
+        headers: isFormData
+          ? { ...(init.headers ?? {}) }
+          : {
+              "Content-Type": "application/json",
+              ...(init.headers ?? {}),
+            },
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -972,11 +976,43 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       notes?: string;
       txDate?: string;
       logExpenseFromAccountId?: string | null;
-    }) =>
-      mutate("/api/finance/sat-declarations", {
+      receiptFile?: File | null;
+      removeReceipt?: boolean;
+    }) => {
+      if (payload.receiptFile) {
+        const fd = new FormData();
+        fd.append("periodMonth", payload.periodMonth);
+        fd.append("status", payload.status);
+        if (payload.paidTaxGtq !== undefined && payload.paidTaxGtq !== null) {
+          fd.append("paidTaxGtq", String(payload.paidTaxGtq));
+        }
+        if (payload.satFormReference) {
+          fd.append("satFormReference", payload.satFormReference);
+        }
+        if (payload.notes) {
+          fd.append("notes", payload.notes);
+        }
+        if (payload.txDate) {
+          fd.append("txDate", payload.txDate);
+        }
+        if (payload.logExpenseFromAccountId) {
+          fd.append("logExpenseFromAccountId", payload.logExpenseFromAccountId);
+        }
+        if (payload.removeReceipt) {
+          fd.append("removeReceipt", "true");
+        }
+        fd.append("file", payload.receiptFile);
+        return mutate("/api/finance/sat-declarations", {
+          method: "POST",
+          body: fd,
+        });
+      }
+
+      return mutate("/api/finance/sat-declarations", {
         method: "POST",
         body: JSON.stringify(payload),
-      }),
+      });
+    },
     [mutate]
   );
 

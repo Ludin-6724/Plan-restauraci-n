@@ -923,6 +923,10 @@ export interface FinanceSatDeclaration {
   sat_form_reference: string;
   declared_at: string | null;
   tax_tx_id: string | null;
+  receipt_storage_path: string;
+  receipt_file_name: string;
+  receipt_mime_type: string;
+  receipt_uploaded_at: string | null;
   notes: string;
   created_at: string;
   updated_at: string;

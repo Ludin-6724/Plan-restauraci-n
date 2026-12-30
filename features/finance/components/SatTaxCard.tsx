@@ -5,37 +5,36 @@ import {
   ArrowRightLeft,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  ExternalLink,
   FileCheck2,
+  FileText,
   Landmark,
   Loader2,
   Settings2,
+  Upload,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
-import { FinanceModalFrame } from "./FinanceModalFrame";
+import { formatPeriodMonthLabelEs } from "../engine/sat-tax-summary";
 import {
-  formatAccountDisplayName,
   formatMoney,
   SAT_TAX_REGIME_LABELS,
   type FinanceAccountWithCycle,
+  type FinanceSatDeclaration,
   type FinanceSatOverview,
-  type SatDeclarationStatus,
 } from "../types";
+import {
+  SatDeclarationPaymentModal,
+  type SaveSatDeclarationPayload,
+} from "./SatDeclarationPaymentModal";
 
 export interface SatTaxCardProps {
   satOverview: FinanceSatOverview;
   liquidAccounts: FinanceAccountWithCycle[];
   today: string;
   saving: boolean;
-  onSaveDeclaration: (payload: {
-    periodMonth: string;
-    status: SatDeclarationStatus;
-    paidTaxGtq?: number | null;
-    satFormReference?: string;
-    notes?: string;
-    txDate?: string;
-    logExpenseFromAccountId?: string | null;
-  }) => Promise<void>;
+  onSaveDeclaration: (payload: SaveSatDeclarationPayload) => Promise<void>;
   onWithdrawFromRecurrente: (params: {
     recurrenteAccountId: string;
     amountGtq: number;
@@ -60,7 +59,15 @@ export function SatTaxCard({
   const [selectedPeriod, setSelectedPeriod] = useState<"current" | "previous">(
     showPrevAlert && Number(today.slice(8, 10)) <= 10 ? "previous" : "current"
   );
-  const [declareOpen, setDeclareOpen] = useState(false);
+  const [declareTarget, setDeclareTarget] = useState<{
+    periodMonth: string;
+    periodLabel: string;
+    totalInvoicedGtq: number;
+    taxRatePct: number;
+    estimatedTaxGtq: number;
+    existingDeclaration: FinanceSatDeclaration | null;
+  } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [creatingRecurrente, setCreatingRecurrente] = useState(false);
 
   const activeSummary =
@@ -68,66 +75,37 @@ export function SatTaxCard({
       ? satOverview.previousMonth
       : satOverview.currentMonth;
 
-  // Declaration modal form state
-  const [declStatus, setDeclStatus] = useState<"paid" | "declared">("paid");
-  const [paidAmount, setPaidAmount] = useState("");
-  const [formRef, setFormRef] = useState("");
-  const [fromAccountId, setFromAccountId] = useState("");
-  const [logExpense, setLogExpense] = useState(true);
-  const [declNotes, setDeclNotes] = useState("");
-  const [declError, setDeclError] = useState<string | null>(null);
-
   const bankAccounts = liquidAccounts.filter(
     (a) => a.id !== satOverview.recurrenteAccountId
   );
-  const defaultBankId =
-    bankAccounts.find((a) => a.is_default)?.id ?? bankAccounts[0]?.id ?? "";
+
+  const archivedDeclarations = satOverview.recentDeclarations.filter(
+    (d) =>
+      d.status === "paid" ||
+      d.status === "declared" ||
+      Boolean(d.receipt_storage_path)
+  );
 
   const openDeclareModal = () => {
-    const isZero = activeSummary.estimatedTaxGtq <= 0;
-    setDeclStatus(isZero ? "declared" : "paid");
-    setPaidAmount(
-      activeSummary.paidTaxGtq !== null
-        ? String(activeSummary.paidTaxGtq)
-        : String(activeSummary.estimatedTaxGtq)
-    );
-    setFormRef(activeSummary.satFormReference || "");
-    setFromAccountId(defaultBankId);
-    setLogExpense(!isZero && !activeSummary.declaration?.tax_tx_id);
-    setDeclNotes(activeSummary.declaration?.notes || "");
-    setDeclError(null);
-    setDeclareOpen(true);
+    setDeclareTarget({
+      periodMonth: activeSummary.periodMonth,
+      periodLabel: activeSummary.periodLabel,
+      totalInvoicedGtq: activeSummary.totalInvoicedGtq,
+      taxRatePct: activeSummary.taxRatePct,
+      estimatedTaxGtq: activeSummary.estimatedTaxGtq,
+      existingDeclaration: activeSummary.declaration,
+    });
   };
 
-  const handleSubmitDeclaration = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedPaid = declStatus === "declared" ? 0 : Number(paidAmount);
-    if (declStatus === "paid" && (!Number.isFinite(parsedPaid) || parsedPaid < 0)) {
-      setDeclError("Ingresa un monto válido (Q0 o mayor).");
-      return;
-    }
-    setDeclError(null);
-    try {
-      await onSaveDeclaration({
-        periodMonth: activeSummary.periodMonth,
-        status: declStatus,
-        paidTaxGtq: parsedPaid,
-        satFormReference: formRef.trim(),
-        notes: declNotes.trim(),
-        txDate: today,
-        logExpenseFromAccountId:
-          declStatus === "paid" && logExpense && parsedPaid > 0
-            ? fromAccountId || null
-            : null,
-      });
-      setDeclareOpen(false);
-    } catch (err) {
-      setDeclError(
-        err instanceof Error
-          ? err.message
-          : "No se pudo guardar la declaración SAT."
-      );
-    }
+  const openArchiveEditModal = (decl: FinanceSatDeclaration) => {
+    setDeclareTarget({
+      periodMonth: decl.period_month,
+      periodLabel: formatPeriodMonthLabelEs(decl.period_month),
+      totalInvoicedGtq: decl.total_invoiced_gtq,
+      taxRatePct: decl.tax_rate_pct,
+      estimatedTaxGtq: decl.estimated_tax_gtq,
+      existingDeclaration: decl,
+    });
   };
 
   const handleCreateRecurrente = async () => {
@@ -158,6 +136,11 @@ export function SatTaxCard({
             icon: Clock,
           };
   const StatusIcon = statusBadge.icon;
+  const activeReceiptId =
+    activeSummary.declaration?.receipt_storage_path &&
+    activeSummary.declaration?.id
+      ? activeSummary.declaration.id
+      : null;
 
   return (
     <GlassCard className="space-y-3.5 border-line-strong">
@@ -255,7 +238,7 @@ export function SatTaxCard({
           )}
         </div>
 
-        {/* Estimated SAT Tax */}
+        {/* Estimated SAT Tax + Receipt Upload */}
         <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-1.5">
           <p className="text-[11px] font-medium text-muted">
             Impuesto SAT estimado ({activeSummary.taxRatePct}%)
@@ -268,7 +251,7 @@ export function SatTaxCard({
               "GTQ"
             )}
           </p>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
             <span className="text-[10px] text-subtle">
               {activeSummary.satFormReference
                 ? `Form. ${activeSummary.satFormReference}`
@@ -276,18 +259,36 @@ export function SatTaxCard({
                   ? "Declaración a cero si no facturaste"
                   : "Se declara a fin de mes en Declaraguate"}
             </span>
-            <button
-              type="button"
-              onClick={openDeclareModal}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-            >
-              <FileCheck2 size={12} aria-hidden="true" />
-              <span>
-                {activeSummary.status === "pending"
-                  ? "Declarar / Pagar"
-                  : "Actualizar"}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeReceiptId && (
+                <a
+                  href={`/api/finance/sat-declarations/${activeReceiptId}/receipt`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2 text-[11px] font-semibold text-success hover:opacity-90 transition"
+                >
+                  <ExternalLink size={11} aria-hidden="true" />
+                  <span>Comprobante</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={openDeclareModal}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+              >
+                {activeSummary.status === "pending" ? (
+                  <>
+                    <Upload size={11} aria-hidden="true" />
+                    <span>Declarar / Subir pago</span>
+                  </>
+                ) : (
+                  <>
+                    <FileCheck2 size={12} aria-hidden="true" />
+                    <span>{activeReceiptId ? "Editar" : "Subir comprobante"}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -306,7 +307,7 @@ export function SatTaxCard({
               </p>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <span className="text-[10px] text-subtle">
-                  Pendiente de retirar a banco
+                  Saldo neto listo para retirar
                 </span>
                 <button
                   type="button"
@@ -348,145 +349,106 @@ export function SatTaxCard({
         </div>
       </div>
 
-      {/* SAT Declaration Modal */}
-      {declareOpen && (
-        <FinanceModalFrame
-          title={`Declaración SAT · ${activeSummary.periodLabel}`}
-          subtitle={`Total facturado: ${formatMoney(activeSummary.totalInvoicedGtq, "GTQ")} · Estimado (${activeSummary.taxRatePct}%): ${formatMoney(activeSummary.estimatedTaxGtq, "GTQ")}`}
-          onClose={() => setDeclareOpen(false)}
-          maxWidthClass="max-w-md"
-          footer={
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeclareOpen(false)}
-                className="btn-secondary min-h-10 px-4 text-xs cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                form="colibri-sat-declare-form"
-                disabled={saving}
-                className="btn-primary min-h-10 px-4 text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {saving ? "Guardando…" : "Guardar declaración"}
-              </button>
-            </div>
-          }
-        >
-          <form
-            id="colibri-sat-declare-form"
-            onSubmit={(e) => void handleSubmitDeclaration(e)}
-            className="space-y-3"
+      {/* Archived Monthly SAT Declarations & Payment Proofs */}
+      {archivedDeclarations.length > 0 && (
+        <div className="border-t border-line pt-2.5 space-y-2">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+            className="inline-flex min-h-8 items-center gap-1.5 text-[11px] font-semibold text-muted hover:text-ink transition cursor-pointer"
           >
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1">
-              <button
-                type="button"
-                onClick={() => setDeclStatus("paid")}
-                className={`min-h-9 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  declStatus === "paid"
-                    ? "bg-primary text-on-primary"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                Declarado y pagado
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeclStatus("declared")}
-                className={`min-h-9 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  declStatus === "declared"
-                    ? "bg-primary text-on-primary"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                Declaración a cero
-              </button>
-            </div>
+            <FileText size={13} aria-hidden="true" />
+            <span>
+              Registro de declaraciones y pagos SAT ({archivedDeclarations.length})
+            </span>
+            <ChevronDown
+              size={13}
+              className={`transition-transform ${historyOpen ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
 
-            {declStatus === "paid" && (
-              <>
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-muted">
-                    Monto pagado a la SAT (GTQ)
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    value={paidAmount}
-                    onChange={(e) => setPaidAmount(e.target.value)}
-                    className="input-field text-xs tabular-nums"
-                  />
-                </label>
+          {historyOpen && (
+            <div className="divide-y divide-line rounded-xl border border-line bg-surface-soft/35 overflow-hidden text-xs">
+              {archivedDeclarations.map((decl) => {
+                const hasReceipt = Boolean(decl.receipt_storage_path);
+                return (
+                  <div
+                    key={decl.id}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-ink">
+                          {formatPeriodMonthLabelEs(decl.period_month)}
+                        </span>
+                        <span className="rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
+                          {decl.status === "paid" ? "Pagado" : "Declarado"}
+                        </span>
+                        {decl.sat_form_reference && (
+                          <span className="font-mono text-[10px] text-subtle">
+                            {decl.sat_form_reference}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-subtle">
+                        Facturado {formatMoney(decl.total_invoiced_gtq, "GTQ")} · SAT{" "}
+                        <strong className="text-ink">
+                          {formatMoney(
+                            decl.paid_tax_gtq ?? decl.estimated_tax_gtq,
+                            "GTQ"
+                          )}
+                        </strong>
+                        {decl.notes ? ` · ${decl.notes}` : ""}
+                      </p>
+                    </div>
 
-                {!activeSummary.declaration?.tax_tx_id && bankAccounts.length > 0 && (
-                  <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2">
-                    <label className="flex items-center gap-2 text-xs text-ink font-medium cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={logExpense}
-                        onChange={(e) => setLogExpense(e.target.checked)}
-                        className="rounded border-line"
-                      />
-                      <span>Registrar el pago como gasto y descontar de cuenta</span>
-                    </label>
-                    {logExpense && (
-                      <select
-                        value={fromAccountId}
-                        onChange={(e) => setFromAccountId(e.target.value)}
-                        className="input-field text-xs"
-                      >
-                        {bankAccounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {formatAccountDisplayName(acc)} ·{" "}
-                            {formatMoney(acc.current_balance, acc.currency)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasReceipt ? (
+                        <a
+                          href={`/api/finance/sat-declarations/${decl.id}/receipt`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 text-[11px] font-semibold text-success hover:opacity-90"
+                        >
+                          <ExternalLink size={11} aria-hidden="true" />
+                          <span>Ver comprobante</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openArchiveEditModal(decl)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-[11px] font-medium text-ink hover:border-primary/50 cursor-pointer"
+                        >
+                          <Upload size={11} aria-hidden="true" />
+                          <span>Subir comprobante</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
-              </>
-            )}
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted">
-                No. de formulario Declaraguate / SAT-2000 (opcional)
-              </span>
-              <input
-                type="text"
-                maxLength={120}
-                value={formRef}
-                onChange={(e) => setFormRef(e.target.value)}
-                placeholder="Ej. SAT-2046 · 1234567890"
-                className="input-field text-xs font-mono"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted">
-                Nota (opcional)
-              </span>
-              <input
-                type="text"
-                maxLength={500}
-                value={declNotes}
-                onChange={(e) => setDeclNotes(e.target.value)}
-                placeholder="Ej. Pagado en Banca en Línea BI"
-                className="input-field text-xs"
-              />
-            </label>
-
-            {declError && (
-              <p role="alert" className="text-xs text-danger-text">
-                {declError}
-              </p>
-            )}
-          </form>
-        </FinanceModalFrame>
+      {/* SAT Declaration + Receipt Modal */}
+      {declareTarget && (
+        <SatDeclarationPaymentModal
+          periodMonth={declareTarget.periodMonth}
+          periodLabel={declareTarget.periodLabel}
+          totalInvoicedGtq={declareTarget.totalInvoicedGtq}
+          taxRatePct={declareTarget.taxRatePct}
+          estimatedTaxGtq={declareTarget.estimatedTaxGtq}
+          existingDeclaration={declareTarget.existingDeclaration}
+          bankAccounts={bankAccounts}
+          today={today}
+          saving={saving}
+          onClose={() => setDeclareTarget(null)}
+          onSave={onSaveDeclaration}
+        />
       )}
     </GlassCard>
   );
