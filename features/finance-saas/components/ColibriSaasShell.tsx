@@ -20,6 +20,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Repeat,
   Wallet,
   WifiOff,
@@ -85,6 +86,16 @@ const LazyColibriSetupWizardModal = dynamic(
     ),
   { ssr: false }
 );
+
+const LazyColibriQuickCaptureSheet = dynamic(
+  () =>
+    import("./ColibriQuickCaptureSheet").then(
+      (m) => m.ColibriQuickCaptureSheet
+    ),
+  { ssr: false }
+);
+
+export const COLIBRI_OPEN_QUICK_CAPTURE_EVENT = "colibri:open-quick-capture";
 
 const SIDEBAR_STORAGE_KEY = "colibri-finanzas-sidebar-open";
 const sidebarListeners = new Set<() => void>();
@@ -196,6 +207,7 @@ export function ColibriSaasShell({
   );
 
   const [accountOpen, setAccountOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [helpCenterState, setHelpCenterState] = useState<{
@@ -244,9 +256,31 @@ export function ColibriSaasShell({
         startStep: detail?.startStep ?? "liquid",
       });
     };
+    const onOpenQuickCapture = () => {
+      setQuickCaptureOpen(true);
+    };
+    const onQuickKeyDown = (evt: KeyboardEvent) => {
+      if (evt.metaKey || evt.ctrlKey || evt.altKey || evt.shiftKey) return;
+      if (evt.key.toLowerCase() !== "q") return;
+      const target = evt.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable ||
+        document.querySelector("dialog[open]")
+      ) {
+        return;
+      }
+      evt.preventDefault();
+      setQuickCaptureOpen(true);
+    };
     window.addEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
     window.addEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
     window.addEventListener(COLIBRI_OPEN_SETUP_WIZARD_EVENT, onOpenSetupWizard);
+    window.addEventListener(COLIBRI_OPEN_QUICK_CAPTURE_EVENT, onOpenQuickCapture);
+    window.addEventListener("keydown", onQuickKeyDown);
     return () => {
       window.removeEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
       window.removeEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
@@ -254,6 +288,11 @@ export function ColibriSaasShell({
         COLIBRI_OPEN_SETUP_WIZARD_EVENT,
         onOpenSetupWizard
       );
+      window.removeEventListener(
+        COLIBRI_OPEN_QUICK_CAPTURE_EVENT,
+        onOpenQuickCapture
+      );
+      window.removeEventListener("keydown", onQuickKeyDown);
     };
   }, []);
 
@@ -647,6 +686,18 @@ export function ColibriSaasShell({
                 </span>
               )}
 
+              {/* 1-Tap Quick Capture & Frequent Shortcuts (0 AI quota) */}
+              <button
+                type="button"
+                onClick={() => setQuickCaptureOpen(true)}
+                aria-label="Abrir captura rápida (atajo Q)"
+                title="Captura rápida y atajos frecuentes (Q)"
+                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+              >
+                <Plus size={14} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <span>Rápido</span>
+              </button>
+
               {/* Desktop canonical Colibrí shortcut (companion to floating mascot & Cmd+K) */}
               <button
                 type="button"
@@ -869,6 +920,13 @@ export function ColibriSaasShell({
             </button>
           </div>
         </FinanceModalFrame>
+      )}
+
+      {/* 1-TAP QUICK CAPTURE & FREQUENT SHORTCUTS SHEET */}
+      {quickCaptureOpen && (
+        <LazyColibriQuickCaptureSheet
+          onClose={() => setQuickCaptureOpen(false)}
+        />
       )}
 
       {/* UNIFIED ACCOUNT & SETTINGS SHEET */}

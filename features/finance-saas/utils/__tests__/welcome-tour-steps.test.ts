@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLIBRI_FEATURE_SHOWCASE } from "../feature-showcase";
+import { CURRENT_WELCOME_TOUR_VERSION } from "../tour-storage";
 import {
   MOBILE_SAFE_TOUR_ANCHORS,
   buildTourSteps,
@@ -9,16 +10,24 @@ import {
 } from "../welcome-tour-steps";
 
 describe("welcome-tour-steps", () => {
-  it("keeps desktop tour within 6 steps including Calendar and prioritizes steps according to user goal", () => {
+  it("keeps desktop tour focused at 5 real module steps with badges, proTips, and goal prioritization", () => {
     const validVideos = new Set(COLIBRI_FEATURE_SHOWCASE.map((i) => i.id));
 
     for (const goal of ["spending", "debt", "grow", "explore"] as const) {
       const steps = buildTourSteps(goal);
-      expect(steps).toHaveLength(6);
+      expect(steps).toHaveLength(5);
       expect(steps[0]?.anchor).toBe("colibri-trigger");
-      expect(steps.some((s) => s.anchor === "nav-calendario")).toBe(true);
-      expect(new Set(steps.map((s) => s.anchor)).size).toBe(6);
+      expect(steps[1]?.anchor).toBe("liquidity-card");
+      expect(steps[1]?.tryIt?.action).toBe("instant-query");
+      expect(steps[1]?.tryIt?.prompt).toBeTruthy();
+      expect(new Set(steps.map((s) => s.anchor)).size).toBe(5);
+      expect(
+        steps.some((s) => s.route === "calendario" || s.route === "estrategia")
+      ).toBe(true);
+
       for (const step of steps) {
+        expect(step.badge.trim().length).toBeGreaterThan(0);
+        expect(step.proTip.trim().length).toBeGreaterThan(10);
         if (step.videoId) {
           expect(validVideos.has(step.videoId)).toBe(true);
         }
@@ -26,35 +35,52 @@ describe("welcome-tour-steps", () => {
     }
 
     const debtSteps = buildTourSteps("debt");
-    expect(debtSteps[2]?.anchor).toBe("nav-deudas");
-    expect(debtSteps[3]?.anchor).toBe("nav-estrategia");
+    expect(debtSteps[2]?.anchor).toBe("debts-hub");
+    expect(debtSteps[2]?.route).toBe("deudas");
+    expect(debtSteps[3]?.anchor).toBe("payables-hub");
+    expect(debtSteps[4]?.anchor).toBe("strategy-hub");
+    expect(debtSteps[4]?.route).toBe("estrategia");
     expect(resolveInitialGuidedStepForGoal("debt")).toBe("card");
 
     const growSteps = buildTourSteps("grow");
-    expect(growSteps[3]?.anchor).toBe("nav-inversiones");
+    expect(growSteps[2]?.anchor).toBe("accounts-hub");
+    expect(growSteps[3]?.anchor).toBe("investments-hub");
+    expect(growSteps[3]?.route).toBe("inversiones");
+    expect(growSteps[4]?.anchor).toBe("calendar-hub");
     expect(resolveInitialGuidedStepForGoal("grow")).toBe("liquid");
   });
 
-  it("returns 5 strictly mobile-safe steps for iPhone/mobile viewports with zero hidden desktop anchors", () => {
+  it("returns 5 mobile-safe real-module steps with visible mobile nav fallbacks", () => {
     const allowedMobileAnchors = new Set(MOBILE_SAFE_TOUR_ANCHORS);
 
     for (const goal of ["spending", "debt", "grow", "explore"] as const) {
       const mobileSteps = buildTourStepsForViewport(goal, true);
       expect(mobileSteps).toHaveLength(5);
       expect(mobileSteps[0]?.anchor).toBe("colibri-trigger");
-      expect(mobileSteps.some((s) => s.anchor === "nav-suscripciones")).toBe(true);
+      expect(mobileSteps[1]?.anchor).toBe("liquidity-card");
+
       for (const step of mobileSteps) {
         expect(allowedMobileAnchors.has(step.anchor)).toBe(true);
+        if (step.fallbackAnchor) {
+          expect(allowedMobileAnchors.has(step.fallbackAnchor)).toBe(true);
+        }
+      }
+
+      // Steps 3..5 navigate to non-home views and must provide a mobile nav fallback
+      for (const step of mobileSteps.slice(2)) {
+        expect(step.fallbackAnchor).toBeDefined();
       }
     }
 
     const debtMobile = buildTourStepsForViewport("debt", true);
-    expect(debtMobile[1]?.anchor).toBe("nav-patrimonio");
-    expect(debtMobile[2]?.anchor).toBe("nav-suscripciones");
-    expect(debtMobile[3]?.anchor).toBe("nav-menu");
+    expect(debtMobile[2]?.fallbackAnchor).toBe("nav-patrimonio");
+    expect(debtMobile[3]?.fallbackAnchor).toBe("nav-suscripciones");
+    expect(debtMobile[4]?.fallbackAnchor).toBe("nav-menu");
   });
 
   it("auto-starts strictly for new users with empty workspaces and incomplete tour version", () => {
+    expect(CURRENT_WELCOME_TOUR_VERSION).toBe(2);
+
     expect(
       shouldAutoStartTour({
         userId: "u-new",
@@ -64,21 +90,31 @@ describe("welcome-tour-steps", () => {
       })
     ).toBe(true);
 
-    // Existing user with data: never auto-start
+    // Existing user with data: never auto-start even after a tour version bump
     expect(
       shouldAutoStartTour({
         userId: "u-existing",
-        serverCompletedVersion: null,
+        serverCompletedVersion: 1,
         localCompleted: false,
         isEmptyWorkspace: false,
       })
     ).toBe(false);
 
-    // Already completed on another device (server version matches)
+    // v1 completed but workspace is still empty -> eligible for v2
+    expect(
+      shouldAutoStartTour({
+        userId: "u-empty-v1",
+        serverCompletedVersion: 1,
+        localCompleted: false,
+        isEmptyWorkspace: true,
+      })
+    ).toBe(true);
+
+    // Already completed current version on another device
     expect(
       shouldAutoStartTour({
         userId: "u-new",
-        serverCompletedVersion: 1,
+        serverCompletedVersion: CURRENT_WELCOME_TOUR_VERSION,
         localCompleted: false,
         isEmptyWorkspace: true,
       })
@@ -88,10 +124,10 @@ describe("welcome-tour-steps", () => {
     expect(
       shouldAutoStartTour({
         userId: "u-new",
-        serverCompletedVersion: 1,
+        serverCompletedVersion: CURRENT_WELCOME_TOUR_VERSION,
         localCompleted: false,
         isEmptyWorkspace: true,
-        targetVersion: 2,
+        targetVersion: CURRENT_WELCOME_TOUR_VERSION + 1,
       })
     ).toBe(true);
   });

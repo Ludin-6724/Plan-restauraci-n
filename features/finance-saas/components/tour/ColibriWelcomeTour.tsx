@@ -23,6 +23,10 @@ import {
   shouldAutoStartTour,
   type WelcomeTourStep,
 } from "../../utils/welcome-tour-steps";
+import {
+  disableSamplePreview,
+  enableSamplePreview,
+} from "../../utils/sample-workspace";
 import { FirstRealCaptureStep } from "./FirstRealCaptureStep";
 import { TourSpotlight } from "./TourSpotlight";
 import { WelcomeStoryModal } from "./WelcomeStoryModal";
@@ -185,10 +189,22 @@ export function ColibriWelcomeTour({
     return formatMoney(overview.summary.projectedFreeLiquidityInBase, base);
   }, [overview]);
 
+  // Keep in-memory sample workspace active ONLY while spotlighting an empty workspace
+  useEffect(() => {
+    if (stage === "spotlight" && isEmptyWorkspace) {
+      enableSamplePreview();
+      return () => {
+        disableSamplePreview();
+      };
+    }
+    disableSamplePreview();
+  }, [isEmptyWorkspace, stage]);
+
   const handleTrySpotlightAction = useCallback(
     (step: WelcomeTourStep) => {
       const tryIt = step.tryIt;
       if (!tryIt) return;
+      disableSamplePreview();
       void persistCompletion(resolvedGoal);
 
       if (tryIt.action === "camera") {
@@ -203,6 +219,17 @@ export function ColibriWelcomeTour({
         setManualStage("awaiting-real-capture");
         window.requestAnimationFrame(() =>
           openColibriForFinance({ voice: true, onboardingCapture: true })
+        );
+        return;
+      }
+
+      if (tryIt.action === "instant-query") {
+        setManualStage("idle");
+        window.requestAnimationFrame(() =>
+          openColibriForFinance({
+            autoSendPrompt:
+              tryIt.prompt ?? "¿Qué tarjeta o pago vence pronto?",
+          })
         );
         return;
       }
@@ -260,10 +287,12 @@ export function ColibriWelcomeTour({
         onNavigateTab={onNavigateTab}
         onTryStepAction={handleTrySpotlightAction}
         onComplete={() => {
+          disableSamplePreview();
           onNavigateTab("resumen");
           setManualStage("capture-prompt");
         }}
         onSkip={() => {
+          disableSamplePreview();
           void persistCompletion(resolvedGoal);
           setManualStage("idle");
         }}
@@ -286,6 +315,15 @@ export function ColibriWelcomeTour({
         setManualStage("awaiting-real-capture");
         window.requestAnimationFrame(() =>
           openColibriForFinance({ voice: true, onboardingCapture: true })
+        );
+      }}
+      onStartInstantQuery={() => {
+        void persistCompletion(resolvedGoal);
+        setManualStage("idle");
+        window.requestAnimationFrame(() =>
+          openColibriForFinance({
+            autoSendPrompt: "¿Qué tarjeta o pago vence pronto?",
+          })
         );
       }}
       onStartGuidedSetup={(startStep) => {

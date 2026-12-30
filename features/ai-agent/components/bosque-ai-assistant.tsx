@@ -30,6 +30,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Layers,
+  Lightbulb,
   Mic,
   Pencil,
   PieChart,
@@ -58,6 +59,11 @@ import {
   type GuidedPostSaveContext,
 } from "@/features/finance-saas/utils/colibri-guided-tour";
 import { openColibriSetupWizard } from "@/features/finance-saas/utils/tour-storage";
+import {
+  isContextualHintSeen,
+  markContextualHintSeen,
+  subscribeContextualHints,
+} from "@/features/finance-saas/utils/contextual-hints";
 import { todayISO } from "@/lib/plan-calendar";
 import type {
   AiRequestUsageMeta,
@@ -471,6 +477,11 @@ export function BosqueAiAssistant({
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
   const isSaasSurface = isColibriSaasMode || isSaasCustomer;
   const userId = user?.id ?? null;
+  const chatGesturesHintSeen = useSyncExternalStore(
+    subscribeContextualHints,
+    () => isContextualHintSeen(userId, "chat-whatsapp-gestures"),
+    () => true
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const userAbortedRef = useRef(false);
@@ -3239,6 +3250,30 @@ export function BosqueAiAssistant({
           <span>
             Sin conexión · Puedes escribir o grabar notas de voz y se enviarán solas al volver la señal.
           </span>
+        </div>
+      )}
+
+      {/* 1-Time Contextual Micro-Hint for WhatsApp voice + 0-quota queries */}
+      {!isOffline && !guidedStep && !chatGesturesHintSeen && (
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-line bg-surface-soft/75 px-3.5 py-1.5 text-[11px] text-muted">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Lightbulb
+              size={12}
+              className="text-primary-bright shrink-0"
+              aria-hidden="true"
+            />
+            <span className="leading-snug">
+              <strong className="text-ink">Tip:</strong> mantén el micrófono para notas de voz offline, pregunta «¿Qué vence pronto?» (0 cuota) o busca con ⌘F.
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Ocultar consejo rápido del chat"
+            onClick={() => markContextualHintSeen(userId, "chat-whatsapp-gestures")}
+            className="inline-flex min-h-7 min-w-7 shrink-0 items-center justify-center rounded-md text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
         </div>
       )}
 

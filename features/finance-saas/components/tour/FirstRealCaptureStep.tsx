@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Camera, Check, Mic, Sparkles, X } from "lucide-react";
+import { ArrowRight, Camera, Check, Mic, Sparkles, X, Zap } from "lucide-react";
 import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
 import { ColibriMark } from "../ColibriMark";
 
@@ -10,6 +10,7 @@ export function FirstRealCaptureStep({
   recommendedGuidedStep,
   onStartPhotoCapture,
   onStartVoiceCapture,
+  onStartInstantQuery,
   onStartGuidedSetup,
   onFinish,
 }: {
@@ -18,6 +19,7 @@ export function FirstRealCaptureStep({
   recommendedGuidedStep: GuidedOnboardingStep;
   onStartPhotoCapture: () => void;
   onStartVoiceCapture: () => void;
+  onStartInstantQuery?: () => void;
   onStartGuidedSetup: (step: GuidedOnboardingStep) => void;
   onFinish: () => void;
 }) {
@@ -117,38 +119,53 @@ export function FirstRealCaptureStep({
             id="colibri-first-capture-title"
             className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance"
           >
-            Haz tu primer registro real ahora mismo.
+            Estrena Colibrí en 10 segundos.
           </h2>
           <p className="text-xs sm:text-sm text-muted leading-relaxed">
-            Elige cómo quieres estrenar Colibrí: toma foto a cualquier ticket o
-            dicta un gasto real (por ejemplo, «Gasté Q45 en café»).
+            Envía una nota de voz como en WhatsApp (se transcribe en tu
+            dispositivo incluso sin señal), toma foto a un recibo o prueba una
+            consulta instantánea con 0 cuota IA.
           </p>
         </div>
 
         <div className="space-y-2.5 pt-1">
           <button
             type="button"
-            onClick={onStartPhotoCapture}
+            onClick={onStartVoiceCapture}
             className="btn-primary w-full min-h-12 px-4 text-xs sm:text-sm font-semibold inline-flex items-center justify-between gap-2 cursor-pointer"
           >
-            <span className="inline-flex items-center gap-2">
-              <Camera size={16} aria-hidden="true" />
-              <span>Tomar foto a un ticket o captura</span>
+            <span className="inline-flex items-center gap-2 text-left">
+              <Mic size={16} aria-hidden="true" />
+              <span>Enviar nota de voz como en WhatsApp</span>
             </span>
             <ArrowRight size={15} aria-hidden="true" />
           </button>
 
           <button
             type="button"
-            onClick={onStartVoiceCapture}
+            onClick={onStartPhotoCapture}
             className="btn-secondary w-full min-h-12 px-4 text-xs sm:text-sm font-semibold inline-flex items-center justify-between gap-2 cursor-pointer"
           >
-            <span className="inline-flex items-center gap-2">
-              <Mic size={16} className="text-primary-bright" aria-hidden="true" />
-              <span>Dictar un gasto o pago recurrente</span>
+            <span className="inline-flex items-center gap-2 text-left">
+              <Camera size={16} className="text-primary-bright" aria-hidden="true" />
+              <span>Tomar foto a un recibo o captura bancaria</span>
             </span>
             <ArrowRight size={15} aria-hidden="true" />
           </button>
+
+          {onStartInstantQuery && (
+            <button
+              type="button"
+              onClick={onStartInstantQuery}
+              className="btn-secondary w-full min-h-11 px-4 text-xs font-semibold inline-flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2 text-left">
+                <Zap size={15} className="text-success" aria-hidden="true" />
+                <span>Probar consulta instantánea (0 cuota)</span>
+              </span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-line pt-3 text-xs">
@@ -157,7 +174,7 @@ export function FirstRealCaptureStep({
             onClick={() => onStartGuidedSetup(recommendedGuidedStep)}
             className="font-semibold text-ink hover:text-primary-bright underline cursor-pointer"
           >
-            Empezar por configurar mis cuentas
+            Configurar mis cuentas (2 min · 0 cuota)
           </button>
           <button
             type="button"

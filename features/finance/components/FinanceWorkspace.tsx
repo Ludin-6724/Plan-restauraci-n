@@ -31,6 +31,7 @@ import {
   Compass,
   CreditCard,
   Download,
+  Eye,
   HandCoins,
   Mic,
   Pencil,
@@ -86,7 +87,10 @@ import { HomeKpiDeck } from "./HomeKpiDeck";
 import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
 import { HomeReceivablesCard } from "./HomeReceivablesCard";
 import { PatrimonioNavDeck } from "./PatrimonioNavDeck";
-import { RecurringPayablesHub } from "./RecurringPayablesHub";
+import {
+  RecurringPayablesHub,
+  type RecurringPayablePreset,
+} from "./RecurringPayablesHub";
 import {
   ACCOUNT_COLOR_PRESETS,
   getTransactionCategoryTone,
@@ -111,9 +115,12 @@ import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components
 import { InstallFinanceAppButton } from "@/features/finance-saas/components/InstallFinanceAppButton";
 import {
   markColibriCalendarVisited,
+  openColibriSetupWizard,
   readColibriCalendarVisited,
   subscribeColibriCalendarVisited,
 } from "@/features/finance-saas/utils/tour-storage";
+import { disableSamplePreview } from "@/features/finance-saas/utils/sample-workspace";
+import { useSampleAwareFinanceOverview } from "@/features/finance-saas/hooks/use-sample-finance-overview";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { shouldRenderColibriSaasShell } from "@/lib/pwa/app-surface";
 import {
@@ -581,7 +588,8 @@ export function FinanceWorkspace() {
   const [recurringModal, setRecurringModal] = useState<{
     open: boolean;
     editing: FinanceRecurringWithMetrics | null;
-  }>({ open: false, editing: null });
+    preset?: RecurringPayablePreset | null;
+  }>({ open: false, editing: null, preset: null });
   const [recurringPaymentModal, setRecurringPaymentModal] =
     useState<FinanceRecurringWithMetrics | null>(null);
   const [dismissedPayRecurringParam, setDismissedPayRecurringParam] = useState<string | null>(null);
@@ -771,7 +779,7 @@ export function FinanceWorkspace() {
   }, [isSaasCustomer, saasUserId, tab]);
 
   const {
-    overview,
+    overview: realOverview,
     loading,
     refreshing,
     error,
@@ -815,6 +823,13 @@ export function FinanceWorkspace() {
     runStewardshipCoach,
     executeAutopilotPlan,
   } = useFinanceOverview({ month, today });
+
+  const { overview, isSampleMode } = useSampleAwareFinanceOverview({
+    realOverview,
+    isSaasCustomer,
+    loading,
+    today,
+  });
 
   const baseCur = overview?.preferences.base_currency ?? "GTQ";
   const fxRates = useMemo(
@@ -1890,6 +1905,43 @@ export function FinanceWorkspace() {
           );
         })()}
 
+      {/* In-Memory Sample Workspace Preview Banner (Zero DB writes) */}
+      {isSampleMode && (
+        <div
+          role="status"
+          className="rounded-2xl border border-brand-accent-line bg-brand-accent-soft/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Eye size={15} className="text-brand-accent shrink-0" aria-hidden="true" />
+            <p className="text-xs font-medium text-ink leading-snug">
+              <strong className="font-semibold">Vista con datos de ejemplo</strong>{" "}
+              <span className="text-muted">· 0 cambios en tu cuenta real</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                disableSamplePreview();
+                window.requestAnimationFrame(() =>
+                  openColibriSetupWizard({ startStep: "liquid" })
+                );
+              }}
+              className="btn-primary min-h-9 px-3 text-xs font-semibold cursor-pointer"
+            >
+              Configurar mis cuentas
+            </button>
+            <button
+              type="button"
+              onClick={() => disableSamplePreview()}
+              className="btn-secondary min-h-9 px-3 text-xs font-semibold cursor-pointer"
+            >
+              Salir del ejemplo
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Day-0 Focused Empty Onboarding for new SaaS users (replaces 6 zeroed KPIs & 5 empty panels) */}
       {tab === "resumen" && isDayZeroEmpty && (
         <div data-tour="liquidity-card">
@@ -1988,7 +2040,7 @@ export function FinanceWorkspace() {
 
           {(!isSaasCustomer || resumenView === "hoy") && (
             <>
-          {isSaasCustomer && !loading && overview && (
+          {isSaasCustomer && !isSampleMode && !loading && overview && (
             <ColibriFinanceOnboardingCard
               userName={saasSession?.userName}
               isTrialUser={saasSession?.access?.effectiveTier === "trial"}
@@ -2642,6 +2694,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-estrategia"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-estrategia"}
+          data-tour="strategy-hub"
         >
           <StewardshipPanel
             overview={overview}
@@ -2677,6 +2730,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-calendario"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-calendario"}
+          data-tour="calendar-hub"
         >
           <LazyCalendarWorkspace
             mode="finance-saas"
@@ -2920,7 +2974,15 @@ export function FinanceWorkspace() {
                       className="btn-primary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Mic size={13} aria-hidden="true" />
-                      Dictar gasto o ingreso
+                      Nota de voz como WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openColibriForFinance({ camera: true })}
+                      className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera size={13} className="text-primary-bright" aria-hidden="true" />
+                      Foto a un recibo
                     </button>
                     <button
                       type="button"
@@ -2928,7 +2990,7 @@ export function FinanceWorkspace() {
                       className="btn-secondary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus size={13} aria-hidden="true" />
-                      Registrar manual
+                      Registrar manual (0 cuota)
                     </button>
                   </>
                 )}
@@ -3077,6 +3139,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-tarjetas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-tarjetas"}
+          data-tour="accounts-hub"
         >
           <AccountsOverviewHub
             liquidAccounts={liquidAccounts}
@@ -3254,6 +3317,10 @@ export function FinanceWorkspace() {
             onToggleAccountLedger={toggleAccountLedger}
             fmtDisplay={fmtDisplay}
             onToggleFavorite={async (acc) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. Toca «Salir del ejemplo» para editar tus cuentas reales.");
+                return;
+              }
               const nextFav = !acc.is_favorite;
               await toggleAccountFavorite(acc.id, nextFav);
               showToast(
@@ -3263,25 +3330,46 @@ export function FinanceWorkspace() {
               );
             }}
             onUpdateColor={async (acc, nextColor) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. Toca «Salir del ejemplo» para editar tus cuentas reales.");
+                return;
+              }
               await updateAccountColor(acc.id, nextColor);
               const presetLabel =
                 ACCOUNT_COLOR_PRESETS.find((p) => p.key === nextColor)?.label ??
                 "Automático";
               showToast(`Color de ${acc.name}: ${presetLabel}.`);
             }}
-            onOpenNewAccount={() =>
-              setAccountModal({ open: true, editing: null, defaultType: "checking" })
-            }
-            onOpenNewCard={() =>
-              setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
-            }
-            onOpenScanner={(targetAccount) =>
-              setScannerModal({ open: true, targetAccount })
-            }
-            onEditAccount={(acc) =>
-              setAccountModal({ open: true, editing: acc })
-            }
+            onOpenNewAccount={() => {
+              if (isSampleMode) disableSamplePreview();
+              setAccountModal({ open: true, editing: null, defaultType: "checking" });
+            }}
+            onOpenNewCard={() => {
+              if (isSampleMode) disableSamplePreview();
+              setAccountModal({ open: true, editing: null, defaultType: "credit_card" });
+            }}
+            onOpenScanner={(targetAccount) => {
+              if (isSampleMode) disableSamplePreview();
+              setScannerModal({ open: true, targetAccount: isSampleMode ? null : targetAccount });
+            }}
+            onStartVoice={() => {
+              if (isSampleMode) disableSamplePreview();
+              openColibriForFinance({ voice: true });
+            }}
+            userId={saasUserId}
+            isSampleMode={isSampleMode}
+            onEditAccount={(acc) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. Toca «Salir del ejemplo» para guardar tus cuentas.");
+                return;
+              }
+              setAccountModal({ open: true, editing: acc });
+            }}
             onDeleteAccount={async (acc) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. No se modifica nada en tu cuenta real.");
+                return;
+              }
               await deleteAccount(acc.id);
               showToast(
                 acc.account_type === "credit_card"
@@ -3370,6 +3458,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-deudas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-deudas"}
+          data-tour="debts-hub"
         >
           <DebtsOverviewHub
             summary={summary ?? null}
@@ -3418,6 +3507,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-suscripciones"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-suscripciones"}
+          data-tour="payables-hub"
         >
           <RecurringPayablesHub
             items={overview?.recurring ?? []}
@@ -3428,11 +3518,34 @@ export function FinanceWorkspace() {
             displayCur={displayCur}
             saving={saving}
             monthlyVariableEstimateInBase={summary?.monthlyVariableEstimateInBase ?? 0}
+            userId={saasUserId}
+            isSampleMode={isSampleMode}
             fmtDisplay={fmtDisplay}
             fmtEquivalentInDisplay={fmtEquivalentInDisplay}
-            onOpenNew={() => setRecurringModal({ open: true, editing: null })}
-            onOpenPayModal={(rec) => setRecurringPaymentModal(rec)}
+            onOpenNew={() => {
+              if (isSampleMode) disableSamplePreview();
+              setRecurringModal({ open: true, editing: null, preset: null });
+            }}
+            onOpenNewPreset={(preset) => {
+              if (isSampleMode) disableSamplePreview();
+              setRecurringModal({ open: true, editing: null, preset });
+            }}
+            onStartVoice={() => {
+              if (isSampleMode) disableSamplePreview();
+              openColibriForFinance({ voice: true });
+            }}
+            onOpenPayModal={(rec) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. Toca «Salir del ejemplo» para registrar pagos reales.");
+                return;
+              }
+              setRecurringPaymentModal(rec);
+            }}
             onLinkExistingTransaction={async (rec, tx) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. No se modifica tu cuenta real.");
+                return;
+              }
               await markRecurringPaid(rec.id, {
                 link_transaction_id: tx.id,
                 log_transaction: false,
@@ -3443,14 +3556,28 @@ export function FinanceWorkspace() {
               );
             }}
             onTogglePause={async (rec) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. No se modifica tu cuenta real.");
+                return;
+              }
               const paused = rec.status === "paused";
               await updateRecurring(rec.id, {
                 status: paused ? "active" : "paused",
               });
               showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
             }}
-            onEdit={(rec) => setRecurringModal({ open: true, editing: rec })}
+            onEdit={(rec) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. Toca «Salir del ejemplo» para editar pagos reales.");
+                return;
+              }
+              setRecurringModal({ open: true, editing: rec, preset: null });
+            }}
             onDelete={async (rec) => {
+              if (isSampleMode) {
+                showToast("Estás viendo datos de ejemplo. No se modifica tu cuenta real.");
+                return;
+              }
               await deleteRecurring(rec.id);
               showToast("Compromiso eliminado.");
             }}
@@ -3465,6 +3592,7 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-inversiones"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-inversiones"}
+          data-tour="investments-hub"
         >
           <InvestmentsTab
             overview={overview}
@@ -3637,11 +3765,14 @@ export function FinanceWorkspace() {
       {recurringModal.open && (
         <RecurringFormModal
           initial={recurringModal.editing}
+          preset={recurringModal.preset}
           baseCurrency={baseCur}
           fxRates={fxRates}
           accounts={accounts}
           saving={saving}
-          onClose={() => setRecurringModal({ open: false, editing: null })}
+          onClose={() =>
+            setRecurringModal({ open: false, editing: null, preset: null })
+          }
           onSubmit={async (payload) => {
             if (recurringModal.editing) {
               await updateRecurring(recurringModal.editing.id, {

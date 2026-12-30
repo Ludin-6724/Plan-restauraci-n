@@ -219,14 +219,48 @@ export function ColibriQuickCaptureSheet({
             }}
             className="btn-primary w-full min-h-13 px-4 text-sm font-semibold flex items-center justify-between gap-3 cursor-pointer"
           >
-            <span className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-2.5 text-left">
               <Mic size={18} aria-hidden="true" />
-              <span>Dictar por voz</span>
+              <span>Nota de voz como WhatsApp</span>
             </span>
-            <span className="rounded-full bg-on-primary-soft px-2 py-0.5 text-[11px] font-medium">
-              5 seg
+            <span className="rounded-full bg-on-primary-soft px-2 py-0.5 text-[11px] font-medium shrink-0">
+              Offline
             </span>
           </button>
+
+          {/* Instant 0-quota financial queries */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.requestAnimationFrame(() =>
+                  openColibriForFinance({
+                    autoSendPrompt: "¿Qué tarjeta o pago vence pronto?",
+                  })
+                );
+              }}
+              className="min-h-10 rounded-xl border border-success-line/70 bg-success-soft/50 px-2.5 py-1.5 text-left flex items-center gap-1.5 text-[11px] font-semibold text-success hover:bg-success-soft transition cursor-pointer"
+            >
+              <Zap size={12} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">¿Qué vence pronto? · 0 cuota</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.requestAnimationFrame(() =>
+                  openColibriForFinance({
+                    autoSendPrompt: "¿Cuánto llevo gastado este mes?",
+                  })
+                );
+              }}
+              className="min-h-10 rounded-xl border border-success-line/70 bg-success-soft/50 px-2.5 py-1.5 text-left flex items-center gap-1.5 text-[11px] font-semibold text-success hover:bg-success-soft transition cursor-pointer"
+            >
+              <Zap size={12} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">Gasto del mes · 0 cuota</span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <button

@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Play, Sparkles, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Lightbulb,
+  Play,
+  Sparkles,
+  X,
+} from "lucide-react";
 import type { OnboardingGoal } from "@/features/finance/types";
 import type { FinanceTabId } from "../../navigation";
 import {
@@ -20,6 +27,7 @@ interface SpotlightRect {
   left: number;
   width: number;
   height: number;
+  isModuleBand: boolean;
 }
 
 function findVisibleTourAnchor(anchorId: TourAnchorId): HTMLElement | null {
@@ -44,11 +52,28 @@ function findVisibleTourAnchor(anchorId: TourAnchorId): HTMLElement | null {
 function measureSpotlightRect(el: HTMLElement): SpotlightRect {
   const r = el.getBoundingClientRect();
   const pad = 6;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+
+  const rawTop = Math.max(8, Math.round(r.top - pad));
+  const rawLeft = Math.max(8, Math.round(r.left - pad));
+  const rawWidth = Math.min(vw - rawLeft - 8, Math.round(r.width + pad * 2));
+  const rawHeight = Math.round(r.height + pad * 2);
+
+  // Clamp tall page-level hub containers to a clean top header band so the user
+  // sees the real module controls while keeping ample room for the tour popover.
+  const isModuleBand = rawHeight > Math.round(vh * 0.44);
+  const maxBandHeight = Math.max(140, Math.min(230, Math.round(vh * 0.32)));
+  const clampedHeight = isModuleBand
+    ? Math.min(rawHeight, maxBandHeight)
+    : Math.min(rawHeight, Math.max(56, vh - rawTop - 16));
+
   return {
-    top: Math.max(4, Math.round(r.top - pad)),
-    left: Math.max(4, Math.round(r.left - pad)),
-    width: Math.round(r.width + pad * 2),
-    height: Math.round(r.height + pad * 2),
+    top: rawTop,
+    left: rawLeft,
+    width: Math.max(40, rawWidth),
+    height: Math.max(40, clampedHeight),
+    isModuleBand,
   };
 }
 
@@ -96,22 +121,31 @@ export function TourSpotlight({
   );
   const showVideo = expandedVideoStepId === step.id && Boolean(videoShowcase);
 
-  const syncMeasurements = useCallback(() => {
-    if (typeof window === "undefined") return;
-    setViewport({ w: window.innerWidth, h: window.innerHeight });
-    const current = findVisibleTourAnchor(step.anchor);
-    activeAnchorRef.current = current;
-    if (current) {
-      setTargetRect(measureSpotlightRect(current));
-    } else {
-      setTargetRect(null);
-    }
-  }, [step.anchor]);
+  const syncMeasurements = useCallback(
+    (allowFallback = true) => {
+      if (typeof window === "undefined") return;
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      const primary = findVisibleTourAnchor(step.anchor);
+      const resolved =
+        primary ??
+        (allowFallback && step.fallbackAnchor
+          ? findVisibleTourAnchor(step.fallbackAnchor)
+          : null);
+      activeAnchorRef.current = resolved;
+      if (resolved) {
+        setTargetRect(measureSpotlightRect(resolved));
+      } else {
+        setTargetRect(null);
+      }
+    },
+    [step.anchor, step.fallbackAnchor]
+  );
 
   const goToStep = useCallback(
     (nextIdx: number) => {
       const clamped = Math.max(0, Math.min(steps.length - 1, nextIdx));
       const target = steps[clamped];
+      setExpandedVideoStepId(null);
       setStepIdx(clamped);
       if (target?.route && target.route !== activeTab) {
         onNavigateTab(target.route);
@@ -120,44 +154,54 @@ export function TourSpotlight({
     [activeTab, onNavigateTab, steps]
   );
 
-  // Navigate to initial step's route on mount if different
+  // Navigate to initial step's route on mount and pre-warm lazy Calendar chunk so Step 5 has no skeleton flash
   useEffect(() => {
     const firstRoute = steps[0]?.route;
     if (firstRoute && firstRoute !== activeTab) {
       onNavigateTab(firstRoute);
     }
+    void import("@/features/calendar/components/CalendarWorkspace").catch(
+      () => {}
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional one-time mount sync
   }, []);
 
-  // Locate target anchor (with MutationObserver retry up to 1.5s for lazy tab transitions)
+  // Locate primary anchor first (watching lazy tab renders up to 1.2s before falling back to nav anchor)
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
 
-    const tryAttach = (): boolean => {
-      const found = findVisibleTourAnchor(step.anchor);
-      if (!found) return false;
+    const attachElement = (found: HTMLElement) => {
       activeAnchorRef.current = found;
       const rect = found.getBoundingClientRect();
-      const outOfView =
-        rect.top < 56 || rect.bottom > window.innerHeight - 72;
+      const isTallModule = rect.height > window.innerHeight * 0.44;
+      const outOfView = isTallModule
+        ? rect.top < 48 || rect.top > window.innerHeight * 0.45
+        : rect.top < 56 || rect.bottom > window.innerHeight - 72;
+
       if (outOfView) {
         const reduced = Boolean(
           window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
         );
         found.scrollIntoView({
           behavior: reduced ? "auto" : "smooth",
-          block: "center",
+          block: isTallModule ? "start" : "center",
           inline: "nearest",
         });
       }
       setTargetRect(measureSpotlightRect(found));
+    };
+
+    const tryAttachPrimary = (): boolean => {
+      const found = findVisibleTourAnchor(step.anchor);
+      if (!found) return false;
+      attachElement(found);
       return true;
     };
 
-    if (tryAttach()) {
+    if (tryAttachPrimary()) {
       const raf = window.requestAnimationFrame(() => {
-        if (!cancelled) syncMeasurements();
+        if (!cancelled) syncMeasurements(true);
       });
       return () => {
         cancelled = true;
@@ -166,7 +210,7 @@ export function TourSpotlight({
     }
 
     const observer = new MutationObserver(() => {
-      if (!cancelled && tryAttach()) {
+      if (!cancelled && tryAttachPrimary()) {
         observer.disconnect();
       }
     });
@@ -174,20 +218,29 @@ export function TourSpotlight({
 
     const timeout = window.setTimeout(() => {
       observer.disconnect();
-      if (!cancelled) syncMeasurements();
-    }, 1500);
+      if (!cancelled) {
+        if (!tryAttachPrimary() && step.fallbackAnchor) {
+          const fallback = findVisibleTourAnchor(step.fallbackAnchor);
+          if (fallback) {
+            attachElement(fallback);
+            return;
+          }
+        }
+        syncMeasurements(true);
+      }
+    }, 1200);
 
     return () => {
       cancelled = true;
       observer.disconnect();
       window.clearTimeout(timeout);
     };
-  }, [activeTab, step.anchor, step.id, syncMeasurements]);
+  }, [activeTab, step.anchor, step.fallbackAnchor, step.id, syncMeasurements]);
 
   // Keep cutout synced across resize & scroll
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onScrollOrResize = () => syncMeasurements();
+    const onScrollOrResize = () => syncMeasurements(true);
     window.addEventListener("resize", onScrollOrResize, { passive: true });
     window.addEventListener("scroll", onScrollOrResize, {
       passive: true,
@@ -232,32 +285,39 @@ export function TourSpotlight({
         targetRect && targetRect.top + targetRect.height / 2 > viewport.h * 0.56;
       if (isMobileViewport) {
         const horiz = viewport.w >= 540 ? Math.round((viewport.w - 420) / 2) : 12;
-        return targetInLowerHalf
-          ? { top: 68, left: horiz, right: horiz }
-          : { bottom: 88, left: horiz, right: horiz };
+        if (targetInLowerHalf) {
+          return { top: 64, left: horiz, right: horiz, maxHeight: "56dvh" };
+        }
+        const isBottomNavTarget = step.anchor.startsWith("nav-");
+        return {
+          bottom: isBottomNavTarget ? 88 : 16,
+          left: horiz,
+          right: horiz,
+          maxHeight: "54dvh",
+        };
       }
       return {
         top: "50%",
         left: "50%",
         transform: "translate(-50%, -50%)",
-        width: 368,
+        width: 400,
       };
     }
 
-    const cardWidth = 372;
+    const cardWidth = 408;
     const gap = 14;
+
     // If target is inside left sidebar, place popover to the right of target
     if (targetRect.left + targetRect.width < 280 && viewport.w >= 1024) {
       const left = Math.min(
         viewport.w - cardWidth - 16,
         targetRect.left + targetRect.width + gap
       );
-      const top = Math.max(16, Math.min(viewport.h - 300, targetRect.top));
+      const top = Math.max(16, Math.min(viewport.h - 360, targetRect.top));
       return { top, left, width: cardWidth };
     }
 
-    // Otherwise place below target if room, else above
-    const roomBelow = viewport.h - (targetRect.top + targetRect.height);
+    // Center horizontally relative to spotlight target, clamped to viewport
     const left = Math.max(
       16,
       Math.min(
@@ -265,25 +325,36 @@ export function TourSpotlight({
         targetRect.left + targetRect.width / 2 - cardWidth / 2
       )
     );
-    if (roomBelow >= 260) {
+
+    const roomBelow = viewport.h - (targetRect.top + targetRect.height);
+    if (roomBelow >= 300) {
       return {
         top: targetRect.top + targetRect.height + gap,
         left,
         width: cardWidth,
       };
     }
+
+    if (targetRect.top >= 320) {
+      return {
+        bottom: Math.max(16, viewport.h - targetRect.top + gap),
+        left,
+        width: cardWidth,
+      };
+    }
+
     return {
-      bottom: Math.max(16, viewport.h - targetRect.top + gap),
+      bottom: 20,
       left,
       width: cardWidth,
     };
-  }, [isMobileViewport, targetRect, viewport.h, viewport.w]);
+  }, [isMobileViewport, step.anchor, targetRect, viewport.h, viewport.w]);
 
   if (typeof document === "undefined") return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[75] pointer-events-none">
-      {/* SVG Spotlight Mask (lets user see and click the highlighted area) */}
+      {/* SVG Spotlight Mask (lets user see and interact with the highlighted area) */}
       <svg
         aria-hidden="true"
         className="fixed inset-0 h-full w-full pointer-events-none"
@@ -337,23 +408,56 @@ export function TourSpotlight({
         style={popoverStyle}
         className="fixed z-[76] pointer-events-auto rounded-2xl border border-line-strong bg-surface-raised p-4 shadow-xl space-y-3 max-h-[78dvh] overflow-y-auto"
       >
+        {/* Step counter + capability badge + Skip */}
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span
-            aria-live="polite"
-            className="rounded-full border border-line bg-surface-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums"
-          >
-            Paso {safeStepIdx + 1} de {steps.length}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span
+              aria-live="polite"
+              className="rounded-full border border-line bg-surface-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums shrink-0"
+            >
+              Paso {safeStepIdx + 1}/{steps.length}
+            </span>
+            <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary-bright truncate">
+              {step.badge}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onSkip}
-            className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
           >
             <span>Saltar</span>
             <X size={13} aria-hidden="true" />
           </button>
         </div>
 
+        {/* Clickable step progress dots */}
+        <div
+          className="grid gap-1.5"
+          style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+          role="group"
+          aria-label="Progreso del tour guiado"
+        >
+          {steps.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-label={`Ir al paso ${idx + 1}: ${s.title}`}
+              aria-current={idx === safeStepIdx ? "step" : undefined}
+              onClick={() => goToStep(idx)}
+              className="flex min-h-5 items-center cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-full rounded-full transition-colors ${
+                  idx <= safeStepIdx ? "bg-primary" : "bg-line-strong/60"
+                }`}
+              />
+            </button>
+          ))}
+        </div>
+
+        {/* Main title + real workspace explanation */}
         <div className="space-y-1.5">
           <h3
             id="colibri-spotlight-step-title"
@@ -366,6 +470,24 @@ export function TourSpotlight({
           </p>
         </div>
 
+        {/* Power-user tip ("Cómo aprovecharlo") */}
+        <div className="rounded-xl border border-line bg-surface px-3 py-2.5 flex items-start gap-2">
+          <Lightbulb
+            size={14}
+            className="text-primary-bright shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[11px] font-semibold text-ink">
+              Cómo aprovecharlo
+            </p>
+            <p className="text-[11px] text-muted leading-relaxed">
+              {step.proTip}
+            </p>
+          </div>
+        </div>
+
+        {/* Interactive Try-It + optional Video */}
         {(videoShowcase || (step.tryIt && onTryStepAction)) && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -418,6 +540,7 @@ export function TourSpotlight({
           </div>
         )}
 
+        {/* Navigation footer */}
         <div className="flex items-center justify-between gap-2 border-t border-line pt-2.5">
           <button
             type="button"
@@ -437,7 +560,7 @@ export function TourSpotlight({
             }}
             className="btn-primary min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span>{isLastStep ? "Probar mi primer registro" : "Siguiente"}</span>
+            <span>{isLastStep ? "Probar mi primer paso" : "Siguiente"}</span>
             <ArrowRight size={13} aria-hidden="true" />
           </button>
         </div>

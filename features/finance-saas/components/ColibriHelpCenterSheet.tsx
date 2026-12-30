@@ -142,7 +142,7 @@ export function ColibriHelpCenterSheet({
               className="btn-secondary min-h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Compass size={14} className="text-primary-bright" aria-hidden="true" />
-              <span>Tour en pantalla</span>
+              <span>Tour en vivo (5 pasos)</span>
             </button>
 
             <button
@@ -156,7 +156,7 @@ export function ColibriHelpCenterSheet({
               className="btn-secondary min-h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Play size={14} className="text-primary-bright" aria-hidden="true" />
-              <span>Ver bienvenida con videos</span>
+              <span>Ver bienvenida rápida</span>
             </button>
           </div>
         </div>

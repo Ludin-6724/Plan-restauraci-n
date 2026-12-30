@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -10,12 +10,15 @@ import {
   ChevronUp,
   Clock,
   History,
+  Lightbulb,
   Link2,
+  Mic,
   Pause,
   Pencil,
   Play,
   Plus,
   Repeat,
+  X,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import {
@@ -24,9 +27,16 @@ import {
   formatAccountDisplayName,
   formatMoney,
   type FinanceAccountWithCycle,
+  type FinanceRecurringAmountMode,
+  type FinanceRecurringKind,
   type FinanceRecurringWithMetrics,
   type FinanceTransaction,
 } from "../types";
+import {
+  isContextualHintSeen,
+  markContextualHintSeen,
+  subscribeContextualHints,
+} from "@/features/finance-saas/utils/contextual-hints";
 import { resolveAccountColorKey } from "../utils/account-colors";
 import {
   classifyRecurringCycleStatus,
@@ -100,6 +110,30 @@ interface EnrichedRecurringRow {
   unlinkedMatch: FinanceTransaction | null;
 }
 
+export interface RecurringPayablePreset {
+  name: string;
+  kind: FinanceRecurringKind;
+  amount_mode: FinanceRecurringAmountMode;
+  billing_day: number;
+}
+
+const QUICK_PAYABLE_TEMPLATES: readonly RecurringPayablePreset[] = [
+  { name: "Alquiler", kind: "bill", amount_mode: "fixed", billing_day: 1 },
+  { name: "Internet", kind: "bill", amount_mode: "fixed", billing_day: 10 },
+  {
+    name: "Energía eléctrica",
+    kind: "bill",
+    amount_mode: "variable",
+    billing_day: 15,
+  },
+  {
+    name: "Plan celular",
+    kind: "subscription",
+    amount_mode: "fixed",
+    billing_day: 20,
+  },
+] as const;
+
 export interface RecurringPayablesHubProps {
   items: FinanceRecurringWithMetrics[];
   accounts: FinanceAccountWithCycle[];
@@ -109,9 +143,13 @@ export interface RecurringPayablesHubProps {
   displayCur: string;
   saving: boolean;
   monthlyVariableEstimateInBase?: number;
+  userId?: string | null;
+  isSampleMode?: boolean;
   fmtDisplay: (amountInBase: number) => string;
   fmtEquivalentInDisplay: (amount: number, currency: string) => string;
   onOpenNew: () => void;
+  onOpenNewPreset?: (preset: RecurringPayablePreset) => void;
+  onStartVoice?: () => void;
   onOpenPayModal: (item: FinanceRecurringWithMetrics) => void;
   onLinkExistingTransaction: (
     item: FinanceRecurringWithMetrics,
@@ -132,9 +170,13 @@ export function RecurringPayablesHub({
   displayCur,
   saving,
   monthlyVariableEstimateInBase = 0,
+  userId,
+  isSampleMode = false,
   fmtDisplay,
   fmtEquivalentInDisplay,
   onOpenNew,
+  onOpenNewPreset,
+  onStartVoice,
   onOpenPayModal,
   onLinkExistingTransaction,
   onTogglePause,
@@ -142,6 +184,11 @@ export function RecurringPayablesHub({
   onDelete,
   onOpenMovimientos,
 }: RecurringPayablesHubProps) {
+  const payablesHintSeen = useSyncExternalStore(
+    subscribeContextualHints,
+    () => isContextualHintSeen(userId, "payables-voice-tip"),
+    () => true
+  );
   const [filter, setFilter] = useState<PayablesFilter>("all");
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
   const [linkingId, setLinkingId] = useState<string | null>(null);
@@ -687,29 +734,89 @@ export function RecurringPayablesHub({
       </div>
 
       {payables.length === 0 ? (
-        <div className="py-8 text-center space-y-3">
+        <div className="py-7 text-center space-y-4">
           <Repeat size={24} className="mx-auto text-subtle" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-ink">
-              Sin cuentas por pagar registradas
+          <div className="space-y-1 max-w-md mx-auto">
+            <p className="text-sm font-semibold text-ink">
+              Aún no tienes pagos fijos registrados
             </p>
-            <p className="text-xs text-subtle">
-              Di a Colibrí: «Registra alquiler Q3,500 fijo el día 1 y energía eléctrica variable el 15».
+            <p className="text-xs text-subtle leading-relaxed">
+              Agrega alquiler, internet, luz o suscripciones para verlos por estado
+              (Vencidos, Próximos y Pagados) y calcular tu{" "}
+              <strong className="text-ink">Libre a 30 días</strong>.
             </p>
           </div>
-          <div>
+
+          {onOpenNewPreset && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-muted">
+                Plantillas rápidas (1 toque · 0 cuota):
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {QUICK_PAYABLE_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.name}
+                    type="button"
+                    onClick={() => onOpenNewPreset(tpl)}
+                    className="min-h-9 rounded-full border border-line bg-surface-soft px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:bg-hover transition cursor-pointer"
+                  >
+                    + {tpl.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+            {onStartVoice && (
+              <button
+                type="button"
+                onClick={onStartVoice}
+                className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Mic size={14} aria-hidden="true" />
+                Dictar por nota de voz
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenNew}
-              className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              className={`${
+                onStartVoice ? "btn-secondary" : "btn-primary"
+              } min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer`}
             >
               <Plus size={14} aria-hidden="true" />
-              Nuevo pago fijo
+              Nuevo pago fijo (0 cuota)
             </button>
           </div>
         </div>
       ) : (
         <>
+          {!isSampleMode && !payablesHintSeen && (
+            <div className="rounded-xl border border-line bg-surface-soft/75 px-3 py-2 flex items-start justify-between gap-2.5 text-xs">
+              <div className="flex items-start gap-2 min-w-0">
+                <Lightbulb
+                  size={14}
+                  className="text-primary-bright shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <p className="text-[11px] text-muted leading-relaxed">
+                  <strong className="text-ink">Tip:</strong> también puedes dictar
+                  un pago fijo por nota de voz («Pago internet Q295 cada día 10») o
+                  vincular pagos ya registrados sin duplicar gastos.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Ocultar consejo de pagos fijos"
+                onClick={() => markContextualHintSeen(userId, "payables-voice-tip")}
+                className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {/* Monthly Status Progress Summary */}
           <div className="rounded-2xl border border-line bg-surface-soft/70 p-3.5 space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -14,6 +14,8 @@ import {
   CreditCard,
   Landmark,
   LayoutGrid,
+  Lightbulb,
+  Mic,
   Palette,
   Pencil,
   PiggyBank,
@@ -21,7 +23,13 @@ import {
   SlidersHorizontal,
   Star,
   Wallet,
+  X,
 } from "lucide-react";
+import {
+  isContextualHintSeen,
+  markContextualHintSeen,
+  subscribeContextualHints,
+} from "@/features/finance-saas/utils/contextual-hints";
 import { GlassCard } from "@/components/ui/Glass";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import { AccountColorPicker } from "./AccountColorPicker";
@@ -88,6 +96,9 @@ export function AccountsOverviewHub({
   onOpenNewAccount,
   onOpenNewCard,
   onOpenScanner,
+  onStartVoice,
+  userId,
+  isSampleMode = false,
   onEditAccount,
   onDeleteAccount,
   onOpenQuickReconcile,
@@ -119,6 +130,9 @@ export function AccountsOverviewHub({
   onOpenNewAccount: () => void;
   onOpenNewCard: () => void;
   onOpenScanner: (target: FinanceAccountWithCycle | null) => void;
+  onStartVoice?: () => void;
+  userId?: string | null;
+  isSampleMode?: boolean;
   onEditAccount: (account: FinanceAccountWithCycle) => void;
   onDeleteAccount: (account: FinanceAccountWithCycle) => Promise<void>;
   onOpenQuickReconcile: (account: FinanceAccountWithCycle) => void;
@@ -129,6 +143,11 @@ export function AccountsOverviewHub({
   ) => void;
   onOpenAccountMovements: (accountId: string) => void;
 }) {
+  const ocrHintSeen = useSyncExternalStore(
+    subscribeContextualHints,
+    () => isContextualHintSeen(userId, "accounts-ocr-shortcut"),
+    () => true
+  );
   const [liquidFilterState, setLiquidFilterState] = useState<{
     forDeepLink: string | null;
     value: LiquidAccountFilter;
@@ -577,23 +596,45 @@ export function AccountsOverviewHub({
 
         {/* Liquid Accounts Content */}
         {liquidAccounts.length === 0 ? (
-          <GlassCard className="text-center py-8 space-y-2.5">
+          <GlassCard className="text-center py-8 space-y-3">
             <Wallet size={24} className="mx-auto text-subtle" aria-hidden="true" />
-            <p className="text-sm font-medium text-ink">
-              Aún no has registrado tu capital actual
-            </p>
-            <p className="text-xs text-subtle max-w-md mx-auto">
-              Agrega tu cuenta bancaria principal, ahorro o efectivo para medir tu liquidez libre y revisar tus movimientos por cuenta.
-            </p>
-            <div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-ink">
+                Aún no has registrado tu capital actual
+              </p>
+              <p className="text-xs text-subtle max-w-md mx-auto leading-relaxed">
+                Agrega tu banco principal o efectivo para calcular tu{" "}
+                <strong className="text-ink">Libre a 30 días</strong> y tu cupo{" "}
+                <strong className="text-ink">Disponible hoy</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={onOpenNewAccount}
                 className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus size={14} aria-hidden="true" />
-                Agregar primera cuenta
+                Agregar primera cuenta (0 cuota)
               </button>
+              <button
+                type="button"
+                onClick={() => onOpenScanner(null)}
+                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera size={14} className="text-primary-bright" aria-hidden="true" />
+                Escanear captura bancaria
+              </button>
+              {onStartVoice && (
+                <button
+                  type="button"
+                  onClick={onStartVoice}
+                  className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mic size={14} className="text-primary-bright" aria-hidden="true" />
+                  Dictar por voz
+                </button>
+              )}
             </div>
           </GlassCard>
         ) : filteredLiquid.length === 0 ? (
@@ -962,6 +1003,42 @@ export function AccountsOverviewHub({
             </button>
           </div>
         </div>
+
+        {/* 1-time progressive hint for OCR card capture */}
+        {!isSampleMode && creditCards.length > 0 && !ocrHintSeen && (
+          <div className="rounded-xl border border-line bg-surface-soft/75 px-3 py-2 flex items-start justify-between gap-2.5 text-xs">
+            <div className="flex items-start gap-2 min-w-0">
+              <Lightbulb
+                size={14}
+                className="text-primary-bright shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <p className="text-[11px] text-muted leading-relaxed">
+                <strong className="text-ink">Tip rápido:</strong> después de tu
+                fecha de corte, sube una captura de tu banca con{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    markContextualHintSeen(userId, "accounts-ocr-shortcut");
+                    onOpenScanner(creditCards[0] ?? null);
+                  }}
+                  className="font-semibold text-primary-bright hover:underline cursor-pointer"
+                >
+                  Subir captura OCR
+                </button>{" "}
+                para actualizar saldos en Q/US$, contado y pago mínimo en 5 segundos.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Ocultar consejo de escáner OCR"
+              onClick={() => markContextualHintSeen(userId, "accounts-ocr-shortcut")}
+              className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {/* Summary KPI Strip + Sort Selector for Credit Cards */}
         {summary && creditCards.length > 0 && (

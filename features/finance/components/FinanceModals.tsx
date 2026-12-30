@@ -1176,6 +1176,7 @@ const USD_RECURRING_HINT_RE =
 
 export function RecurringFormModal({
   initial,
+  preset,
   baseCurrency,
   fxRates = { USD: 7.75 },
   accounts,
@@ -1184,6 +1185,12 @@ export function RecurringFormModal({
   onSubmit,
 }: {
   initial?: FinanceRecurringWithMetrics | null;
+  preset?: {
+    name?: string;
+    kind?: FinanceRecurringKind;
+    amount_mode?: FinanceRecurringAmountMode;
+    billing_day?: number;
+  } | null;
   baseCurrency: string;
   fxRates?: Record<string, number>;
   accounts: FinanceAccountWithCycle[];
@@ -1205,11 +1212,13 @@ export function RecurringFormModal({
     notes: string;
   }) => Promise<void>;
 }) {
-  const [kind, setKind] = useState<FinanceRecurringKind>(initial?.kind ?? "bill");
-  const [amountMode, setAmountMode] = useState<FinanceRecurringAmountMode>(
-    initial?.amount_mode ?? "fixed"
+  const [kind, setKind] = useState<FinanceRecurringKind>(
+    initial?.kind ?? preset?.kind ?? "bill"
   );
-  const [name, setName] = useState(initial?.name ?? "");
+  const [amountMode, setAmountMode] = useState<FinanceRecurringAmountMode>(
+    initial?.amount_mode ?? preset?.amount_mode ?? "fixed"
+  );
+  const [name, setName] = useState(initial?.name ?? preset?.name ?? "");
   const [amount, setAmount] = useState(
     initial?.amount !== null && initial?.amount !== undefined ? String(initial.amount) : ""
   );
@@ -1219,7 +1228,11 @@ export function RecurringFormModal({
     initial?.frequency ?? "monthly"
   );
   const [billingDay, setBillingDay] = useState(
-    initial?.billing_day ? String(initial.billing_day) : ""
+    initial?.billing_day
+      ? String(initial.billing_day)
+      : preset?.billing_day
+        ? String(preset.billing_day)
+        : ""
   );
   const [nextDueDate, setNextDueDate] = useState(initial?.next_due_date ?? "");
   const [accountId, setAccountId] = useState(initial?.account_id ?? "");

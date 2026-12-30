@@ -8,6 +8,13 @@ export type TourAnchorId =
   | "quick-capture"
   | "colibri-trigger"
   | "liquidity-card"
+  | "accounts-hub"
+  | "payables-hub"
+  | "debts-hub"
+  | "investments-hub"
+  | "calendar-hub"
+  | "strategy-hub"
+  | "nav-tarjetas"
   | "nav-calendario"
   | "nav-suscripciones"
   | "nav-deudas"
@@ -69,8 +76,8 @@ export const CAPTURE_MODE_META: Record<
     summary: "Tickets, facturas o capturas de tu banco",
   },
   voice: {
-    label: "Voz",
-    summary: "Gastos del día, pagos recurrentes o ingresos",
+    label: "Notas de voz",
+    summary: "Notas de voz estilo WhatsApp, incluso sin señal",
   },
   tap: {
     label: "Un toque",
@@ -121,13 +128,13 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
   {
     id: "voice-recurring",
     mode: "voice",
-    modeLabel: "Voz",
-    shortLabel: "Dictar recurrente",
-    title: "Dicta un gasto recurrente una sola vez",
+    modeLabel: "Nota de voz",
+    shortLabel: "Nota de voz",
+    title: "Envía notas de voz como en WhatsApp",
     outcome:
-      "Queda guardado en tus compromisos mensuales, te avisa antes del cobro y se aparta de tu pisto libre.",
+      "Mantén presionado el micrófono (o desliza arriba para candado), habla natural incluso sin señal y Colibrí registra tus gastos o pagos fijos al instante.",
     examplePhrase: "«Pago internet de Q295 cada día 10»",
-    previewBadge: "Dictado natural · 5 s",
+    previewBadge: "Audio WhatsApp · Funciona offline",
     previewResult: "Compromiso mensual · Día 10 · Q295.00",
     video: {
       src: "/videos/features/voice-recurring.mp4",
@@ -202,7 +209,7 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
     shortLabel: "Informes",
     title: "Gráficas de 6 meses y categorías a color sin fórmulas",
     outcome:
-      "Compara ingresos y gastos de los últimos 6 meses, mira en qué categoría se fue tu pisto y revisa tu liquidez libre a 30 días.",
+      "Compara ingresos y gastos de los últimos 6 meses, revisa en qué categoría se fue tu dinero y controla tu Capital actual y Libre a 30 días en Inicio.",
     examplePhrase: "Flujo 6 meses · 6 categorías · Libre 30d",
     previewBadge: "Gráficas sin hojas de cálculo",
     previewResult: "Flujo 6m + dona por categoría al instante",

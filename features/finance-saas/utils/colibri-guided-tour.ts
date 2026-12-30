@@ -23,38 +23,39 @@ export const COLIBRI_PRIVACY_NOTE =
 export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
   {
     id: "patrimonio",
-    shortLabel: "Patrimonio",
-    title: "Patrimonio neto vs. Libre a 30 días",
+    shortLabel: "Inicio y capital",
+    title: "Inicio: Capital actual vs. Libre a 30 días",
     videoId: "reports",
     body: [
-      "**1. Patrimonio neto y Liquidez libre**",
+      "**1. Patrimonio neto, Capital actual y Liquidez libre**",
       "- **Patrimonio neto:** es la foto completa de tu posición real: `(Cuentas bancarias + Efectivo + Inversiones) − (Tarjetas de crédito + Deudas)`.",
-      "- **Liquidez libre a 30 días:** es tu pisto disponible hoy menos los pagos confirmados de los próximos 30 días (tarjetas de contado, alquiler, servicios y cuotas). Te dice con claridad cuánto puedes gastar o ahorrar sin quedarte corto.",
-      "- Puedes verlo siempre en la pestaña **Resumen** y comparar su evolución mes a mes en **Análisis y gráficas**.",
+      "- **Capital actual y Libre a 30 días:** tu dinero disponible hoy menos los compromisos confirmados de los próximos 30 días (tarjetas de contado, alquiler, pagos fijos y cuotas). Te dice con claridad cuánto puedes usar o ahorrar sin quedarte corto.",
+      "- En **Inicio** también tienes accesos rápidos a tus **cuentas favoritas con sus colores**, tus **cuentas por cobrar** y las gráficas de flujo de los últimos 6 meses.",
     ].join("\n"),
   },
   {
     id: "operaciones",
-    shortLabel: "Día a día",
-    title: "Operaciones diarias en 5 segundos",
+    shortLabel: "Chat y notas de voz",
+    title: "Operaciones diarias como en WhatsApp (y 0 cuota)",
     videoId: "receipt-photo",
     body: [
-      "**2. Operaciones diarias (gastos e ingresos)**",
-      "- **Por voz o chat con Colibrí:** toca el micrófono o escribe natural, por ejemplo: *«Gasté Q65 en almuerzo con efectivo»* o *«Recibí Q3,500 en Banrural»*.",
-      "- **Pegando capturas:** puedes pegar o subir una captura de transferencia o compra bancaria y Colibrí prepara el borrador para confirmar en 1 toque.",
-      "- **Manual:** usa el botón **Registrar** / **+** en cualquier momento. Cada movimiento actualiza el saldo de tu cuenta o tarjeta automáticamente.",
+      "**2. Operaciones diarias (notas de voz, fotos y consultas 0 cuota)**",
+      "- **Notas de voz estilo WhatsApp:** mantén presionado el micrófono para grabar (desliza arriba para candado manos libres o a la izquierda para cancelar). Se transcriben en tu dispositivo y **funcionan incluso sin señal**: al volver internet, Colibrí las envía automáticamente.",
+      "- **Fotos y capturas:** toma foto a un recibo o pega una captura bancaria (hasta 4 imágenes juntas) y Colibrí prepara el borrador para confirmar en 1 toque.",
+      "- **Consultas instantáneas con 0 cuota:** preguntas como *«¿Qué tarjeta o pago vence pronto?»*, *«¿Cuánto llevo gastado este mes?»*, *«¿Con qué tarjeta me conviene comprar hoy?»* o *«¿Cuánto tengo en mis cuentas?»* responden al instante **sin gastar tu cuota IA**.",
+      "- **Memoria y búsqueda:** usa el ícono de cerebro en el chat para guardar tus preferencias y la lupa (`⌘F`) para buscar en tu historial local.",
     ].join("\n"),
   },
   {
     id: "deudas",
-    shortLabel: "Deudas",
-    title: "Deudas, tarjetas y cuentas por cobrar",
+    shortLabel: "Deudas y fijos",
+    title: "Pagos fijos por estado, tarjetas Q/US$ y cobros",
     videoId: "debt-payment",
     body: [
-      "**3. Deudas, tarjetas y cobros**",
-      "- **Tarjetas de crédito:** registra cada tarjeta con su banco, últimos 4 dígitos, deuda (soporta Q y US$ juntos), día de corte y fecha de pago. Al pagar, dile *«Pagué el contado/mínimo de mi tarjeta»* y se descuenta de tu banco sin duplicar el gasto del mes.",
-      "- **Deudas y préstamos:** en **Deudas** registras préstamos bancarios, cuotas o deudas personales. Cada abono reduce el saldo pendiente y lleva tu historial.",
-      "- **Por cobrar:** lo que otras personas o clientes te deben se lleva aparte para que nunca se mezcle con tus deudas ni infle tu pisto disponible antes de cobrarlo.",
+      "**3. Deudas, tarjetas, pagos fijos y cuentas por cobrar**",
+      "- **Tarjetas bimoneda (Q y US$):** en **Cuentas y tarjetas** personalizas color, favoritos y orden; sube una captura bancaria para leer corte, pago de contado y mínimo en quetzales y dólares sin duplicar gastos al pagar.",
+      "- **Pagos fijos por estado:** en **Pagos fijos** tus compromisos se agrupan en **Vencidos, Próximos y Pagados**, con historial de pagos y vinculación directa a movimientos existentes.",
+      "- **Deudas y Por cobrar separados:** tus préstamos se controlan en **Deudas**, mientras lo que clientes o personas te deben vive aparte en **Por cobrar** para no inflar tu saldo disponible antes de cobrarlo.",
     ].join("\n"),
   },
   {
@@ -63,10 +64,10 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     title: "Calendario de eventos y pagos (incluido gratis)",
     videoId: "calendar-gift",
     body: [
-      "**4. Calendario integrado de eventos y pagos (regalo incluido)**",
-      "- **Todo en un mismo lugar:** ve tus cortes y fechas límite de tarjetas, gastos fijos, deudas y cobros esperados junto a tus citas, reuniones y recordatorios personales.",
+      "**4. Calendario integrado de eventos y pagos (incluido gratis)**",
+      "- **Todo en un mismo lugar:** ve tus cortes y fechas límite de tarjetas, pagos fijos, deudas y cobros esperados junto a tus citas, reuniones y recordatorios personales.",
       "- **Avisos Push 24/7:** agenda eventos manuales o recurrentes con recordatorios a la hora exacta, 15 min, 1 hora o 1 día antes — **sin consumir tu cuota IA**.",
-      "- **También por voz:** dile a Colibrí *«Recuérdame el martes a las 10 am llamar al contador»* y queda agendado con notificación automática.",
+      "- **También por nota de voz:** dile a Colibrí *«Recuérdame el martes a las 10 am llamar al contador»* y queda agendado con notificación automática.",
     ].join("\n"),
   },
   {
@@ -75,23 +76,23 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     title: "Qué son las Inversiones en Colibrí",
     videoId: "investments",
     body: [
-      "**4. Inversiones y activos productivos**",
-      "- En la pestaña **Inversiones** registras el pisto que está trabajando para ti: ahorros a plazo, fondos, cripto/acciones o incluso **negocios y máquinas productivas**.",
-      "- Puedes registrar **aportes**, **retiros** y **rendimientos/ingresos** o costos operativos de cada activo.",
+      "**5. Inversiones y activos productivos**",
+      "- En la pestaña **Inversiones** registras el dinero que está trabajando para ti: ahorros a plazo, fondos, acciones o **negocios y equipos productivos**.",
+      "- Puedes llevar **aportes**, **retiros**, **rendimientos mensuales**, costos operativos y tu **meta mensual de inversión**.",
       "- Su valor suma a tu **Patrimonio neto**, pero se mantiene separado de tu efectivo disponible diario para que no lo gastes por accidente.",
     ].join("\n"),
   },
   {
     id: "plan_ia",
-    shortLabel: "Plan con IA",
-    title: "Qué hace el Plan con IA y cómo aprovecharlo",
+    shortLabel: "Plan IA",
+    title: "Cómo aprovechar Plan IA y cuidar tu cuota",
     videoId: "plan-ia",
     body: [
-      "**5. Plan con IA (Colibrí IA) y cómo aprovecharlo**",
-      "- **Estrategia financiera con IA (pestaña Plan):** analiza tus cuentas, tarjetas, tasas e ingresos para recomendarte qué deuda atacar primero (**Avalancha** para ahorrar intereses o **Bola de nieve** para ganar tracción rápida) y cuánto apartar en cada quincena.",
-      "- **Escáner OCR:** sube capturas de tu banca en línea para actualizar saldos, fechas de corte y pagos mínimos sin teclear todo a mano (con protección contra ceros falsos en dólares tras el corte).",
-      "- **Cierre semanal y alertas:** te avisa antes de cada corte o vencimiento y te ayuda a cuadrar tu semana en 2 minutos.",
-      "- **Tip de cuota:** los formularios manuales, esta guía y las consultas de tus gráficas **no gastan cuota IA**; reserva tus consultas IA para dictar movimientos rápidos, escanear capturas y pedir tu estrategia.",
+      "**6. Plan con IA (pestaña Plan IA) y cómo aprovecharlo**",
+      "- **Estrategia financiera con IA:** analiza tus cuentas, tarjetas, tasas e ingresos para comparar **Avalancha** (ahorrar intereses) vs. **Bola de nieve** (ganar tracción rápida) y cuánto apartar en cada quincena.",
+      "- **Escáner OCR:** sube capturas de tu banca en línea para actualizar saldos, cortes y pagos mínimos sin teclear todo a mano.",
+      "- **Cierre semanal en 2 min:** revisa vencimientos urgentes y cuadra gastos variables o cobros en un solo panel.",
+      "- **Tip de ahorro de cuota:** formularios manuales, tu Calendario, el Setup Guiado, esta guía y las 4 consultas rápidas del chat **no gastan cuota IA**; reserva tu cuota para notas de voz complejas, fotos OCR y estrategia.",
     ].join("\n"),
   },
 ] as const;
@@ -115,22 +116,22 @@ export function buildGuidedStepIntro(
       `${greeting} Vamos a configurar tu punto de partida paso a paso (toma ~2 minutos).`,
       `${COLIBRI_PRIVACY_NOTE}`,
       "",
-      "**Paso 1 de 4 · Tu capital disponible:** ¿Con cuánto pisto cuentas hoy en efectivo o en cuentas bancarias (monetarias o de ahorro)?",
-      "*(Por ejemplo: «Tengo Q4,000 en efectivo» o «Tengo Q6,500 en cuenta monetaria BI»)*",
+      "**Paso 1 de 4 · Tu capital disponible:** ¿Con cuánto dinero cuentas hoy en efectivo o en cuentas bancarias (monetarias o de ahorro)?",
+      "*(Por ejemplo, por nota de voz o texto: «Tengo Q4,000 en efectivo» o «Tengo Q6,500 en cuenta monetaria BI»)*",
     ].join("\n");
   }
 
   if (step === "card") {
     return [
       "**Paso 2 de 4 · Tarjetas de crédito:** Ahora podemos registrar tus tarjetas para controlar cortes, pagos mínimos y deuda real (en Q y US$).",
-      "Puedes escribirme/dictarme **banco, últimos 4 dígitos y deuda actual** — o simplemente **pegar o subir una captura** de tu banca en línea.",
+      "Puedes enviarme una **nota de voz con banco, últimos 4 dígitos y deuda actual** — o simplemente **pegar o subir una captura** de tu banca en línea.",
       "*(Por ejemplo: «Tengo tarjeta BI terminación 3383 y debo Q2,000» — o toca «No tengo tarjetas» para seguir)*",
     ].join("\n");
   }
 
   if (step === "obligations") {
     return [
-      "**Paso 3 de 4 · Deudas y gastos fijos:** ¿Tienes préstamos/deudas o pagos fijos mensuales (alquiler, luz, internet, suscripciones) que quieras registrar para calcular tu **Libre a 30 días**?",
+      "**Paso 3 de 4 · Deudas y pagos fijos:** ¿Tienes préstamos/deudas o pagos fijos mensuales (alquiler, luz, internet, suscripciones) que quieras registrar para calcular tu **Libre a 30 días**?",
       "*(Por ejemplo: «Pago Q3,000 de alquiler el día 1» o «Le debo Q5,000 a Banrural y pago Q600 al mes»)*",
     ].join("\n");
   }
@@ -138,11 +139,11 @@ export function buildGuidedStepIntro(
   if (step === "guide") {
     return [
       "**Paso 4 de 4 · Guía rápida de Colibrí Finanzas** *(no consume cuota IA)*",
-      "Toca cualquiera de los 5 temas aquí abajo para ver cómo sacarle el máximo provecho a tu panel: **Patrimonio**, **Día a día**, **Deudas**, **Inversiones** y **Plan con IA**.",
+      "Toca cualquiera de los 6 temas aquí abajo para aprender cómo sacarle el máximo provecho: **Inicio y capital**, **Chat y notas de voz**, **Deudas y fijos**, **Calendario**, **Inversiones** y **Plan IA**.",
     ].join("\n");
   }
 
-  return "¡Configuración completada! Ya tienes tu panel listo y puedes volver a esta guía o al asistente guiado cuando quieras desde el menú de tu cuenta.";
+  return "¡Configuración completada! Ya tienes tu panel listo y puedes repetir el tour o abrir esta guía cuando quieras desde el menú de tu cuenta.";
 }
 
 export interface GuidedSavedItemSummary {
@@ -291,7 +292,7 @@ export function buildGuidedPostSaveFollowUp(
   if (step === "card") {
     if (saved.kind === "credit_card") {
       return {
-        message: `${explicitConfirmation ?? "Tarjeta registrada."} ¿Tienes **otra tarjeta de crédito** que quieras agregar (por chat o captura), o ya terminaste con tarjetas para pasar a **Deudas y gastos fijos**?`,
+        message: `${explicitConfirmation ?? "Tarjeta registrada."} ¿Tienes **otra tarjeta de crédito** que quieras agregar (por chat o captura), o ya terminaste con tarjetas para pasar a **Deudas y pagos fijos**?`,
         markCardAdded: true,
       };
     }
@@ -301,7 +302,7 @@ export function buildGuidedPostSaveFollowUp(
   if (step === "obligations") {
     if (saved.kind === "obligation") {
       return {
-        message: `${explicitConfirmation ?? "Guardado."} ¿Agregamos **otra deuda o gasto fijo**, o pasamos a la **Guía rápida de Colibrí** para ver cómo usar patrimonio, operaciones diarias, inversiones y el plan con IA?`,
+        message: `${explicitConfirmation ?? "Guardado."} ¿Agregamos **otra deuda o pago fijo**, o pasamos a la **Guía rápida de Colibrí** para ver cómo aprovechar Inicio, notas de voz, inversiones y el Plan IA?`,
       };
     }
     return null;

@@ -111,4 +111,22 @@ describe("colibri-guided-tour", () => {
     expect(followUp!.message).toMatch(/otra cuenta bancaria/i);
     expect(followUp!.message).not.toContain(COLIBRI_PRIVACY_NOTE);
   });
+
+  it("renders sequential 1..6 guide numbering with updated app terminology and neutral Spanish", () => {
+    const guideIntro = buildGuidedStepIntro("guide", "Ana");
+    expect(guideIntro).toContain("6 temas");
+    expect(guideIntro).toMatch(/Inicio y capital/i);
+    expect(guideIntro).toMatch(/notas de voz/i);
+    expect(guideIntro).toMatch(/Plan IA/i);
+    expect(guideIntro).not.toMatch(/\bpisto\b/i);
+
+    COLIBRI_GUIDE_TOPICS.forEach((topic, idx) => {
+      expect(topic.body.startsWith(`**${idx + 1}. `)).toBe(true);
+      expect(topic.body).not.toMatch(/\bpisto\b/i);
+    });
+
+    expect(getColibriGuideTopic("operaciones").body).toMatch(/notas de voz/i);
+    expect(getColibriGuideTopic("operaciones").body).toMatch(/0 cuota/i);
+    expect(getColibriGuideTopic("plan_ia").body).toMatch(/Plan IA/i);
+  });
 });

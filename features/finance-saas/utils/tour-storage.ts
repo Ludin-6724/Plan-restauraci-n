@@ -2,7 +2,7 @@ import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-
 import { ONBOARDING_GOALS, type OnboardingGoal } from "@/features/finance/types";
 import type { FeatureShowcaseId } from "./feature-showcase";
 
-export const CURRENT_WELCOME_TOUR_VERSION = 1;
+export const CURRENT_WELCOME_TOUR_VERSION = 2;
 
 export const COLIBRI_OPEN_WELCOME_TOUR_EVENT = "colibri:open-welcome-tour";
 export const COLIBRI_OPEN_HELP_CENTER_EVENT = "colibri:open-help-center";

@@ -46,7 +46,7 @@ const IN_APP_FAQS = [
   },
   {
     q: "¿Qué significa Liquidez libre 30d?",
-    a: "Es tu pisto disponible en cuentas bancarias y efectivo menos los pagos obligatorios de tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.",
+    a: "Es tu dinero disponible en cuentas bancarias y efectivo menos los pagos obligatorios de tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.",
   },
   {
     q: "¿Cómo instalo la app en mi iPhone o Android?",
@@ -64,6 +64,7 @@ const IN_APP_FAQS = [
 
 const DESKTOP_SHORTCUTS = [
   { key: "⌘K / Ctrl+K", label: "Abrir asistente Colibrí IA" },
+  { key: "Q", label: "Abrir captura rápida (+ Rápido · 1 toque)" },
   { key: "N", label: "Registrar nuevo movimiento" },
   { key: "/", label: "Buscar en Movimientos" },
   { key: "[  /  ]", label: "Cambiar al mes anterior o siguiente" },
@@ -283,7 +284,7 @@ export function ColibriAccountSheet({
                   Ver videos: cómo se hace
                 </span>
                 <span className="block text-[11px] text-subtle truncate">
-                  Foto a gastos, voz recurrente, abonos, inversiones e informes
+                  Notas de voz, foto a gastos, pagos fijos, abonos e informes
                 </span>
               </span>
             </span>
@@ -309,7 +310,7 @@ export function ColibriAccountSheet({
                   Repetir tour de bienvenida
                 </span>
                 <span className="block text-[11px] text-subtle truncate">
-                  Recorrido interactivo señalado paso a paso en pantalla
+                  Recorrido en vivo de 5 pasos: voz, Inicio, Pagos fijos y Calendario
                 </span>
               </span>
             </span>

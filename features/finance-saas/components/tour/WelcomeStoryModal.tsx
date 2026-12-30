@@ -6,61 +6,68 @@ import {
   ArrowRight,
   Bell,
   CalendarDays,
-  Camera,
   Check,
-  Gift,
+  Compass,
+  CreditCard,
   Mic,
-  Pointer,
   ShieldCheck,
+  TrendingUp,
+  Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import type { OnboardingGoal } from "@/features/finance/types";
-import {
-  getFeatureShowcaseById,
-  getWelcomeDemoIdsForGoal,
-  type CaptureMode,
-} from "../../utils/feature-showcase";
 import { ONBOARDING_GOAL_OPTIONS } from "../../utils/welcome-tour-steps";
-import { ColibriFeatureVideo } from "../showcase/ColibriFeatureVideo";
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 2;
 
-const CALENDAR_GIFT_EXAMPLES = [
-  {
-    id: "card-due",
-    dayLabel: "Día 10",
-    title: "Pago de contado · Tarjeta BI •••• 3383",
-    detail: "Proyectado automáticamente desde tu tarjeta",
-    amount: "−Q2,480.00",
-    tone: "text-warning",
-  },
-  {
-    id: "personal-event",
-    dayLabel: "Mar 10:00",
-    title: "Cita con contador · Revisar impuestos",
-    detail: "Recordatorio Push 1 hora antes · 0 cuota IA",
-    amount: "Evento personal",
-    tone: "text-primary-bright",
-  },
-  {
-    id: "receivable",
-    dayLabel: "Día 15",
-    title: "Cobro esperado · Cliente mensual",
-    detail: "Se marca cobrado y suma a tu banco en 1 toque",
-    amount: "+Q1,200.00",
-    tone: "text-success",
-  },
-] as const;
-
-function DemoModeTag({ mode, label }: { mode: CaptureMode; label: string }) {
-  const Icon = mode === "photo" ? Camera : mode === "voice" ? Mic : Pointer;
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-0.5 text-[11px] font-semibold text-ink">
-      <Icon size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
-      <span>{label}</span>
-    </span>
-  );
+interface GoalHighlightCard {
+  badge: string;
+  title: string;
+  detail: string;
+  exampleIn: string;
+  exampleOut: string;
+  icon: typeof Wallet;
 }
+
+const GOAL_HIGHLIGHT_MAP: Record<OnboardingGoal, GoalHighlightCard> = {
+  spending: {
+    badge: "Inicio + Pagos fijos",
+    title: "Capital actual, Disponible hoy y Pagos fijos por estado",
+    detail:
+      "Cruza tus cuentas favoritas (con color propio) contra tarjetas y gastos fijos agrupados en Vencidos, Próximos y Pagados para ver tu Libre a 30 días y cuánto puedes gastar hoy.",
+    exampleIn: "«Pago internet Q295 cada día 10»",
+    exampleOut: "→ Queda en Pagos fijos y te avisa antes de vencer",
+    icon: Wallet,
+  },
+  debt: {
+    badge: "Tarjetas Q/US$ + Plan IA",
+    title: "Tarjetas bimoneda, Deudas separadas y Plan Avalancha",
+    detail:
+      "Escanea una captura de tu banca para leer saldos en Q y US$, corte y pago mínimo. Separa lo que debes de «Por cobrar» y compara Avalancha vs. Bola de nieve.",
+    exampleIn: "«Le aboné Q500 a mi deuda desde BI»",
+    exampleOut: "→ Descuenta tu cuenta y actualiza la deuda en 1 paso",
+    icon: CreditCard,
+  },
+  grow: {
+    badge: "Cuentas + Inversiones",
+    title: "Cuentas favoritas con color e Inversiones aparte",
+    detail:
+      "Organiza bancos y tarjetas a tu gusto, monitorea tu Libre a 30 días y registra aportes y rendimientos de tu capital productivo sin mezclarlos con gastos diarios.",
+    exampleIn: "«Aporté Q1,000 a mi fondo de inversión»",
+    exampleOut: "→ Suma a tu patrimonio neto y registra tu avance",
+    icon: TrendingUp,
+  },
+  explore: {
+    badge: "Todo conectado en vivo",
+    title: "Inicio en vivo, Disponible hoy y Cuentas con colores",
+    detail:
+      "Tu Capital actual, Libre a 30 días, cupo Disponible hoy, cuentas favoritas personalizables, escáner OCR de tarjetas Q/US$, Pagos fijos por estado y Plan IA en un mismo lugar.",
+    exampleIn: "Capital actual − pagos de los próximos 30 días",
+    exampleOut: "→ Tu Libre a 30 días y cupo diario siempre al día",
+    icon: Compass,
+  },
+};
 
 export function WelcomeStoryModal({
   userName,
@@ -78,6 +85,7 @@ export function WelcomeStoryModal({
   const [step, setStep] = useState(0);
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal>(initialGoal);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -89,6 +97,10 @@ export function WelcomeStoryModal({
       } catch {
         dialog.setAttribute("open", "");
       }
+      // Move initial focus to the heading instead of the top progress-bar button
+      window.requestAnimationFrame(() => {
+        titleRef.current?.focus({ preventScroll: true });
+      });
     }
     return () => {
       if (dialog?.open) {
@@ -116,25 +128,16 @@ export function WelcomeStoryModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [step]);
 
-  const demoIds = getWelcomeDemoIdsForGoal(selectedGoal);
-  const activeDemo =
-    step === 1
-      ? getFeatureShowcaseById(demoIds[0])
-      : step === 2
-        ? getFeatureShowcaseById(demoIds[1])
-        : null;
-
   const greetingName = userName?.trim() || "";
+  const goalHighlight = GOAL_HIGHLIGHT_MAP[selectedGoal];
+  const GoalHighlightIcon = goalHighlight.icon;
+
   const headerProgressText =
     step === 0
       ? greetingName
         ? `Hola, ${greetingName} · Paso 1 de ${TOTAL_STEPS}`
         : `Colibrí Finanzas · Paso 1 de ${TOTAL_STEPS}`
-      : step === 1
-        ? `Demo real 1 de 2 · ${activeDemo?.video.durationSec ?? 12}s`
-        : step === 2
-          ? `Demo real 2 de 2 · ${activeDemo?.video.durationSec ?? 12}s`
-          : `Paso ${TOTAL_STEPS} de ${TOTAL_STEPS} · Regalo incluido`;
+      : `Tu ruta personalizada · Paso 2 de ${TOTAL_STEPS}`;
 
   return (
     <dialog
@@ -152,9 +155,13 @@ export function WelcomeStoryModal({
       className="fixed inset-0 m-0 h-[100dvh] w-[100vw] max-h-none max-w-none bg-transparent p-3 sm:p-6 text-ink backdrop:bg-scrim open:flex items-center justify-center [&:not([open])]:hidden"
     >
       <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised max-h-[92dvh] shadow-2xl">
-        {/* Progress bar (>= 44px touch wrappers) + honest step label + always-visible Skip */}
+        {/* Progress bar (>= 44px touch wrappers) + concise step header + always-visible Skip */}
         <div className="border-b border-line bg-surface px-4 pt-1 pb-2.5 space-y-1">
-          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Pasos de bienvenida">
+          <div
+            className="grid grid-cols-2 gap-1.5"
+            role="group"
+            aria-label="Pasos de bienvenida"
+          >
             {Array.from({ length: TOTAL_STEPS }).map((_, segIdx) => (
               <button
                 key={segIdx}
@@ -195,14 +202,16 @@ export function WelcomeStoryModal({
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <h2
+                  ref={titleRef}
+                  tabIndex={-1}
                   id="colibri-welcome-story-title"
-                  className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance"
+                  className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance outline-none"
                 >
                   ¿Qué quieres resolver primero con Colibrí?
                 </h2>
                 <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                  Elige tu meta y en 45 segundos te mostraremos en video real
-                  cómo funciona para tu caso antes de ordenar tus cuentas.
+                  Elige tu prioridad y en 45 segundos recorrerás tu app real en
+                  vivo para aprovecharla desde el primer minuto.
                 </p>
               </div>
 
@@ -261,169 +270,142 @@ export function WelcomeStoryModal({
             </div>
           )}
 
-          {(step === 1 || step === 2) && activeDemo && (
+          {step === 1 && (
             <div className="space-y-4">
-              <ColibriFeatureVideo
-                key={activeDemo.id}
-                video={activeDemo.video}
-                title={activeDemo.title}
-                mode={activeDemo.mode}
-                fallbackBadge={activeDemo.previewBadge}
-                fallbackPhrase={activeDemo.examplePhrase}
-                fallbackResult={activeDemo.previewResult}
-                compact
-              />
-
-              <div className="space-y-2">
-                <h2
-                  id="colibri-welcome-story-title"
-                  className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance"
-                >
-                  {activeDemo.title}
-                </h2>
-                <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                  {activeDemo.outcome}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
-                  <div className="min-w-0 font-mono text-[11px] tabular-nums space-y-0.5">
-                    <p className="text-muted truncate">
-                      {activeDemo.examplePhrase}
-                    </p>
-                    <p className="font-semibold text-success truncate">
-                      {activeDemo.previewResult}
-                    </p>
-                  </div>
-                  <DemoModeTag
-                    mode={activeDemo.mode}
-                    label={activeDemo.modeLabel}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-success-line bg-success-soft text-success">
-                  <Gift size={18} aria-hidden="true" />
-                </span>
-                <div className="min-w-0 space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
                   <h2
+                    ref={titleRef}
+                    tabIndex={-1}
                     id="colibri-welcome-story-title"
-                    className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance"
+                    className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance outline-none"
                   >
-                    Tu Calendario de eventos y pagos viene incluido gratis
+                    Así sacas el máximo partido a Colibrí
                   </h2>
                   <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                    Además de ordenar tus finanzas, incluimos tu agenda completa
-                    con fechas de corte, cobros, citas personales y avisos Push
-                    24/7 sin gastar cuota IA.
+                    Tres pilares reales listos para usar hoy sin aprender menús
+                    complicados:
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(0)}
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-semibold text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+                >
+                  <ArrowLeft size={12} aria-hidden="true" />
+                  <span>Meta</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-line rounded-xl border border-line bg-surface overflow-hidden">
+                {/* Pillar 1: WhatsApp-style Colibri Chat */}
+                <div className="p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary-bright">
+                        <Mic size={15} aria-hidden="true" />
+                      </span>
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        Colibrí Chat: notas de voz como WhatsApp y fotos
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
+                      <Zap size={10} aria-hidden="true" />
+                      0 cuota + Offline
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted leading-relaxed">
+                    Mantén el micrófono para enviar notas de voz (se transcriben
+                    en tu dispositivo incluso sin señal), sube fotos de tickets
+                    o banca Q/US$, busca en tu historial (⌘F) y guarda tus
+                    preferencias en Memoria.
+                  </p>
+                  <div className="rounded-lg border border-line bg-surface-soft/60 px-2.5 py-1.5 font-mono text-[11px] tabular-nums space-y-0.5 leading-snug">
+                    <p className="text-muted break-words">
+                      «¿Qué tarjeta o pago vence pronto?»
+                    </p>
+                    <p className="font-semibold text-success break-words">
+                      → Respuesta instantánea en vivo · 0 cuota IA
+                    </p>
+                  </div>
+                </div>
+
+                {/* Pillar 2: Tailored to user's selected goal */}
+                <div className="p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-soft text-primary-bright">
+                        <GoalHighlightIcon size={15} aria-hidden="true" />
+                      </span>
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        {goalHighlight.title}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-semibold text-ink">
+                      {goalHighlight.badge}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted leading-relaxed">
+                    {goalHighlight.detail}
+                  </p>
+                  <div className="rounded-lg border border-line bg-surface-soft/60 px-2.5 py-1.5 font-mono text-[11px] tabular-nums space-y-0.5 leading-snug">
+                    <p className="text-muted break-words">
+                      {goalHighlight.exampleIn}
+                    </p>
+                    <p className="font-semibold text-success break-words">
+                      {goalHighlight.exampleOut}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Pillar 3: Free Calendar + Push 24/7 */}
+                <div className="p-3.5 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-success-line bg-success-soft text-success">
+                        <CalendarDays size={15} aria-hidden="true" />
+                      </span>
+                      <p className="text-xs sm:text-sm font-semibold text-ink">
+                        Calendario de pagos y citas incluido gratis
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
+                      <Bell size={10} aria-hidden="true" />
+                      Push 24/7
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted leading-relaxed">
+                    Une fechas de corte, pagos fijos, cobros y citas personales
+                    con avisos Push 24/7 sin gastar tu cuota IA.
                   </p>
                 </div>
               </div>
-
-              <div className="rounded-xl border border-line bg-surface overflow-hidden">
-                <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-soft/55 px-3.5 py-2 text-[11px] font-semibold text-ink">
-                  <span className="inline-flex items-center gap-1.5">
-                    <CalendarDays
-                      size={13}
-                      className="text-primary-bright"
-                      aria-hidden="true"
-                    />
-                    <span>Vista de ejemplo · Agenda y pagos unidos</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
-                    <Bell size={10} aria-hidden="true" />
-                    Push 24/7
-                  </span>
-                </div>
-                <ul className="divide-y divide-line">
-                  {CALENDAR_GIFT_EXAMPLES.map((row) => (
-                    <li
-                      key={row.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="text-xs font-semibold text-ink truncate">
-                          {row.title}
-                        </p>
-                        <p className="text-[11px] text-muted truncate">
-                          {row.dayLabel} · {row.detail}
-                        </p>
-                      </div>
-                      <span
-                        className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${row.tone}`}
-                      >
-                        {row.amount}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <p className="text-xs text-muted leading-relaxed">
-                Ahora configura tus cuentas reales en 2 minutos (0 cuota IA)
-                para ver tu <strong className="text-ink">Libre a 30 días</strong>{" "}
-                y estrenar tu primer registro mágico con foto o voz de cortesía.
-              </p>
             </div>
           )}
         </div>
 
         {/* Footer controls */}
-        <div className="border-t border-line bg-surface px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="border-t border-line bg-surface px-4 py-3">
           {step === 0 ? (
-            <>
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
                 onClick={() => onSkipAll(selectedGoal)}
-                className="min-h-11 sm:min-h-10 px-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                className="min-h-11 sm:min-h-10 px-2 text-xs font-medium text-muted hover:text-ink transition text-center sm:text-left cursor-pointer"
               >
                 Explorar por mi cuenta
               </button>
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-primary w-full sm:w-auto min-h-11 sm:min-h-10 px-4 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Ver cómo funciona (30s)</span>
+                <span>Ver cómo aprovecharlo (15s)</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
-            </>
-          ) : step < TOTAL_STEPS - 1 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
-                className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <ArrowLeft size={14} aria-hidden="true" />
-                <span>Anterior</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1))}
-                className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>
-                  {step === 1
-                    ? "Ver segunda demo"
-                    : "Ver regalo incluido"}
-                </span>
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </>
+            </div>
           ) : (
             <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <button
-                type="button"
-                onClick={() => onStartSpotlight(selectedGoal)}
-                className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Recorrer pantalla primero (45s)</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -433,9 +415,16 @@ export function WelcomeStoryModal({
                     onStartSpotlight(selectedGoal);
                   }
                 }}
+                className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Configurar cuentas (2 min · 0 cuota)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartSpotlight(selectedGoal)}
                 className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Configurar mis cuentas (2 min · gratis)</span>
+                <span>Recorrer la app en vivo (5 pasos)</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>

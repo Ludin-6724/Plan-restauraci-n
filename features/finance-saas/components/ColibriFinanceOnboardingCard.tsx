@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   CreditCard,
+  Eye,
   Mic,
   Play,
   ShieldCheck,
@@ -21,6 +22,7 @@ import {
   openColibriHelpCenter,
   openColibriSetupWizard,
 } from "../utils/tour-storage";
+import { enableSamplePreview } from "../utils/sample-workspace";
 import { ColibriMark } from "./ColibriMark";
 
 const DISMISS_KEY = "colibri-onboarding-dismissed:v1";
@@ -120,11 +122,11 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "photo-or-voice",
       done: hasTransaction,
-      title: "Prueba la magia IA: foto a un ticket o dicta un gasto",
+      title: "Prueba la magia IA: nota de voz como WhatsApp o foto",
       detail:
-        "Toma foto a cualquier recibo o di «Gasté Q45 en almuerzo» (cortesía de bienvenida).",
+        "Envía una nota de voz (incluso sin señal) o toma foto a cualquier recibo (cortesía de bienvenida).",
       cta: "Tomar foto",
-      secondaryCta: "Dictar",
+      secondaryCta: "Nota de voz",
       secondaryIcon: Mic,
       icon: Camera,
       onClick: () =>
@@ -263,6 +265,16 @@ export function ColibriFinanceOnboardingCard({
             <ColibriMark size={14} />
             <span>{guidedLabel}</span>
           </button>
+          {isEmptyWorkspace && (
+            <button
+              type="button"
+              onClick={() => enableSamplePreview()}
+              className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Eye size={13} className="text-primary-bright" aria-hidden="true" />
+              <span>Ver ejemplo interactivo</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openColibriHelpCenter()}
