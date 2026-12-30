@@ -2,6 +2,21 @@ import type { BosqueOperation } from "../types/bosque-operations";
 import type { ReceiptUndoTarget } from "../types/envelope";
 import type { CardPaymentFollowUpAction } from "./card-payment-reconciliation";
 
+export interface VoiceNoteMessageMeta {
+  /** Key in IndexedDB (`colibri-voice-notes-v1`) to replay the local 16 kHz WAV blob. */
+  audioId: string;
+  /** Duration in seconds (e.g. 7.4). */
+  durationSec: number;
+  /** Normalized amplitude bars (10..100) sampled during recording for the waveform. */
+  waveform: number[];
+  /** Optimistic UI lifecycle status while TinyASR runs off the main thread. */
+  status: "downloading" | "transcribing" | "ready" | "error";
+  /** First-run model download percentage (0..100), never persisted. */
+  downloadProgress?: number;
+  /** Optional error label when transcription fails (enables 1-tap retry without re-recording). */
+  errorMessage?: string;
+}
+
 export type PersistedChatMessage =
   | {
       id: string;
@@ -10,6 +25,7 @@ export type PersistedChatMessage =
       hadImage?: boolean;
       imagePreviewUrl?: string | null;
       imagePreviewUrls?: string[];
+      voiceNote?: VoiceNoteMessageMeta;
     }
   | {
       id: string;
@@ -64,11 +80,30 @@ export function sanitizeColibriMessages(
 ): PersistedChatMessage[] {
   return messages.slice(-MAX_STORED_MESSAGES).map((msg) => {
     if (msg.kind === "user") {
+      const cleanedVoiceNote: VoiceNoteMessageMeta | undefined = msg.voiceNote
+        ? {
+            audioId: msg.voiceNote.audioId,
+            durationSec: msg.voiceNote.durationSec,
+            waveform: msg.voiceNote.waveform.slice(0, 48),
+            status:
+              msg.voiceNote.status === "error"
+                ? "error"
+                : msg.text.trim().length > 0
+                  ? "ready"
+                  : msg.voiceNote.status === "ready"
+                    ? "ready"
+                    : "error",
+            ...(msg.voiceNote.errorMessage
+              ? { errorMessage: msg.voiceNote.errorMessage }
+              : {}),
+          }
+        : undefined;
       return {
         id: msg.id,
         kind: "user",
         text: msg.text,
         hadImage: Boolean(msg.hadImage || msg.imagePreviewUrl),
+        ...(cleanedVoiceNote ? { voiceNote: cleanedVoiceNote } : {}),
       };
     }
     if (msg.kind === "error") {

@@ -287,7 +287,11 @@ export function AgentModalHost({
     const dialog = dialogRef.current;
     if (!dialog || dialog.dataset.keyboardOpen === "true") return;
     const target = e.target as HTMLElement;
-    if (target.closest("[data-sheet-header], form, input, select, textarea, button")) {
+    if (
+      target.closest(
+        "[data-sheet-header], [data-voice-control], form, input, select, textarea, button"
+      )
+    ) {
       return;
     }
     const scrollEl =

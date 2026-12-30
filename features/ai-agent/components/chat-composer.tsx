@@ -14,7 +14,10 @@ import {
   isLiveCameraSupported,
   shouldPreferNativeCameraInput,
 } from "@/components/media/camera-capture-utils";
+import type { VoiceRecorderStatus } from "../hooks/use-voice-note-recorder";
 import { isLikelyImageFile } from "../utils/clipboard-image";
+import { VOICE_MIN_HOLD_SEND_MS } from "../utils/voice-audio";
+import { VoiceNoteRecorderBar } from "./voice-note-recorder-bar";
 
 const CameraCaptureModal = dynamic(
   () =>
@@ -36,15 +39,34 @@ export interface ChatComposerHandle {
 }
 
 const MAX_COMPOSER_IMAGES = 4;
+const SLIDE_CANCEL_THRESHOLD_PX = -78;
+const SLIDE_LOCK_THRESHOLD_PX = -54;
+const TAP_MAX_MOVEMENT_PX = 14;
+
+export interface ChatComposerVoiceProps {
+  supported: boolean;
+  status: VoiceRecorderStatus;
+  elapsedSec: number;
+  isNearLimit: boolean;
+  subscribeLiveLevel: (listener: (rms: number) => void) => () => void;
+  previewAudioUrl: string | null;
+  previewWaveform: number[];
+  previewDurationSec: number;
+  onStartHold: () => void;
+  onStartLocked: () => void;
+  onLock: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onCancel: () => void;
+  onSend: () => void;
+}
 
 interface ChatComposerProps {
   value: string;
   onChange: (next: string) => void;
   onSubmit: () => void;
   disabled: boolean;
-  isListening: boolean;
-  speechSupported: boolean;
-  onToggleVoice: () => void;
+  voice: ChatComposerVoiceProps;
   onPickImageFiles: (files: File[]) => void;
   pendingImages: ComposerPendingImage[];
   onRemovePendingImage: (id: string) => void;
@@ -52,8 +74,6 @@ interface ChatComposerProps {
   voiceError: string | null;
   isCompressingImages?: boolean;
   actionsRef?: RefObject<ChatComposerHandle | null>;
-  /** Stops active speech recognition if the user starts typing manually. */
-  onCancelVoiceForTyping?: () => void;
   /** Fired when the textarea receives focus so hosts can keep the composer visible. */
   onComposerFocus?: () => void;
   /** Handles clipboard paste directly on the composer textarea (images via Cmd+V / Ctrl+V). */
@@ -62,17 +82,15 @@ interface ChatComposerProps {
 
 /**
  * Mobile-first auto-growing chat composer (1..4 lines, 40-44px touch targets)
- * with morphing Mic/Send prominence, dedicated hybrid Camera trigger, and
- * multi-image (1..4) preview strip.
+ * with WhatsApp-style Hold/Slide-to-Cancel/Slide-to-Lock voice note recording,
+ * dedicated hybrid Camera trigger, and multi-image (1..4) preview strip.
  */
 export function ChatComposer({
   value,
   onChange,
   onSubmit,
   disabled,
-  isListening,
-  speechSupported,
-  onToggleVoice,
+  voice,
   onPickImageFiles,
   pendingImages,
   onRemovePendingImage,
@@ -80,18 +98,45 @@ export function ChatComposer({
   voiceError,
   isCompressingImages = false,
   actionsRef,
-  onCancelVoiceForTyping,
   onComposerFocus,
   onPaste,
 }: ChatComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const slideCancelHintRef = useRef<HTMLDivElement | null>(null);
+  const lockPillRef = useRef<HTMLDivElement | null>(null);
+
   const [dragging, setDragging] = useState(false);
   const [unsupportedVoiceNotice, setUnsupportedVoiceNotice] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [cancelArmed, setCancelArmed] = useState(false);
+  const [lockArmed, setLockArmed] = useState(false);
+
+  const holdGestureRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    startTime: number;
+    maxDist: number;
+    cancelArmed: boolean;
+    lockedDuringGesture: boolean;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    maxDist: 0,
+    cancelArmed: false,
+    lockedDuringGesture: false,
+  });
 
   const atImageLimit = pendingImages.length >= MAX_COMPOSER_IMAGES;
+  const isHoldRecording = voice.status === "recording_hold";
+  const isLockedOrPaused =
+    voice.status === "recording_locked" || voice.status === "paused";
 
   const openGallery = useCallback(() => {
     if (disabled || isCompressingImages || atImageLimit) return;
@@ -127,16 +172,166 @@ export function ChatComposer({
     el.style.overflowY = scrollHeight > 112 ? "auto" : "hidden";
   }, []);
 
-  // Auto-resize height up to 4 lines on next animation frame to avoid sync layout reflow per keystroke
   useEffect(() => {
     const rafId = window.requestAnimationFrame(resizeTextarea);
     return () => window.cancelAnimationFrame(rafId);
   }, [value, resizeTextarea]);
 
+  const resetGestureVisuals = useCallback(() => {
+    if (slideCancelHintRef.current) {
+      slideCancelHintRef.current.style.transform = "";
+    }
+    if (lockPillRef.current) {
+      lockPillRef.current.style.transform = "";
+    }
+    setCancelArmed(false);
+    setLockArmed(false);
+  }, []);
+
+  const handleMicPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || disabled || !voice.supported) return;
+    if (voice.status !== "idle") return;
+    e.preventDefault();
+
+    holdGestureRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: performance.now(),
+      maxDist: 0,
+      cancelArmed: false,
+      lockedDuringGesture: false,
+    };
+    setCancelArmed(false);
+    setLockArmed(false);
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic/unsupported pointer capture environments
+    }
+
+    voice.onStartHold();
+  };
+
+  const handleMicPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const g = holdGestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId || g.lockedDuringGesture) return;
+
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > g.maxDist) g.maxDist = dist;
+
+    // Prioritize horizontal slide-to-cancel vs vertical slide-to-lock based on dominant axis
+    const slidingLeft = dx < -8 && Math.abs(dx) >= Math.abs(dy) * 0.75;
+    const slidingUp = dy < -8 && Math.abs(dy) > Math.abs(dx) * 0.85;
+
+    if (slidingLeft) {
+      const clampedX = Math.max(-108, Math.min(0, dx));
+      if (slideCancelHintRef.current) {
+        slideCancelHintRef.current.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+      }
+      if (lockPillRef.current) {
+        lockPillRef.current.style.transform = "";
+      }
+      const nextCancel = dx <= SLIDE_CANCEL_THRESHOLD_PX;
+      if (nextCancel !== g.cancelArmed) {
+        g.cancelArmed = nextCancel;
+        setCancelArmed(nextCancel);
+      }
+      setLockArmed(false);
+      return;
+    }
+
+    if (g.cancelArmed) {
+      g.cancelArmed = false;
+      setCancelArmed(false);
+    }
+    if (slideCancelHintRef.current) {
+      slideCancelHintRef.current.style.transform = "";
+    }
+
+    if (slidingUp) {
+      const clampedY = Math.max(-68, Math.min(0, dy));
+      if (lockPillRef.current) {
+        lockPillRef.current.style.transform = `translate3d(0, ${clampedY * 0.45}px, 0)`;
+      }
+      const nearLock = dy <= SLIDE_LOCK_THRESHOLD_PX * 0.65;
+      setLockArmed(nearLock);
+
+      if (dy <= SLIDE_LOCK_THRESHOLD_PX) {
+        g.lockedDuringGesture = true;
+        g.active = false;
+        g.pointerId = null;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        resetGestureVisuals();
+        voice.onLock();
+      }
+      return;
+    }
+
+    if (lockPillRef.current) {
+      lockPillRef.current.style.transform = "";
+    }
+    setLockArmed(false);
+  };
+
+  const finishMicPointer = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    cancelledByBrowser: boolean
+  ) => {
+    const g = holdGestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId) return;
+
+    const heldMs = performance.now() - g.startTime;
+    const wasCancelArmed = g.cancelArmed;
+    const maxDist = g.maxDist;
+    const wasLocked = g.lockedDuringGesture;
+
+    g.active = false;
+    g.pointerId = null;
+    g.cancelArmed = false;
+    g.lockedDuringGesture = false;
+
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    resetGestureVisuals();
+
+    if (wasLocked) return;
+
+    if (cancelledByBrowser || wasCancelArmed) {
+      voice.onCancel();
+      return;
+    }
+
+    // Quick tap (<450ms without dragging) enters WhatsApp locked hands-free mode
+    // so desktop clicks, one-handed taps, and accessibility never send accidental 0.1s clips.
+    if (heldMs < VOICE_MIN_HOLD_SEND_MS && maxDist < TAP_MAX_MOVEMENT_PX) {
+      voice.onLock();
+      return;
+    }
+
+    voice.onSend();
+  };
+
+  const handleMicKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (disabled || !voice.supported || voice.status !== "idle") return;
+    e.preventDefault();
+    voice.onStartLocked();
+  };
+
+  const hasTypedText = value.trim().length > 0;
   const canSend =
     !disabled &&
     !isCompressingImages &&
-    (value.trim().length > 0 || pendingImages.length > 0);
+    (hasTypedText || pendingImages.length > 0);
+  const showPrimaryMic = !hasTypedText && pendingImages.length === 0;
 
   return (
     <div
@@ -170,9 +365,9 @@ export function ChatComposer({
           <span>Optimizando foto para análisis…</span>
         </p>
       )}
-      {unsupportedVoiceNotice && !speechSupported && (
+      {unsupportedVoiceNotice && !voice.supported && (
         <p role="status" aria-live="polite" className="text-[11px] text-muted px-1">
-          Tu navegador no soporta dictado directo; usa el micrófono de tu teclado móvil o escribe aquí.
+          Tu navegador no soporta grabación de audio directa; usa el micrófono de tu teclado móvil o escribe aquí.
         </p>
       )}
 
@@ -237,153 +432,201 @@ export function ChatComposer({
         </div>
       )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canSend) onSubmit();
-        }}
-        className={`flex flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-1 rounded-2xl border p-2 sm:p-1.5 transition ${
-          isListening
-            ? "border-danger-line bg-danger-soft"
-            : dragging
-              ? "border-line-strong bg-surface-raised"
-              : "border-line bg-surface-soft/55 focus-within:border-primary focus-within:bg-surface-raised focus-within:ring-2 focus-within:ring-primary/20"
-        }`}
-      >
-        {/* Gallery / screenshot multi-select input */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const list = e.target.files ? Array.from(e.target.files) : [];
-            if (list.length > 0) onPickImageFiles(list);
-            e.target.value = "";
-          }}
+      {/* Locked / Paused Hands-Free WhatsApp Recording Dock */}
+      {isLockedOrPaused ? (
+        <VoiceNoteRecorderBar
+          status={voice.status}
+          elapsedSec={voice.elapsedSec}
+          isNearLimit={voice.isNearLimit}
+          subscribeLiveLevel={voice.subscribeLiveLevel}
+          previewAudioUrl={voice.previewAudioUrl}
+          previewWaveform={voice.previewWaveform}
+          previewDurationSec={voice.previewDurationSec}
+          onCancel={voice.onCancel}
+          onPause={voice.onPause}
+          onResume={voice.onResume}
+          onSend={voice.onSend}
         />
-        {/* Direct native rear-camera capture input (mobile iOS / Android / PWA) */}
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={(e) => {
-            const list = e.target.files ? Array.from(e.target.files) : [];
-            if (list.length > 0) onPickImageFiles(list);
-            e.target.value = "";
-          }}
-        />
+      ) : (
+        <div className="relative">
+        {/* Hold-mode recording overlay aligned with the bottom-right Mic button on both mobile & desktop */}
+        {isHoldRecording && (
+          <div className="absolute inset-0 z-10 flex items-end pb-1.5 pr-16 sm:pb-0 sm:pr-14">
+            <div className="w-full">
+              <VoiceNoteRecorderBar
+                status={voice.status}
+                elapsedSec={voice.elapsedSec}
+                isNearLimit={voice.isNearLimit}
+                subscribeLiveLevel={voice.subscribeLiveLevel}
+                previewAudioUrl={null}
+                previewWaveform={[]}
+                previewDurationSec={0}
+                slideCancelHintRef={slideCancelHintRef}
+                lockPillRef={lockPillRef}
+                cancelActive={cancelArmed}
+                lockArmed={lockArmed}
+                onCancel={voice.onCancel}
+                onPause={voice.onPause}
+                onResume={voice.onResume}
+                onSend={voice.onSend}
+              />
+            </div>
+          </div>
+        )}
 
-        <textarea
-          ref={textareaRef}
-          data-chat-composer
-          aria-label="Mensaje para Colibrí"
-          rows={1}
-          value={value}
-          onChange={(e) => {
-            if (isListening) {
-              onCancelVoiceForTyping?.();
-            }
-            onChange(e.target.value);
-          }}
-          onFocus={() => {
-            onComposerFocus?.();
-            window.requestAnimationFrame(resizeTextarea);
-          }}
-          onPaste={onPaste}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+          <form
+            onSubmit={(e) => {
               e.preventDefault();
               if (canSend) onSubmit();
-            }
-          }}
-          placeholder={
-            isListening
-              ? "Escuchando… habla ahora"
-              : "Escribe, dicta o sube una foto…"
-          }
-          className="order-1 sm:order-2 min-h-[44px] sm:min-h-[40px] max-h-[112px] w-full min-w-0 sm:flex-1 resize-none bg-transparent py-2 px-1 text-base sm:text-sm text-ink [-webkit-text-fill-color:currentColor] caret-primary placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
-        />
+            }}
+            className={`flex flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-1 rounded-2xl border p-2 sm:p-1.5 transition ${
+              isHoldRecording
+                ? "border-transparent bg-transparent"
+                : dragging
+                  ? "border-line-strong bg-surface-raised"
+                  : "border-line bg-surface-soft/55 focus-within:border-primary focus-within:bg-surface-raised focus-within:ring-2 focus-within:ring-primary/20"
+            }`}
+          >
+            {/* Gallery / screenshot multi-select input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const list = e.target.files ? Array.from(e.target.files) : [];
+                if (list.length > 0) onPickImageFiles(list);
+                e.target.value = "";
+              }}
+            />
+            {/* Direct native rear-camera capture input (mobile iOS / Android / PWA) */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const list = e.target.files ? Array.from(e.target.files) : [];
+                if (list.length > 0) onPickImageFiles(list);
+                e.target.value = "";
+              }}
+            />
 
-        <div className="order-2 flex items-center justify-between gap-1.5 sm:contents">
-          <div className="flex items-center gap-1 sm:order-1 sm:shrink-0">
-            <button
-              type="button"
-              onClick={openGallery}
-              disabled={disabled || isCompressingImages || atImageLimit}
-              aria-label="Adjuntar hasta 4 imágenes desde galería"
-              title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
-              className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <ImagePlus size={17} aria-hidden="true" />
-              <span className="text-xs font-medium sm:hidden">Foto</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCamera}
-              disabled={disabled || isCompressingImages || atImageLimit}
-              aria-label="Tomar foto con la cámara"
-              title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
-              className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Camera size={17} aria-hidden="true" />
-              <span className="text-xs font-medium sm:hidden">Cámara</span>
-            </button>
-          </div>
+            <textarea
+              ref={textareaRef}
+              data-chat-composer
+              aria-label="Mensaje para Colibrí"
+              rows={1}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onFocus={() => {
+                onComposerFocus?.();
+                window.requestAnimationFrame(resizeTextarea);
+              }}
+              onPaste={onPaste}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  if (canSend) onSubmit();
+                }
+              }}
+              placeholder="Escribe un mensaje o mantén el micrófono…"
+              className={`order-1 sm:order-2 min-h-[44px] sm:min-h-[40px] max-h-[112px] w-full min-w-0 sm:flex-1 resize-none bg-transparent py-2 px-1 text-base sm:text-sm text-ink [-webkit-text-fill-color:currentColor] caret-primary placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug ${
+                isHoldRecording ? "invisible pointer-events-none" : ""
+              }`}
+            />
 
-          <div className="flex items-center gap-1.5 sm:gap-1 sm:order-3 sm:shrink-0">
-            {speechSupported ? (
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
-                className={`inline-flex min-h-11 px-3 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border transition cursor-pointer ${
-                  isListening
-                    ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
-                    : canSend
-                      ? "border-line/70 sm:border-transparent text-ink sm:text-muted hover:bg-surface-raised hover:text-ink"
-                      : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
+            <div className="order-2 flex items-center justify-between gap-1.5 sm:contents">
+              <div
+                className={`flex items-center gap-1 sm:order-1 sm:shrink-0 ${
+                  isHoldRecording ? "invisible pointer-events-none" : ""
                 }`}
               >
-                {isListening ? (
-                  <MicOff size={16} aria-hidden="true" />
-                ) : (
-                  <Mic size={16} aria-hidden="true" />
-                )}
-                <span className="text-xs font-semibold sm:hidden">
-                  {isListening ? "Parar" : "Voz"}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setUnsupportedVoiceNotice((v) => !v)}
-                aria-label="Dictado por voz no disponible en este navegador"
-                title="Dictado por voz no soportado en este navegador"
-                className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-subtle hover:bg-surface-raised hover:text-muted transition cursor-pointer"
-              >
-                <MicOff size={16} aria-hidden="true" />
-              </button>
-            )}
+                <button
+                  type="button"
+                  onClick={openGallery}
+                  disabled={disabled || isCompressingImages || atImageLimit}
+                  aria-label="Adjuntar hasta 4 imágenes desde galería"
+                  title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
+                  className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <ImagePlus size={17} aria-hidden="true" />
+                  <span className="text-xs font-medium sm:hidden">Foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openCamera}
+                  disabled={disabled || isCompressingImages || atImageLimit}
+                  aria-label="Tomar foto con la cámara"
+                  title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
+                  className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <Camera size={17} aria-hidden="true" />
+                  <span className="text-xs font-medium sm:hidden">Cámara</span>
+                </button>
+              </div>
 
-            <button
-              type="submit"
-              disabled={!canSend}
-              aria-label="Enviar mensaje"
-              className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
-                canSend
-                  ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
-                  : "border border-line bg-surface-raised text-muted opacity-70 cursor-not-allowed"
-              }`}
-            >
-              <ArrowUp size={17} aria-hidden="true" />
-            </button>
-          </div>
+              <div className="flex items-center gap-1.5 sm:gap-1 sm:order-3 sm:shrink-0">
+                {voice.supported ? (
+                  <button
+                    type="button"
+                    data-voice-control="true"
+                    disabled={disabled}
+                    onPointerDown={handleMicPointerDown}
+                    onPointerMove={handleMicPointerMove}
+                    onPointerUp={(e) => finishMicPointer(e, false)}
+                    onPointerCancel={(e) => finishMicPointer(e, true)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onKeyDown={handleMicKeyDown}
+                    aria-label="Mantén presionado para grabar nota de voz o toca para grabar manos libres"
+                    title="Mantén presionado para nota de voz (o toca para modo manos libres)"
+                    className={`relative z-20 inline-flex shrink-0 items-center justify-center gap-1.5 touch-none select-none transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      isHoldRecording
+                        ? "ai-orb-listening h-12 w-12 rounded-full border border-danger-solid bg-danger-solid text-on-solid scale-110"
+                        : showPrimaryMic
+                          ? "btn-primary !h-11 !px-3.5 sm:!h-10 sm:!w-10 sm:!px-0 !rounded-xl shadow-xs"
+                          : "min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 rounded-xl border border-line/70 sm:border-transparent text-ink sm:text-muted hover:bg-surface-raised hover:text-ink"
+                    }`}
+                  >
+                    <Mic size={isHoldRecording ? 20 : 17} aria-hidden="true" />
+                    {!isHoldRecording && showPrimaryMic && (
+                      <span className="text-xs font-semibold sm:hidden">Nota de voz</span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setUnsupportedVoiceNotice((v) => !v)}
+                    aria-label="Notas de voz no disponibles en este navegador"
+                    title="Notas de voz no soportadas en este navegador"
+                    className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-subtle hover:bg-surface-raised hover:text-muted transition cursor-pointer"
+                  >
+                    <MicOff size={16} aria-hidden="true" />
+                  </button>
+                )}
+
+                {/* Send button shown when text or images are present (classic WhatsApp morphing) */}
+                {!showPrimaryMic && !isHoldRecording && (
+                  <button
+                    type="submit"
+                    disabled={!canSend}
+                    aria-label="Enviar mensaje"
+                    className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
+                      canSend
+                        ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
+                        : "border border-line bg-surface-raised text-muted opacity-70 cursor-not-allowed"
+                    }`}
+                  >
+                    <ArrowUp size={17} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
         </div>
-      </form>
+      )}
 
       {cameraModalOpen && (
         <CameraCaptureModal

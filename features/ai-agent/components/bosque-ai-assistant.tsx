@@ -98,7 +98,17 @@ import {
   type PersistedChatMessage,
 } from "../utils/thread-storage";
 import { formatUsd } from "../utils/usage-pricing";
-import { useSpeechDictation } from "../hooks/use-speech-dictation";
+import { decodePcm16kWav } from "../utils/voice-audio";
+import { getTinyAsrEngine } from "../services/tinyasr-engine";
+import {
+  clearVoiceNotesForUser,
+  loadVoiceNoteAudio,
+  saveVoiceNoteAudio,
+} from "../services/voice-note-store";
+import {
+  useVoiceNoteRecorder,
+  type RecordedVoiceNote,
+} from "../hooks/use-voice-note-recorder";
 import {
   ChatComposer,
   type ChatComposerHandle,
@@ -107,7 +117,7 @@ import {
 import { DraftCard } from "./draft-card";
 import { HummingbirdMascot } from "./hummingbird-mascot";
 import { MarkdownMessage } from "./markdown-message";
-import { VoiceListeningBar } from "./voice-listening-bar";
+import { VoiceNoteBubble } from "./voice-note-bubble";
 
 const CLIENT_TIMEOUT_MS = 24_000;
 
@@ -1082,31 +1092,43 @@ export function BosqueAiAssistant({
     [isSaasCustomer, onCloseModal, router]
   );
 
-  const buildTrimmedHistory = useCallback((): ChatTurn[] => {
-    let startIdx = 0;
-    if (openDraftMessages.length === 0) {
-      for (let i = messages.length - 1; i >= 0; i -= 1) {
-        if (messages[i]?.kind === "receipt") {
-          startIdx = i + 1;
-          break;
+  const buildTrimmedHistory = useCallback(
+    (excludeMsgId?: string): ChatTurn[] => {
+      let startIdx = 0;
+      if (openDraftMessages.length === 0) {
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+          if (messages[i]?.kind === "receipt") {
+            startIdx = i + 1;
+            break;
+          }
         }
       }
-    }
 
-    const turns: ChatTurn[] = [];
-    for (let i = startIdx; i < messages.length; i += 1) {
-      const m = messages[i]!;
-      if (m.kind === "user") {
-        turns.push({ role: "user", text: m.text.slice(0, 580) });
-      } else if (m.kind === "assistant") {
-        turns.push({ role: "assistant", text: m.text.slice(0, 580) });
+      const turns: ChatTurn[] = [];
+      for (let i = startIdx; i < messages.length; i += 1) {
+        const m = messages[i]!;
+        if (excludeMsgId && m.id === excludeMsgId) continue;
+        if (m.kind === "user") {
+          const clean = m.text.trim();
+          if (clean.length > 0) {
+            turns.push({ role: "user", text: clean.slice(0, 580) });
+          }
+        } else if (m.kind === "assistant") {
+          turns.push({ role: "assistant", text: m.text.slice(0, 580) });
+        }
       }
-    }
-    return turns.slice(-6);
-  }, [messages, openDraftMessages.length]);
+      return turns.slice(-6);
+    },
+    [messages, openDraftMessages.length]
+  );
 
   const sendMessage = useCallback(
-    async (rawText: string, explicitImageDataUrls?: string[] | null) => {
+    async (
+      rawText: string,
+      explicitImageDataUrls?: string[] | null,
+      options?: { existingUserMsgId?: string }
+    ) => {
+      const existingUserMsgId = options?.existingUserMsgId;
       const text = rawText.trim();
       const imagesToSend =
         explicitImageDataUrls !== undefined
@@ -1125,9 +1147,50 @@ export function BosqueAiAssistant({
             ? `Analiza estas ${imagesToSend.length} capturas juntas. Si son partes desplazadas (scroll) de la misma tarjeta o estado de cuenta bancario, fusiona todos los campos (deuda, disponible, corte, pago contado, pago mínimo y límite) en una sola operación FINANCE_ACCOUNT; si son distintas posiciones de IBKR o recibos, clasifica cada una en el módulo correcto.`
             : "Analiza esta imagen y clasifícala en el módulo correcto de Bosque (recibo, factura, voucher o estado de cuenta para finanzas; captura IBKR para trading; invitación/cita/vuelo para calendario; página o cita para libro; o pasaje/bosquejo para idea de prédica).");
 
+      const appendOrUpdateUserMessage = (
+        prev: PersistedChatMessage[],
+        extraMessages: PersistedChatMessage[] = []
+      ): PersistedChatMessage[] => {
+        if (existingUserMsgId) {
+          const updated = prev.map((m) =>
+            m.id === existingUserMsgId && m.kind === "user"
+              ? {
+                  ...m,
+                  text: effectiveMessage,
+                  ...(m.voiceNote
+                    ? {
+                        voiceNote: {
+                          ...m.voiceNote,
+                          status: "ready" as const,
+                          downloadProgress: undefined,
+                          errorMessage: undefined,
+                        },
+                      }
+                    : {}),
+                }
+              : m
+          );
+          return [...updated, ...extraMessages];
+        }
+        return [
+          ...prev,
+          {
+            id: makeId(),
+            kind: "user" as const,
+            text: effectiveMessage,
+            hadImage: hasImagesToSend,
+            imagePreviewUrl: imagesToSend[0] ?? null,
+            imagePreviewUrls: imagesToSend.length > 1 ? imagesToSend : undefined,
+          },
+          ...extraMessages,
+        ];
+      };
+
       setVoiceError(null);
-      setInputText("");
-      setPendingImages([]);
+      if (!existingUserMsgId) {
+        setInputText("");
+        setPendingImages([]);
+      }
 
       // 0) Zero-quota local step transition when user confirms finishing the current guided step
       if (guidedStep && !resolvedActiveDraftId && !hasImagesToSend) {
@@ -1135,15 +1198,15 @@ export function BosqueAiAssistant({
         if (nextStep) {
           localEditedRef.current = true;
           setGuidedStep(nextStep);
-          setMessages((prev) => [
-            ...prev,
-            { id: makeId(), kind: "user", text: effectiveMessage },
-            {
-              id: makeId(),
-              kind: "assistant",
-              text: buildGuidedStepIntro(nextStep),
-            },
-          ]);
+          setMessages((prev) =>
+            appendOrUpdateUserMessage(prev, [
+              {
+                id: makeId(),
+                kind: "assistant",
+                text: buildGuidedStepIntro(nextStep),
+              },
+            ])
+          );
           return;
         }
       }
@@ -1158,19 +1221,22 @@ export function BosqueAiAssistant({
             activeOperationType: activeDraftMsg.operation.operation_type,
           });
           if (fast.action === "cancel") {
-            setMessages((prev) => [
-              ...prev,
-              { id: makeId(), kind: "user", text: effectiveMessage },
-              {
-                id: makeId(),
-                kind: "assistant",
-                text: fast.summary || "Borrador descartado.",
-              },
-            ]);
+            setMessages((prev) =>
+              appendOrUpdateUserMessage(prev, [
+                {
+                  id: makeId(),
+                  kind: "assistant",
+                  text: fast.summary || "Borrador descartado.",
+                },
+              ])
+            );
             handleDiscardDraft(activeDraftMsg.id);
             return;
           }
           if (fast.action === "modify") {
+            if (existingUserMsgId) {
+              setMessages((prev) => appendOrUpdateUserMessage(prev));
+            }
             const mapped = buildBosqueActionDraft(
               activeDraftMsg.operation,
               catalogs,
@@ -1184,15 +1250,15 @@ export function BosqueAiAssistant({
               activeDraftMsg.operation,
               fast.patch
             );
-            setMessages((prev) => [
-              ...prev,
-              { id: makeId(), kind: "user", text: effectiveMessage },
-              {
-                id: makeId(),
-                kind: "assistant",
-                text: fast.summary || "Borrador actualizado.",
-              },
-            ]);
+            setMessages((prev) =>
+              appendOrUpdateUserMessage(prev, [
+                {
+                  id: makeId(),
+                  kind: "assistant",
+                  text: fast.summary || "Borrador actualizado.",
+                },
+              ])
+            );
             handlePatchDraft(activeDraftMsg.id, patched);
             return;
           }
@@ -1200,10 +1266,7 @@ export function BosqueAiAssistant({
             const nextOp = fast.patch
               ? applyLocalPatchToOperation(activeDraftMsg.operation, fast.patch)
               : activeDraftMsg.operation;
-            setMessages((prev) => [
-              ...prev,
-              { id: makeId(), kind: "user", text: effectiveMessage },
-            ]);
+            setMessages((prev) => appendOrUpdateUserMessage(prev));
             if (fast.patch) handlePatchDraft(activeDraftMsg.id, nextOp);
             await handleConfirmDraft(activeDraftMsg.id, nextOp);
             return;
@@ -1211,18 +1274,8 @@ export function BosqueAiAssistant({
         }
       }
 
-      // 2) Remote Gemini Multi-Intent Router with 18s client AbortController
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: makeId(),
-          kind: "user",
-          text: effectiveMessage,
-          hadImage: hasImagesToSend,
-          imagePreviewUrl: imagesToSend[0] ?? null,
-          imagePreviewUrls: imagesToSend.length > 1 ? imagesToSend : undefined,
-        },
-      ]);
+      // 2) Remote Gemini Multi-Intent Router with 24s client AbortController
+      setMessages((prev) => appendOrUpdateUserMessage(prev));
 
       userAbortedRef.current = false;
       abortRef.current?.abort();
@@ -1254,7 +1307,7 @@ export function BosqueAiAssistant({
           signal: controller.signal,
           body: JSON.stringify({
             message: effectiveMessage,
-            history: buildTrimmedHistory(),
+            history: buildTrimmedHistory(existingUserMsgId),
             draftQueue: draftQueueOps,
             activeDraftIndex: activeIdx !== null && activeIdx >= 0 ? activeIdx : null,
             clientDate: todayISO(),
@@ -1647,42 +1700,225 @@ export function BosqueAiAssistant({
     ]
   );
 
-  const speech = useSpeechDictation({
-    lang: isSaasSurface ? "es-GT" : "es-MX",
+  // Keep latest sendMessage in a ref so async TinyASR transcription never dispatches a stale closure
+  const sendMessageRef = useRef(sendMessage);
+  const threadGenerationRef = useRef(0);
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  }, [sendMessage]);
+
+  // Silently warm up TinyASR Worker ONLY if the Spanish model is already cached locally (0 network bytes)
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+    const engine = getTinyAsrEngine();
+    if (!engine.isSupported() || engine.isModelReady()) return;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => void engine.warmupIfCached(), {
+        timeout: 2000,
+      });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => void engine.warmupIfCached(), 600);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
+  const transcribeVoiceBubble = useCallback(
+    async (
+      voiceMsgId: string,
+      pcm: Float32Array,
+      usedStreaming: boolean,
+      attachedImages: string[]
+    ) => {
+      const engine = getTinyAsrEngine();
+      const generation = threadGenerationRef.current;
+      const updateBubble = (
+        patch: Partial<NonNullable<Extract<PersistedChatMessage, { kind: "user" }>["voiceNote"]>>
+      ) => {
+        if (threadGenerationRef.current !== generation) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === voiceMsgId && m.kind === "user" && m.voiceNote
+              ? { ...m, voiceNote: { ...m.voiceNote, ...patch } }
+              : m
+          )
+        );
+      };
+
+      try {
+        if (!engine.isSupported()) {
+          throw new Error(
+            "Tu navegador no soporta transcripción local WebAssembly. Actualiza Safari/Chrome o escribe tu mensaje."
+          );
+        }
+
+        let transcript = "";
+        if (usedStreaming) {
+          transcript = await engine.finishStreamingSession();
+          // Safety net: if live streaming yielded empty on a very short clip, run full-context pass
+          if (!transcript) {
+            transcript = await engine.transcribePcmBuffer(pcm, { lang: "es" });
+          }
+        } else {
+          transcript = await engine.transcribePcmBuffer(pcm, {
+            lang: "es",
+            onProgress: ({ percent, unpacking }) => {
+              updateBubble({
+                status: unpacking ? "transcribing" : "downloading",
+                downloadProgress: percent,
+              });
+            },
+          });
+        }
+
+        if (threadGenerationRef.current !== generation) return;
+
+        const cleaned = transcript.trim();
+        if (!cleaned) {
+          updateBubble({
+            status: "error",
+            downloadProgress: undefined,
+            errorMessage: "No se detectó voz clara en el audio.",
+          });
+          return;
+        }
+
+        await sendMessageRef.current(cleaned, attachedImages, {
+          existingUserMsgId: voiceMsgId,
+        });
+      } catch (err) {
+        updateBubble({
+          status: "error",
+          downloadProgress: undefined,
+          errorMessage:
+            err instanceof Error
+              ? err.message
+              : "No se pudo transcribir la nota de voz.",
+        });
+      }
+    },
+    []
+  );
+
+  const handleVoiceRecordingComplete = useCallback(
+    (note: RecordedVoiceNote) => {
+      const attachedImages = pendingImages.map((img) => img.dataUrl);
+      const voiceMsgId = makeId();
+      const engine = getTinyAsrEngine();
+      const initialStatus = engine.isModelReady() ? "transcribing" : "downloading";
+
+      localEditedRef.current = true;
+      setVoiceError(null);
+      if (attachedImages.length > 0) {
+        setPendingImages([]);
+      }
+
+      // Persist WAV in local IndexedDB (memory map populates synchronously for instant playback)
+      void saveVoiceNoteAudio(note.audioId, note.wavBlob, userId);
+
+      // Optimistic WhatsApp audio bubble appears immediately and is playable right away
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: voiceMsgId,
+          kind: "user",
+          text: "",
+          hadImage: attachedImages.length > 0,
+          imagePreviewUrl: attachedImages[0] ?? null,
+          imagePreviewUrls: attachedImages.length > 1 ? attachedImages : undefined,
+          voiceNote: {
+            audioId: note.audioId,
+            durationSec: note.durationSec,
+            waveform: note.waveform,
+            status: initialStatus,
+            downloadProgress: initialStatus === "downloading" ? 0 : undefined,
+          },
+        },
+      ]);
+
+      void transcribeVoiceBubble(
+        voiceMsgId,
+        note.pcm,
+        note.usedStreaming,
+        attachedImages
+      );
+    },
+    [pendingImages, transcribeVoiceBubble, userId]
+  );
+
+  const handleRetryVoiceNote = useCallback(
+    async (voiceMsgId: string, audioId: string) => {
+      const engine = getTinyAsrEngine();
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === voiceMsgId && m.kind === "user" && m.voiceNote
+            ? {
+                ...m,
+                voiceNote: {
+                  ...m.voiceNote,
+                  status: engine.isModelReady() ? "transcribing" : "downloading",
+                  downloadProgress: engine.isModelReady() ? undefined : 0,
+                  errorMessage: undefined,
+                },
+              }
+            : m
+        )
+      );
+
+      const blob = await loadVoiceNoteAudio(audioId);
+      if (!blob) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === voiceMsgId && m.kind === "user" && m.voiceNote
+              ? {
+                  ...m,
+                  voiceNote: {
+                    ...m.voiceNote,
+                    status: "error",
+                    errorMessage: "El audio local ya no está disponible en este dispositivo.",
+                  },
+                }
+              : m
+          )
+        );
+        return;
+      }
+
+      const pcm = decodePcm16kWav(await blob.arrayBuffer());
+      if (!pcm || pcm.length === 0) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === voiceMsgId && m.kind === "user" && m.voiceNote
+              ? {
+                  ...m,
+                  voiceNote: {
+                    ...m.voiceNote,
+                    status: "error",
+                    errorMessage: "No se pudo leer el formato de audio local.",
+                  },
+                }
+              : m
+          )
+        );
+        return;
+      }
+
+      await transcribeVoiceBubble(voiceMsgId, pcm, false, []);
+    },
+    [transcribeVoiceBubble]
+  );
+
+  const voiceRecorder = useVoiceNoteRecorder({
     isOpen,
     autoListenToken,
-    onTranscriptChange: (t) => setInputText(t),
-    onAutoSubmit: (finalText) => {
-      void sendMessage(finalText);
-    },
-    onError: (code) => {
+    onRecordingComplete: handleVoiceRecordingComplete,
+    onError: (code, message) => {
       const handled = onVoiceErrorCode?.(code);
       if (handled) return;
-      if (code === "no-speech") {
-        setVoiceError(
-          "No detecté voz — toca «Voz» y habla cerca del micrófono para intentar de nuevo."
-        );
-        return;
-      }
-      if (code === "not-allowed" || code === "service-not-allowed") {
-        setVoiceError(
-          "Permiso de micrófono denegado. Habilítalo en los ajustes del navegador o escribe aquí."
-        );
-        return;
-      }
-      if (code === "audio-capture") {
-        setVoiceError(
-          "No se detectó ningún micrófono disponible. Revisa tus permisos o escribe tu mensaje."
-        );
-        return;
-      }
-      if (code === "network") {
-        setVoiceError(
-          "Sin conexión estable para dictado por voz. Intenta de nuevo o escribe tu mensaje."
-        );
-        return;
-      }
-      setVoiceError("No se pudo iniciar el micrófono. Toca «Voz» de nuevo o escribe tu mensaje.");
+      setVoiceError(message);
     },
   });
 
@@ -1850,20 +2086,10 @@ export function BosqueAiAssistant({
     [notifyDomainUpdated]
   );
 
-  const handleToggleVoice = useCallback(() => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      try {
-        navigator.vibrate(12);
-      } catch {
-        /* ignore unsupported haptic API */
-      }
-    }
-    speech.toggleVoice();
-  }, [speech]);
-
   const handleResetThread = useCallback(() => {
+    threadGenerationRef.current += 1;
     abortRef.current?.abort();
-    speech.stopListening(true);
+    voiceRecorder.cancelRecording();
     localEditedRef.current = true;
     skipNextCloudSaveRef.current = true;
     if (cloudSaveTimerRef.current) {
@@ -1872,6 +2098,7 @@ export function BosqueAiAssistant({
     }
     clearPersistedColibriThread(userId);
     void clearCloudColibriThread();
+    void clearVoiceNotesForUser(userId);
     setMessages([]);
     setActiveDraftMsgId(null);
     setPendingImages([]);
@@ -1881,7 +2108,7 @@ export function BosqueAiAssistant({
     setGuidedStep(null);
     setGuidedCardAdded(false);
     setSeenGuideTopics([]);
-  }, [speech, userId]);
+  }, [userId, voiceRecorder]);
 
   useImperativeHandle(
     apiRef,
@@ -1906,11 +2133,11 @@ export function BosqueAiAssistant({
       },
       startVoice: () => {
         setVoiceError(null);
-        speech.startListening();
+        void voiceRecorder.startRecording("locked");
       },
       resetThread: handleResetThread,
     }),
-    [handleResetThread, speech]
+    [handleResetThread, voiceRecorder]
   );
 
   const handleSelectImageFiles = useCallback(async (files: Array<File | Blob>) => {
@@ -2133,7 +2360,16 @@ export function BosqueAiAssistant({
                   <ImageIcon size={11} /> Imagen adjunta
                 </span>
               ) : null}
-              <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+              {msg.voiceNote ? (
+                <VoiceNoteBubble
+                  messageId={msg.id}
+                  voiceNote={msg.voiceNote}
+                  transcript={msg.text}
+                  onRetryTranscribe={handleRetryVoiceNote}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+              )}
             </div>
           </div>
         );
@@ -2432,6 +2668,7 @@ export function BosqueAiAssistant({
     handleSaveInlineAccountBalance,
     savingReceiptId,
     handleRestoreDraft,
+    handleRetryVoiceNote,
     handleUndoReceipt,
     isSaasCustomer,
     messages,
@@ -2453,7 +2690,7 @@ export function BosqueAiAssistant({
 
   // Contextual follow-up chips positioned within thumb reach above composer
   const contextualChips = useMemo<string[]>(() => {
-    if (isAnalyzing || speech.isListening) return [];
+    if (isAnalyzing || voiceRecorder.isActive) return [];
     if (pendingImages.length > 0) {
       return isSaasSurface
         ? [...FINANCE_SAAS_IMAGE_CONTEXT_CHIPS]
@@ -2489,7 +2726,7 @@ export function BosqueAiAssistant({
     messages,
     openDraftMessages.length,
     pendingImages.length,
-    speech.isListening,
+    voiceRecorder.isActive,
   ]);
 
   const analyzingText = analyzingHasImage
@@ -2730,12 +2967,19 @@ export function BosqueAiAssistant({
               <div className="mx-auto grid max-w-sm grid-cols-3 gap-2 pt-0.5">
                 <button
                   type="button"
-                  onClick={handleToggleVoice}
+                  onClick={() => {
+                    setVoiceError(null);
+                    if (voiceRecorder.isActive) {
+                      void voiceRecorder.finishRecording();
+                    } else {
+                      void voiceRecorder.startRecording("locked");
+                    }
+                  }}
                   disabled={isAnalyzing}
                   className="min-h-14 rounded-2xl border border-brand-accent-line bg-brand-accent-soft px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-xs font-semibold text-ink hover:border-brand-accent transition cursor-pointer disabled:opacity-50"
                 >
                   <Mic size={18} className="text-brand-accent" aria-hidden="true" />
-                  <span>Hablar</span>
+                  <span>Nota de voz</span>
                 </button>
                 <button
                   type="button"
@@ -2904,22 +3148,6 @@ export function BosqueAiAssistant({
               </button>
             ))}
           </div>
-        )}
-
-        {/* Live Voice Equalizer Ribbon */}
-        {speech.isListening && (
-          <VoiceListeningBar
-            transcript={inputText}
-            onCancel={() => {
-              speech.stopListening(true);
-              setInputText("");
-            }}
-            onSendNow={() => {
-              const textToSend = inputText.trim();
-              speech.stopListening(true);
-              if (textToSend) void sendMessage(textToSend);
-            }}
-          />
         )}
 
         {/* Contextual Guided Onboarding Quick-Reply Chips (zero AI quota to skip/advance) */}
@@ -3099,13 +3327,33 @@ export function BosqueAiAssistant({
           value={inputText}
           onChange={setInputText}
           onSubmit={() => {
-            speech.stopListening(true);
+            voiceRecorder.cancelRecording();
             void sendMessage(inputText);
           }}
           disabled={isAnalyzing}
-          isListening={speech.isListening}
-          speechSupported={speech.speechSupported}
-          onToggleVoice={handleToggleVoice}
+          voice={{
+            supported: voiceRecorder.voiceSupported,
+            status: voiceRecorder.status,
+            elapsedSec: voiceRecorder.elapsedSec,
+            isNearLimit: voiceRecorder.isNearLimit,
+            subscribeLiveLevel: voiceRecorder.subscribeLiveLevel,
+            previewAudioUrl: voiceRecorder.previewAudioUrl,
+            previewWaveform: voiceRecorder.previewWaveform,
+            previewDurationSec: voiceRecorder.previewDurationSec,
+            onStartHold: () => {
+              setVoiceError(null);
+              void voiceRecorder.startRecording("hold");
+            },
+            onStartLocked: () => {
+              setVoiceError(null);
+              void voiceRecorder.startRecording("locked");
+            },
+            onLock: voiceRecorder.lockRecording,
+            onPause: voiceRecorder.pauseRecording,
+            onResume: voiceRecorder.resumeRecording,
+            onCancel: voiceRecorder.cancelRecording,
+            onSend: () => void voiceRecorder.finishRecording(),
+          }}
           onPickImageFiles={(files) => void handleSelectImageFiles(files)}
           pendingImages={pendingImages}
           onRemovePendingImage={(id) =>
@@ -3115,7 +3363,6 @@ export function BosqueAiAssistant({
           voiceError={voiceError}
           isCompressingImages={isCompressingImages}
           actionsRef={composerActionsRef}
-          onCancelVoiceForTyping={() => speech.stopListening(true)}
           onComposerFocus={() => scrollToBottom(false)}
           onPaste={handlePaste}
         />

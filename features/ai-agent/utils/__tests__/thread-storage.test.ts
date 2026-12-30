@@ -56,4 +56,55 @@ describe("sanitizeColibriMessages", () => {
     expect(cleaned[0]!.id).toBe("id-12");
     expect(cleaned[29]!.id).toBe("id-41");
   });
+
+  it("preserves compact voiceNote metadata and strips transient downloadProgress", () => {
+    const input: PersistedChatMessage[] = [
+      {
+        id: "v1",
+        kind: "user",
+        text: "Gasté 45 quetzales en café",
+        voiceNote: {
+          audioId: "vn-123",
+          durationSec: 4.8,
+          waveform: [20, 60, 85, 40],
+          status: "transcribing",
+          downloadProgress: 75,
+        },
+      },
+      {
+        id: "v2",
+        kind: "user",
+        text: "",
+        voiceNote: {
+          audioId: "vn-456",
+          durationSec: 2.1,
+          waveform: [15, 25],
+          status: "downloading",
+          downloadProgress: 30,
+        },
+      },
+    ];
+
+    const cleaned = sanitizeColibriMessages(input);
+    expect(cleaned[0]).toEqual({
+      id: "v1",
+      kind: "user",
+      text: "Gasté 45 quetzales en café",
+      hadImage: false,
+      voiceNote: {
+        audioId: "vn-123",
+        durationSec: 4.8,
+        waveform: [20, 60, 85, 40],
+        status: "ready",
+      },
+    });
+    expect(
+      "downloadProgress" in
+        (cleaned[0] as Extract<PersistedChatMessage, { kind: "user" }>).voiceNote!
+    ).toBe(false);
+    // An interrupted voice note with empty transcript is marked error on reload so user can tap Reintentar
+    expect(
+      (cleaned[1] as Extract<PersistedChatMessage, { kind: "user" }>).voiceNote?.status
+    ).toBe("error");
+  });
 });

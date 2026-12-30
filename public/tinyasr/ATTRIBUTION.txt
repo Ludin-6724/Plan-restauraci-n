@@ -1,0 +1,13 @@
+TinyASR On-Device Speech Recognition Assets
+===========================================
+
+License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+Sources:
+- Runtime & WebAssembly builds: https://github.com/dkaraush/tinyasr
+  Pinned commit: c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+  Files: tinyasr.wasm, tinyasr-relaxed.wasm
+
+- Quantized Models & Silero VAD: https://huggingface.co/TelegramMessenger/TinyASR
+  Pinned commit: 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+  Files: silero_vad.onnx.gz (bundled), models/en-es-it-pt.tzf.gz (downloaded on first use and cached locally via Cache API)
