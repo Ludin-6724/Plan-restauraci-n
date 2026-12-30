@@ -43,7 +43,10 @@ import {
   type FinanceTabId,
 } from "../navigation";
 import type { SaasSessionPayload } from "../types";
-import type { FeatureShowcaseId } from "../utils/feature-showcase";
+import {
+  COLIBRI_FEATURE_SHOWCASE,
+  type FeatureShowcaseId,
+} from "../utils/feature-showcase";
 import {
   COLIBRI_OPEN_HELP_CENTER_EVENT,
   COLIBRI_OPEN_SETUP_WIZARD_EVENT,
@@ -614,8 +617,8 @@ export function ColibriSaasShell({
               />
               <span className="truncate">Guía y Tour</span>
             </span>
-            <span className="shrink-0 rounded-full border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-muted">
-              10 videos
+            <span className="shrink-0 rounded-full border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-muted tabular-nums">
+              {COLIBRI_FEATURE_SHOWCASE.length} videos
             </span>
           </button>
 
@@ -910,12 +913,12 @@ export function ColibriSaasShell({
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">Guía y videos</span>
                   <span className="block text-xs text-subtle truncate">
-                    10 videos cortos y tour interactivo (0 cuota IA)
+                    {COLIBRI_FEATURE_SHOWCASE.length} videos cortos y tour interactivo (0 cuota IA)
                   </span>
                 </span>
               </span>
-              <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-semibold text-muted">
-                10 videos
+              <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-semibold text-muted tabular-nums">
+                {COLIBRI_FEATURE_SHOWCASE.length} videos
               </span>
             </button>
           </div>

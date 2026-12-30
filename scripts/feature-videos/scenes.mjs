@@ -90,12 +90,55 @@ async function smoothScrollContainer(
   await page.waitForTimeout(120);
 }
 
+async function smoothScrollHorizontal(
+  page,
+  selector,
+  targetLeft,
+  durationMs = 540
+) {
+  await page.evaluate(
+    ([sel, destLeft, ms]) =>
+      new Promise((resolve) => {
+        const el = document.querySelector(sel);
+        if (!el) {
+          resolve();
+          return;
+        }
+        const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+        const clamped = Math.max(0, Math.min(maxScroll, Math.round(destLeft)));
+        const startLeft = el.scrollLeft;
+        const delta = clamped - startLeft;
+        if (Math.abs(delta) < 2 || ms <= 0) {
+          el.scrollLeft = clamped;
+          resolve();
+          return;
+        }
+        const t0 = performance.now();
+        const step = (now) => {
+          const t = Math.min(1, (now - t0) / ms);
+          const eased =
+            t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          el.scrollLeft = Math.round(startLeft + delta * eased);
+          if (t < 1) {
+            requestAnimationFrame(step);
+          } else {
+            el.scrollLeft = clamped;
+            resolve();
+          }
+        };
+        requestAnimationFrame(step);
+      }),
+    [selector, targetLeft, durationMs]
+  );
+  await page.waitForTimeout(140);
+}
+
 async function tapLocator(page, locator, { scrollIfNeeded = true } = {}) {
   await locator.waitFor({ state: "visible", timeout: 20_000 });
   if (scrollIfNeeded) {
     const initialBox = await locator.boundingBox();
     const isInsideDialog = await locator
-      .evaluate((el) => Boolean(el.closest("dialog[open]")))
+      .evaluate((el) => Boolean(el.closest("dialog[open], [role='dialog']")))
       .catch(() => false);
     if (
       !isInsideDialog &&
@@ -124,6 +167,19 @@ async function tapLocator(page, locator, { scrollIfNeeded = true } = {}) {
     await page.waitForTimeout(90);
   }
   await locator.click();
+}
+
+async function openColibriMascot(page) {
+  const colibriBtn = page
+    .locator(
+      'button[data-tour="colibri-trigger"]:visible, button[aria-label^="Abrir asistente Colibrí"]:visible'
+    )
+    .first();
+  await tapLocator(page, colibriBtn, { scrollIfNeeded: false });
+  const composer = page.locator("[data-chat-composer]").first();
+  await composer.waitFor({ state: "visible", timeout: 15_000 });
+  await page.waitForTimeout(350);
+  return composer;
 }
 
 async function submitComposer(page, composer) {
@@ -165,7 +221,7 @@ async function waitForPageSettled(page) {
     .waitFor({ state: "hidden", timeout: 15_000 })
     .catch(() => {});
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(280);
+  await page.waitForTimeout(320);
 }
 
 async function confirmDraftIfNeeded(page) {
@@ -192,36 +248,522 @@ async function confirmDraftIfNeeded(page) {
     if (await confirmBtn.isVisible().catch(() => false)) {
       await tapLocator(page, confirmBtn, { scrollIfNeeded: false });
       await confirmBtn.waitFor({ state: "hidden", timeout: 15_000 }).catch(() => {});
-      await page.waitForTimeout(1600);
+      await page.waitForTimeout(1500);
     } else {
-      await page.waitForTimeout(1600);
+      await page.waitForTimeout(1500);
     }
     return;
   }
 }
 
+/**
+ * Ordered so read-only dashboard scenes capture pristine seeded numbers first,
+ * followed by account/payables/chat/transaction flows without cross-scene interference.
+ */
 export const FEATURE_VIDEO_SCENES = [
+  {
+    id: "reports",
+    speedFactor: 0.9,
+    maxDurationSec: 13.5,
+    posterAtSec: 6.2,
+    captions: [
+      { start: "00:00.000", end: "00:04.200", text: "Inicio en vivo: Capital actual, cuentas favoritas, Libre 30d y Flujo del mes." },
+      { start: "00:04.200", end: "00:08.800", text: "Cambia entre Flujo 6m y la dona de Gastos por categoría en un solo toque." },
+      { start: "00:08.800", end: "00:13.000", text: "Revisa tu Disponible para gastar hoy, topes mensuales y comparativa Vs. mes anterior." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+
+      // 1. Establishing shot: colored HomeKpiDeck (Capital actual + quick accounts + Libre 30d + Flujo del mes)
+      await page.waitForTimeout(2100);
+
+      // 2. Smoothly frame HomeQuickChartsCard directly on Inicio ("Flujo 6m")
+      const quickCharts = page.locator("#home-quick-charts").first();
+      await smoothScrollToLocator(page, quickCharts, { offsetTop: 68, durationMs: 560 });
+      await page.waitForTimeout(1300);
+
+      // Tap a prior month pill in Flujo 6m
+      const monthPills = page.locator(
+        '[aria-label="Seleccionar mes en la gráfica"] button'
+      );
+      if ((await monthPills.count()) >= 5) {
+        await tapLocator(page, monthPills.nth(3));
+        await page.waitForTimeout(1150);
+      }
+
+      // Switch to Gastos tab (6-color SVG Donut)
+      const gastosTab = page
+        .locator('[aria-label="Cambiar gráfica en Inicio"] button[role="tab"]', {
+          hasText: /^Gastos$/i,
+        })
+        .first();
+      await tapLocator(page, gastosTab, { scrollIfNeeded: false });
+      await page.waitForTimeout(1750);
+
+      // 3. Smoothly frame DailyPulseAndBudgetsCard ("Disponible para gastar hoy" + Topes del mes)
+      const dailyHeading = page
+        .locator("text=Disponible para gastar hoy")
+        .first();
+      await smoothScrollToLocator(page, dailyHeading, { offsetTop: 84, durationMs: 600 });
+      await page.waitForTimeout(2800);
+    },
+  },
+  {
+    id: "weekly-close",
+    speedFactor: 0.9,
+    maxDurationSec: 12.5,
+    posterFromEndSec: 0.6,
+    captions: [
+      { start: "00:00.000", end: "00:03.800", text: "El Radar marca lo que vence hoy en rojo y los próximos en amarillo." },
+      { start: "00:03.800", end: "00:07.600", text: "Abre el Cierre semanal sugerido para cuadrar tu semana en 2 min." },
+      { start: "00:07.600", end: "00:11.600", text: "Revisa gastos variables, cobros esperados y saldos líquidos en un solo panel." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+
+      await page.waitForTimeout(700);
+      const radarHeading = page
+        .locator("h2", { hasText: /Radar de pagos y tarjetas/i })
+        .first();
+      await smoothScrollToLocator(page, radarHeading, { offsetTop: 80, durationMs: 580 });
+      await page.waitForTimeout(2500);
+
+      const weeklyCloseBanner = page
+        .locator("text=Cierre semanal sugerido")
+        .first();
+      if (await weeklyCloseBanner.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, weeklyCloseBanner, {
+          offsetTop: 88,
+          durationMs: 440,
+        });
+        await page.waitForTimeout(750);
+      }
+
+      const reviewBtn = page
+        .locator("button:visible", { hasText: /Revisar en 2 min|Cierre semanal/i })
+        .first();
+      await tapLocator(page, reviewBtn);
+
+      const dialog = page.locator("dialog[open]").first();
+      await dialog.waitFor({ state: "visible", timeout: 15_000 });
+      await page.waitForTimeout(2300);
+
+      await smoothScrollContainer(page, "dialog[open] .overflow-y-auto", 320, 620);
+      await page.waitForTimeout(2500);
+    },
+  },
+  {
+    id: "investments",
+    speedFactor: 0.9,
+    maxDurationSec: 12.5,
+    posterAtSec: 5.5,
+    captions: [
+      { start: "00:00.000", end: "00:03.600", text: "Separa tus inversiones del efectivo diario y mide cuánto te dejan al mes." },
+      { start: "00:03.600", end: "00:07.600", text: "Plazo Fijo BI Q10,000 · +Q75/mes con historial de últimos 6 meses." },
+      { start: "00:07.600", end: "00:11.600", text: "Revisa tu avance de recuperación de capital y cada activo productivo." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=inversiones`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+
+      await page.waitForTimeout(2000);
+
+      const plazoFijoHeading = page.locator("h3", { hasText: /Plazo Fijo BI/i }).first();
+      await smoothScrollToLocator(page, plazoFijoHeading, { offsetTop: 128, durationMs: 580 });
+      await page.waitForTimeout(1550);
+
+      const breakdownBtn = page
+        .locator("button:visible", { hasText: /Desglose mensual/i })
+        .first();
+      await tapLocator(page, breakdownBtn);
+      await page.waitForTimeout(450);
+      await smoothScrollToLocator(page, breakdownBtn, { offsetTop: 340, durationMs: 480 });
+      await page.waitForTimeout(2000);
+
+      const coffeeHeading = page
+        .locator("h3", { hasText: /Equipo cafetería oficina/i })
+        .first();
+      if (await coffeeHeading.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, coffeeHeading, { offsetTop: 128, durationMs: 620 });
+        await page.waitForTimeout(2100);
+      }
+
+      const ledgerHeading = page
+        .locator("h3", { hasText: /Movimientos de inversiones/i })
+        .first();
+      if (await ledgerHeading.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, ledgerHeading, { offsetTop: 92, durationMs: 560 });
+        await page.waitForTimeout(1500);
+      }
+    },
+  },
+  {
+    id: "plan-ia",
+    speedFactor: 0.9,
+    maxDurationSec: 13.0,
+    posterAtSec: 6.2,
+    captions: [
+      { start: "00:00.000", end: "00:03.800", text: "Plan IA analiza tus deudas y compara Avalancha vs. Bola de nieve." },
+      { start: "00:03.800", end: "00:08.200", text: "Ve cuántos meses e intereses ahorras y en qué orden liquidarlas." },
+      { start: "00:08.200", end: "00:12.400", text: "En Reparto y Gasto simula tu ingreso para saber cuánto apartar cada quincena." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=estrategia`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await page
+        .locator('button[role="tab"]', { hasText: /Salida de deudas/i })
+        .first()
+        .waitFor({ state: "visible", timeout: 15_000 });
+      await waitForPageSettled(page);
+      await startRecording();
+
+      await page.waitForTimeout(1300);
+
+      const debtPlanTab = page
+        .locator('button[role="tab"]', { hasText: /Salida de deudas/i })
+        .first();
+      await tapLocator(page, debtPlanTab);
+      await page.waitForTimeout(450);
+
+      const strategyGroup = page
+        .locator('[aria-label="Estrategia de pago de deudas"]')
+        .first();
+      await smoothScrollToLocator(page, strategyGroup, { offsetTop: 120, durationMs: 480 });
+      await page.waitForTimeout(1150);
+
+      const snowballBtn = page
+        .locator("button:visible", { hasText: /^Bola de nieve$/i })
+        .first();
+      await tapLocator(page, snowballBtn);
+      await page.waitForTimeout(900);
+
+      const avalancheBtn = page
+        .locator("button:visible", { hasText: /Avalancha/i })
+        .first();
+      await tapLocator(page, avalancheBtn);
+      await page.waitForTimeout(750);
+
+      const extraPresets = page.locator('[aria-label="Abono extra rápido"] button');
+      if ((await extraPresets.count()) >= 4) {
+        await tapLocator(page, extraPresets.nth(3));
+        await page.waitForTimeout(1000);
+      }
+
+      const curveLabel = page.locator("text=Trayectoria del saldo total").first();
+      await smoothScrollToLocator(page, curveLabel, { offsetTop: 76, durationMs: 560 });
+      await page.waitForTimeout(2000);
+
+      await smoothScrollToY(page, 0, 480);
+      const repartoTab = page
+        .locator('button[role="tab"]', { hasText: /Reparto y Gasto/i })
+        .first();
+      await tapLocator(page, repartoTab);
+      await page.waitForTimeout(450);
+
+      const simHeading = page
+        .locator("h2", { hasText: /Me ingresó dinero/i })
+        .first();
+      await smoothScrollToLocator(page, simHeading, { offsetTop: 76, durationMs: 520 });
+      await page.waitForTimeout(2300);
+    },
+  },
+  {
+    id: "accounts-hub",
+    speedFactor: 0.88,
+    maxDurationSec: 13.5,
+    posterAtSec: 7.4,
+    captions: [
+      { start: "00:00.000", end: "00:04.200", text: "Desliza tus bancos, ahorros y tarjetas bimoneda con tu deck Patrimonio en vivo." },
+      { start: "00:04.200", end: "00:08.800", text: "Personaliza cada cuenta con 8 colores y marca tus favoritas con estrella." },
+      { start: "00:08.800", end: "00:13.000", text: "Tus tarjetas a color y favoritas quedan listas para acceso rápido desde Inicio." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=tarjetas`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+
+      // 1. Frame PatrimonioNavDeck 2x2 + Liquid Accounts Slider (BI Monetaria ocean -> Ahorro Banrural emerald -> Efectivo)
+      await page.waitForTimeout(1600);
+
+      const liquidSliderSelector =
+        '[aria-label="Carrusel de cuentas en bancos, ahorros y efectivo"]';
+      await smoothScrollHorizontal(page, liquidSliderSelector, 260, 580);
+      await page.waitForTimeout(700);
+
+      // Select Ahorro Banrural slide card
+      const ahorroBtn = page
+        .locator(`${liquidSliderSelector} button`, { hasText: /Ahorro Banrural/i })
+        .first();
+      if (await ahorroBtn.isVisible().catch(() => false)) {
+        await tapLocator(page, ahorroBtn, { scrollIfNeeded: false });
+        await page.waitForTimeout(700);
+      }
+
+      // 2. Open AccountColorPicker on Ahorro Banrural and pick Teal -> then back to Esmeralda to show live color change
+      const colorBtn = page
+        .locator('button[aria-label^="Cambiar color de "]')
+        .first();
+      await tapLocator(page, colorBtn);
+      await page.waitForTimeout(850);
+
+      const tealPreset = page
+        .locator('[aria-label="Color de la cuenta o tarjeta"] button', {
+          hasText: /^Teal$/i,
+        })
+        .first();
+      if (await tealPreset.isVisible().catch(() => false)) {
+        await tapLocator(page, tealPreset, { scrollIfNeeded: false });
+        await page.waitForTimeout(1200);
+      }
+
+      // Close color picker cleanly
+      await tapLocator(page, colorBtn, { scrollIfNeeded: false });
+      await page.waitForTimeout(350);
+
+      // 3. Smoothly frame Credit Cards slider (BAC Clásica crimson + BI Visa Oro slate)
+      const cardsHeading = page
+        .locator("h2", { hasText: /Tarjetas de crédito/i })
+        .first();
+      await smoothScrollToLocator(page, cardsHeading, { offsetTop: 72, durationMs: 560 });
+      await page.waitForTimeout(1300);
+
+      const cardSliderSelector = '[aria-label="Carrusel de tarjetas de crédito"]';
+      await smoothScrollHorizontal(page, cardSliderSelector, 240, 560);
+      await page.waitForTimeout(1150);
+      await smoothScrollHorizontal(page, cardSliderSelector, 0, 480);
+      await page.waitForTimeout(1450);
+    },
+  },
+  {
+    id: "card-scanner",
+    speedFactor: 0.72,
+    maxDurationSec: 13.5,
+    posterFromEndSec: 0.6,
+    captions: [
+      { start: "00:00.000", end: "00:03.800", text: "Abre Captura en tu tarjeta y sube tu estado de cuenta en Q y US$." },
+      { start: "00:03.800", end: "00:08.200", text: "El escáner IA lee Q2,480 + US$95, pago de contado, mínimo y fecha de corte." },
+      { start: "00:08.200", end: "00:12.600", text: "Confirma en un toque y tu tarjeta queda actualizada al instante." },
+    ],
+    run: async ({ page, baseUrl, statementPngPath, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=tarjetas`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+
+      // Pre-frame the colored Credit Cards slider & detail panel (BAC Clásica selected first as favorite)
+      const cardsHeading = page
+        .locator("h2", { hasText: /Tarjetas de crédito/i })
+        .first();
+      if (await cardsHeading.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, cardsHeading, { offsetTop: 76, durationMs: 0 });
+      }
+      await page.waitForTimeout(300);
+
+      await startRecording();
+      await page.waitForTimeout(1050);
+
+      // Scroll slightly to the selected BAC Clásica detail panel and tap "Captura"
+      const cardCaptureBtn = page
+        .locator("button:visible", { hasText: /^Captura$/i })
+        .last();
+      await tapLocator(page, cardCaptureBtn);
+
+      const dialog = page.locator("dialog[open]").first();
+      await dialog.waitFor({ state: "visible", timeout: 15_000 });
+      await page.waitForTimeout(500);
+
+      const fileInput = dialog.locator('input[type="file"][multiple]').first();
+      await fileInput.setInputFiles(statementPngPath);
+      await page.waitForTimeout(950);
+
+      const analyzeBtn = dialog
+        .locator("button:visible", { hasText: /Analizar captura/i })
+        .first();
+      await tapLocator(page, analyzeBtn);
+
+      const confirmSaveBtn = dialog
+        .locator("button:visible", { hasText: /Confirmar y guardar/i })
+        .first();
+      await confirmSaveBtn.waitFor({ state: "visible", timeout: 40_000 });
+      await page.waitForTimeout(1600);
+
+      await tapLocator(page, confirmSaveBtn);
+      await dialog.waitFor({ state: "hidden", timeout: 25_000 });
+      await page.waitForTimeout(350);
+
+      if (await cardsHeading.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, cardsHeading, { offsetTop: 76, durationMs: 420 });
+      }
+      await page.waitForTimeout(2400);
+    },
+  },
+  {
+    id: "payables-hub",
+    speedFactor: 0.88,
+    maxDurationSec: 13.0,
+    posterAtSec: 6.0,
+    captions: [
+      { start: "00:00.000", end: "00:04.000", text: "Pagos fijos agrupa tus cuentas por estado: Pendientes, Próximos y Pagados." },
+      { start: "00:04.000", end: "00:08.500", text: "Si ya anotaste el pago en Movimientos, toca Vincular sin duplicar en 1 toque." },
+      { start: "00:08.500", end: "00:12.400", text: "Despliega el historial de pagos de cada compromiso cuando lo necesites." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=suscripciones`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+
+      // 1. Frame the Monthly Status Progress Summary & status-grouped pending items
+      await page.waitForTimeout(1850);
+
+      // 2. Smoothly frame "Agua potable" showing the smart "Vincular sin duplicar" banner
+      const linkBtn = page
+        .locator("button:visible", { hasText: /Vincular sin duplicar/i })
+        .first();
+      await smoothScrollToLocator(page, linkBtn, { offsetTop: 320, durationMs: 540 });
+      await page.waitForTimeout(1450);
+
+      // Tap "Vincular sin duplicar" so Agua potable moves to Pagados without duplicating expenses
+      await tapLocator(page, linkBtn, { scrollIfNeeded: false });
+      await linkBtn.waitFor({ state: "hidden", timeout: 15_000 }).catch(() => {});
+      await page.waitForTimeout(1250);
+
+      // 3. Scroll to "Al día / Pagados" and expand Historial on Alquiler apartamento
+      const historyBtn = page
+        .locator("button:visible", { hasText: /^Historial/i })
+        .first();
+      await smoothScrollToLocator(page, historyBtn, { offsetTop: 280, durationMs: 540 });
+      await page.waitForTimeout(750);
+      await tapLocator(page, historyBtn, { scrollIfNeeded: false });
+      await page.waitForTimeout(2400);
+    },
+  },
+  {
+    id: "colibri-smart-chat",
+    clearAiThread: true,
+    speedFactor: 0.88,
+    maxDurationSec: 13.5,
+    posterAtSec: 4.5,
+    captions: [
+      { start: "00:00.000", end: "00:04.400", text: "Pregunta qué tarjeta o pago vence pronto: responde al instante con 0 cuota IA." },
+      { start: "00:04.400", end: "00:09.000", text: "Abre Memoria (cerebro) para guardar tus bancos, fechas de pago o metas." },
+      { start: "00:09.000", end: "00:13.000", text: "Usa la lupa para buscar en todo tu historial local en milisegundos." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
+      await dismissInstallBannerIfVisible(page);
+      await waitForPageSettled(page);
+      await startRecording();
+      await page.waitForTimeout(550);
+
+      // 1. Open floating draggable Colibrí mascot
+      const composer = await openColibriMascot(page);
+
+      // 2. Tap the 0-token instant starter prompt ("¿Qué tarjeta o pago vence pronto?")
+      const starterPrompt = page
+        .locator("button:visible", {
+          hasText: /¿Qué tarjeta o pago vence pronto\?/i,
+        })
+        .first();
+      if (await starterPrompt.isVisible().catch(() => false)) {
+        await tapLocator(page, starterPrompt, { scrollIfNeeded: false });
+      } else {
+        await composer.fill("¿Qué tarjeta o pago vence pronto?");
+        await page.waitForTimeout(300);
+        await submitComposer(page, composer);
+      }
+
+      // Wait for instant deterministic response (shows "Instantáneo · 0 cuota" and 0/500 quota)
+      await page
+        .locator("text=Próximos vencimientos")
+        .first()
+        .waitFor({ state: "visible", timeout: 12_000 })
+        .catch(() => {});
+      await page.waitForTimeout(2300);
+
+      // 3. Open Memoria de Colibrí (Brain icon) to show durable facts & add one
+      const memoryBtn = page
+        .locator('button[aria-label="Memoria de Colibrí"]')
+        .first();
+      await tapLocator(page, memoryBtn, { scrollIfNeeded: false });
+      await page
+        .locator("text=Memoria de Colibrí")
+        .first()
+        .waitFor({ state: "visible", timeout: 10_000 });
+      await page.waitForTimeout(1600);
+
+      const memoryInput = page
+        .locator('input[placeholder*="Mi tarjeta principal"]')
+        .first();
+      await memoryInput.fill("Aparto 15% de ahorro cada quincena");
+      await page.waitForTimeout(450);
+
+      const saveMemoryBtn = page
+        .locator('[aria-label="Memoria personal de Colibrí"] button[type="submit"]')
+        .first();
+      await tapLocator(page, saveMemoryBtn, { scrollIfNeeded: false });
+      await page.waitForTimeout(1300);
+
+      // Close memory drawer
+      const closeMemoryBtn = page
+        .locator('button[aria-label="Cerrar memoria de Colibrí"]')
+        .first();
+      await tapLocator(page, closeMemoryBtn, { scrollIfNeeded: false });
+      await page.waitForTimeout(400);
+
+      // 4. Open local chat archive search bar (lupa) and filter "vence"
+      const searchBtn = page
+        .locator('button[aria-label="Buscar en el chat"]')
+        .first();
+      if (await searchBtn.isVisible().catch(() => false)) {
+        await tapLocator(page, searchBtn, { scrollIfNeeded: false });
+        const searchInput = page
+          .locator('input[aria-label="Buscar en mensajes"]')
+          .first();
+        await searchInput.waitFor({ state: "visible", timeout: 8_000 });
+        await searchInput.fill("Netflix");
+        await page.waitForTimeout(1800);
+      } else {
+        await page.waitForTimeout(1400);
+      }
+    },
+  },
   {
     id: "receipt-photo",
     clearAiThread: true,
+    speedFactor: 0.85,
+    maxDurationSec: 12.5,
     captions: [
-      { start: "00:00.000", end: "00:03.200", text: "Abre Colibrí y adjunta la foto de tu ticket." },
-      { start: "00:03.200", end: "00:06.800", text: "La IA lee Supermercado La Torre · Q185.50 con BAC." },
-      { start: "00:06.800", end: "00:10.500", text: "Queda registrado y actualiza tu dinero libre al instante." },
+      { start: "00:00.000", end: "00:03.600", text: "Toca tu Colibrí flotante y adjunta la foto de tu ticket." },
+      { start: "00:03.600", end: "00:07.600", text: "La IA lee Supermercado La Torre · Q185.50 con tarjeta BAC." },
+      { start: "00:07.600", end: "00:11.600", text: "Confirma en un toque y actualiza tu Libre a 30 días al instante." },
     ],
     run: async ({ page, baseUrl, receiptPngPath, startRecording }) => {
       await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
       await dismissInstallBannerIfVisible(page);
       await waitForPageSettled(page);
       await startRecording();
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(550);
 
-      const colibriBtn = page.locator('button[aria-label="Abrir asistente Colibrí"]').first();
-      await tapLocator(page, colibriBtn, { scrollIfNeeded: false });
-
-      const composer = page.locator("[data-chat-composer]").first();
-      await composer.waitFor({ state: "visible", timeout: 15_000 });
-      await page.waitForTimeout(450);
+      const composer = await openColibriMascot(page);
 
       const fileInput = page.locator('input[type="file"][multiple]').first();
       await fileInput.setInputFiles(receiptPngPath);
@@ -238,39 +780,104 @@ export const FEATURE_VIDEO_SCENES = [
   {
     id: "voice-recurring",
     clearAiThread: true,
+    useFakeVoiceCapture: true,
+    speedFactor: 0.72,
+    maxDurationSec: 14.2,
     captions: [
-      { start: "00:00.000", end: "00:03.400", text: "Dicta tu pago recurrente con tus propias palabras." },
-      { start: "00:03.400", end: "00:07.000", text: "«Pago internet de Q295 cada día 10 con BI Monetaria»." },
-      { start: "00:07.000", end: "00:10.500", text: "Queda programado en Compromisos con recordatorio automático." },
+      { start: "00:00.000", end: "00:04.200", text: "Graba una nota de voz estilo WhatsApp con onda en vivo y modo manos libres." },
+      { start: "00:04.200", end: "00:09.200", text: "«Pago internet de Q295 cada día 10 con BI Monetaria» — transcrito en tu dispositivo." },
+      { start: "00:09.200", end: "00:13.800", text: "Confirma en un toque y queda programado en Pagos fijos." },
     ],
-    run: async ({ page, baseUrl, startRecording }) => {
+    run: async ({
+      page,
+      baseUrl,
+      voiceWavPath,
+      voiceWavDurationMs = 5800,
+      startRecording,
+    }) => {
       await page.goto(`${baseUrl}/finanzas?tab=suscripciones`, {
         waitUntil: "networkidle",
       });
       await dismissInstallBannerIfVisible(page);
       await waitForPageSettled(page);
+
+      const phrase = "Pago internet de Q295 cada día 10 con BI Monetaria";
+      let usedRealVoice = false;
+
       await startRecording();
       await page.waitForTimeout(450);
 
-      const colibriBtn = page.locator('button[aria-label="Abrir asistente Colibrí"]').first();
-      await tapLocator(page, colibriBtn, { scrollIfNeeded: false });
+      const composer = await openColibriMascot(page);
 
-      const composer = page.locator("[data-chat-composer]").first();
-      await composer.waitFor({ state: "visible", timeout: 15_000 });
+      const micBtn = page
+        .locator('button[data-voice-control="true"]')
+        .first();
 
-      const phrase = "Pago internet de Q295 cada día 10 con BI Monetaria";
-      await page.evaluate((p) => window.__demoVoiceBubble?.(p), phrase);
-      await page.waitForTimeout(1150);
+      if (voiceWavPath && (await micBtn.isVisible().catch(() => false))) {
+        // Quick tap (<450ms) enters real WhatsApp locked hands-free recording dock with 60fps live waveform!
+        await tapLocator(page, micBtn, { scrollIfNeeded: false });
 
-      await composer.fill(phrase);
-      await page.waitForTimeout(350);
-      await page.evaluate(() => window.__demoHideVoiceBubble?.());
+        const sendVoiceBtn = page
+          .locator('button[aria-label="Enviar nota de voz"]')
+          .first();
+        const recorderOpened = await sendVoiceBtn
+          .waitFor({ state: "visible", timeout: 6_000 })
+          .then(() => true)
+          .catch(() => false);
 
-      await submitComposer(page, composer);
-      await confirmDraftIfNeeded(page);
+        if (recorderOpened) {
+          // Hold for full spoken phrase so TinyASR transcribes every word & digit cleanly
+          const recordHoldMs = Math.min(7200, Math.max(5400, voiceWavDurationMs + 350));
+          await page.waitForTimeout(recordHoldMs);
+          await tapLocator(page, sendVoiceBtn, { scrollIfNeeded: false });
+
+          // Wait for TinyASR WASM transcription + AI router to finish (Detener disappears)
+          const stopBtn = page.locator("button", { hasText: /^Detener$/ }).first();
+          await stopBtn.waitFor({ state: "visible", timeout: 25_000 }).catch(() => {});
+          await stopBtn.waitFor({ state: "hidden", timeout: 45_000 }).catch(() => {});
+          await page.waitForTimeout(800);
+
+          const enabledConfirmBtn = page
+            .locator("button:not([disabled])", {
+              hasText: /^Confirmar( ajuste)?$/,
+            })
+            .first();
+          const gotReadyDraft = await enabledConfirmBtn
+            .waitFor({ state: "visible", timeout: 6_000 })
+            .then(() => true)
+            .catch(() => false);
+
+          if (gotReadyDraft) {
+            usedRealVoice = true;
+            await page.waitForTimeout(850);
+            await tapLocator(page, enabledConfirmBtn, { scrollIfNeeded: false });
+            await enabledConfirmBtn
+              .waitFor({ state: "hidden", timeout: 15_000 })
+              .catch(() => {});
+            await page.waitForTimeout(1300);
+          } else {
+            // If TinyASR misheard a digit on synthetic audio, send a crisp follow-up correction in the same chat
+            await composer.fill(phrase);
+            await page.waitForTimeout(250);
+            await submitComposer(page, composer);
+            await confirmDraftIfNeeded(page);
+            usedRealVoice = true;
+          }
+        }
+      }
+
+      if (!usedRealVoice) {
+        await page.evaluate((p) => window.__demoVoiceBubble?.(p), phrase);
+        await page.waitForTimeout(1150);
+        await composer.fill(phrase);
+        await page.waitForTimeout(350);
+        await page.evaluate(() => window.__demoHideVoiceBubble?.());
+        await submitComposer(page, composer);
+        await confirmDraftIfNeeded(page);
+      }
 
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(1400);
+      await page.waitForTimeout(1500);
     },
   },
   {
@@ -279,9 +886,9 @@ export const FEATURE_VIDEO_SCENES = [
     speedFactor: 0.85,
     maxDurationSec: 13.5,
     captions: [
-      { start: "00:00.000", end: "00:03.500", text: "Revisa tus deudas pendientes: Juan · Q1,500.00." },
-      { start: "00:03.500", end: "00:07.800", text: "Dile a Colibrí: «Le aboné Q500 a Juan desde BI Monetaria»." },
-      { start: "00:07.800", end: "00:12.500", text: "El saldo baja a Q1,000.00 y descuenta tu banco sin duplicar gastos." },
+      { start: "00:00.000", end: "00:03.800", text: "Tu hub Deudas consolida tarjetas y préstamos: Juan · Q1,500.00." },
+      { start: "00:03.800", end: "00:08.400", text: "Dile a Colibrí: «Le aboné Q500 a Juan desde BI Monetaria»." },
+      { start: "00:08.400", end: "00:12.800", text: "El saldo baja a Q1,000.00 y descuenta tu banco sin duplicar gastos." },
     ],
     run: async ({ page, baseUrl, startRecording }) => {
       await page.goto(`${baseUrl}/finanzas?tab=deudas`, {
@@ -290,13 +897,9 @@ export const FEATURE_VIDEO_SCENES = [
       await dismissInstallBannerIfVisible(page);
       await waitForPageSettled(page);
       await startRecording();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(1200);
 
-      const colibriBtn = page.locator('button[aria-label="Abrir asistente Colibrí"]').first();
-      await tapLocator(page, colibriBtn, { scrollIfNeeded: false });
-
-      const composer = page.locator("[data-chat-composer]").first();
-      await composer.waitFor({ state: "visible", timeout: 15_000 });
+      const composer = await openColibriMascot(page);
 
       const phrase = "Le aboné Q500 a Juan desde BI Monetaria";
       await page.evaluate((p) => window.__demoVoiceBubble?.(p), phrase);
@@ -322,317 +925,43 @@ export const FEATURE_VIDEO_SCENES = [
     },
   },
   {
-    id: "investments",
-    speedFactor: 0.9,
-    maxDurationSec: 12.5,
-    posterAtSec: 5.5,
-    captions: [
-      { start: "00:00.000", end: "00:03.600", text: "Separa tus inversiones del efectivo diario y mide cuánto te dejan al mes." },
-      { start: "00:03.600", end: "00:07.400", text: "Plazo Fijo BI Q10,000 · +Q75/mes con historial de últimos 6 meses." },
-      { start: "00:07.400", end: "00:11.000", text: "Revisa tu avance de recuperación de capital y cada activo productivo." },
-    ],
-    run: async ({ page, baseUrl, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas?tab=inversiones`, {
-        waitUntil: "networkidle",
-      });
-      await dismissInstallBannerIfVisible(page);
-      await waitForPageSettled(page);
-      await startRecording();
-
-      // 1. Frame the 4-KPI cashflow summary (+Q495/mes real pace & Q14,800 invested)
-      await page.waitForTimeout(2100);
-
-      // 2. Smoothly frame Plazo Fijo BI 9% (+Q75.00 this month, Q10,000 invested, ROI)
-      const plazoFijoHeading = page.locator("h3", { hasText: /Plazo Fijo BI/i }).first();
-      await smoothScrollToLocator(page, plazoFijoHeading, { offsetTop: 128, durationMs: 580 });
-      await page.waitForTimeout(1600);
-
-      // 3. Expand the 6-month monthly breakdown bars on Plazo Fijo BI 9%
-      const breakdownBtn = page
-        .locator("button:visible", { hasText: /Desglose mensual/i })
-        .first();
-      await tapLocator(page, breakdownBtn);
-      await page.waitForTimeout(450);
-      await smoothScrollToLocator(page, breakdownBtn, { offsetTop: 340, durationMs: 480 });
-      await page.waitForTimeout(2100);
-
-      // 4. Smoothly scroll to the productive asset card showing payback progress & months to recover
-      const coffeeHeading = page
-        .locator("h3", { hasText: /Equipo cafetería oficina/i })
-        .first();
-      if (await coffeeHeading.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, coffeeHeading, { offsetTop: 128, durationMs: 620 });
-        await page.waitForTimeout(2200);
-      }
-
-      // 5. Reveal the monthly investment movements ledger at bottom
-      const ledgerHeading = page
-        .locator("h3", { hasText: /Movimientos de inversiones/i })
-        .first();
-      if (await ledgerHeading.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, ledgerHeading, { offsetTop: 92, durationMs: 560 });
-        await page.waitForTimeout(1600);
-      }
-    },
-  },
-  {
-    id: "reports",
-    speedFactor: 0.9,
-    maxDurationSec: 12.5,
-    posterFromEndSec: 0.6,
-    captions: [
-      { start: "00:00.000", end: "00:03.400", text: "Mira tu capital actual, deudas y tu dinero libre a 30 días." },
-      { start: "00:03.400", end: "00:07.200", text: "Abre Análisis y compara 6 meses de ingresos, gastos y flujo neto." },
-      { start: "00:07.200", end: "00:11.200", text: "Explora tus 6 categorías a color en la dona sin armar hojas de cálculo." },
-    ],
-    run: async ({ page, baseUrl, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
-      await dismissInstallBannerIfVisible(page);
-      await waitForPageSettled(page);
-      await startRecording();
-
-      // 1. Establishing shot: Capital actual + Libre 30d badge + Monthly summary
-      await page.waitForTimeout(1600);
-
-      // 2. Switch to "Análisis y gráficas"
-      const analisisBtn = page
-        .locator("button:visible", { hasText: /Análisis y gráficas/i })
-        .first();
-      await tapLocator(page, analisisBtn);
-      await page.waitForTimeout(450);
-
-      // 3. Smoothly frame "Flujo de los últimos 6 meses" bar + net polyline chart
-      const flowHeading = page
-        .locator("h2", { hasText: /Flujo de los últimos 6 meses/i })
-        .first();
-      await smoothScrollToLocator(page, flowHeading, { offsetTop: 72, durationMs: 560 });
-      await page.waitForTimeout(1700);
-
-      // Tap a prior month pill to demonstrate live interactive readout
-      const monthPills = page.locator(
-        '[aria-label="Seleccionar mes en la gráfica"] button'
-      );
-      if ((await monthPills.count()) >= 5) {
-        await tapLocator(page, monthPills.nth(3));
-        await page.waitForTimeout(1400);
-      }
-
-      // 4. Smoothly frame "Distribución de gastos" (6-color SVG Donut + 6 categories)
-      const donutHeading = page
-        .locator("h2", { hasText: /Distribución de gastos/i })
-        .first();
-      await smoothScrollToLocator(page, donutHeading, { offsetTop: 72, durationMs: 620 });
-      await page.waitForTimeout(1700);
-
-      // Highlight the 2nd category slice directly on the SVG donut without navigating away
-      const donutSlices = page.locator(
-        'svg[aria-label*="Distribución de gastos"] circle'
-      );
-      if ((await donutSlices.count()) >= 3) {
-        const slice = donutSlices.nth(2);
-        const svgBox = await page
-          .locator('svg[aria-label*="Distribución de gastos"]')
-          .first()
-          .boundingBox();
-        if (svgBox) {
-          await page.evaluate(
-            ([x, y]) => {
-              if (typeof window.__demoTap === "function") window.__demoTap(x, y);
-            },
-            [Math.round(svgBox.x + svgBox.width * 0.25), Math.round(svgBox.y + svgBox.height * 0.65)]
-          );
-          await page.waitForTimeout(90);
-        }
-        await slice.dispatchEvent("click");
-        await page.waitForTimeout(2100);
-      } else {
-        await page.waitForTimeout(1800);
-      }
-    },
-  },
-  {
-    id: "plan-ia",
-    speedFactor: 0.9,
-    maxDurationSec: 13.0,
-    posterAtSec: 6.2,
-    captions: [
-      { start: "00:00.000", end: "00:03.800", text: "Plan IA analiza tus deudas y compara Avalancha vs. Bola de nieve." },
-      { start: "00:03.800", end: "00:08.000", text: "Ve cuántos meses e intereses ahorras y en qué orden liquidarlas." },
-      { start: "00:08.000", end: "00:12.000", text: "En Reparto y Gasto simula tu ingreso para saber cuánto apartar cada quincena." },
-    ],
-    run: async ({ page, baseUrl, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas?tab=estrategia`, {
-        waitUntil: "networkidle",
-      });
-      await dismissInstallBannerIfVisible(page);
-      await page
-        .locator('button[role="tab"]', { hasText: /Salida de deudas/i })
-        .first()
-        .waitFor({ state: "visible", timeout: 15_000 });
-      await waitForPageSettled(page);
-      await startRecording();
-
-      // 1. Brief establishing view of Plan IA 3-tab header + Etapa 2/6 roadmap
-      await page.waitForTimeout(1300);
-
-      // 2. Open "Salida de deudas" (Avalancha vs. Bola de nieve)
-      const debtPlanTab = page
-        .locator('button[role="tab"]', { hasText: /Salida de deudas/i })
-        .first();
-      await tapLocator(page, debtPlanTab);
-      await page.waitForTimeout(450);
-
-      const strategyGroup = page
-        .locator('[aria-label="Estrategia de pago de deudas"]')
-        .first();
-      await smoothScrollToLocator(page, strategyGroup, { offsetTop: 120, durationMs: 480 });
-      await page.waitForTimeout(1200);
-
-      // Compare Bola de nieve -> back to Avalancha + bump extra monthly payment to +Q2,000
-      const snowballBtn = page
-        .locator("button:visible", { hasText: /^Bola de nieve$/i })
-        .first();
-      await tapLocator(page, snowballBtn);
-      await page.waitForTimeout(950);
-
-      const avalancheBtn = page
-        .locator("button:visible", { hasText: /Avalancha/i })
-        .first();
-      await tapLocator(page, avalancheBtn);
-      await page.waitForTimeout(750);
-
-      const extraPresets = page.locator('[aria-label="Abono extra rápido"] button');
-      if ((await extraPresets.count()) >= 4) {
-        await tapLocator(page, extraPresets.nth(3));
-        await page.waitForTimeout(1000);
-      }
-
-      // 3. Smoothly frame the Accelerated vs. Minimums trajectory curve & payoff schedule
-      const curveLabel = page.locator("text=Trayectoria del saldo total").first();
-      await smoothScrollToLocator(page, curveLabel, { offsetTop: 76, durationMs: 560 });
-      await page.waitForTimeout(2100);
-
-      // 4. Switch to "Reparto y Gasto" to show paycheck waterfall allocation simulator
-      await smoothScrollToY(page, 0, 480);
-      const repartoTab = page
-        .locator('button[role="tab"]', { hasText: /Reparto y Gasto/i })
-        .first();
-      await tapLocator(page, repartoTab);
-      await page.waitForTimeout(450);
-
-      const simHeading = page
-        .locator("h2", { hasText: /Me ingresó dinero/i })
-        .first();
-      await smoothScrollToLocator(page, simHeading, { offsetTop: 76, durationMs: 520 });
-      await page.waitForTimeout(2400);
-    },
-  },
-  {
-    id: "card-scanner",
-    speedFactor: 0.72,
-    maxDurationSec: 13.5,
-    posterFromEndSec: 0.6,
-    captions: [
-      { start: "00:00.000", end: "00:03.600", text: "Abre Captura en tu tarjeta y sube tu estado de cuenta en Q y US$." },
-      { start: "00:03.600", end: "00:08.000", text: "El escáner IA lee Q2,480 + US$95, pago de contado, mínimo y fecha de corte." },
-      { start: "00:08.000", end: "00:12.000", text: "Confirma en un toque y tu tarjeta queda actualizada al instante." },
-    ],
-    run: async ({ page, baseUrl, statementPngPath, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas?tab=tarjetas`, {
-        waitUntil: "networkidle",
-      });
-      await dismissInstallBannerIfVisible(page);
-      await waitForPageSettled(page);
-
-      // Pre-frame the Tarjetas de crédito section (BAC Clásica ••••4512) before recording starts
-      const cardsHeading = page
-        .locator("h2", { hasText: /Tarjetas de crédito/i })
-        .first();
-      if (await cardsHeading.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, cardsHeading, { offsetTop: 120, durationMs: 0 });
-      }
-      await page.waitForTimeout(250);
-
-      await startRecording();
-      await page.waitForTimeout(850);
-
-      // Tap the "Captura" button directly inside the BAC Clásica card
-      const bacCard = page
-        .locator("div, section, article")
-        .filter({ hasText: /BAC Clásica/i })
-        .filter({ hasText: /Corte día/i })
-        .last();
-      const cardScanBtn = bacCard
-        .locator("button:visible", { hasText: /^Captura$/i })
-        .first();
-      if (await cardScanBtn.isVisible().catch(() => false)) {
-        await tapLocator(page, cardScanBtn);
-      } else {
-        const fallbackScanBtn = page
-          .locator("button:visible", { hasText: /^Captura$/i })
-          .last();
-        await tapLocator(page, fallbackScanBtn);
-      }
-
-      const dialog = page.locator("dialog[open]").first();
-      await dialog.waitFor({ state: "visible", timeout: 15_000 });
-      await page.waitForTimeout(500);
-
-      const fileInput = dialog.locator('input[type="file"][multiple]').first();
-      await fileInput.setInputFiles(statementPngPath);
-      await page.waitForTimeout(950);
-
-      const analyzeBtn = dialog
-        .locator("button:visible", { hasText: /Analizar captura/i })
-        .first();
-      await tapLocator(page, analyzeBtn);
-
-      const confirmSaveBtn = dialog
-        .locator("button:visible", { hasText: /Confirmar y guardar/i })
-        .first();
-      await confirmSaveBtn.waitFor({ state: "visible", timeout: 40_000 });
-      await page.waitForTimeout(1600);
-
-      await tapLocator(page, confirmSaveBtn);
-      await dialog.waitFor({ state: "hidden", timeout: 25_000 });
-      await page.waitForTimeout(350);
-
-      // Re-frame the updated BAC Clásica card (now Q2,480.00 + US$95.00)
-      if (await cardsHeading.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, cardsHeading, { offsetTop: 120, durationMs: 380 });
-      }
-      await page.waitForTimeout(2400);
-    },
-  },
-  {
     id: "receivables",
     speedFactor: 0.78,
     maxDurationSec: 13.5,
     posterFromEndSec: 0.6,
     captions: [
-      { start: "00:00.000", end: "00:03.400", text: "Lleva aparte lo que clientes o amigos te deben en Por cobrar." },
-      { start: "00:03.400", end: "00:07.800", text: "Toca Abono 50% para registrar Q1,200.00 directo a BI Monetaria." },
-      { start: "00:07.800", end: "00:12.000", text: "Tu saldo pendiente se actualiza al instante: restan Q1,200.00 (50%)." },
+      { start: "00:00.000", end: "00:03.800", text: "Ve tu Dinero por cobrar directo en Inicio y abre la vista completa." },
+      { start: "00:03.800", end: "00:08.400", text: "Toca Abono 50% en Estudio Norte para acreditar Q1,200 a BI Monetaria." },
+      { start: "00:08.400", end: "00:12.600", text: "El progreso sube a 50% y tu capital disponible se actualiza al instante." },
     ],
     run: async ({ page, baseUrl, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas?tab=cobrar`, {
-        waitUntil: "networkidle",
-      });
+      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
       await dismissInstallBannerIfVisible(page);
       await waitForPageSettled(page);
+
+      // Pre-frame the emerald HomeReceivablesCard on Inicio
+      const homeReceivables = page
+        .locator('section[aria-label="Dinero por cobrar"]')
+        .first();
+      await smoothScrollToLocator(page, homeReceivables, { offsetTop: 76, durationMs: 0 });
+      await page.waitForTimeout(250);
+
       await startRecording();
+      await page.waitForTimeout(1350);
 
-      // 1. Top executive summary: Q3,000.00 por cobrar + 30d coverage bar
-      await page.waitForTimeout(1150);
+      // Tap "Ver todos" to jump straight to Por cobrar tab
+      const viewAllBtn = homeReceivables
+        .locator("button:visible", { hasText: /Ver todos/i })
+        .first();
+      await tapLocator(page, viewAllBtn, { scrollIfNeeded: false });
 
-      // 2. Smoothly scroll to Estudio Norte card (+Q2,400.00)
       const clientHeading = page
         .locator("h3", { hasText: /Estudio Norte/i })
         .first();
-      await smoothScrollToLocator(page, clientHeading, { offsetTop: 128, durationMs: 480 });
-      await page.waitForTimeout(950);
+      await clientHeading.waitFor({ state: "visible", timeout: 15_000 });
+      await smoothScrollToLocator(page, clientHeading, { offsetTop: 120, durationMs: 480 });
+      await page.waitForTimeout(850);
 
-      // 3. Open "Registrar cobro" modal
       const collectBtn = page
         .locator("button:visible", { hasText: /Registrar cobro/i })
         .first();
@@ -640,32 +969,29 @@ export const FEATURE_VIDEO_SCENES = [
 
       const dialog = page.locator("dialog[open]").first();
       await dialog.waitFor({ state: "visible", timeout: 15_000 });
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(550);
 
-      // 4. Tap "Abono 50%" and show green preview (+Q1,200 a BI Monetaria · Restan Q1,200)
       const halfPreset = dialog
         .locator("button:visible", { hasText: /Abono 50%/i })
         .first();
       await tapLocator(page, halfPreset);
-      await page.waitForTimeout(1150);
+      await page.waitForTimeout(1050);
 
-      // 5. Confirm collection
       const confirmBtn = dialog
         .locator("button:visible", { hasText: /Confirmar cobro/i })
         .first();
       await tapLocator(page, confirmBtn);
       await confirmBtn.waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
 
-      // 6. If Income Autopilot modal opens ("Entraron Q1,200.00"), show briefly then dismiss to reveal updated 50% card
       const skipAutopilotBtn = page
-        .locator('dialog[open] button:visible', { hasText: /Omitir por ahora/i })
+        .locator("dialog[open] button:visible", { hasText: /Omitir por ahora/i })
         .first();
       const autopilotOpened = await skipAutopilotBtn
         .waitFor({ state: "visible", timeout: 4_000 })
         .then(() => true)
         .catch(() => false);
       if (autopilotOpened) {
-        await page.waitForTimeout(950);
+        await page.waitForTimeout(900);
         await tapLocator(page, skipAutopilotBtn);
         await page
           .locator("dialog[open]")
@@ -674,64 +1000,11 @@ export const FEATURE_VIDEO_SCENES = [
           .catch(() => {});
       }
 
-      // 7. Frame settled Estudio Norte card showing 50% green progress bar & Q1,200 remaining
       await page.waitForTimeout(300);
       if (await clientHeading.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, clientHeading, { offsetTop: 128, durationMs: 380 });
+        await smoothScrollToLocator(page, clientHeading, { offsetTop: 120, durationMs: 380 });
       }
       await page.waitForTimeout(2300);
-    },
-  },
-  {
-    id: "weekly-close",
-    speedFactor: 0.9,
-    maxDurationSec: 12.5,
-    posterFromEndSec: 0.6,
-    captions: [
-      { start: "00:00.000", end: "00:03.800", text: "El Radar marca lo que vence hoy en rojo y los próximos en amarillo." },
-      { start: "00:03.800", end: "00:07.600", text: "Abre el Cierre semanal sugerido para cuadrar tu semana en 2 min." },
-      { start: "00:07.600", end: "00:11.200", text: "Revisa gastos variables, cobros esperados y saldos líquidos en un solo panel." },
-    ],
-    run: async ({ page, baseUrl, startRecording }) => {
-      await page.goto(`${baseUrl}/finanzas`, { waitUntil: "networkidle" });
-      await dismissInstallBannerIfVisible(page);
-      await waitForPageSettled(page);
-      await startRecording();
-
-      // 1. Brief start on Inicio, then scroll directly to the Payment Radar card
-      await page.waitForTimeout(750);
-      const radarHeading = page
-        .locator("h2", { hasText: /Radar de pagos y tarjetas/i })
-        .first();
-      await smoothScrollToLocator(page, radarHeading, { offsetTop: 80, durationMs: 580 });
-      // Hold so Vence hoy (red), En 2d (yellow), and En 3d (yellow) badges are unmistakable
-      await page.waitForTimeout(2600);
-
-      // 2. Scroll slightly up to "Cierre semanal sugerido" card and tap "Revisar en 2 min →"
-      const weeklyCloseBanner = page
-        .locator("text=Cierre semanal sugerido")
-        .first();
-      if (await weeklyCloseBanner.isVisible().catch(() => false)) {
-        await smoothScrollToLocator(page, weeklyCloseBanner, {
-          offsetTop: 88,
-          durationMs: 440,
-        });
-        await page.waitForTimeout(750);
-      }
-
-      const reviewBtn = page
-        .locator("button:visible", { hasText: /Revisar en 2 min|Cierre semanal/i })
-        .first();
-      await tapLocator(page, reviewBtn);
-
-      const dialog = page.locator("dialog[open]").first();
-      await dialog.waitFor({ state: "visible", timeout: 15_000 });
-      // Show Pagos próximos 7 días + Gastos variables por confirmar (Energía eléctrica) + Cobros esperados
-      await page.waitForTimeout(2300);
-
-      // 3. Smoothly scroll inside the weekly close drawer to show Cobros esperados + Saldos líquidos
-      await smoothScrollContainer(page, "dialog[open] .overflow-y-auto", 320, 620);
-      await page.waitForTimeout(2500);
     },
   },
   {
@@ -756,16 +1029,14 @@ export const FEATURE_VIDEO_SCENES = [
       await waitForPageSettled(page);
       await startRecording();
 
-      // 1. Establishing shot: Included Calendar gift banner + monthly summary + colored month grid
-      await page.waitForTimeout(1600);
+      await page.waitForTimeout(1500);
 
-      // 2. Toggle SaaS quick filter: Pagos y cobros -> Todo
       const paymentsFilterBtn = page
         .locator("button:visible", { hasText: /^Pagos y cobros$/i })
         .first();
       if (await paymentsFilterBtn.isVisible().catch(() => false)) {
         await tapLocator(page, paymentsFilterBtn, { scrollIfNeeded: false });
-        await page.waitForTimeout(1150);
+        await page.waitForTimeout(1100);
       }
 
       const allFilterBtn = page
@@ -773,10 +1044,9 @@ export const FEATURE_VIDEO_SCENES = [
         .first();
       if (await allFilterBtn.isVisible().catch(() => false)) {
         await tapLocator(page, allFilterBtn, { scrollIfNeeded: false });
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(650);
       }
 
-      // 3. Smoothly reveal Day Agenda showing personal events + projected payments together
       const agendaItem = page
         .locator("text=Reunión mensual con cliente")
         .first();
@@ -788,9 +1058,8 @@ export const FEATURE_VIDEO_SCENES = [
       } else {
         await smoothScrollToY(page, 460, 560);
       }
-      await page.waitForTimeout(1650);
+      await page.waitForTimeout(1550);
 
-      // 4. Scroll back up and tap "Nuevo evento" to schedule a real reminder (0 AI quota)
       await smoothScrollToY(page, 0, 480);
       const newEventBtn = page
         .locator("button:visible", { hasText: /Nuevo evento/i })
@@ -822,7 +1091,6 @@ export const FEATURE_VIDEO_SCENES = [
       await modal.waitFor({ state: "hidden", timeout: 15_000 });
       await page.waitForTimeout(400);
 
-      // 5. Frame the updated Day Agenda showing the newly created event + existing payments
       const createdEvent = page.locator("text=Cita con contador").first();
       if (await createdEvent.isVisible().catch(() => false)) {
         await smoothScrollToLocator(page, createdEvent, {
@@ -832,14 +1100,14 @@ export const FEATURE_VIDEO_SCENES = [
       } else {
         await smoothScrollToY(page, 460, 520);
       }
-      await page.waitForTimeout(2200);
+      await page.waitForTimeout(2100);
     },
   },
 ];
 
 export const HERO_REEL_CAPTIONS = [
-  { start: "00:00.000", end: "00:03.800", text: "1. Toma foto a un ticket y Colibrí registra el gasto." },
-  { start: "00:03.800", end: "00:07.600", text: "2. Dicta tus pagos recurrentes con tu voz en segundos." },
-  { start: "00:07.600", end: "00:11.400", text: "3. Registra abonos a deudas sin duplicar gastos." },
-  { start: "00:11.400", end: "00:15.000", text: "4. Ve 6 meses de flujo y tus categorías con claridad total." },
+  { start: "00:00.000", end: "00:03.750", text: "1. Toma foto a un ticket y Colibrí registra el gasto al instante." },
+  { start: "00:03.750", end: "00:07.500", text: "2. Envía notas de voz estilo WhatsApp para gastos y pagos fijos." },
+  { start: "00:07.500", end: "00:11.250", text: "3. Personaliza cuentas con sliders, colores y tarjetas bimoneda." },
+  { start: "00:11.250", end: "00:15.000", text: "4. Ve tu Libre a 30 días, gráficas y cupo diario en Inicio." },
 ];

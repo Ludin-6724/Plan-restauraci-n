@@ -35,9 +35,14 @@ type ModeFilter = "all" | CaptureMode;
 const FILTER_OPTIONS: ReadonlyArray<{ id: ModeFilter; label: string }> = [
   { id: "all", label: `Todas (${COLIBRI_FEATURE_SHOWCASE.length})` },
   { id: "photo", label: "Con foto" },
-  { id: "voice", label: "Con voz" },
+  { id: "voice", label: "Voz y Chat" },
   { id: "tap", label: "En un toque" },
 ];
+
+function formatChapterStamp(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
 
 function ModeChip({ mode, label }: { mode: CaptureMode; label: string }) {
   const Icon = mode === "photo" ? Camera : mode === "voice" ? Mic : Pointer;
@@ -63,6 +68,11 @@ export function ColibriHelpCenterSheet({
   const [selectedId, setSelectedId] = useState<FeatureShowcaseId>(
     initialVideoId ?? COLIBRI_FEATURE_SHOWCASE[0]!.id
   );
+  const [currentTime, setCurrentTime] = useState(0);
+  const [seekRequest, setSeekRequest] = useState<{
+    timeSec: number;
+    token: number;
+  } | null>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const visibleItems = COLIBRI_FEATURE_SHOWCASE.filter((item) => {
@@ -81,6 +91,12 @@ export function ColibriHelpCenterSheet({
     visibleItems[0] ??
     COLIBRI_FEATURE_SHOWCASE[0]!;
 
+  const selectVideo = (id: FeatureShowcaseId) => {
+    setSelectedId(id);
+    setCurrentTime(0);
+    setSeekRequest(null);
+  };
+
   const handleTryAction = (item: FeatureShowcaseItem) => {
     const action = item.tryAction;
     onClose();
@@ -97,10 +113,17 @@ export function ColibriHelpCenterSheet({
     });
   };
 
+  let activeChapterIdx = 0;
+  for (let i = 0; i < activeItem.chapters.length; i += 1) {
+    if (currentTime + 0.15 >= activeItem.chapters[i]!.timeSec) {
+      activeChapterIdx = i;
+    }
+  }
+
   return (
     <FinanceModalFrame
       title="Guía, videos y tour de Colibrí"
-      subtitle="Aprende las 10 herramientas con ejemplos reales en video y abre tu configuración guiada cuando quieras. Nunca consume tu cuota IA."
+      subtitle={`Aprende las ${COLIBRI_FEATURE_SHOWCASE.length} herramientas con ejemplos reales en video y abre tu configuración guiada cuando quieras. Nunca consume tu cuota IA.`}
       onClose={onClose}
       maxWidthClass="max-w-3xl"
     >
@@ -174,7 +197,7 @@ export function ColibriHelpCenterSheet({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Buscar guía o video"
-              placeholder="Buscar tema (ej. tarjeta, deuda, calendario, recibo)…"
+              placeholder="Buscar tema (ej. colores, 0 cuota, pagos fijos, tarjeta, deuda)…"
               className="input-field min-h-11 sm:min-h-9 !pl-9 !pr-11 text-base sm:text-sm"
             />
             {searchQuery && (
@@ -202,7 +225,7 @@ export function ColibriHelpCenterSheet({
                       opt.id === "all"
                         ? COLIBRI_FEATURE_SHOWCASE[0]
                         : COLIBRI_FEATURE_SHOWCASE.find((i) => i.mode === opt.id);
-                    if (nextFirst) setSelectedId(nextFirst.id);
+                    if (nextFirst) selectVideo(nextFirst.id);
                   }}
                   className={`min-h-11 sm:min-h-9 rounded-full border px-3 text-xs font-semibold transition cursor-pointer ${
                     active
@@ -217,9 +240,53 @@ export function ColibriHelpCenterSheet({
           </div>
         </div>
 
-        {/* Two-column architectural viewer: Left selector list + Right real video & Try CTA */}
+        {/* Mobile Horizontal Poster Slider (instant switching without tall vertical scroll) */}
+        {visibleItems.length > 0 && (
+          <div
+            role="region"
+            aria-label="Slider rápido de videos"
+            className="flex md:hidden gap-2 overflow-x-auto snap-x snap-mandatory pb-1 no-scrollbar"
+          >
+            {visibleItems.map((item) => {
+              const selected = activeItem.id === item.id;
+              return (
+                <button
+                  key={`mob-${item.id}`}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => selectVideo(item.id)}
+                  className={`w-[120px] shrink-0 snap-center overflow-hidden rounded-xl border text-left transition cursor-pointer ${
+                    selected
+                      ? "border-primary bg-surface-raised ring-1 ring-primary/30"
+                      : "border-line bg-surface"
+                  }`}
+                >
+                  <div className="relative aspect-[9/11] w-full overflow-hidden bg-surface-soft">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.video.poster}
+                      alt={item.shortLabel}
+                      loading="lazy"
+                      className="h-full w-full object-cover object-top"
+                    />
+                    {item.isNew && (
+                      <span className="absolute left-1 top-1 rounded-full border border-success-line bg-success-soft px-1.5 py-0.5 text-[9px] font-bold text-success">
+                        Nuevo
+                      </span>
+                    )}
+                  </div>
+                  <p className="px-2 py-1.5 text-[11px] font-semibold text-ink truncate">
+                    {item.shortLabel}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Two-column architectural viewer: Left selector list (md+) + Right real interactive video & Try CTA */}
         <div className="rounded-2xl border border-line bg-surface overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-line">
-          <div className="md:col-span-6 divide-y divide-line max-h-[420px] md:max-h-[500px] overflow-y-auto">
+          <div className="hidden md:block md:col-span-5 divide-y divide-line max-h-[560px] overflow-y-auto">
             {visibleItems.length === 0 ? (
               <div className="p-6 text-center space-y-2">
                 <p className="text-xs font-medium text-ink">
@@ -231,76 +298,138 @@ export function ColibriHelpCenterSheet({
                     setSearchQuery("");
                     setFilter("all");
                   }}
-                  className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold cursor-pointer"
+                  className="btn-secondary min-h-9 px-3 text-xs font-semibold cursor-pointer"
                 >
                   Mostrar todos los videos
                 </button>
               </div>
             ) : (
               visibleItems.map((item) => {
-              const selected = activeItem.id === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedId(item.id)}
-                  className={`w-full p-3.5 text-left space-y-1 transition cursor-pointer ${
-                    selected ? "bg-primary/10" : "hover:bg-hover"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <ModeChip mode={item.mode} label={item.modeLabel} />
-                    <span className="font-mono text-[11px] text-subtle tabular-nums">
-                      {item.video.durationSec}s
-                    </span>
-                  </div>
-                  <p className="text-xs sm:text-sm font-semibold text-ink">
-                    {item.title}
-                  </p>
-                  <p className="font-mono text-[11px] text-muted truncate tabular-nums">
-                    {item.examplePhrase}
-                  </p>
-                </button>
-              );
-            })
+                const selected = activeItem.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectVideo(item.id)}
+                    className={`w-full p-3.5 text-left space-y-1 transition cursor-pointer ${
+                      selected ? "bg-primary/10" : "hover:bg-hover"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <ModeChip mode={item.mode} label={item.modeLabel} />
+                        {item.isNew && (
+                          <span className="rounded-full border border-success-line bg-success-soft px-1.5 py-0.5 text-[10px] font-semibold text-success shrink-0">
+                            Nuevo
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-subtle tabular-nums">
+                        {item.video.durationSec}s
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-semibold text-ink">
+                      {item.title}
+                    </p>
+                    <p className="font-mono text-[11px] text-muted truncate tabular-nums">
+                      {item.examplePhrase}
+                    </p>
+                  </button>
+                );
+              })
             )}
           </div>
 
-          <div className="md:col-span-6 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-surface-1">
-            <ColibriFeatureVideo
-              key={activeItem.id}
-              video={activeItem.video}
-              title={activeItem.title}
-              mode={activeItem.mode}
-              fallbackBadge={activeItem.previewBadge}
-              fallbackPhrase={activeItem.examplePhrase}
-              fallbackResult={activeItem.previewResult}
-              compact
-            />
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-semibold text-ink">
-                {activeItem.title}
-              </h3>
-              <p className="text-xs text-muted leading-relaxed">
-                {activeItem.outcome}
-              </p>
-              <div className="border-t border-line pt-2 font-mono text-[11px] tabular-nums space-y-0.5">
-                <p className="text-ink">{activeItem.examplePhrase}</p>
-                <p className="font-semibold text-success">
-                  {activeItem.previewResult}
+          <div className="md:col-span-7 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-surface-1">
+            {visibleItems.length === 0 ? (
+              <div className="py-8 text-center space-y-2 md:hidden">
+                <p className="text-xs font-medium text-ink">
+                  No encontramos videos con «{searchQuery}».
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setFilter("all");
+                  }}
+                  className="btn-secondary min-h-11 px-3 text-xs font-semibold cursor-pointer"
+                >
+                  Mostrar todos los videos
+                </button>
               </div>
-            </div>
+            ) : (
+              <>
+                <ColibriFeatureVideo
+                  key={activeItem.id}
+                  video={activeItem.video}
+                  title={activeItem.title}
+                  mode={activeItem.mode}
+                  chapters={activeItem.chapters}
+                  fallbackBadge={activeItem.previewBadge}
+                  fallbackPhrase={activeItem.examplePhrase}
+                  fallbackResult={activeItem.previewResult}
+                  seekRequest={seekRequest}
+                  onProgressChange={({ currentTime: nextSec }) =>
+                    setCurrentTime(nextSec)
+                  }
+                  compact
+                />
 
-            <button
-              type="button"
-              onClick={() => handleTryAction(activeItem)}
-              className="btn-primary w-full min-h-11 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <span>{activeItem.tryAction.label}</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
+                <div className="space-y-2.5">
+                  <h3 className="text-sm sm:text-base font-semibold text-ink">
+                    {activeItem.title}
+                  </h3>
+                  <p className="text-xs text-muted leading-relaxed">
+                    {activeItem.outcome}
+                  </p>
+
+                  {/* Interactive Chapter Jump Pills */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeItem.chapters.map((ch, idx) => {
+                      const isActive = idx === activeChapterIdx;
+                      return (
+                        <button
+                          key={`${activeItem.id}-help-ch-${ch.timeSec}`}
+                          type="button"
+                          onClick={() =>
+                            setSeekRequest((prev) => ({
+                              timeSec: ch.timeSec,
+                              token: (prev?.token ?? 0) + 1,
+                            }))
+                          }
+                          className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                            isActive
+                              ? "border-success-line bg-success-soft text-success font-semibold"
+                              : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] tabular-nums">
+                            {formatChapterStamp(ch.timeSec)}
+                          </span>
+                          <span>{ch.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="border-t border-line pt-2 font-mono text-[11px] tabular-nums space-y-0.5">
+                    <p className="text-ink">{activeItem.examplePhrase}</p>
+                    <p className="font-semibold text-success">
+                      {activeItem.previewResult}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleTryAction(activeItem)}
+                  className="btn-primary w-full min-h-11 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>{activeItem.tryAction.label}</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

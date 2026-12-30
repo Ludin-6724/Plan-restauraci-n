@@ -5,7 +5,11 @@ import { DEMO_EMAIL, assertSafeDemoEmail, createDemoAdminClient } from "./env.mj
  * SSR OTP cookie exchange inside Playwright so recordings run authenticated
  * without storing or handling passwords, strictly locked to Papel (light) theme.
  */
-export async function createAuthenticatedStorageState(browser, baseUrl) {
+export async function createAuthenticatedStorageState(
+  browser,
+  baseUrl,
+  demoUserId = null
+) {
   assertSafeDemoEmail(DEMO_EMAIL);
   const admin = createDemoAdminClient();
 
@@ -41,21 +45,39 @@ export async function createAuthenticatedStorageState(browser, baseUrl) {
     timeout: 45_000,
   });
 
-  // Pre-dismiss banners and pin Colibrí Finanzas to Papel ("blanco") light mode
-  await page.evaluate(() => {
+  // Pre-dismiss banners, contextual hints, and tour v2, and pin Papel ("blanco") light mode
+  await page.evaluate((uid) => {
     try {
       window.localStorage.setItem("colibri-finanzas-theme-v2", "blanco");
       window.localStorage.removeItem("bosque-theme");
       window.localStorage.setItem("colibri-onboarding-dismissed:v1", "1");
       window.localStorage.setItem("colibri-install-banner-dismissed:v1", "1");
+      window.localStorage.setItem("colibri-calendar-visited:v1", "1");
       window.localStorage.setItem(
         "colibri-finanzas-install-snooze-until",
         String(Date.now() + 30 * 86_400_000)
       );
+      if (uid) {
+        window.localStorage.setItem(
+          `colibri-welcome-tour:v2:${uid}`,
+          JSON.stringify({
+            completedAt: new Date().toISOString(),
+            goal: "spending",
+            version: 2,
+          })
+        );
+        for (const hintId of [
+          "chat-whatsapp-gestures",
+          "payables-voice-tip",
+          "accounts-ocr-shortcut",
+        ]) {
+          window.localStorage.setItem(`colibri-hint-seen:v1:${uid}:${hintId}`, "1");
+        }
+      }
     } catch {
       /* ignore */
     }
-  });
+  }, demoUserId);
 
   // Reload to verify Papel ("blanco") boots cleanly before exporting storageState
   await page.goto(`${baseUrl}/finanzas`, {

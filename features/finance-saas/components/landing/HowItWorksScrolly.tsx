@@ -5,6 +5,10 @@ import { ArrowRight } from "lucide-react";
 import { getFeatureShowcaseById } from "../../utils/feature-showcase";
 import { COLIBRI_HOW_IT_WORKS_STEPS } from "../../utils/landing-content";
 import { ColibriFeatureVideo } from "../showcase/ColibriFeatureVideo";
+import {
+  ColibriVideoLightbox,
+  type LightboxVideoItem,
+} from "../showcase/ColibriVideoLightbox";
 
 export function HowItWorksScrolly({
   onStartTrial,
@@ -12,6 +16,7 @@ export function HowItWorksScrolly({
   onStartTrial?: () => void;
 }) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const stepRefs = useRef<Array<HTMLElement | null>>([]);
 
   useEffect(() => {
@@ -51,6 +56,24 @@ export function HowItWorksScrolly({
     ((activeIdx + 1) / COLIBRI_HOW_IT_WORKS_STEPS.length) * 100
   );
 
+  const lightboxItems: LightboxVideoItem[] = COLIBRI_HOW_IT_WORKS_STEPS.map(
+    (step) => {
+      const s = getFeatureShowcaseById(step.videoId);
+      return {
+        id: s.id,
+        title: step.title,
+        outcome: step.detail,
+        mode: s.mode,
+        modeLabel: `Paso ${step.stepNumber} de 3`,
+        examplePhrase: s.examplePhrase,
+        previewBadge: s.previewBadge,
+        previewResult: s.previewResult,
+        video: s.video,
+        chapters: s.chapters,
+      };
+    }
+  );
+
   return (
     <section
       id="como-funciona"
@@ -77,9 +100,8 @@ export function HowItWorksScrolly({
       </div>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        {/* Left 7 cols: 3 Scrollytelling Steps + Iridescent Progress Track */}
+        {/* Left 7 cols: 3 Scrollytelling Steps + Progress Track */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Desktop horizontal step progress indicator */}
           <div
             aria-hidden="true"
             className="hidden lg:block h-1 w-full overflow-hidden rounded-full bg-surface-soft"
@@ -132,16 +154,21 @@ export function HowItWorksScrolly({
                         {step.sampleLabel}
                       </p>
 
-                      {/* Mobile inline real video (no sticky scroll traps on small screens) */}
+                      {/* Mobile inline interactive video */}
                       <div className="pt-3 lg:hidden">
                         <ColibriFeatureVideo
                           video={stepShowcase.video}
                           title={step.title}
                           mode={stepShowcase.mode}
+                          chapters={stepShowcase.chapters}
                           fallbackBadge={stepShowcase.previewBadge}
                           fallbackPhrase={stepShowcase.examplePhrase}
                           fallbackResult={stepShowcase.previewResult}
                           compact
+                          onExpand={() => {
+                            setActiveIdx(idx);
+                            setLightboxOpen(true);
+                          }}
                         />
                       </div>
                     </div>
@@ -170,12 +197,15 @@ export function HowItWorksScrolly({
 
             <div className="w-full">
               <ColibriFeatureVideo
+                key={activeShowcase.id}
                 video={activeShowcase.video}
                 title={activeStep.title}
                 mode={activeShowcase.mode}
+                chapters={activeShowcase.chapters}
                 fallbackBadge={activeShowcase.previewBadge}
                 fallbackPhrase={activeShowcase.examplePhrase}
                 fallbackResult={activeShowcase.previewResult}
+                onExpand={() => setLightboxOpen(true)}
               />
             </div>
 
@@ -192,6 +222,18 @@ export function HowItWorksScrolly({
           </div>
         </div>
       </div>
+
+      {lightboxOpen && (
+        <ColibriVideoLightbox
+          items={lightboxItems}
+          initialIndex={activeIdx}
+          onClose={() => setLightboxOpen(false)}
+          onPrimaryAction={onStartTrial ? () => onStartTrial() : undefined}
+          primaryActionLabel={
+            onStartTrial ? "Crear mi cuenta y probarlo gratis" : undefined
+          }
+        />
+      )}
     </section>
   );
 }

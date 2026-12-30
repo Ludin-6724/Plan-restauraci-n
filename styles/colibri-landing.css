@@ -165,6 +165,53 @@
   transform: scaleX(1);
 }
 
+/* Interactive video timeline scrubber (strictly theme-token driven) */
+.colibri-video-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 20px;
+}
+
+.colibri-video-scrubber::-webkit-slider-runnable-track {
+  height: 6px;
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.colibri-video-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 2px solid var(--canvas);
+  box-shadow: 0 1px 4px var(--line-strong);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.colibri-video-scrubber:hover::-webkit-slider-thumb,
+.colibri-video-scrubber:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.colibri-video-scrubber::-moz-range-track {
+  height: 6px;
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.colibri-video-scrubber::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 2px solid var(--canvas);
+  box-shadow: 0 1px 4px var(--line-strong);
+}
+
 /* ----------------------------------------------------------------------------
  * Reduced-Motion Path (preserves composed final state & feedback)
  * ---------------------------------------------------------------------------- */

@@ -105,66 +105,72 @@ export function encodeFramesToMp4AndPoster({
 export function buildHeroReelFromEncodedClips() {
   const receiptMp4 = join(OUTPUT_VIDEOS_DIR, "receipt-photo.mp4");
   const voiceMp4 = join(OUTPUT_VIDEOS_DIR, "voice-recurring.mp4");
-  const debtMp4 = join(OUTPUT_VIDEOS_DIR, "debt-payment.mp4");
+  const accountsMp4 = join(OUTPUT_VIDEOS_DIR, "accounts-hub.mp4");
   const reportsMp4 = join(OUTPUT_VIDEOS_DIR, "reports.mp4");
   const heroMp4 = join(OUTPUT_VIDEOS_DIR, "hero-reel.mp4");
   const heroJpg = join(OUTPUT_VIDEOS_DIR, "hero-reel.jpg");
   const heroVtt = join(OUTPUT_VIDEOS_DIR, "hero-reel.vtt");
 
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-ss",
-      "0.5",
-      "-t",
-      "3.75",
-      "-i",
-      receiptMp4,
-      "-ss",
-      "0.5",
-      "-t",
-      "3.75",
-      "-i",
-      voiceMp4,
-      "-ss",
-      "0.5",
-      "-t",
-      "3.75",
-      "-i",
-      debtMp4,
-      "-ss",
-      "4.2",
-      "-t",
-      "3.75",
-      "-i",
-      reportsMp4,
-      "-filter_complex",
-      "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,fps=24[v]",
-      "-map",
-      "[v]",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "slow",
-      "-crf",
-      "21",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      "-an",
-      heroMp4,
-    ],
-    { stdio: "pipe" }
-  );
+  const crfLadder = [21, 22, 23, 24, 25, 26];
+  for (const crf of crfLadder) {
+    execFileSync(
+      "ffmpeg",
+      [
+        "-y",
+        "-ss",
+        "1.0",
+        "-t",
+        "3.75",
+        "-i",
+        receiptMp4,
+        "-ss",
+        "1.0",
+        "-t",
+        "3.75",
+        "-i",
+        voiceMp4,
+        "-ss",
+        "1.2",
+        "-t",
+        "3.75",
+        "-i",
+        accountsMp4,
+        "-ss",
+        "4.5",
+        "-t",
+        "3.75",
+        "-i",
+        reportsMp4,
+        "-filter_complex",
+        "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0,fps=24[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "slow",
+        "-crf",
+        String(crf),
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-an",
+        heroMp4,
+      ],
+      { stdio: "pipe" }
+    );
+    if (statSync(heroMp4).size <= MAX_CLIP_BYTES) {
+      break;
+    }
+  }
 
   execFileSync(
     "ffmpeg",
     [
       "-y",
-      "-sseof",
-      "-0.4",
+      "-ss",
+      "8.5",
       "-i",
       heroMp4,
       "-frames:v",

@@ -96,26 +96,26 @@ export interface HowItWorksStep {
 export const COLIBRI_HOW_IT_WORKS_STEPS: readonly HowItWorksStep[] = [
   {
     stepNumber: "1",
-    title: "Registra con una foto o con tu voz",
+    title: "Registra con una foto o nota de voz",
     detail:
-      "Toma foto a un ticket de supermercado, sube una captura de tu banco o dicta un gasto mientras caminas. Toma 5 segundos.",
+      "Toma foto a un ticket, sube una captura bancaria o graba una nota de voz estilo WhatsApp que funciona incluso sin señal.",
     sampleLabel: "Ticket Supermercado La Torre · −Q185.50",
     videoId: "receipt-photo",
   },
   {
     stepNumber: "2",
-    title: "Colibrí ordena cuentas, tarjetas y pagos fijos",
+    title: "Colibrí ordena cuentas a color, tarjetas y pagos fijos",
     detail:
-      "Clasifica quetzales y dólares por separado, programa tus compromisos recurrentes y descuenta abonos a deudas sin duplicar gastos.",
-    sampleLabel: "«Pago internet de Q295 cada día 10»",
+      "Personaliza bancos y tarjetas bimoneda en sliders, agrupa compromisos por estado y vincula pagos ya registrados sin duplicar gastos.",
+    sampleLabel: "Nota de voz · «Pago internet Q295 cada día 10»",
     videoId: "voice-recurring",
   },
   {
     stepNumber: "3",
-    title: "Sabes cuánto pisto libre tienes a 30 días",
+    title: "Sabes tu Libre a 30 días y tu cupo Disponible hoy",
     detail:
-      "Cruza tu capital disponible contra próximos cortes de tarjeta, gastos fijos y cuotas para darte un número real antes de gastar.",
-    sampleLabel: "Libre a 30 días · Q3,550.00",
+      "Inicio cruza tu capital y cobros contra tarjetas y fijos para darte gráficas 1-toque, topes por categoría y cuánto puedes gastar hoy.",
+    sampleLabel: "Libre 30d + Cupo diario y gráficas en Inicio",
     videoId: "reports",
   },
 ] as const;

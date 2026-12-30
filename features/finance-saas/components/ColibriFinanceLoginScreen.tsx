@@ -319,7 +319,7 @@ export function ColibriFinanceLoginScreen({
           {/* SECTION 3: 3-STEP SCROLLYTELLING ("ASÍ FUNCIONA" + STICKY PHONE) */}
           <HowItWorksScrolly onStartTrial={() => openAuthModal("signup")} />
 
-          {/* SECTION 4: 6 CONCRETE CAPABILITIES WITH REAL APP VIDEOS */}
+          {/* SECTION 4: INTERACTIVE FEATURE VIDEO SPOTLIGHT & SLIDER */}
           <ColibriFeatureShowcase onStartTrial={() => openAuthModal("signup")} />
 
           {/* SECTION 5: LIVE INTERACTIVE SANDBOX SIMULATOR */}
