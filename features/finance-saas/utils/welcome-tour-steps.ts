@@ -55,7 +55,7 @@ export const MOBILE_SAFE_TOUR_ANCHORS: readonly TourAnchorId[] = [
   "colibri-trigger",
   "liquidity-card",
   "nav-patrimonio",
-  "nav-calendario",
+  "nav-suscripciones",
   "nav-menu",
 ] as const;
 
@@ -167,8 +167,8 @@ const STEP_MOBILE_MENU: WelcomeTourStep = {
   id: "nav-menu",
   anchor: "nav-menu",
   route: "resumen",
-  title: "Pagos fijos, Plan IA y videos de ayuda",
-  body: "En Más tienes tus pagos fijos, el Plan IA para salir antes de deudas, tu Cierre semanal y los 10 videos de ayuda paso a paso.",
+  title: "Plan IA, Calendario y videos de ayuda",
+  body: "En Más encuentras el Plan IA para salir antes de deudas, tu Calendario de eventos y pagos (incluido gratis), el Cierre semanal y 10 videos paso a paso.",
   videoId: "plan-ia",
   tryIt: {
     label: "Abrir Plan IA",
@@ -191,7 +191,7 @@ export function buildTourStepsForViewport(
       return [
         STEP_QUICK_CAPTURE,
         STEP_MOBILE_PATRIMONIO,
-        STEP_CALENDAR,
+        STEP_RECURRING,
         STEP_MOBILE_MENU,
         STEP_LIQUIDITY,
       ];
@@ -200,7 +200,7 @@ export function buildTourStepsForViewport(
       STEP_QUICK_CAPTURE,
       STEP_LIQUIDITY,
       STEP_MOBILE_PATRIMONIO,
-      STEP_CALENDAR,
+      STEP_RECURRING,
       STEP_MOBILE_MENU,
     ];
   }

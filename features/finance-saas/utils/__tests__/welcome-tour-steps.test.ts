@@ -42,7 +42,7 @@ describe("welcome-tour-steps", () => {
       const mobileSteps = buildTourStepsForViewport(goal, true);
       expect(mobileSteps).toHaveLength(5);
       expect(mobileSteps[0]?.anchor).toBe("colibri-trigger");
-      expect(mobileSteps.some((s) => s.anchor === "nav-calendario")).toBe(true);
+      expect(mobileSteps.some((s) => s.anchor === "nav-suscripciones")).toBe(true);
       for (const step of mobileSteps) {
         expect(allowedMobileAnchors.has(step.anchor)).toBe(true);
       }
@@ -50,7 +50,7 @@ describe("welcome-tour-steps", () => {
 
     const debtMobile = buildTourStepsForViewport("debt", true);
     expect(debtMobile[1]?.anchor).toBe("nav-patrimonio");
-    expect(debtMobile[2]?.anchor).toBe("nav-calendario");
+    expect(debtMobile[2]?.anchor).toBe("nav-suscripciones");
     expect(debtMobile[3]?.anchor).toBe("nav-menu");
   });
 

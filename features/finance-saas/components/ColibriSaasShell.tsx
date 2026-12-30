@@ -774,11 +774,11 @@ export function ColibriSaasShell({
             onClick={() => navigateTab(effectivePatrimonioTarget)}
           />
           <MobileNavButton
-            label="Calendario"
-            icon={CalendarDays}
-            dataTour={!isDesktop ? "nav-calendario" : undefined}
-            active={activeTab === "calendario" && !mobileMenuOpen}
-            onClick={() => navigateTab("calendario")}
+            label="Pagos fijos"
+            icon={Repeat}
+            dataTour={!isDesktop ? "nav-suscripciones" : undefined}
+            active={activeTab === "suscripciones" && !mobileMenuOpen}
+            onClick={() => navigateTab("suscripciones")}
           />
           <MobileNavButton
             label="Más"
@@ -788,7 +788,7 @@ export function ColibriSaasShell({
             dialogOpen={mobileMenuOpen}
             active={
               mobileMenuOpen ||
-              activeTab === "suscripciones" ||
+              activeTab === "calendario" ||
               activeTab === "estrategia"
             }
             onClick={() => setMobileMenuOpen(true)}
@@ -796,35 +796,15 @@ export function ColibriSaasShell({
         </div>
       </nav>
 
-      {/* MOBILE "MÁS" SHEET (Strictly 4 financial tools — zero overlap with top-right Account sheet) */}
+      {/* MOBILE "MÁS" SHEET (Secondary tools — zero overlap with top-right Account sheet) */}
       {mobileMenuOpen && (
         <FinanceModalFrame
           title="Más herramientas"
-          subtitle="Pagos fijos, estrategia de deudas, cierre semanal y guía."
+          subtitle="Plan IA, calendario de eventos y pagos, cierre semanal y guía."
           onClose={() => setMobileMenuOpen(false)}
           maxWidthClass="max-w-md"
         >
           <div className="grid grid-cols-1 gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigateTab("suscripciones")}
-              className={`min-h-14 rounded-2xl border p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
-                activeTab === "suscripciones"
-                  ? "border-primary bg-primary/12 text-primary-bright"
-                  : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
-              }`}
-            >
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
-                <Repeat size={18} aria-hidden="true" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold">Pagos fijos</span>
-                <span className="block text-xs text-subtle truncate">
-                  Suscripciones, servicios, alquiler y cuotas
-                </span>
-              </span>
-            </button>
-
             <button
               type="button"
               onClick={() => navigateTab("estrategia")}
@@ -842,6 +822,31 @@ export function ColibriSaasShell({
                 <span className="block text-xs text-subtle truncate">
                   Ruta para salir antes de tarjetas y deudas
                 </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTab("calendario")}
+              className={`min-h-14 rounded-2xl border p-3.5 text-left flex items-center justify-between gap-3 transition cursor-pointer ${
+                activeTab === "calendario"
+                  ? "border-primary bg-primary/12 text-primary-bright"
+                  : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
+              }`}
+            >
+              <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
+                  <CalendarDays size={18} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">Calendario</span>
+                  <span className="block text-xs text-subtle truncate">
+                    Eventos, recordatorios y fechas de pago
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[11px] font-semibold text-muted">
+                Incluido
               </span>
             </button>
 

@@ -30,7 +30,7 @@ export interface FinanceNavDestination {
   shortLabel: string;
   description: string;
   icon: FinanceNavIcon;
-  group: "diario" | "patrimonio" | "estrategia";
+  group: "diario" | "patrimonio" | "estrategia" | "herramientas";
   badge?: string;
 }
 
@@ -65,13 +65,13 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
     shortLabel: "Calendario",
     description: "Eventos, recordatorios y fechas de pago",
     icon: CalendarDays,
-    group: "diario",
+    group: "herramientas",
     badge: "Incluido",
   },
   {
     id: "tarjetas",
     label: "Cuentas y tarjetas",
-    shortLabel: "Tarjetas",
+    shortLabel: "Cuentas",
     description: "Capital líquido y tarjetas Q/US$",
     icon: CreditCard,
     group: "patrimonio",
@@ -118,7 +118,7 @@ export const PATRIMONIO_SUBTABS: readonly FinanceTabId[] = [
 ] as const;
 
 export const DESKTOP_SIDEBAR_GROUPS: ReadonlyArray<{
-  id: "diario" | "patrimonio" | "estrategia";
+  id: "diario" | "patrimonio" | "estrategia" | "herramientas";
   title: string;
   items: readonly FinanceNavDestination[];
 }> = [
@@ -136,6 +136,11 @@ export const DESKTOP_SIDEBAR_GROUPS: ReadonlyArray<{
     id: "estrategia",
     title: "Estrategia",
     items: FINANCE_NAV_DESTINATIONS.filter((d) => d.group === "estrategia"),
+  },
+  {
+    id: "herramientas",
+    title: "Herramientas",
+    items: FINANCE_NAV_DESTINATIONS.filter((d) => d.group === "herramientas"),
   },
 ];
 
