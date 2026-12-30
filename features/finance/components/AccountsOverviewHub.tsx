@@ -14,6 +14,7 @@ import {
   CreditCard,
   Landmark,
   LayoutGrid,
+  Palette,
   Pencil,
   PiggyBank,
   Plus,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
+import { AccountColorPicker } from "./AccountColorPicker";
 import { AccountMonthlyLedgerPanel, LiquidAccountCard } from "./LiquidAccountCard";
 import {
   LiquidAccountSlideCard,
@@ -50,6 +52,10 @@ import {
   type LiquidAccountFilter,
   type LiquidAccountSort,
 } from "../utils/account-ordering";
+import {
+  normalizeAccountColorKey,
+  resolveAccountColorKey,
+} from "../utils/account-colors";
 import { formatShortDateEs } from "@/features/finance-saas/navigation";
 
 const EMPTY_ACTIVITY: AccountMonthlyActivitySummary = {
@@ -78,6 +84,7 @@ export function AccountsOverviewHub({
   onToggleAccountLedger,
   fmtDisplay,
   onToggleFavorite,
+  onUpdateColor,
   onOpenNewAccount,
   onOpenNewCard,
   onOpenScanner,
@@ -108,6 +115,7 @@ export function AccountsOverviewHub({
     options?: { signed?: boolean; compact?: boolean }
   ) => string;
   onToggleFavorite: (account: FinanceAccountWithCycle) => Promise<void>;
+  onUpdateColor: (account: FinanceAccountWithCycle, colorKey: string) => Promise<void>;
   onOpenNewAccount: () => void;
   onOpenNewCard: () => void;
   onOpenScanner: (target: FinanceAccountWithCycle | null) => void;
@@ -136,6 +144,8 @@ export function AccountsOverviewHub({
     id: string | null;
   }>({ forDeepLink: initialSelectedAccountId, id: null });
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [colorPickerTargetId, setColorPickerTargetId] = useState<string | null>(null);
+  const [updatingColorId, setUpdatingColorId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"slider" | "list">("slider");
 
   const liquidFilter: LiquidAccountFilter =
@@ -269,6 +279,19 @@ export function AccountsOverviewHub({
     }
   };
 
+  const handleUpdateColor = async (
+    acc: FinanceAccountWithCycle,
+    nextColor: string
+  ) => {
+    if (updatingColorId) return;
+    setUpdatingColorId(acc.id);
+    try {
+      await onUpdateColor(acc, nextColor);
+    } finally {
+      setUpdatingColorId(null);
+    }
+  };
+
   const scrollSlider = (
     ref: React.RefObject<HTMLDivElement | null>,
     dir: -1 | 1
@@ -377,6 +400,7 @@ export function AccountsOverviewHub({
                   label: "Bancos",
                   Icon: Landmark,
                   tone: "text-info",
+                  softCls: "border-info-line/70 bg-info-soft/50",
                   bucket: liquidSummary.checking,
                 },
                 {
@@ -384,6 +408,7 @@ export function AccountsOverviewHub({
                   label: "Ahorros",
                   Icon: PiggyBank,
                   tone: "text-success",
+                  softCls: "border-success-line/70 bg-success-soft/50",
                   bucket: liquidSummary.savings,
                 },
                 {
@@ -391,6 +416,7 @@ export function AccountsOverviewHub({
                   label: "Efectivo",
                   Icon: Banknote,
                   tone: "text-warning",
+                  softCls: "border-warning-line/70 bg-warning-soft/50",
                   bucket: liquidSummary.cash,
                 },
               ] as const
@@ -405,8 +431,8 @@ export function AccountsOverviewHub({
                   onClick={() => toggleTypeFilter(item.id)}
                   className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
                     active
-                      ? "border-brand-accent-line bg-brand-accent-soft/45"
-                      : "border-line bg-surface-soft/45 hover:border-line-strong"
+                      ? "border-brand-accent-line bg-brand-accent-soft/50 ring-1 ring-brand-accent/30"
+                      : `${item.softCls} hover:border-line-strong`
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -705,6 +731,8 @@ export function AccountsOverviewHub({
                 accountMonthlyActivityMap.get(acc.id) ?? EMPTY_ACTIVITY;
               const meta = getLiquidAccountMeta(acc.account_type);
               const MetaIcon = meta.Icon;
+              const accColorKey = resolveAccountColorKey(acc);
+              const showColorPicker = colorPickerTargetId === acc.id;
               const isRecurrente = isRecurrenteAccount(acc);
 
               return (
@@ -712,8 +740,9 @@ export function AccountsOverviewHub({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <span
+                        data-account-color={accColorKey}
                         aria-hidden="true"
-                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${meta.badgeClass}`}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border acct-badge"
                       >
                         <MetaIcon size={17} />
                       </span>
@@ -747,6 +776,24 @@ export function AccountsOverviewHub({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() =>
+                          setColorPickerTargetId((cur) =>
+                            cur === acc.id ? null : acc.id
+                          )
+                        }
+                        aria-expanded={showColorPicker}
+                        aria-label={`Cambiar color de ${acc.name}`}
+                        title="Personalizar color"
+                        className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg transition cursor-pointer ${
+                          showColorPicker
+                            ? "bg-brand-accent-soft text-brand-accent"
+                            : "text-muted hover:bg-hover hover:text-ink"
+                        }`}
+                      >
+                        <Palette size={14} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEditAccount(acc)}
                         aria-label={`Editar ${acc.name}`}
                         className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
@@ -760,6 +807,26 @@ export function AccountsOverviewHub({
                       />
                     </div>
                   </div>
+
+                  {showColorPicker && (
+                    <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2">
+                      <p className="text-[11px] font-semibold text-muted">
+                        Color de esta cuenta
+                      </p>
+                      <AccountColorPicker
+                        compact
+                        value={normalizeAccountColorKey(acc.color_key)}
+                        autoColorKey={resolveAccountColorKey({
+                          color_key: "",
+                          account_type: acc.account_type,
+                          institution: acc.institution,
+                          name: acc.name,
+                        })}
+                        disabled={updatingColorId === acc.id}
+                        onChange={(nextKey) => void handleUpdateColor(acc, nextKey)}
+                      />
+                    </div>
+                  )}
 
                   {/* Quick Summary Metrics */}
                   <div className="grid grid-cols-3 gap-2 tabular-nums">
@@ -1102,12 +1169,19 @@ export function AccountsOverviewHub({
               const statusPill = getCreditCardStatusBadge(card);
               const activity =
                 accountMonthlyActivityMap.get(card.id) ?? EMPTY_ACTIVITY;
+              const cardColorKey = resolveAccountColorKey(card);
+              const showCardColorPicker = colorPickerTargetId === card.id;
 
               return (
                 <GlassCard className="space-y-3.5 !p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-account-color={cardColorKey}
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 rounded-full acct-dot shrink-0"
+                        />
                         <CreditCard
                           size={16}
                           className="text-primary-bright shrink-0"
@@ -1141,6 +1215,24 @@ export function AccountsOverviewHub({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() =>
+                          setColorPickerTargetId((cur) =>
+                            cur === card.id ? null : card.id
+                          )
+                        }
+                        aria-expanded={showCardColorPicker}
+                        aria-label={`Cambiar color de tarjeta ${card.name}`}
+                        title="Personalizar color de tarjeta"
+                        className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg transition cursor-pointer ${
+                          showCardColorPicker
+                            ? "bg-brand-accent-soft text-brand-accent"
+                            : "text-muted hover:bg-hover hover:text-ink"
+                        }`}
+                      >
+                        <Palette size={14} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onEditAccount(card)}
                         aria-label={`Editar tarjeta ${card.name}`}
                         className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
@@ -1154,6 +1246,26 @@ export function AccountsOverviewHub({
                       />
                     </div>
                   </div>
+
+                  {showCardColorPicker && (
+                    <div className="rounded-xl border border-line bg-surface-soft/50 p-3 space-y-2">
+                      <p className="text-[11px] font-semibold text-muted">
+                        Color de esta tarjeta
+                      </p>
+                      <AccountColorPicker
+                        compact
+                        value={normalizeAccountColorKey(card.color_key)}
+                        autoColorKey={resolveAccountColorKey({
+                          color_key: "",
+                          account_type: card.account_type,
+                          institution: card.institution,
+                          name: card.name,
+                        })}
+                        disabled={updatingColorId === card.id}
+                        onChange={(nextKey) => void handleUpdateColor(card, nextKey)}
+                      />
+                    </div>
+                  )}
 
                   {hasAvail && (
                     <div

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { ChevronRight, Plus, Star } from "lucide-react";
 import { formatMoney, type FinanceAccountWithCycle } from "../types";
 import { pickHomeQuickAccounts } from "../utils/account-ordering";
+import { resolveAccountColorKey } from "../utils/account-colors";
 import { getLiquidAccountMeta } from "./LiquidAccountSlideCard";
 
 export function CapitalQuickAccountsStrip({
@@ -45,18 +46,20 @@ export function CapitalQuickAccountsStrip({
         className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 -mx-0.5 px-0.5"
       >
         {quickAccounts.map((acc) => {
-          const { Icon, badgeClass } = getLiquidAccountMeta(acc.account_type);
+          const { Icon } = getLiquidAccountMeta(acc.account_type);
+          const colorKey = resolveAccountColorKey(acc);
           return (
             <button
               key={acc.id}
               type="button"
+              data-account-color={colorKey}
               onClick={() => onSelectAccount(acc.id)}
               title={`Abrir ${acc.name} (${formatMoney(acc.current_balance, acc.currency)})`}
-              className="shrink-0 min-h-10 sm:min-h-8 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-soft/55 px-2.5 py-1 text-left hover:border-line-strong hover:bg-hover transition cursor-pointer tabular-nums"
+              className="shrink-0 min-h-10 sm:min-h-8 inline-flex items-center gap-1.5 rounded-xl border acct-chip px-2.5 py-1 text-left hover:border-line-strong transition cursor-pointer tabular-nums"
             >
               <span
                 aria-hidden="true"
-                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${badgeClass}`}
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border acct-badge"
               >
                 <Icon size={11} />
               </span>

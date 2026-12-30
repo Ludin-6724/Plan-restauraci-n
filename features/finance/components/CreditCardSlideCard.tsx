@@ -6,6 +6,7 @@ import {
   formatMoney,
   type FinanceAccountWithCycle,
 } from "../types";
+import { resolveAccountColorKey } from "../utils/account-colors";
 
 export function getCreditCardStatusBadge(card: FinanceAccountWithCycle) {
   const cyc = card.cycle;
@@ -89,14 +90,14 @@ export function CreditCardSlideCard({
       card.secondary_available_credit <= 0) ||
     (util !== null && util >= 100);
   const statusBadge = getCreditCardStatusBadge(card);
+  const colorKey = resolveAccountColorKey(card);
 
   return (
     <div
       data-card-slide-id={card.id}
+      data-account-color={colorKey}
       className={`snap-start shrink-0 w-[85%] max-w-[320px] sm:w-[304px] rounded-2xl border p-4 transition-colors flex flex-col justify-between gap-3 ${
-        selected
-          ? "border-brand-accent-line bg-surface-raised ring-1 ring-brand-accent/30"
-          : "border-line bg-surface-raised hover:border-line-strong"
+        selected ? "acct-credit-surface-selected" : "acct-credit-surface"
       }`}
     >
       {/* Top row: Card icon + title + favorite star */}
@@ -109,23 +110,19 @@ export function CreditCardSlideCard({
         >
           <span
             aria-hidden="true"
-            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-              isOverLimit
-                ? "border-danger-line bg-danger-soft text-danger-text"
-                : "border-line bg-surface-soft text-primary-bright"
-            }`}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl acct-credit-pill"
           >
             <CreditCard size={17} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-ink truncate">
+            <span className="block text-sm font-semibold truncate">
               {formatAccountDisplayName(card)}
             </span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
+            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] acct-credit-muted">
               <span className="truncate max-w-[120px]">
                 {card.institution || "Tarjeta de crédito"}
               </span>
-              <span className="rounded border border-line bg-surface-soft px-1 py-0.5 text-[10px] font-mono font-semibold text-muted leading-none">
+              <span className="rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold leading-none acct-credit-pill">
                 {card.currency}
                 {isBimonetary ? `+${card.secondary_currency}` : ""}
               </span>
@@ -147,10 +144,10 @@ export function CreditCardSlideCard({
               : `Marcar ${card.name} como favorita`
           }
           title={card.is_favorite ? "Quitar de favoritas" : "Marcar como favorita"}
-          className={`inline-flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer disabled:opacity-60 ${
+          className={`inline-flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl transition cursor-pointer disabled:opacity-60 ${
             card.is_favorite
-              ? "border-warning-line bg-warning-soft text-warning"
-              : "border-transparent bg-surface-soft/55 text-subtle hover:border-line hover:text-ink"
+              ? "bg-warning-solid text-on-solid"
+              : "acct-credit-pill opacity-85 hover:opacity-100"
           }`}
         >
           <Star
@@ -161,23 +158,21 @@ export function CreditCardSlideCard({
         </button>
       </div>
 
-      {/* Status chips */}
+      {/* Status chips (high contrast on rich card surface) */}
       {(statusBadge || isOverLimit || cyc?.needsFreshStatementCapture) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {statusBadge && (
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadge.cls}`}
-            >
+            <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold acct-credit-pill">
               {statusBadge.label}
             </span>
           )}
           {isOverLimit && (
-            <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-text">
+            <span className="rounded-full bg-danger-solid px-2 py-0.5 text-[10px] font-semibold text-on-solid">
               Sin disponible
             </span>
           )}
           {cyc?.needsFreshStatementCapture && (
-            <span className="rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
+            <span className="rounded-full bg-warning-solid px-2 py-0.5 text-[10px] font-semibold text-on-solid">
               Nuevo corte
             </span>
           )}
@@ -192,37 +187,31 @@ export function CreditCardSlideCard({
       >
         <div className="flex items-end justify-between gap-2 tabular-nums">
           <div className="min-w-0">
-            <p className="text-[11px] font-medium text-muted">Deuda actual</p>
-            <p
-              className={`text-lg font-bold tracking-tight mt-0.5 ${
-                isOverLimit
-                  ? "text-danger-text"
-                  : card.current_balance > 0
-                    ? "text-warning"
-                    : "text-ink"
-              }`}
-            >
+            <p className="text-[11px] font-medium acct-credit-muted">
+              Deuda actual
+            </p>
+            <p className="text-lg font-bold tracking-tight mt-0.5">
               {formatMoney(card.current_balance, card.currency)}
             </p>
             {isBimonetary && card.secondary_currency && (
-              <p className="text-[11px] font-semibold text-primary-bright">
+              <p className="text-[11px] font-semibold acct-credit-muted">
                 + {formatMoney(card.secondary_balance ?? 0, card.secondary_currency)}
               </p>
             )}
             {(isBimonetary || card.currency !== displayCurrency) && (
-              <p className="text-[10px] text-subtle">
+              <p className="text-[10px] acct-credit-muted">
                 ≈ {fmtDisplay(card.balanceInBase)}
               </p>
             )}
           </div>
 
           <div className="text-right shrink-0">
-            <p className="text-[10px] font-medium text-subtle">Contado</p>
-            <p className="text-xs font-bold text-ink mt-0.5">
+            <p className="text-[10px] font-medium acct-credit-muted">Contado</p>
+            <p className="text-xs font-bold mt-0.5">
               {formatMoney(contadoPrimary, card.currency, { compact: true })}
             </p>
             {isBimonetary && card.secondary_currency && contadoSecondary > 0 && (
-              <p className="text-[10px] font-semibold text-primary-bright">
+              <p className="text-[10px] font-semibold acct-credit-muted">
                 + {formatMoney(contadoSecondary, card.secondary_currency, { compact: true })}
               </p>
             )}
@@ -232,18 +221,16 @@ export function CreditCardSlideCard({
         {/* Utilization progress bar */}
         {util !== null && (
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[10px] text-subtle tabular-nums">
+            <div className="flex items-center justify-between text-[10px] acct-credit-muted tabular-nums">
               <span>Uso {util}%</span>
-              <span>Límite {formatMoney(card.credit_limit!, card.currency, { compact: true })}</span>
+              <span>
+                Límite {formatMoney(card.credit_limit!, card.currency, { compact: true })}
+              </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden">
+            <div className="h-1.5 w-full rounded-full overflow-hidden acct-credit-track">
               <div
                 className={`h-full rounded-full ${
-                  util >= 70
-                    ? "bg-danger-solid"
-                    : util >= 30
-                      ? "bg-warning"
-                      : "bg-success"
+                  isOverLimit ? "bg-danger-solid" : "acct-credit-bar"
                 }`}
                 style={{ width: `${Math.min(100, util)}%` }}
               />
@@ -253,15 +240,11 @@ export function CreditCardSlideCard({
 
         {/* Footer dates & selection cue */}
         <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
-          <span className="inline-flex items-center gap-1 text-subtle truncate">
+          <span className="inline-flex items-center gap-1 acct-credit-muted truncate">
             <CalendarClock size={11} aria-hidden="true" className="shrink-0" />
             Corte {card.cut_off_day ?? "—"} · Pago {card.payment_due_day ?? "—"}
           </span>
-          <span
-            className={`inline-flex items-center gap-0.5 font-semibold shrink-0 ${
-              selected ? "text-brand-accent" : "text-muted"
-            }`}
-          >
+          <span className="inline-flex items-center gap-0.5 font-semibold shrink-0">
             {selected ? "Activa" : "Gestionar"}
             <ChevronRight size={12} aria-hidden="true" />
           </span>

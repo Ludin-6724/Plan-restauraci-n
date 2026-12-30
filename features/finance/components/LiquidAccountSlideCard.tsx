@@ -16,6 +16,7 @@ import {
   type FinanceAccountWithCycle,
 } from "../types";
 import type { AccountMonthlyActivitySummary } from "../utils/account-monthly-activity";
+import { resolveAccountColorKey } from "../utils/account-colors";
 
 export function getLiquidAccountMeta(type: FinanceAccountType) {
   if (type === "savings") {
@@ -61,17 +62,17 @@ export function LiquidAccountSlideCard({
   onSelect: () => void;
   onToggleFavorite: () => void;
 }) {
-  const { shortLabel, Icon, badgeClass } = getLiquidAccountMeta(
-    account.account_type
-  );
+  const { shortLabel, Icon } = getLiquidAccountMeta(account.account_type);
+  const colorKey = resolveAccountColorKey(account);
 
   return (
     <div
       data-account-slide-id={account.id}
+      data-account-color={colorKey}
       className={`snap-start shrink-0 w-[82%] max-w-[300px] sm:w-[284px] rounded-2xl border p-4 transition-colors flex flex-col justify-between gap-3.5 ${
         selected
-          ? "border-brand-accent-line bg-surface-raised ring-1 ring-brand-accent/30"
-          : "border-line bg-surface-raised hover:border-line-strong"
+          ? "acct-liquid-surface-selected"
+          : "acct-liquid-surface hover:border-line-strong"
       }`}
     >
       {/* Top row: Account type icon + name + favorite star */}
@@ -84,7 +85,7 @@ export function LiquidAccountSlideCard({
         >
           <span
             aria-hidden="true"
-            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${badgeClass}`}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border acct-badge"
           >
             <Icon size={17} />
           </span>
@@ -157,7 +158,7 @@ export function LiquidAccountSlideCard({
         </div>
 
         {/* Monthly activity compact row */}
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/45 px-2.5 py-1.5 text-[11px] tabular-nums">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/85 px-2.5 py-1.5 text-[11px] tabular-nums">
           <span className="inline-flex items-center gap-1 text-success font-medium truncate">
             <ArrowDownLeft size={11} aria-hidden="true" className="shrink-0" />
             {formatMoney(activity.inflows, account.currency, { compact: true })}

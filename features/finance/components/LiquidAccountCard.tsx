@@ -24,6 +24,7 @@ import {
   type FinanceAccountWithCycle,
 } from "../types";
 import type { AccountMonthlyActivitySummary } from "../utils/account-monthly-activity";
+import { resolveAccountColorKey } from "../utils/account-colors";
 
 const MAX_INLINE_MOVEMENTS = 8;
 
@@ -180,6 +181,7 @@ export function LiquidAccountCard({
         ? PiggyBank
         : Landmark;
   const panelId = `account-ledger-${account.id}`;
+  const colorKey = resolveAccountColorKey(account);
 
   return (
     <GlassCard className="space-y-3">
@@ -187,7 +189,13 @@ export function LiquidAccountCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Icon size={16} className="text-muted shrink-0" aria-hidden="true" />
+            <span
+              data-account-color={colorKey}
+              aria-hidden="true"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border acct-badge"
+            >
+              <Icon size={14} />
+            </span>
             <h3 className="text-sm font-semibold text-ink truncate">
               {formatAccountDisplayName(account)}
             </h3>

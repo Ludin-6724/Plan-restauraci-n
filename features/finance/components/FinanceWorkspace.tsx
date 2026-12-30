@@ -51,8 +51,6 @@ import { updateFinanceUrlShallow } from "@/features/finance-saas/utils/shallow-f
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
 import {
-  FINANCE_ACCOUNT_TYPE_LABELS,
-  FINANCE_DEBT_CATEGORY_LABELS,
   FINANCE_RECURRING_FREQUENCY_LABELS,
   FINANCE_RECURRING_KIND_LABELS,
   FINANCE_TX_TYPE_LABELS,
@@ -89,7 +87,13 @@ import { ReceivablesSection } from "./ReceivablesSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import { AccountsOverviewHub } from "./AccountsOverviewHub";
 import { CapitalQuickAccountsStrip } from "./CapitalQuickAccountsStrip";
+import { DebtsOverviewHub } from "./DebtsOverviewHub";
 import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
+import {
+  ACCOUNT_COLOR_PRESETS,
+  getTransactionCategoryTone,
+  resolveAccountColorKey,
+} from "../utils/account-colors";
 import { AccountReconcileReasonPicker } from "./AccountReconcileReasonPicker";
 import {
   getDefaultReconcileReasonForAccount,
@@ -303,6 +307,21 @@ function formatMonthLabelEs(monthYm: string): string {
   }).format(dt);
   const clean = raw.replace(/\s+de\s+/i, " ");
   return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function formatMonthLabelShortEs(monthYm: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthYm);
+  if (!m) return monthYm;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15));
+  const raw = new Intl.DateTimeFormat("es-GT", {
+    timeZone: "UTC",
+    month: "short",
+    year: "numeric",
+  })
+    .format(dt)
+    .replace(/\./g, "")
+    .replace(/\s+de\s+/i, " ");
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 function txDirectionTone(
@@ -766,6 +785,7 @@ export function FinanceWorkspace() {
     createAccount,
     updateAccount,
     toggleAccountFavorite,
+    updateAccountColor,
     reconcileAccount,
     markCardPaid,
     scanStatementImage,
@@ -1278,7 +1298,7 @@ export function FinanceWorkspace() {
     <div className="space-y-4 pb-6">
       {/* Compact Header: streamlined single strip for SaaS (Shell owns H1, nav & mobile capture); full bar for Bosque owner */}
       {isSaasCustomer ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {showMonthSwitcher ? (
               <div className="inline-flex items-center rounded-xl border border-line bg-surface-raised p-0.5">
@@ -1286,12 +1306,13 @@ export function FinanceWorkspace() {
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   aria-label="Mes anterior"
-                  className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                  className="inline-flex h-10 w-9 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
                 </button>
-                <span className="px-2 text-xs font-semibold text-ink min-w-[104px] text-center inline-flex items-center justify-center gap-1.5 tabular-nums">
-                  {formatMonthLabelEs(month)}
+                <span className="px-1.5 sm:px-2 text-xs font-semibold text-ink sm:min-w-[104px] text-center inline-flex items-center justify-center gap-1.5 tabular-nums whitespace-nowrap">
+                  <span className="sm:hidden">{formatMonthLabelShortEs(month)}</span>
+                  <span className="hidden sm:inline">{formatMonthLabelEs(month)}</span>
                   {refreshing && (
                     <span
                       role="status"
@@ -1310,7 +1331,7 @@ export function FinanceWorkspace() {
                   type="button"
                   onClick={() => shiftMonth(1)}
                   aria-label="Mes siguiente"
-                  className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
+                  className="inline-flex h-10 w-9 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
                 >
                   <ChevronRight size={16} aria-hidden="true" />
                 </button>
@@ -1327,9 +1348,9 @@ export function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={scrollToHomeCharts}
-                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-brand-accent-line/70 bg-brand-accent-soft/60 px-2.5 text-xs font-semibold text-brand-accent hover:bg-brand-accent-soft transition cursor-pointer"
               >
-                <BarChart3 size={14} className="text-brand-accent" aria-hidden="true" />
+                <BarChart3 size={14} aria-hidden="true" />
                 <span>Gráficas</span>
               </button>
             )}
@@ -1349,7 +1370,7 @@ export function FinanceWorkspace() {
                     type="button"
                     onClick={() => setStoredDisplayCurrency(cur)}
                     aria-pressed={active}
-                    className={`min-h-11 sm:min-h-9 min-w-11 sm:min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-10 sm:min-h-9 min-w-9 sm:min-w-9 rounded-lg px-2 text-xs font-semibold transition cursor-pointer ${
                       active
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink hover:bg-hover"
@@ -1992,20 +2013,46 @@ export function FinanceWorkspace() {
                     : fmtDisplay(0)}
                 </p>
                 {summary && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
-                    <span className="text-success font-semibold">
-                      +{fmtDisplay(summary.monthIncomeInBase, { compact: true })} ingresos
-                    </span>
-                    <span
-                      className={
-                        summary.monthExpenseInBase > 0
-                          ? "text-danger-text font-medium"
-                          : "text-muted"
-                      }
-                    >
-                      −{fmtDisplay(summary.monthExpenseInBase, { compact: true })} gastos
-                    </span>
-                  </div>
+                  <>
+                    {(summary.monthIncomeInBase > 0 || summary.monthExpenseInBase > 0) && (() => {
+                      const totalFlow = summary.monthIncomeInBase + summary.monthExpenseInBase;
+                      const incPct = Math.round((summary.monthIncomeInBase / totalFlow) * 100);
+                      const expPct = Math.max(0, 100 - incPct);
+                      return (
+                        <div
+                          aria-hidden="true"
+                          className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden flex gap-0.5 mt-1"
+                        >
+                          {summary.monthIncomeInBase > 0 && (
+                            <span
+                              className="h-full bg-success rounded-l-full"
+                              style={{ width: `${Math.max(4, incPct)}%` }}
+                            />
+                          )}
+                          {summary.monthExpenseInBase > 0 && (
+                            <span
+                              className="h-full bg-danger-solid rounded-r-full"
+                              style={{ width: `${Math.max(4, expPct)}%` }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums pt-0.5">
+                      <span className="text-success font-semibold">
+                        +{fmtDisplay(summary.monthIncomeInBase, { compact: true })} ingresos
+                      </span>
+                      <span
+                        className={
+                          summary.monthExpenseInBase > 0
+                            ? "text-danger-text font-medium"
+                            : "text-muted"
+                        }
+                      >
+                        −{fmtDisplay(summary.monthExpenseInBase, { compact: true })} gastos
+                      </span>
+                    </div>
+                  </>
                 )}
               </>
             )}
@@ -2018,7 +2065,13 @@ export function FinanceWorkspace() {
             onClick={() => selectTab("deudas")}
             className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
           >
-            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
+            <GlassCard
+              className={`space-y-1 !p-3.5 h-full transition group-hover:border-line-strong ${
+                (summary?.totalDebtInBase ?? 0) > 0
+                  ? "border-danger-line/65 bg-danger-soft/30"
+                  : ""
+              }`}
+            >
               <div className="flex items-center justify-between gap-1">
                 <p className="text-xs font-medium text-muted">
                   Deudas totales
@@ -2989,7 +3042,7 @@ export function FinanceWorkspace() {
                   aria-label="Buscar movimientos por comercio, categoría o tarjeta"
                   value={txSearch}
                   onChange={(e) => updateTxSearch(e.target.value)}
-                  placeholder="Buscar comercio, categoría, tarjeta…"
+                  placeholder="Buscar…"
                   className="input-field min-h-11 sm:min-h-9 !pl-9 !pr-11 !py-2 text-base sm:text-sm"
                 />
                 {txSearch && (
@@ -3222,7 +3275,13 @@ export function FinanceWorkspace() {
                     ? "Hoy"
                     : formatShortDateEs(tx.tx_date);
                 const tone = txDirectionTone(tx.tx_type, tx.tags);
+                const catTone = getTransactionCategoryTone(
+                  tx.category_slug,
+                  tx.tx_type,
+                  tx.tags
+                );
                 const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+                const accColorKey = acc ? resolveAccountColorKey(acc) : null;
                 const cpAcc = tx.counterparty_account_id
                   ? accountMap.get(tx.counterparty_account_id)
                   : null;
@@ -3239,7 +3298,7 @@ export function FinanceWorkspace() {
                     >
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <span
-                        className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${tone.badgeClass}`}
+                        className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${catTone.iconBoxClass}`}
                       >
                         {tx.tx_type === "income" || tx.tx_type === "investment_yield" ? (
                           <ArrowDownLeft size={14} />
@@ -3254,18 +3313,30 @@ export function FinanceWorkspace() {
                           <span className="font-semibold text-ink truncate">
                             {tx.merchant || catName}
                           </span>
-                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${catTone.pillClass}`}
+                          >
                             {catName}
                           </span>
                           {tx.source === "AGENT" || tx.source === "AGENT_OCR" ? (
-                            <span className="rounded-full bg-primary/14 px-2 py-0.5 text-[10px] font-medium text-primary-bright">
+                            <span className="rounded-full bg-brand-accent-soft px-2 py-0.5 text-[10px] font-medium text-brand-accent">
                               Colibrí
                             </span>
                           ) : null}
                         </div>
-                        <p className="text-[11px] text-subtle mt-0.5 truncate">
-                          {tx.tx_date}
-                          {acc ? ` · ${formatAccountDisplayName(acc)}` : ""}
+                        <p className="text-[11px] text-subtle mt-0.5 flex items-center gap-1.5 truncate">
+                          <span>{tx.tx_date}</span>
+                          {acc && accColorKey && (
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <span>·</span>
+                              <span
+                                data-account-color={accColorKey}
+                                aria-hidden="true"
+                                className="inline-block h-2 w-2 rounded-full acct-dot shrink-0"
+                              />
+                              <span className="truncate">{formatAccountDisplayName(acc)}</span>
+                            </span>
+                          )}
                           {cpAcc ? ` → ${formatAccountDisplayName(cpAcc)}` : ""}
                           {tx.description ? ` · ${tx.description}` : ""}
                         </p>
@@ -3521,6 +3592,13 @@ export function FinanceWorkspace() {
                   : `${acc.name} quitada de favoritas.`
               );
             }}
+            onUpdateColor={async (acc, nextColor) => {
+              await updateAccountColor(acc.id, nextColor);
+              const presetLabel =
+                ACCOUNT_COLOR_PRESETS.find((p) => p.key === nextColor)?.label ??
+                "Automático";
+              showToast(`Color de ${acc.name}: ${presetLabel}.`);
+            }}
             onOpenNewAccount={() =>
               setAccountModal({ open: true, editing: null, defaultType: "checking" })
             }
@@ -3622,396 +3700,45 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-deudas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-deudas"}
-          className="space-y-4"
         >
-          {/* Consolidated Total Debt & Native Currency Breakdown */}
-          {summary && summary.totalDebtInBase > 0 && (
-            <GlassCard className="border-warning-line/60 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wider text-warning font-semibold">
-                    Panorama total de deudas (Tarjetas + Generales)
-                  </p>
-                  <p className="text-xl sm:text-2xl font-bold text-ink tabular-nums mt-0.5">
-                    {fmtDisplay(summary.totalDebtInBase)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPrefsModalOpen(true)}
-                  className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-muted hover:border-primary/50 hover:text-ink transition cursor-pointer"
-                >
-                  <span>
-                    TC: 1 USD = <strong className="text-ink">{fxRates.USD ?? 7.75} {baseCur}</strong>
-                  </span>
-                  <span className="text-primary-bright font-semibold">Editar</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {/* Breakdown by source (Cards vs General Debts) */}
-                <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
-                  <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
-                    Cómo se suma tu deuda total
-                  </p>
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => selectTab("tarjetas")}
-                      className="inline-flex min-h-11 sm:min-h-9 items-center text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
-                    >
-                      Tarjetas de crédito ({creditCards.length}) →
-                    </button>
-                    <span className="font-semibold text-ink">
-                      {fmtDisplay(summary.totalCardDebtInBase)}
-                    </span>
-                  </div>
-                  {(summary.totalCardContadoInBase > 0 || summary.totalCardMinimumInBase > 0) && (
-                    <p className="text-[11px] text-subtle">
-                      Contado ciclo: {fmtDisplay(summary.totalCardContadoInBase)} · Mínimo:{" "}
-                      {fmtDisplay(summary.totalCardMinimumInBase)}
-                    </p>
-                  )}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted">
-                      Deudas generales ({activeDebts.length + legacyLoanAccounts.length})
-                    </span>
-                    <span className="font-semibold text-ink">
-                      {fmtDisplay(summary.totalGeneralDebtInBase)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
-                    <span className="text-ink">Total consolidado</span>
-                    <span className={summary.totalDebtInBase > 0 ? "text-danger-text" : "text-ink"}>
-                      {fmtDisplay(summary.totalDebtInBase)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Breakdown by native currency (GTQ vs USD -> GTQ) */}
-                <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 text-xs tabular-nums">
-                  <p className="text-[10px] uppercase tracking-wider text-subtle font-semibold">
-                    Desglose por moneda (conversión automática)
-                  </p>
-                  {summary.debtByCurrency.map((row) => (
-                    <div
-                      key={row.currency}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="text-muted">
-                        En {row.currency}
-                        {row.currency !== baseCur ? ` (× ${row.fxRateToBase})` : ""}
-                      </span>
-                      <span className="font-semibold text-ink text-right">
-                        {formatMoney(row.nativeTotal, row.currency)}
-                        {row.currency !== displayCur && (
-                          <span className="ml-1.5 text-[11px] font-normal text-primary-bright">
-                            ≈ {fmtDisplay(row.equivalentInBase)}
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line font-bold">
-                    <span className="text-ink">Total en {displayCur}</span>
-                    <span className={summary.totalDebtInBase > 0 ? "text-danger-text" : "text-ink"}>
-                      {fmtDisplay(summary.totalDebtInBase)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </GlassCard>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-ink">
-                Deudas generales (personas, préstamos y pendientes)
-              </h2>
-              <p className="text-xs text-subtle">
-                Subtotal deudas generales:{" "}
-                <strong
-                  className={`tabular-nums ${
-                    (summary?.totalGeneralDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
-                  }`}
-                >
-                  {summary ? fmtDisplay(summary.totalGeneralDebtInBase) : "—"}
-                </strong>{" "}
-                · {activeDebts.length + legacyLoanAccounts.length}{" "}
-                {activeDebts.length + legacyLoanAccounts.length === 1
-                  ? "deuda activa"
-                  : "deudas activas"}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Camera size={14} aria-hidden="true" />
-                Subir captura
-              </button>
-              <button
-                type="button"
-                onClick={() => setDebtModal({ open: true, editing: null })}
-                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={14} />
-                Nueva deuda general
-              </button>
-            </div>
-          </div>
-
-          {activeDebts.length === 0 && legacyLoanAccounts.length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-3">
-              <HandCoins size={24} className="mx-auto text-subtle" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-ink">Sin deudas generales activas</p>
-                <p className="text-xs text-subtle max-w-md mx-auto">
-                  Registra lo que le debes a personas, préstamos personales o facturas atrasadas (o dile a Colibrí: «Le debo Q2,500 a Carlos»). Cada abono se descuenta de tu capital actual.
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setDebtModal({ open: true, editing: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  Registrar deuda
-                </button>
-              </div>
-            </GlassCard>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {activeDebts.map((debt) => {
-                const dueTone =
-                  debt.daysUntilDue === null
-                    ? "border-line bg-surface-soft text-muted"
-                    : debt.daysUntilDue <= 0
-                      ? "border-danger-line bg-danger-soft text-danger-text"
-                      : debt.daysUntilDue <= 5
-                        ? "border-warning-line bg-warning-soft text-warning"
-                        : "border-line bg-surface-soft text-muted";
-                const dueLabel =
-                  debt.daysUntilDue === null
-                    ? "Sin fecha límite"
-                    : debt.daysUntilDue < 0
-                      ? `Vencida hace ${Math.abs(debt.daysUntilDue)}d`
-                      : debt.daysUntilDue === 0
-                        ? "Vence hoy"
-                        : debt.daysUntilDue === 1
-                          ? "Vence mañana"
-                          : `Vence en ${debt.daysUntilDue}d`;
-
-                return (
-                  <GlassCard key={debt.id} className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-sm font-semibold text-ink truncate">
-                            {debt.creditor}
-                          </h3>
-                          <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
-                            {FINANCE_DEBT_CATEGORY_LABELS[debt.category]}
-                          </span>
-                        </div>
-                        <p className="text-xs text-subtle truncate mt-0.5">{debt.title}</p>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setDebtModal({ open: true, editing: debt })}
-                          aria-label="Editar deuda"
-                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                        </button>
-                        <ConfirmDeleteButton
-                          disabled={saving}
-                          ariaLabel="Eliminar deuda"
-                          onConfirm={async () => {
-                            await deleteDebt(debt.id);
-                            showToast("Deuda eliminada.");
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
-                        <div className="flex items-center justify-between gap-1">
-                          <p className="text-[10px] uppercase tracking-wide text-subtle">
-                            Saldo pendiente
-                          </p>
-                          <span className="rounded border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                            {debt.currency}
-                          </span>
-                        </div>
-                        <p
-                          className={`text-base font-bold tabular-nums ${
-                            debt.remaining_balance > 0 ? "text-danger-text" : "text-ink"
-                          }`}
-                        >
-                          {formatMoney(debt.remaining_balance, debt.currency)}
-                        </p>
-                        {debt.currency !== displayCur && (
-                          <p className="text-[10px] text-subtle tabular-nums">
-                            ≈ {fmtEquivalentInDisplay(debt.remaining_balance, debt.currency)}
-                          </p>
-                        )}
-                      </div>
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
-                        <p className="text-[10px] uppercase tracking-wide text-subtle">
-                          Vencimiento
-                        </p>
-                        <span
-                          className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${dueTone}`}
-                        >
-                          {dueLabel}
-                        </span>
-                        {debt.due_date && (
-                          <p className="text-xs text-subtle mt-1 tabular-nums">
-                            {formatShortDateEs(debt.due_date)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] text-subtle tabular-nums">
-                        <span>
-                          Pagado: {formatMoney(debt.paidAmount, debt.currency)} ({debt.progressPct}%)
-                        </span>
-                        <span>Original: {formatMoney(debt.original_amount, debt.currency)}</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-success transition-[width]"
-                          style={{ width: `${Math.min(100, debt.progressPct)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {debt.notes && (
-                      <p className="text-[11px] text-muted truncate">{debt.notes}</p>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
-                      <span className="text-[11px] text-subtle tabular-nums">
-                        {debt.monthly_payment
-                          ? `Cuota acordada: ${formatMoney(debt.monthly_payment, debt.currency)}`
-                          : "Abonos flexibles"}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() => setDebtPaymentModal({ debt, prefillFull: false })}
-                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-                        >
-                          <HandCoins size={13} aria-hidden="true" />
-                          Abonar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() => setDebtPaymentModal({ debt, prefillFull: true })}
-                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-success-line bg-success-soft px-2.5 py-1.5 text-xs font-semibold text-success hover:opacity-90 transition cursor-pointer"
-                        >
-                          <Check size={13} aria-hidden="true" />
-                          Liquidar
-                        </button>
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
-            </div>
-          )}
-
-          {legacyLoanAccounts.length > 0 && (
-            <GlassCard className="space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                Préstamos registrados como cuenta
-              </h3>
-              <div className="divide-y divide-line">
-                {legacyLoanAccounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-ink truncate">
-                        {formatAccountDisplayName(acc)}
-                      </p>
-                      <p className="text-[11px] text-subtle">
-                        {FINANCE_ACCOUNT_TYPE_LABELS[acc.account_type]}
-                        {acc.institution ? ` · ${acc.institution}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-bold text-warning tabular-nums">
-                        {formatMoney(acc.current_balance, acc.currency)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setAccountModal({ open: true, editing: acc })}
-                        aria-label="Editar préstamo"
-                        className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                      </button>
-                      <ConfirmDeleteButton
-                        disabled={saving}
-                        ariaLabel="Eliminar préstamo"
-                        onConfirm={async () => {
-                          await deleteAccount(acc.id);
-                          showToast("Préstamo eliminado.");
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
-          )}
-
-          {settledDebts.length > 0 && (
-            <GlassCard className="space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-success">
-                Deudas liquidadas ({settledDebts.length})
-              </h3>
-              <div className="divide-y divide-line">
-                {settledDebts.map((debt) => (
-                  <div
-                    key={debt.id}
-                    className="py-2 flex items-center justify-between gap-2 text-xs opacity-75"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium text-ink truncate">
-                        {debt.creditor} · {debt.title}
-                      </p>
-                      <p className="text-[11px] text-subtle">
-                        Original: {formatMoney(debt.original_amount, debt.currency)} ·{" "}
-                        {debt.status === "forgiven" ? "Condonada" : "Pagada 100%"}
-                      </p>
-                    </div>
-                    <ConfirmDeleteButton
-                      disabled={saving}
-                      ariaLabel="Eliminar deuda liquidada"
-                      onConfirm={async () => {
-                        await deleteDebt(debt.id);
-                        showToast("Registro eliminado.");
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
-          )}
+          <DebtsOverviewHub
+            summary={summary ?? null}
+            creditCards={creditCards}
+            activeDebts={activeDebts}
+            settledDebts={settledDebts}
+            legacyLoanAccounts={legacyLoanAccounts}
+            baseCur={baseCur}
+            displayCur={displayCur}
+            fxRates={fxRates}
+            saving={saving}
+            fmtDisplay={fmtDisplay}
+            fmtEquivalentInDisplay={fmtEquivalentInDisplay}
+            onOpenPrefs={() => setPrefsModalOpen(true)}
+            onNavigateTab={(target) => selectTab(target)}
+            onOpenScanner={() =>
+              setScannerModal({ open: true, targetAccount: null })
+            }
+            onOpenNewDebt={() => setDebtModal({ open: true, editing: null })}
+            onEditDebt={(debt) => setDebtModal({ open: true, editing: debt })}
+            onDeleteDebt={async (debt) => {
+              await deleteDebt(debt.id);
+              showToast(
+                debt.status === "active"
+                  ? "Deuda eliminada."
+                  : "Registro eliminado."
+              );
+            }}
+            onOpenDebtPayment={(debt, prefillFull) =>
+              setDebtPaymentModal({ debt, prefillFull })
+            }
+            onEditAccount={(acc) =>
+              setAccountModal({ open: true, editing: acc })
+            }
+            onDeleteAccount={async (acc) => {
+              await deleteAccount(acc.id);
+              showToast("Préstamo eliminado.");
+            }}
+          />
         </div>
       )}
 
