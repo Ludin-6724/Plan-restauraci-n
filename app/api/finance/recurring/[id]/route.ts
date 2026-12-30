@@ -41,6 +41,7 @@ const patchRecurringSchema = z.object({
   notes: z.string().max(1000).optional(),
   status: z.enum(FINANCE_RECURRING_STATUSES).optional(),
   log_transaction: z.boolean().optional().default(true),
+  link_transaction_id: z.string().uuid().optional(),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
@@ -92,6 +93,7 @@ export async function PATCH(
         currency: d.currency,
         notes: d.notes,
         logTransaction: d.log_transaction,
+        linkTransactionId: d.link_transaction_id,
         source: "MANUAL",
       });
       outcome = "success";
@@ -100,12 +102,14 @@ export async function PATCH(
         item: res.item,
         transaction: res.createdTx?.transaction ?? null,
         paid_amount: res.paidAmount,
+        paid_currency: res.paidCurrency,
       });
     }
 
     const {
       action: _a,
       log_transaction: _l,
+      link_transaction_id: _lt,
       today: _t,
       paid_amount: _p,
       from_account_id: _f,
@@ -114,6 +118,7 @@ export async function PATCH(
     } = d;
     void _a;
     void _l;
+    void _lt;
     void _t;
     void _p;
     void _f;
@@ -127,7 +132,10 @@ export async function PATCH(
     const msg = err instanceof Error ? err.message : "No se pudo actualizar el compromiso.";
     const status = msg.includes("No se encontró")
       ? 404
-      : msg.includes("Ingresa el monto") || msg.includes("monto mayor a 0")
+      : msg.includes("Ingresa el monto") ||
+          msg.includes("monto mayor a 0") ||
+          msg.includes("ya está vinculado") ||
+          msg.includes("no coincide")
         ? 400
         : 500;
     return NextResponse.json({ error: msg }, { status });

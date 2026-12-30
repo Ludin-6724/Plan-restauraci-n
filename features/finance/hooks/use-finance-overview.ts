@@ -651,6 +651,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
             currency?: string;
             notes?: string;
             log_transaction?: boolean;
+            link_transaction_id?: string;
             tx_date?: string;
           }
     ) => {
@@ -661,6 +662,9 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         body: JSON.stringify({
           action: "mark_paid",
           log_transaction: normalized.log_transaction ?? true,
+          ...(normalized.link_transaction_id
+            ? { link_transaction_id: normalized.link_transaction_id }
+            : {}),
           ...(normalized.paid_amount !== undefined ? { paid_amount: normalized.paid_amount } : {}),
           ...(normalized.from_account_id !== undefined
             ? { from_account_id: normalized.from_account_id }

@@ -835,6 +835,17 @@ export interface FinanceRecurringItem {
   updated_at: string;
 }
 
+export interface FinanceRecurringPaymentRecord {
+  id: string;
+  tx_date: string;
+  amount: number;
+  currency: string;
+  amount_in_base: number;
+  account_id: string | null;
+  account_label: string | null;
+  description: string;
+}
+
 export interface FinanceRecurringWithMetrics extends FinanceRecurringItem {
   isVariable: boolean;
   effectiveAmount: number;
@@ -843,6 +854,7 @@ export interface FinanceRecurringWithMetrics extends FinanceRecurringItem {
   monthlyNormalizedInBase: number;
   amountInBase: number;
   accountLabel: string | null;
+  recentPayments?: FinanceRecurringPaymentRecord[];
 }
 
 export interface FinanceDebt {

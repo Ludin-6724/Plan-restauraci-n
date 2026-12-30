@@ -9,6 +9,7 @@ import {
 } from "@/features/sat-invoices/utils/sat-invoice-rules";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
 import { normalizeAccountColorKey } from "../utils/account-colors";
+import { shouldAdvanceDueDateOnLink } from "../utils/recurring-cycle-status";
 import {
   buildReconcileTransactionSpec,
   type AccountReconcileReasonCode,
@@ -48,6 +49,7 @@ import {
   type FinanceRecurringFrequency,
   type FinanceRecurringItem,
   type FinanceRecurringKind,
+  type FinanceRecurringPaymentRecord,
   type FinanceRecurringStatus,
   type FinanceRecurringWithMetrics,
   type FinanceSatDeclaration,
@@ -2399,6 +2401,7 @@ export async function markRecurringItemPaid(params: {
   currency?: string | null;
   notes?: string | null;
   logTransaction?: boolean;
+  linkTransactionId?: string | null;
   source?: FinanceTxSource;
 }): Promise<{
   item: FinanceRecurringItem;
@@ -2410,6 +2413,97 @@ export async function markRecurringItemPaid(params: {
   const existing = await getFinanceRecurringById(params.userId, params.recurringId);
   if (!existing) {
     throw new Error("No se encontró el compromiso recurrente.");
+  }
+
+  // Link an already-recorded transaction in Movimientos without duplicating it
+  if (params.linkTransactionId) {
+    const admin = createAdminClient();
+    const { data: txData, error: txErr } = await admin
+      .from("finance_transactions")
+      .select("*")
+      .eq("id", params.linkTransactionId)
+      .eq("user_id", params.userId)
+      .maybeSingle();
+
+    if (txErr || !txData) {
+      throw new Error("No se encontró el movimiento para vincular.");
+    }
+
+    const linkedTx = mapTransaction(txData as Record<string, unknown>);
+    if (linkedTx.recurring_item_id && linkedTx.recurring_item_id !== existing.id) {
+      throw new Error("Ese movimiento ya está vinculado a otro pago recurrente.");
+    }
+    const expectedTxType = existing.kind === "income" ? "income" : "expense";
+    if (linkedTx.tx_type !== expectedTxType) {
+      throw new Error("El tipo de movimiento no coincide con este compromiso.");
+    }
+
+    if (linkedTx.recurring_item_id !== existing.id) {
+      const { error: linkErr } = await admin
+        .from("finance_transactions")
+        .update({ recurring_item_id: existing.id })
+        .eq("id", linkedTx.id)
+        .eq("user_id", params.userId);
+      if (linkErr) {
+        throw new Error(`No se pudo vincular el movimiento: ${linkErr.message}`);
+      }
+    }
+
+    const prefs = await getOrInitFinancePreferences(params.userId);
+    let amountInItemCurrency = linkedTx.amount;
+    if (linkedTx.currency !== existing.currency) {
+      if (existing.currency === prefs.base_currency) {
+        amountInItemCurrency = round2(linkedTx.amount_in_base);
+      } else {
+        const rate = prefs.fx_rates[existing.currency];
+        if (rate && Number.isFinite(rate) && rate > 0) {
+          amountInItemCurrency = round2(linkedTx.amount_in_base / rate);
+        }
+      }
+    }
+
+    const nextPaidCount = existing.paid_installments + 1;
+    const reachedTotal =
+      existing.total_installments !== null && nextPaidCount >= existing.total_installments;
+    const shouldAdvance =
+      !reachedTotal &&
+      shouldAdvanceDueDateOnLink(
+        linkedTx.tx_date,
+        existing.next_due_date,
+        existing.frequency
+      );
+    const nextDueDate = shouldAdvance
+      ? advanceRecurringDueDate(
+          existing.next_due_date,
+          existing.frequency,
+          existing.billing_day
+        )
+      : existing.next_due_date;
+
+    const latestPaidDate =
+      existing.last_paid_date && existing.last_paid_date > linkedTx.tx_date
+        ? existing.last_paid_date
+        : linkedTx.tx_date;
+
+    const { item, previous } = await updateFinanceRecurringItem(
+      params.userId,
+      params.recurringId,
+      {
+        next_due_date: nextDueDate,
+        paid_installments: nextPaidCount,
+        last_paid_date: latestPaidDate,
+        last_paid_amount: amountInItemCurrency,
+        status: reachedTotal ? "completed" : existing.status,
+      }
+    );
+
+    return {
+      item,
+      previous,
+      createdTx: null,
+      paidAmount: linkedTx.amount,
+      paidCurrency: linkedTx.currency,
+    };
   }
 
   const explicitAmount =
@@ -3723,6 +3817,7 @@ export async function getFinanceOverview(params: {
       : today.slice(0, 7);
   const { fromDate, toDate } = monthRange(month);
   const trendFromDate = getTrendWindowStartDate(month, 6);
+  const recurringHistoryFromDate = getTrendWindowStartDate(month, 12);
   const admin = createAdminClient();
 
   const [
@@ -3732,6 +3827,7 @@ export async function getFinanceOverview(params: {
     txRes,
     trendTxRes,
     recurringRes,
+    recurringPaymentsRes,
     investmentsRes,
     debtsRes,
     receivablesRes,
@@ -3778,6 +3874,17 @@ export async function getFinanceOverview(params: {
       .eq("user_id", userId)
       .in("status", ["active", "paused"])
       .order("next_due_date", { ascending: true }),
+    admin
+      .from("finance_transactions")
+      .select(
+        "id, recurring_item_id, tx_date, amount, currency, amount_in_base, account_id, description"
+      )
+      .eq("user_id", userId)
+      .not("recurring_item_id", "is", null)
+      .gte("tx_date", recurringHistoryFromDate)
+      .order("tx_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(250),
     admin
       .from("finance_investments")
       .select("*")
@@ -3934,6 +4041,30 @@ export async function getFinanceOverview(params: {
 
   const accountById = new Map(accounts.map((a) => [a.id, a]));
 
+  const recurringPaymentsByItemId = new Map<string, FinanceRecurringPaymentRecord[]>();
+  for (const row of (recurringPaymentsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const recId = row.recurring_item_id ? String(row.recurring_item_id) : null;
+    if (!recId) continue;
+    const list = recurringPaymentsByItemId.get(recId) ?? [];
+    if (list.length >= 6) continue;
+    const accId = row.account_id ? String(row.account_id) : null;
+    const acc = accId ? accountById.get(accId) : null;
+    list.push({
+      id: String(row.id ?? ""),
+      tx_date: String(row.tx_date ?? ""),
+      amount: num(row.amount),
+      currency: normalizeCurrencyCode(
+        String(row.currency ?? prefs.base_currency),
+        prefs.base_currency
+      ),
+      amount_in_base: num(row.amount_in_base),
+      account_id: accId,
+      account_label: acc ? formatAccountDisplayName(acc) : null,
+      description: String(row.description ?? ""),
+    });
+    recurringPaymentsByItemId.set(recId, list);
+  }
+
   const recurring: FinanceRecurringWithMetrics[] = rawRecurring.map((rec) => {
     const acc = rec.account_id ? accountById.get(rec.account_id) : null;
     const isVariable = rec.amount_mode === "variable";
@@ -3958,6 +4089,7 @@ export async function getFinanceOverview(params: {
       monthlyNormalizedInBase:
         amountInBase > 0 ? normalizeMonthlyAmount(amountInBase, rec.frequency) : 0,
       accountLabel: acc ? formatAccountDisplayName(acc) : null,
+      recentPayments: recurringPaymentsByItemId.get(rec.id) ?? [],
     };
   });
 

@@ -34,9 +34,7 @@ import {
   HandCoins,
   Info,
   Mic,
-  Pause,
   Pencil,
-  Play,
   Plus,
   Printer,
   Repeat,
@@ -51,8 +49,6 @@ import { updateFinanceUrlShallow } from "@/features/finance-saas/utils/shallow-f
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
 import {
-  FINANCE_RECURRING_FREQUENCY_LABELS,
-  FINANCE_RECURRING_KIND_LABELS,
   FINANCE_TX_TYPE_LABELS,
   formatAccountDisplayName,
   formatMoney,
@@ -91,6 +87,7 @@ import { DebtsOverviewHub } from "./DebtsOverviewHub";
 import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
 import { HomeReceivablesCard } from "./HomeReceivablesCard";
 import { PatrimonioNavDeck } from "./PatrimonioNavDeck";
+import { RecurringPayablesHub } from "./RecurringPayablesHub";
 import {
   ACCOUNT_COLOR_PRESETS,
   getTransactionCategoryTone,
@@ -3738,208 +3735,43 @@ export function FinanceWorkspace() {
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-suscripciones"}
         >
-        <GlassCard className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-ink">
-                Gastos recurrentes (fijos, variables y cuotas)
-              </h2>
-              <p className="text-xs text-subtle">
-                Fijos:{" "}
-                <strong className="text-ink tabular-nums">
-                  {summary
-                    ? fmtDisplay(
-                        summary.monthlyFixedRecurringInBase ??
-                          summary.monthlyRecurringExpensesInBase
-                      )
-                    : "—"}
-                </strong>
-                /mes
-                {summary && (summary.monthlyVariableEstimateInBase ?? 0) > 0 && (
-                  <>
-                    {" "}
-                    · Variables est.:{" "}
-                    <strong className="text-ink tabular-nums">
-                      ~{fmtDisplay(summary.monthlyVariableEstimateInBase ?? 0)}
-                    </strong>
-                    /mes
-                  </>
-                )}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRecurringModal({ open: true, editing: null })}
-              className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus size={14} />
-              Nuevo gasto recurrente
-            </button>
-          </div>
-
-          {(overview?.recurring ?? []).length === 0 ? (
-            <div className="py-8 text-center space-y-3">
-              <Repeat size={24} className="mx-auto text-subtle" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-ink">Sin compromisos recurrentes</p>
-                <p className="text-xs text-subtle">
-                  Di a Colibrí: «Registra alquiler Q3,500 fijo el día 1 y energía eléctrica variable el 15».
-                </p>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setRecurringModal({ open: true, editing: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  Nuevo compromiso recurrente
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="divide-y divide-line">
-              {overview!.recurring.map((rec) => {
-                const paused = rec.status === "paused";
-                const isVar = rec.isVariable || rec.amount_mode === "variable";
-                return (
-                  <div
-                    key={rec.id}
-                    className={`py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
-                      paused ? "opacity-60" : ""
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-ink">{rec.name}</span>
-                        <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] text-muted">
-                          {FINANCE_RECURRING_KIND_LABELS[rec.kind]} ·{" "}
-                          {FINANCE_RECURRING_FREQUENCY_LABELS[rec.frequency]}
-                        </span>
-                        {isVar ? (
-                          <span className="rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
-                            Variable · Recordatorio
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary-bright">
-                            Fijo
-                          </span>
-                        )}
-                        {paused && (
-                          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
-                            Pausada
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-subtle">
-                        {isVar ? "Próx. aviso:" : "Próx. cobro:"}{" "}
-                        <strong className="text-ink">{rec.next_due_date}</strong> (
-                        {rec.daysUntilDue <= 0
-                          ? "hoy"
-                          : `en ${rec.daysUntilDue}d`}
-                        ){rec.accountLabel ? ` · ${rec.accountLabel}` : ""}
-                        {rec.total_installments
-                          ? ` · Cuota ${rec.paid_installments}/${rec.total_installments}`
-                          : ""}
-                        {isVar && rec.last_paid_date && rec.last_paid_amount
-                          ? ` · Último: ${formatMoney(rec.last_paid_amount, rec.currency)} (${rec.last_paid_date})`
-                          : ""}
-                      </p>
-                    </div>
-
-                    <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-2 max-w-full">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-lg border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                          {rec.currency}
-                        </span>
-                        <div className="text-right tabular-nums">
-                          {isVar ? (
-                            rec.effectiveAmount > 0 ? (
-                              <>
-                                <p className="font-bold text-ink">
-                                  ~{formatMoney(rec.effectiveAmount, rec.currency)}
-                                </p>
-                                <p className="text-[10px] text-subtle">
-                                  {rec.amount ? "Estimado" : "Último pago"}
-                                </p>
-                              </>
-                            ) : (
-                              <>
-                                <p className="font-semibold text-muted">Variable</p>
-                                <p className="text-[10px] text-subtle">Ingresar al pagar</p>
-                              </>
-                            )
-                          ) : (
-                            <>
-                              <p className="font-bold text-ink">
-                                {formatMoney(rec.amount ?? 0, rec.currency)}
-                              </p>
-                              {(rec.currency !== displayCur || rec.frequency !== "monthly") && (
-                                <p className="text-[10px] text-subtle">
-                                  ≈{" "}
-                                  {rec.frequency !== "monthly"
-                                    ? `${fmtDisplay(rec.monthlyNormalizedInBase)}/mes`
-                                    : fmtEquivalentInDisplay(rec.amount ?? 0, rec.currency)}
-                                </p>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 sm:gap-1.5">
-                        {!paused && (
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => setRecurringPaymentModal(rec)}
-                            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-                          >
-                            <Check size={12} aria-hidden="true" />
-                            {isVar ? "Registrar monto" : "Pagar"}
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={async () => {
-                            await updateRecurring(rec.id, {
-                              status: paused ? "active" : "paused",
-                            });
-                            showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
-                          }}
-                          aria-label={paused ? "Reactivar" : "Pausar"}
-                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                        >
-                          {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setRecurringModal({ open: true, editing: rec })}
-                          aria-label="Editar compromiso"
-                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                        </button>
-
-                        <ConfirmDeleteButton
-                          disabled={saving}
-                          ariaLabel="Eliminar compromiso"
-                          onConfirm={async () => {
-                            await deleteRecurring(rec.id);
-                            showToast("Compromiso eliminado.");
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </GlassCard>
+          <RecurringPayablesHub
+            items={overview?.recurring ?? []}
+            accounts={accounts}
+            monthTransactions={overview?.transactions ?? []}
+            month={month}
+            today={today}
+            displayCur={displayCur}
+            saving={saving}
+            monthlyVariableEstimateInBase={summary?.monthlyVariableEstimateInBase ?? 0}
+            fmtDisplay={fmtDisplay}
+            fmtEquivalentInDisplay={fmtEquivalentInDisplay}
+            onOpenNew={() => setRecurringModal({ open: true, editing: null })}
+            onOpenPayModal={(rec) => setRecurringPaymentModal(rec)}
+            onLinkExistingTransaction={async (rec, tx) => {
+              await markRecurringPaid(rec.id, {
+                link_transaction_id: tx.id,
+                log_transaction: false,
+                tx_date: tx.tx_date,
+              });
+              showToast(
+                `Pago vinculado a ${rec.name} (${formatMoney(tx.amount, tx.currency)}) sin duplicar.`
+              );
+            }}
+            onTogglePause={async (rec) => {
+              const paused = rec.status === "paused";
+              await updateRecurring(rec.id, {
+                status: paused ? "active" : "paused",
+              });
+              showToast(paused ? `${rec.name} reactivada.` : `${rec.name} pausada.`);
+            }}
+            onEdit={(rec) => setRecurringModal({ open: true, editing: rec })}
+            onDelete={async (rec) => {
+              await deleteRecurring(rec.id);
+              showToast("Compromiso eliminado.");
+            }}
+            onOpenMovimientos={() => selectTab("movimientos")}
+          />
         </div>
       )}
 

@@ -1548,9 +1548,11 @@ export function RecurringPaymentModal({
         : "")
   );
   const [txDate, setTxDate] = useState(today);
-  const [logTransaction, setLogTransaction] = useState(true);
+  const [entryMode, setEntryMode] = useState<"new" | "already_logged">("new");
   const [notes, setNotes] = useState("");
   const [err, setErr] = useState<string | null>(null);
+
+  const isAlreadyLogged = entryMode === "already_logged";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1564,9 +1566,9 @@ export function RecurringPaymentModal({
       await onSubmit({
         paid_amount: numAmt,
         currency,
-        from_account_id: accountId || null,
-        skip_account_balance: !accountId,
-        log_transaction: logTransaction,
+        from_account_id: isAlreadyLogged ? null : accountId || null,
+        skip_account_balance: isAlreadyLogged ? true : !accountId,
+        log_transaction: !isAlreadyLogged,
         tx_date: txDate || today,
         notes: notes.trim(),
       });
@@ -1589,6 +1591,46 @@ export function RecurringPaymentModal({
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        {/* 2-mode toggle: new expense vs already logged in Movimientos */}
+        <div
+          className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1"
+          role="tablist"
+          aria-label="Modo de registro de pago"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isAlreadyLogged}
+            onClick={() => setEntryMode("new")}
+            className={`min-h-9 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              !isAlreadyLogged
+                ? "bg-primary text-on-primary"
+                : "text-muted hover:text-ink"
+            }`}
+          >
+            {isIncome ? "Registrar cobro nuevo" : "Registrar gasto nuevo"}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isAlreadyLogged}
+            onClick={() => setEntryMode("already_logged")}
+            className={`min-h-9 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              isAlreadyLogged
+                ? "bg-primary text-on-primary"
+                : "text-muted hover:text-ink"
+            }`}
+          >
+            Ya estaba registrado
+          </button>
+        </div>
+
+        {isAlreadyLogged && (
+          <p className="rounded-xl border border-brand-accent-line bg-brand-accent-soft/60 px-3 py-2 text-[11px] text-ink">
+            Solo marca este compromiso como pagado y guarda la fecha y monto sin crear otro movimiento ni volver a descontar el saldo de tu cuenta.
+          </p>
+        )}
+
         {isVariable && (item.last_paid_amount || item.amount) && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-soft/70 p-2.5 text-[11px] text-muted">
             <span className="font-medium text-ink">Referencia rápida:</span>
@@ -1642,24 +1684,26 @@ export function RecurringPaymentModal({
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-muted">
-              {isIncome ? "Cuenta destino del ingreso" : "Cuenta / Tarjeta de pago"}
-            </span>
-            <select
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="input-field text-xs"
-            >
-              <option value="">Sin afectar saldo de cuenta</option>
-              {selectableAccounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {formatAccountDisplayName(a)} ({a.currency})
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className={`grid grid-cols-1 gap-2 ${isAlreadyLogged ? "" : "sm:grid-cols-2"}`}>
+          {!isAlreadyLogged && (
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted">
+                {isIncome ? "Cuenta destino del ingreso" : "Cuenta / Tarjeta de pago"}
+              </span>
+              <select
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                className="input-field text-xs"
+              >
+                <option value="">Sin afectar saldo de cuenta</option>
+                {selectableAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {formatAccountDisplayName(a)} ({a.currency})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="space-y-1">
             <span className="text-xs font-medium text-muted">
               {isIncome ? "Fecha de cobro" : "Fecha de pago"}
@@ -1673,32 +1717,20 @@ export function RecurringPaymentModal({
           </label>
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
-          <input
-            type="checkbox"
-            checked={logTransaction}
-            onChange={(e) => setLogTransaction(e.target.checked)}
-            className="rounded border-line"
-          />
-          <span>
-            {isIncome
-              ? "Registrar el ingreso en Movimientos"
-              : "Registrar el movimiento en el historial de gastos"}
-          </span>
-        </label>
-
-        <label className="block space-y-1">
-          <span className="text-xs font-medium text-muted">Nota opcional</span>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder={
-              isIncome ? "Ej. Transferencia recibida, efectivo" : "Ej. Recibo EEGSA diciembre"
-            }
-            className="input-field text-xs"
-          />
-        </label>
+        {!isAlreadyLogged && (
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted">Nota opcional</span>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={
+                isIncome ? "Ej. Transferencia recibida, efectivo" : "Ej. Recibo EEGSA diciembre"
+              }
+              className="input-field text-xs"
+            />
+          </label>
+        )}
 
         {err && <p role="alert" className="text-xs text-danger-text">{err}</p>}
 
@@ -1707,7 +1739,13 @@ export function RecurringPaymentModal({
             Cancelar
           </button>
           <button type="submit" disabled={saving} className="btn-primary min-h-11 sm:min-h-9 text-xs !py-2 !px-4 cursor-pointer">
-            {saving ? "Registrando…" : isIncome ? "Confirmar cobro" : "Confirmar pago"}
+            {saving
+              ? "Registrando…"
+              : isAlreadyLogged
+                ? "Marcar como pagado"
+                : isIncome
+                  ? "Confirmar cobro"
+                  : "Confirmar pago"}
           </button>
         </div>
       </form>
