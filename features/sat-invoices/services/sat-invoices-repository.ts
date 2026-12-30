@@ -315,7 +315,7 @@ export async function listPendingFelPaymentsForOwner(
       admin
         .from("client_maintenance_events")
         .select(
-          "id, contract_id, event_type, amount, currency, transaction_id, invoice_url, created_at"
+          "id, contract_id, provider_intent_id, event_type, amount, currency, transaction_id, invoice_url, created_at"
         )
         .eq("kind", "payment_succeeded")
         .eq("status", "processed")
@@ -330,7 +330,7 @@ export async function listPendingFelPaymentsForOwner(
       admin
         .from("finance_billing_events")
         .select(
-          "id, user_id, customer_email, event_type, amount_gtq, currency, tax_invoice_url, receipt_number, created_at"
+          "id, user_id, customer_email, provider_intent_id, event_type, amount_gtq, currency, tax_invoice_url, receipt_number, created_at"
         )
         .in("status", ["processed", "claimed"])
         .order("created_at", { ascending: false })
@@ -365,13 +365,28 @@ export async function listPendingFelPaymentsForOwner(
 
   const items: PendingFelPaymentItem[] = [];
 
-  // 1) Maintenance & external SaaS card payments
-  for (const ev of (maintEventsRes.data ?? []) as Array<Record<string, unknown>>) {
+  // 1) Maintenance & external SaaS card payments (oldest-first so canonical event wins if duplicates ever existed)
+  const seenMaintIntents = new Set<string>();
+  const seenMaintInvoiceUrls = new Set<string>();
+  const maintEventsAsc = [
+    ...((maintEventsRes.data ?? []) as Array<Record<string, unknown>>),
+  ].reverse();
+  for (const ev of maintEventsAsc) {
     const id = String(ev.id);
-    if (linkedSet.has(`maintenance_event:${id}`)) continue;
     const contractId = typeof ev.contract_id === "string" ? ev.contract_id : null;
     const contract = contractId ? contractMap.get(contractId) : undefined;
     if (!contract) continue; // belongs to another owner or deleted without contract
+
+    const intentKey = String(ev.provider_intent_id ?? "").trim();
+    const invoiceUrlKey = String(ev.invoice_url ?? "").trim();
+    if (intentKey && seenMaintIntents.has(`${contractId}:${intentKey}`)) continue;
+    if (invoiceUrlKey && seenMaintInvoiceUrls.has(`${contractId}:${invoiceUrlKey}`)) {
+      continue;
+    }
+    if (intentKey) seenMaintIntents.add(`${contractId}:${intentKey}`);
+    if (invoiceUrlKey) seenMaintInvoiceUrls.add(`${contractId}:${invoiceUrlKey}`);
+
+    if (linkedSet.has(`maintenance_event:${id}`)) continue;
 
     const issueDate = String(ev.created_at ?? "").slice(0, 10);
     const pMonth = issueDate.slice(0, 7);
@@ -403,7 +418,7 @@ export async function listPendingFelPaymentsForOwner(
         String(ev.currency ?? contract.currency ?? "GTQ").toUpperCase() === "USD"
           ? "USD"
           : "GTQ",
-      existing_external_url: String(ev.invoice_url ?? ""),
+      existing_external_url: invoiceUrlKey,
       reference: String(ev.event_type ?? "Recurrente"),
     });
   }
@@ -415,10 +430,23 @@ export async function listPendingFelPaymentsForOwner(
     "subscription.payment_succeeded",
     "checkout.completed",
   ]);
-  for (const ev of (colibriCardRes.data ?? []) as Array<Record<string, unknown>>) {
+  const seenCardIntents = new Set<string>();
+  const seenCardInvoiceUrls = new Set<string>();
+  const colibriCardAsc = [
+    ...((colibriCardRes.data ?? []) as Array<Record<string, unknown>>),
+  ].reverse();
+  for (const ev of colibriCardAsc) {
     const eventType = String(ev.event_type ?? "").toLowerCase();
     if (!successEventTypes.has(eventType)) continue;
     const id = String(ev.id);
+
+    const intentKey = String(ev.provider_intent_id ?? "").trim();
+    const invoiceUrlKey = String(ev.tax_invoice_url ?? "").trim();
+    if (intentKey && seenCardIntents.has(intentKey)) continue;
+    if (invoiceUrlKey && seenCardInvoiceUrls.has(invoiceUrlKey)) continue;
+    if (intentKey) seenCardIntents.add(intentKey);
+    if (invoiceUrlKey) seenCardInvoiceUrls.add(invoiceUrlKey);
+
     if (linkedSet.has(`colibri_card:${id}`)) continue;
 
     const issueDate = String(ev.created_at ?? "").slice(0, 10);

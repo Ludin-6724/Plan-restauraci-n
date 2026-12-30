@@ -270,4 +270,100 @@ describe("listPublicTenantPaymentsForApp", () => {
     expect(payments[1]?.payment_id).toBe("inv_inv-nov-manual");
     expect(payments[1]?.payment_method).toBe("manual");
   });
+
+  it("deduplicates processed events sharing the same provider_intent_id or FEL invoice_url and keeps the earliest payment_id", async () => {
+    const payments = await listPublicTenantPaymentsForApp(
+      {
+        id: "app-granja",
+        owner_user_id: "owner-1",
+        slug: "granja-la-bendicion",
+        display_name: "Granja La Bendición",
+        default_amount: 250,
+        default_interval_days: 30,
+        default_currency: "GTQ",
+        trial_days: 14,
+        is_invoiced: true,
+        allowed_return_origin: "https://granja.vercel.app",
+        active: true,
+        created_at: "2026-12-01T00:00:00.000Z",
+        updated_at: "2026-12-01T00:00:00.000Z",
+      },
+      "3",
+      "https://plan-restauraci-n.vercel.app",
+      {
+        findContract: vi.fn(async () => ({
+          id: "contract-1",
+          owner_user_id: "owner-1",
+          app_id: "app-granja",
+          external_tenant_id: "3",
+          client_name: "Granja La Bendición",
+          project_name: "Granja La Bendición",
+          client_email: "samy@granja.gt",
+          client_phone: "",
+          client_nit: "CF",
+          amount: 250,
+          billing_interval_days: 30,
+          currency: "GTQ" as const,
+          status: "active" as const,
+          is_invoiced: true,
+          next_due_date: "2027-01-28",
+          trial_ends_at: null,
+          current_receivable_id: null,
+          provider_subscription_id: "su_upgyaipb",
+          provider_customer_id: "cus_1",
+          allowed_return_origin: "https://granja.vercel.app",
+          last_payment_at: "2026-12-30T02:28:48.000Z",
+          last_payment_amount: 250,
+          consecutive_failures: 0,
+          notes: "",
+          cancelled_at: null,
+          created_at: "2026-12-28T00:00:00.000Z",
+          updated_at: "2026-12-30T02:28:48.000Z",
+        })),
+        listEvents: vi.fn(async () => [
+          {
+            id: "evt-unified-later",
+            contract_id: "contract-1",
+            provider_event_id: "in_7kbuthky",
+            provider_intent_id: "in_7kbuthky",
+            event_type: "intent.succeeded",
+            kind: "payment_succeeded" as const,
+            status: "processed" as const,
+            amount: 250,
+            currency: "GTQ",
+            transaction_id: "tx-2",
+            receivable_id: "rec-1",
+            invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+            error_message: "",
+            created_at: "2026-12-30T02:28:45.508Z",
+            processed_at: "2026-12-30T02:28:48.326Z",
+          },
+          {
+            id: "evt-legacy-first",
+            contract_id: "contract-1",
+            provider_event_id: "pa_9japccyf",
+            provider_intent_id: "pa_9japccyf",
+            event_type: "payment_intent.succeeded",
+            kind: "payment_succeeded" as const,
+            status: "processed" as const,
+            amount: 250,
+            currency: "GTQ",
+            transaction_id: "tx-1",
+            receivable_id: "rec-1",
+            invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+            error_message: "",
+            created_at: "2026-12-30T02:28:45.368Z",
+            processed_at: "2026-12-30T02:28:48.181Z",
+          },
+        ]),
+        listInvoices: vi.fn(async () => []),
+      }
+    );
+
+    expect(payments).toHaveLength(1);
+    expect(payments[0]?.payment_id).toBe("evt-legacy-first");
+    expect(payments[0]?.invoice_download_url).toBe(
+      "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9"
+    );
+  });
 });

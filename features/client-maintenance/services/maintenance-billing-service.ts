@@ -275,7 +275,7 @@ export async function processMaintenanceWebhookEvent(
       deduplicated: true,
       handled: false,
       contractId: contract?.id ?? null,
-      reason: `already_${claim.existingStatus}`,
+      reason: claim.reason ?? `already_${claim.existingStatus}`,
     };
   }
 

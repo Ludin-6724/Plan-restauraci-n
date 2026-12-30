@@ -267,18 +267,32 @@ export function parseRecurrenteWebhookPayload(
       ["data", "subscription", "id"],
     ]) ?? "";
 
-  const rawIntentId =
-    readNestedString(payload, [
-      ["payment_intent", "id"],
-      ["intent", "id"],
-      ["payment_intent_id"],
-      ["intent_id"],
-      ["data", "payment_intent", "id"],
-      ["data", "intent", "id"],
-    ]) ?? "";
+  const legacyIntentId = readNestedString(payload, [
+    ["legacy_id"],
+    ["data", "legacy_id"],
+  ]);
+  const nestedIntentId = readNestedString(payload, [
+    ["payment_intent", "id"],
+    ["intent", "id"],
+    ["payment_intent_id"],
+    ["intent_id"],
+    ["data", "payment_intent", "id"],
+    ["data", "intent", "id"],
+  ]);
+  const topLevelIntentId = /^(pa_|pi_|in_)/i.test(eventId) ? eventId : "";
+  const checkoutLatestIntentId = readNestedString(payload, [
+    ["checkout", "latest_intent", "id"],
+    ["data", "checkout", "latest_intent", "id"],
+  ]);
+
+  // Prefer `legacy_id` so unified `intent.*` (`in_...`) and legacy `payment_intent.*` (`pa_...`)
+  // collapse to the exact same canonical key on both initial checkouts and recurring renewals.
   const providerIntentId =
-    rawIntentId ||
-    (/^(pa_|pi_|in_)/i.test(eventId) ? eventId : "");
+    legacyIntentId ||
+    nestedIntentId ||
+    topLevelIntentId ||
+    checkoutLatestIntentId ||
+    "";
 
   const taxInvoiceUrl =
     readNestedString(payload, [

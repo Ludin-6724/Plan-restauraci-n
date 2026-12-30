@@ -490,6 +490,81 @@ describe("Recurrente Svix webhook signature & payload parser", () => {
     expect(withFel.providerIntentId).toBe("pa_intent_abc99");
     expect(withFel.taxInvoiceUrl).toBe("https://fel.infile.com.gt/dte/12345.pdf");
   });
+
+  it("maps legacy payment_intent.succeeded and unified intent.succeeded to the same canonical providerIntentId", () => {
+    const legacyInitial = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_9japccyf",
+        event_type: "payment_intent.succeeded",
+        api_version: "2024-04-24",
+        amount_in_cents: 25000,
+        payment: { id: "pa_osc2gjh3", paymentable: { id: "su_upgyaipb", type: "Subscription" } },
+        checkout: {
+          id: "ch_mninatm3zdf72is0",
+          latest_intent: { id: "in_7kbuthky", type: "PaymentIntent" },
+        },
+        tax_invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+      },
+      "svix_legacy_1"
+    );
+
+    const unifiedInitial = parseRecurrenteWebhookPayload(
+      {
+        id: "in_7kbuthky",
+        legacy_id: "pa_9japccyf",
+        event_type: "intent.succeeded",
+        api_version: "2026-06-01",
+        amount_in_cents: 25000,
+        payment: { id: "pa_osc2gjh3", paymentable: { id: "su_upgyaipb", type: "Subscription" } },
+        checkout: {
+          id: "ch_mninatm3zdf72is0",
+          latest_intent: { id: "in_7kbuthky", type: "PaymentIntent" },
+        },
+        tax_invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+      },
+      "svix_unified_1"
+    );
+
+    expect(legacyInitial.providerIntentId).toBe("pa_9japccyf");
+    expect(unifiedInitial.providerIntentId).toBe("pa_9japccyf");
+
+    // Recurring renewal without checkout object still collapses to the same canonical key
+    // and never collides with the parent subscription payment.id (`pa_osc2gjh3`)
+    const legacyRenewal = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_month2_xyz",
+        event_type: "payment_intent.succeeded",
+        amount_in_cents: 25000,
+        payment: { id: "pa_osc2gjh3", paymentable: { id: "su_upgyaipb", type: "Subscription" } },
+      },
+      "svix_legacy_2"
+    );
+    const unifiedRenewal = parseRecurrenteWebhookPayload(
+      {
+        id: "in_month2_xyz",
+        legacy_id: "pa_month2_xyz",
+        event_type: "intent.succeeded",
+        amount_in_cents: 25000,
+        payment: { id: "pa_osc2gjh3", paymentable: { id: "su_upgyaipb", type: "Subscription" } },
+      },
+      "svix_unified_2"
+    );
+
+    expect(legacyRenewal.providerIntentId).toBe("pa_month2_xyz");
+    expect(unifiedRenewal.providerIntentId).toBe("pa_month2_xyz");
+    expect(legacyRenewal.providerIntentId).not.toBe(legacyInitial.providerIntentId);
+
+    // Unified-only event without legacy_id falls back to its own `in_...` ID
+    const unifiedOnly = parseRecurrenteWebhookPayload(
+      {
+        id: "in_only_999",
+        event_type: "intent.succeeded",
+        amount_in_cents: 25000,
+      },
+      "svix_only_1"
+    );
+    expect(unifiedOnly.providerIntentId).toBe("in_only_999");
+  });
 });
 
 describe("saas-csv, receipts & billing summary", () => {

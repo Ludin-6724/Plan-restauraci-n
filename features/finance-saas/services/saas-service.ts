@@ -2022,7 +2022,24 @@ export async function processRecurrenteWebhookEvent(
 
   if (insertErr) {
     if (insertErr.code === "23505") {
-      return { deduplicated: true, handled: false, userId: sub?.user_id ?? null };
+      if (initialInvoiceUrl && event.providerIntentId) {
+        await admin
+          .from("finance_billing_events")
+          .update({ tax_invoice_url: initialInvoiceUrl })
+          .eq("provider", "recurrente")
+          .eq("provider_intent_id", event.providerIntentId)
+          .eq("tax_invoice_url", "")
+          .then(
+            () => undefined,
+            () => undefined
+          );
+      }
+      return {
+        deduplicated: true,
+        handled: false,
+        userId: sub?.user_id ?? null,
+        reason: "duplicate_event_or_intent",
+      };
     }
     throw new Error(`No se pudo registrar el evento de webhook: ${insertErr.message}`);
   }
@@ -2096,10 +2113,22 @@ export async function processRecurrenteWebhookEvent(
       const paidGtq = event.amountGtq && event.amountGtq > 0 ? event.amountGtq : sub.price_gtq;
 
       let resolvedInvoiceUrl = initialInvoiceUrl;
-      if (!resolvedInvoiceUrl && event.providerIntentId) {
-        const fetchedUrl = await fetchRecurrenteIntentInvoiceUrl(event.providerIntentId);
-        if (fetchedUrl) {
-          resolvedInvoiceUrl = fetchedUrl;
+      if (!resolvedInvoiceUrl && (event.providerIntentId || event.eventId)) {
+        const lookupIds = Array.from(
+          new Set(
+            [event.providerIntentId, event.eventId].filter((id) =>
+              /^(pa_|pi_|in_)/i.test(id)
+            )
+          )
+        );
+        for (const candidateId of lookupIds) {
+          const fetchedUrl = await fetchRecurrenteIntentInvoiceUrl(candidateId);
+          if (fetchedUrl) {
+            resolvedInvoiceUrl = fetchedUrl;
+            break;
+          }
+        }
+        if (resolvedInvoiceUrl) {
           await admin
             .from("finance_billing_events")
             .update({ tax_invoice_url: resolvedInvoiceUrl })

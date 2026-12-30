@@ -343,14 +343,43 @@ export async function listMaintenanceEventsByContract(
 export type ClaimEventResult =
   | { action: "claimed" }
   | { action: "reprocess" }
-  | { action: "deduplicated"; existingStatus: ClientMaintenanceEventStatus };
+  | {
+      action: "deduplicated";
+      existingStatus: ClientMaintenanceEventStatus;
+      reason?: "duplicate_intent";
+    };
+
+async function backfillWinningEventInvoiceUrl(
+  winner: { id: string; invoice_url?: unknown; transaction_id?: unknown },
+  invoiceUrl: string
+): Promise<void> {
+  const cleanUrl = invoiceUrl.trim();
+  if (!cleanUrl || String(winner.invoice_url ?? "").trim()) return;
+  const admin = createAdminClient();
+  await admin
+    .from("client_maintenance_events")
+    .update({ invoice_url: cleanUrl.slice(0, 1000) })
+    .eq("id", winner.id)
+    .eq("invoice_url", "");
+
+  if (typeof winner.transaction_id === "string" && winner.transaction_id) {
+    await admin
+      .from("finance_transactions")
+      .update({ invoice_reference: cleanUrl.slice(0, 240) })
+      .eq("id", winner.transaction_id)
+      .eq("invoice_reference", "");
+  }
+}
 
 /**
- * Idempotently claims a Recurrente webhook event by `provider_event_id`.
+ * Idempotently claims a Recurrente webhook event by `provider_event_id` and
+ * atomically locks `(provider_intent_id, kind)` via `uq_client_maint_events_intent_active`.
  * - Fresh insert -> `claimed`
- * - Duplicate with `processed` or `ignored` -> `deduplicated`
- * - Duplicate with `failed`, or stale `received` (>5 min) -> atomically reset to `received` and `reprocess`
- * - Duplicate with fresh `received` -> `deduplicated` (another invocation is in-flight)
+ * - Duplicate `provider_event_id` with `processed` or `ignored` -> `deduplicated`
+ * - Duplicate `provider_event_id` with `failed`, or stale `received` (>5 min) -> atomically reset to `received` and `reprocess`
+ * - Duplicate `provider_event_id` with fresh `received` -> `deduplicated` (another invocation is in-flight)
+ * - Conflict on `(provider_intent_id, kind)` (e.g., dual legacy `payment_intent.*` + unified `intent.*`) ->
+ *   backfill FEL URL onto winning row if missing, self-heal if winner is stale `received`, else `deduplicated` (`duplicate_intent`)
  */
 export async function claimMaintenanceEvent(input: {
   contract_id: string | null;
@@ -364,20 +393,22 @@ export async function claimMaintenanceEvent(input: {
   payload: Record<string, unknown>;
 }): Promise<ClaimEventResult> {
   const admin = createAdminClient();
+  const rowPayload = {
+    contract_id: input.contract_id,
+    provider_event_id: input.provider_event_id,
+    provider_intent_id: input.provider_intent_id,
+    event_type: input.event_type,
+    kind: input.kind,
+    status: "received" as const,
+    amount: input.amount,
+    currency: input.currency || "GTQ",
+    invoice_url: input.invoice_url,
+    payload: input.payload,
+  };
+
   const { error: insertErr } = await admin
     .from("client_maintenance_events")
-    .insert({
-      contract_id: input.contract_id,
-      provider_event_id: input.provider_event_id,
-      provider_intent_id: input.provider_intent_id,
-      event_type: input.event_type,
-      kind: input.kind,
-      status: "received",
-      amount: input.amount,
-      currency: input.currency || "GTQ",
-      invoice_url: input.invoice_url,
-      payload: input.payload,
-    });
+    .insert(rowPayload);
 
   if (!insertErr) {
     return { action: "claimed" };
@@ -391,55 +422,172 @@ export async function claimMaintenanceEvent(input: {
 
   const { data: existing, error: fetchErr } = await admin
     .from("client_maintenance_events")
-    .select("id, status, created_at")
+    .select("id, status, created_at, invoice_url, transaction_id")
     .eq("provider_event_id", input.provider_event_id)
     .maybeSingle();
 
-  if (fetchErr || !existing) {
+  if (fetchErr) {
     throw new Error(
-      `Could not inspect existing maintenance event: ${fetchErr?.message ?? "not found"}`
+      `Could not inspect existing maintenance event: ${fetchErr.message}`
     );
   }
 
-  const existingStatus = String(
-    existing.status ?? "received"
-  ) as ClientMaintenanceEventStatus;
+  if (existing) {
+    const existingStatus = String(
+      existing.status ?? "received"
+    ) as ClientMaintenanceEventStatus;
 
-  if (existingStatus === "processed" || existingStatus === "ignored") {
+    if (existingStatus === "processed" || existingStatus === "ignored") {
+      if (existingStatus === "processed") {
+        await backfillWinningEventInvoiceUrl(
+          existing as { id: string; invoice_url?: unknown; transaction_id?: unknown },
+          input.invoice_url
+        ).catch(() => undefined);
+      }
+      return { action: "deduplicated", existingStatus };
+    }
+
+    const createdMs = Date.parse(String(existing.created_at ?? ""));
+    const isStaleReceived =
+      existingStatus === "received" &&
+      Number.isFinite(createdMs) &&
+      Date.now() - createdMs > STALE_RECEIVED_MS;
+
+    if (existingStatus === "failed" || isStaleReceived) {
+      const { data: reclaimed, error: reclaimErr } = await admin
+        .from("client_maintenance_events")
+        .update({
+          contract_id: input.contract_id,
+          provider_intent_id: input.provider_intent_id,
+          status: "received",
+          error_message: "",
+          processed_at: null,
+        })
+        .eq("provider_event_id", input.provider_event_id)
+        .eq("status", existingStatus)
+        .select("id")
+        .maybeSingle();
+
+      if (reclaimErr) {
+        if (reclaimErr.code === "23505") {
+          return {
+            action: "deduplicated",
+            existingStatus: "received",
+            reason: "duplicate_intent",
+          };
+        }
+        throw new Error(
+          `Could not reclaim failed maintenance event: ${reclaimErr.message}`
+        );
+      }
+      if (reclaimed) {
+        return { action: "reprocess" };
+      }
+    }
+
     return { action: "deduplicated", existingStatus };
   }
 
-  const createdMs = Date.parse(String(existing.created_at ?? ""));
-  const isStaleReceived =
-    existingStatus === "received" &&
-    Number.isFinite(createdMs) &&
-    Date.now() - createdMs > STALE_RECEIVED_MS;
-
-  if (existingStatus === "failed" || isStaleReceived) {
-    const { data: reclaimed, error: reclaimErr } = await admin
+  // Unique conflict was on `uq_client_maint_events_intent_active` (different event ID, same canonical intent + kind)
+  const cleanIntent = input.provider_intent_id.trim();
+  if (
+    cleanIntent &&
+    (input.kind === "payment_succeeded" || input.kind === "payment_failed")
+  ) {
+    const { data: winner, error: winnerErr } = await admin
       .from("client_maintenance_events")
-      .update({
-        contract_id: input.contract_id,
-        status: "received",
-        error_message: "",
-        processed_at: null,
-      })
-      .eq("provider_event_id", input.provider_event_id)
-      .eq("status", existingStatus)
-      .select("id")
+      .select("id, status, created_at, invoice_url, transaction_id")
+      .eq("provider_intent_id", cleanIntent)
+      .eq("kind", input.kind)
+      .in("status", ["received", "processed"])
+      .order("created_at", { ascending: true })
+      .limit(1)
       .maybeSingle();
 
-    if (reclaimErr) {
+    if (winnerErr) {
       throw new Error(
-        `Could not reclaim failed maintenance event: ${reclaimErr.message}`
+        `Could not inspect conflicting maintenance intent: ${winnerErr.message}`
       );
     }
-    if (reclaimed) {
-      return { action: "reprocess" };
+
+    if (winner) {
+      const winnerStatus = String(
+        winner.status ?? "received"
+      ) as ClientMaintenanceEventStatus;
+
+      await backfillWinningEventInvoiceUrl(
+        winner as { id: string; invoice_url?: unknown; transaction_id?: unknown },
+        input.invoice_url
+      ).catch(() => undefined);
+
+      const winnerCreatedMs = Date.parse(String(winner.created_at ?? ""));
+      const isWinnerStale =
+        winnerStatus === "received" &&
+        Number.isFinite(winnerCreatedMs) &&
+        Date.now() - winnerCreatedMs > STALE_RECEIVED_MS;
+
+      if (isWinnerStale) {
+        const { data: expiredWinner } = await admin
+          .from("client_maintenance_events")
+          .update({
+            status: "failed",
+            error_message: "stale_received_timeout",
+            processed_at: null,
+          })
+          .eq("id", String(winner.id))
+          .eq("status", "received")
+          .select("id")
+          .maybeSingle();
+
+        if (expiredWinner) {
+          const { error: retryErr } = await admin
+            .from("client_maintenance_events")
+            .insert(rowPayload);
+          if (!retryErr) {
+            return { action: "claimed" };
+          }
+          if (retryErr.code === "23505") {
+            return {
+              action: "deduplicated",
+              existingStatus: "received",
+              reason: "duplicate_intent",
+            };
+          }
+          throw new Error(
+            `Could not insert maintenance webhook event after stale takeover: ${retryErr.message}`
+          );
+        }
+      }
+
+      return {
+        action: "deduplicated",
+        existingStatus: winnerStatus,
+        reason: "duplicate_intent",
+      };
     }
+
+    // Rare race: conflicting row transitioned to `failed` between our insert and lookup; retry once
+    const { error: retryErr } = await admin
+      .from("client_maintenance_events")
+      .insert(rowPayload);
+    if (!retryErr) {
+      return { action: "claimed" };
+    }
+    if (retryErr.code === "23505") {
+      return {
+        action: "deduplicated",
+        existingStatus: "received",
+        reason: "duplicate_intent",
+      };
+    }
+    throw new Error(
+      `Could not insert maintenance webhook event on retry: ${retryErr.message}`
+    );
   }
 
-  return { action: "deduplicated", existingStatus };
+  throw new Error(
+    "Could not inspect existing maintenance event: conflict row not found"
+  );
 }
 
 export async function hasProcessedSuccessForIntent(
@@ -454,7 +602,7 @@ export async function hasProcessedSuccessForIntent(
     .select("id, provider_event_id")
     .eq("provider_intent_id", clean)
     .eq("kind", "payment_succeeded")
-    .eq("status", "processed")
+    .in("status", ["received", "processed"])
     .neq("provider_event_id", excludeEventId)
     .limit(1)
     .maybeSingle();

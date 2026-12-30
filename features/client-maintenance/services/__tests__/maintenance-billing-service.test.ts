@@ -258,6 +258,140 @@ describe("processMaintenanceWebhookEvent", () => {
     });
   });
 
+  it("atomically deduplicates concurrent legacy payment_intent.succeeded + unified intent.succeeded sharing legacy_id", async () => {
+    const claimedIntents = new Set<string>();
+    const deps = makeDeps({
+      claimEvent: vi.fn(async (input) => {
+        const key = `${input.kind}:${input.provider_intent_id}`;
+        if (input.provider_intent_id && claimedIntents.has(key)) {
+          return {
+            action: "deduplicated" as const,
+            existingStatus: "received" as const,
+            reason: "duplicate_intent" as const,
+          };
+        }
+        if (input.provider_intent_id) claimedIntents.add(key);
+        return { action: "claimed" as const };
+      }),
+    });
+
+    const legacyEvent = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_9japccyf",
+        event_type: "payment_intent.succeeded",
+        live_mode: true,
+        amount_in_cents: 25000,
+        subscription: { id: "su_upgyaipb" },
+        checkout: {
+          latest_intent: { id: "in_7kbuthky" },
+          metadata: {
+            purpose: "client_maintenance",
+            contract_id: "11111111-2222-3333-4444-555555555555",
+          },
+        },
+        tax_invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+      },
+      "svix_1"
+    );
+
+    const unifiedEvent = parseRecurrenteWebhookPayload(
+      {
+        id: "in_7kbuthky",
+        legacy_id: "pa_9japccyf",
+        event_type: "intent.succeeded",
+        live_mode: true,
+        amount_in_cents: 25000,
+        subscription: { id: "su_upgyaipb" },
+        checkout: {
+          latest_intent: { id: "in_7kbuthky" },
+          metadata: {
+            purpose: "client_maintenance",
+            contract_id: "11111111-2222-3333-4444-555555555555",
+          },
+        },
+        tax_invoice_url: "https://app.recurrente.com/f/9A1F350C-B780-42CC-9A00-04E227849FC9",
+      },
+      "svix_2"
+    );
+
+    expect(legacyEvent.providerIntentId).toBe("pa_9japccyf");
+    expect(unifiedEvent.providerIntentId).toBe("pa_9japccyf");
+
+    const [r1, r2] = await Promise.all([
+      processMaintenanceWebhookEvent(legacyEvent, deps),
+      processMaintenanceWebhookEvent(unifiedEvent, deps),
+    ]);
+
+    expect(r1.handled).toBe(true);
+    expect(r2).toEqual({
+      deduplicated: true,
+      handled: false,
+      contractId: "11111111-2222-3333-4444-555555555555",
+      reason: "duplicate_intent",
+    });
+    expect(deps.collectReceivable).toHaveBeenCalledTimes(1);
+    expect(deps.createReceivable).toHaveBeenCalledTimes(1);
+    expect(deps.notifyPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("atomically deduplicates dual payment_intent.failed + intent.failed so consecutive_failures increments once", async () => {
+    const claimedIntents = new Set<string>();
+    const deps = makeDeps({
+      findContractById: vi.fn(async () =>
+        makeContract({ status: "active", consecutive_failures: 0 })
+      ),
+      claimEvent: vi.fn(async (input) => {
+        const key = `${input.kind}:${input.provider_intent_id}`;
+        if (input.provider_intent_id && claimedIntents.has(key)) {
+          return {
+            action: "deduplicated" as const,
+            existingStatus: "processed" as const,
+            reason: "duplicate_intent" as const,
+          };
+        }
+        if (input.provider_intent_id) claimedIntents.add(key);
+        return { action: "claimed" as const };
+      }),
+    });
+
+    const legacyFail = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_fail_55",
+        event_type: "payment_intent.failed",
+        live_mode: true,
+        amount_in_cents: 25000,
+        metadata: {
+          purpose: "client_maintenance",
+          contract_id: "11111111-2222-3333-4444-555555555555",
+        },
+      },
+      "svix_fail_1"
+    );
+    const unifiedFail = parseRecurrenteWebhookPayload(
+      {
+        id: "in_fail_55",
+        legacy_id: "pa_fail_55",
+        event_type: "intent.failed",
+        live_mode: true,
+        amount_in_cents: 25000,
+        metadata: {
+          purpose: "client_maintenance",
+          contract_id: "11111111-2222-3333-4444-555555555555",
+        },
+      },
+      "svix_fail_2"
+    );
+
+    const r1 = await processMaintenanceWebhookEvent(legacyFail, deps);
+    const r2 = await processMaintenanceWebhookEvent(unifiedFail, deps);
+
+    expect(r1.handled).toBe(true);
+    expect(r2.deduplicated).toBe(true);
+    expect(r2.reason).toBe("duplicate_intent");
+    expect(deps.updateContract).toHaveBeenCalledTimes(1);
+    expect(deps.notifyFailed).toHaveBeenCalledTimes(1);
+  });
+
   it("marks event failed and rethrows on ledger error, then succeeds on retry", async () => {
     let failOnce = true;
     let eventStatus: "none" | "failed" | "processed" = "none";

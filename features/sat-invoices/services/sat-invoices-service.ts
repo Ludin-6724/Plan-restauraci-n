@@ -459,9 +459,29 @@ export async function listPublicTenantPaymentsForApp(
   }
 
   const payments: PublicTenantPayment[] = [];
+  const confirmedEvents = events
+    .filter((ev) => ev.kind === "payment_succeeded" && ev.status === "processed")
+    .sort((a, b) => {
+      const aHasInv = invoiceByEventId.has(a.id) ? 1 : 0;
+      const bHasInv = invoiceByEventId.has(b.id) ? 1 : 0;
+      if (aHasInv !== bHasInv) return bHasInv - aHasInv;
+      return (
+        Date.parse(a.processed_at || a.created_at) -
+        Date.parse(b.processed_at || b.created_at)
+      );
+    });
 
-  for (const ev of events) {
-    if (ev.kind !== "payment_succeeded" || ev.status !== "processed") continue;
+  const seenIntentIds = new Set<string>();
+  const seenInvoiceUrls = new Set<string>();
+
+  for (const ev of confirmedEvents) {
+    const cleanIntent = (ev.provider_intent_id || "").trim();
+    const cleanRawUrl = (ev.invoice_url || "").trim();
+    if (cleanIntent && seenIntentIds.has(cleanIntent)) continue;
+    if (cleanRawUrl && seenInvoiceUrls.has(cleanRawUrl)) continue;
+    if (cleanIntent) seenIntentIds.add(cleanIntent);
+    if (cleanRawUrl) seenInvoiceUrls.add(cleanRawUrl);
+
     const inv = invoiceByEventId.get(ev.id);
     const invUrl = inv
       ? inv.storage_path || inv.external_url
