@@ -13,6 +13,7 @@ import {
   Pencil,
   PiggyBank,
   SlidersHorizontal,
+  Star,
 } from "lucide-react";
 import { GlassCard } from "@/components/ui/Glass";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
@@ -148,6 +149,7 @@ export function LiquidAccountCard({
   onAdjustBalance,
   onScanBalance,
   onWithdraw,
+  onToggleFavorite,
   onEdit,
   onDelete,
   onViewAllMovements,
@@ -166,6 +168,7 @@ export function LiquidAccountCard({
   onAdjustBalance: () => void;
   onScanBalance?: () => void;
   onWithdraw?: () => void;
+  onToggleFavorite?: () => void;
   onEdit: () => void;
   onDelete: () => Promise<void>;
   onViewAllMovements: () => void;
@@ -206,6 +209,29 @@ export function LiquidAccountCard({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onToggleFavorite && (
+            <button
+              type="button"
+              onClick={onToggleFavorite}
+              aria-pressed={account.is_favorite}
+              aria-label={
+                account.is_favorite
+                  ? `Quitar ${account.name} de favoritas`
+                  : `Marcar ${account.name} como favorita`
+              }
+              className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg transition cursor-pointer ${
+                account.is_favorite
+                  ? "text-warning bg-warning-soft"
+                  : "text-muted hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <Star
+                size={14}
+                aria-hidden="true"
+                className={account.is_favorite ? "fill-current" : ""}
+              />
+            </button>
+          )}
           <button
             type="button"
             onClick={onEdit}

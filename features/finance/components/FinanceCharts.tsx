@@ -36,11 +36,13 @@ export function MonthlyCashflowChart({
   activeMonth,
   fmtDisplay,
   onSelectMonth,
+  embedded = false,
 }: {
   series: FinanceMonthlyCashflowPoint[];
   activeMonth: string;
   fmtDisplay: FormatDisplayFn;
   onSelectMonth: (monthYm: string) => void;
+  embedded?: boolean;
 }) {
   const [focusedMonth, setFocusedMonth] = useState<string | null>(null);
 
@@ -66,11 +68,11 @@ export function MonthlyCashflowChart({
     ...series.map((p) => Math.max(p.incomeInBase, p.expenseInBase))
   );
 
-  const viewW = 420;
+  const viewW = 436;
   const viewH = 164;
   const padTop = 14;
   const padBottom = 26;
-  const padX = 12;
+  const padX = 18;
   const plotH = viewH - padTop - padBottom;
   const slotW = series.length > 0 ? (viewW - padX * 2) / series.length : 60;
   const barW = Math.min(18, Math.max(10, slotW * 0.28));
@@ -84,8 +86,8 @@ export function MonthlyCashflowChart({
     })
     .join(" ");
 
-  return (
-    <GlassCard className="space-y-3">
+  const content = (
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <BarChart3 size={15} className="text-muted shrink-0" aria-hidden="true" />
@@ -360,8 +362,10 @@ export function MonthlyCashflowChart({
           </div>
         </>
       )}
-    </GlassCard>
+    </div>
   );
+
+  return embedded ? content : <GlassCard>{content}</GlassCard>;
 }
 
 /**
@@ -373,12 +377,14 @@ export function ExpenseCategoryDonut({
   monthLabel,
   fmtDisplay,
   onSelectCategory,
+  embedded = false,
 }: {
   categories: FinanceCategoryAggregate[];
   totalExpenseInBase: number;
   monthLabel: string;
   fmtDisplay: FormatDisplayFn;
   onSelectCategory: (slug: string) => void;
+  embedded?: boolean;
 }) {
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
 
@@ -449,8 +455,8 @@ export function ExpenseCategoryDonut({
     }, []);
   }, [slices, circumference]);
 
-  return (
-    <GlassCard className="space-y-3">
+  const content = (
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <PieChart size={15} className="text-muted shrink-0" aria-hidden="true" />
@@ -612,8 +618,10 @@ export function ExpenseCategoryDonut({
           </div>
         </div>
       )}
-    </GlassCard>
+    </div>
   );
+
+  return embedded ? content : <GlassCard>{content}</GlassCard>;
 }
 
 /**
@@ -625,11 +633,13 @@ export function WealthAndCoverageCard({
   isSaasCustomer = false,
   fmtDisplay,
   onNavigateTab,
+  embedded = false,
 }: {
   overview: FinanceOverviewPayload;
   isSaasCustomer?: boolean;
   fmtDisplay: FormatDisplayFn;
   onNavigateTab: (tab: "tarjetas" | "deudas" | "inversiones") => void;
+  embedded?: boolean;
 }) {
   const [coverageMode, setCoverageMode] = useState<"contado" | "minimum">("contado");
   const [horizon, setHorizon] = useState<14 | 30>(14);
@@ -673,8 +683,8 @@ export function WealthAndCoverageCard({
       : 100;
   const gapInBase = s.liquidAssetsInBase - dueInBase;
 
-  return (
-    <GlassCard className="space-y-4">
+  const content = (
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Scale size={15} className="text-muted shrink-0" aria-hidden="true" />
@@ -951,6 +961,8 @@ export function WealthAndCoverageCard({
           )}
         </div>
       )}
-    </GlassCard>
+    </div>
   );
+
+  return embedded ? content : <GlassCard>{content}</GlassCard>;
 }

@@ -21,7 +21,7 @@ import {
   Bell,
   Briefcase,
   CalendarCheck2,
-  CalendarClock,
+  CalendarDays,
   Camera,
   Check,
   ChevronDown,
@@ -33,7 +33,6 @@ import {
   Download,
   HandCoins,
   Info,
-  Landmark,
   Mic,
   Pause,
   Pencil,
@@ -88,10 +87,9 @@ import {
 } from "./FinanceCharts";
 import { ReceivablesSection } from "./ReceivablesSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
-import {
-  AccountMonthlyLedgerPanel,
-  LiquidAccountCard,
-} from "./LiquidAccountCard";
+import { AccountsOverviewHub } from "./AccountsOverviewHub";
+import { CapitalQuickAccountsStrip } from "./CapitalQuickAccountsStrip";
+import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
 import { AccountReconcileReasonPicker } from "./AccountReconcileReasonPicker";
 import {
   getDefaultReconcileReasonForAccount,
@@ -404,6 +402,7 @@ export function FinanceWorkspace() {
   const searchParams = useSearchParams();
   const today = todayISO();
   const scanCardParam = searchParams.get("scanCard");
+  const accountIdParam = searchParams.get("accountId");
   const tab: FinanceTab = resolveFinanceTabParam(
     searchParams.get("tab"),
     searchParams.get("subtab"),
@@ -622,9 +621,23 @@ export function FinanceWorkspace() {
     replaceFinanceParams({
       tab: "movimientos",
       account: accountId,
+      accountId: null,
       q: null,
       type: null,
       category: null,
+    });
+  };
+  const openAccountInHub = (accountId: string) => {
+    selectTab("tarjetas", { accountId });
+  };
+  const scrollToHomeCharts = () => {
+    if (isSaasCustomer && resumenView !== "hoy") {
+      setResumenView("hoy");
+    }
+    requestAnimationFrame(() => {
+      document
+        .getElementById("home-quick-charts")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
 
@@ -752,6 +765,7 @@ export function FinanceWorkspace() {
     deleteTransaction,
     createAccount,
     updateAccount,
+    toggleAccountFavorite,
     reconcileAccount,
     markCardPaid,
     scanStatementImage,
@@ -1309,6 +1323,17 @@ export function FinanceWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {tab === "resumen" && !isDayZeroEmpty && (
+              <button
+                type="button"
+                onClick={scrollToHomeCharts}
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+              >
+                <BarChart3 size={14} className="text-brand-accent" aria-hidden="true" />
+                <span>Gráficas</span>
+              </button>
+            )}
+
             {/* 1-tap display currency toggle (Q GTQ | $ USD, >= 44px touch targets on mobile) */}
             <div
               role="group"
@@ -1908,16 +1933,15 @@ export function FinanceWorkspace() {
                 >
                   {summary ? fmtDisplay(summary.liquidAssetsInBase) : fmtDisplay(0)}
                 </p>
+                <CapitalQuickAccountsStrip
+                  liquidAccounts={liquidAccounts}
+                  onSelectAccount={openAccountInHub}
+                  onViewAll={() => selectTab("tarjetas")}
+                  onAddFirstAccount={() =>
+                    setAccountModal({ open: true, editing: null, defaultType: "checking" })
+                  }
+                />
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => selectTab("tarjetas")}
-                    className="inline-flex min-h-11 sm:min-h-9 items-center text-xs text-muted hover:text-primary-bright hover:underline text-left cursor-pointer"
-                  >
-                    {liquidAccounts.length === 0
-                      ? "Registrar efectivo o cuenta bancaria →"
-                      : `${liquidAccounts.length} ${liquidAccounts.length === 1 ? "cuenta líquida" : "cuentas líquidas"} →`}
-                  </button>
                   <button
                     type="button"
                     onClick={() => selectTab("cobrar")}
@@ -2162,7 +2186,7 @@ export function FinanceWorkspace() {
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-resumen"}
           className="space-y-4"
         >
-          {/* Clean 2-view toggle on SaaS Inicio so "Hoy" stays calm (<=4 modules) and "Análisis" houses deep charts */}
+          {/* Clean 2-view toggle on SaaS Inicio: "Hoy" includes quick charts directly, "Análisis completo" expands deeper reports */}
           {isSaasCustomer && (
             <div className="flex items-center justify-between gap-2">
               <div
@@ -2173,7 +2197,7 @@ export function FinanceWorkspace() {
                 {(
                   [
                     { id: "hoy", label: "Hoy" },
-                    { id: "analisis", label: "Análisis y gráficas" },
+                    { id: "analisis", label: "Análisis completo" },
                   ] as const
                 ).map((mode) => {
                   const active = resumenView === mode.id;
@@ -2234,6 +2258,23 @@ export function FinanceWorkspace() {
             />
           )}
 
+          {/* Accessible 1-tap Interactive Charts directly on SaaS Home (Flujo 6m · Gastos · Balance) */}
+          {isSaasCustomer && !loading && overview && (
+            <HomeQuickChartsCard
+              overview={overview}
+              activeMonth={month}
+              monthLabel={formatMonthLabelEs(month)}
+              isSaasCustomer={isSaasCustomer}
+              fmtDisplay={fmtDisplay}
+              onSelectMonth={(nextYm) => selectMonth(nextYm)}
+              onSelectCategory={(slug) =>
+                selectTab("movimientos", { category: slug, type: "expense" })
+              }
+              onNavigateTab={(target) => selectTab(target)}
+              onOpenFullAnalysis={() => setResumenView("analisis")}
+            />
+          )}
+
           {/* Daily Safe-to-Spend + Category Budget Caps + Month-over-Month Insights */}
           {!loading && overview && (
             <DailyPulseAndBudgetsCard
@@ -2279,17 +2320,29 @@ export function FinanceWorkspace() {
                     Radar de pagos y tarjetas (próximos 30 días)
                   </h2>
                 </div>
-                {overview?.bestCardToday && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted">
-                    <CreditCard size={12} className="text-primary-bright" aria-hidden="true" />
-                    Mejor tarjeta hoy:{" "}
-                    <strong className="text-ink">
-                      {overview.bestCardToday.name}
-                      {overview.bestCardToday.last4 ? ` ••••${overview.bestCardToday.last4}` : ""}
-                    </strong>{" "}
-                    ({overview.bestCardToday.daysOfFinancing}d)
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {overview?.bestCardToday && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-medium text-muted">
+                      <CreditCard size={12} className="text-primary-bright" aria-hidden="true" />
+                      Mejor tarjeta hoy:{" "}
+                      <strong className="text-ink">
+                        {overview.bestCardToday.name}
+                        {overview.bestCardToday.last4 ? ` ••••${overview.bestCardToday.last4}` : ""}
+                      </strong>{" "}
+                      ({overview.bestCardToday.daysOfFinancing}d)
+                    </span>
+                  )}
+                  {isSaasCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => selectTab("calendario")}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-muted hover:border-line-strong hover:text-ink transition cursor-pointer"
+                    >
+                      <CalendarDays size={11} aria-hidden="true" />
+                      <span>Ver calendario</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {upcoming.length > 0 && (
@@ -3283,46 +3336,22 @@ export function FinanceWorkspace() {
           id={isSaasCustomer ? undefined : "finance-panel-tarjetas"}
           role={isSaasCustomer ? undefined : "tabpanel"}
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-tarjetas"}
-          className="space-y-5"
         >
-          {/* Section A: Capital Actual (Efectivo, cuentas bancarias y ahorros como tarjetas individuales) */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                <Wallet size={15} className="text-muted" aria-hidden="true" />
-                Cuentas y efectivo (Capital disponible)
-              </h2>
-              <p className="text-xs text-subtle">
-                Total disponible en efectivo, bancos y ahorros:{" "}
-                <strong className="text-ink tabular-nums">
-                  {summary ? fmtDisplay(summary.liquidAssetsInBase) : "—"}
-                </strong>{" "}
-                · Toca <strong>Movimientos</strong> en cada tarjeta para ver lo que se movió en {monthLabel}.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Camera size={14} aria-hidden="true" />
-                Arqueo con foto
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setAccountModal({ open: true, editing: null, defaultType: "checking" })
-                }
-                className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={14} />
-                Agregar capital / cuenta
-              </button>
-            </div>
-          </div>
-
-          {quickBalanceAcc && (() => {
+          <AccountsOverviewHub
+            liquidAccounts={liquidAccounts}
+            creditCards={creditCards}
+            investmentCashAccounts={investmentCashAccounts}
+            summary={summary ?? null}
+            accountMonthlyActivityMap={accountMonthlyActivityMap}
+            monthLabel={monthLabel}
+            baseCur={baseCur}
+            displayCur={displayCur}
+            fxRates={fxRates}
+            recurrenteAccountId={overview?.satOverview?.recurrenteAccountId ?? null}
+            initialSelectedAccountId={accountIdParam}
+            saving={saving}
+            reconcilePanel={
+              quickBalanceAcc && (() => {
             const parsedCounted = Number(quickBalanceValue);
             const hasValidCounted =
               quickBalanceValue.trim() !== "" && Number.isFinite(parsedCounted);
@@ -3478,615 +3507,69 @@ export function FinanceWorkspace() {
                 </form>
               </GlassCard>
             );
-          })()}
-
-          {liquidAccounts.length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-2.5">
-              <Wallet size={24} className="mx-auto text-subtle" aria-hidden="true" />
-              <p className="text-sm font-medium text-ink">
-                Aún no has registrado tu capital actual
-              </p>
-              <p className="text-xs text-subtle max-w-md mx-auto">
-                Agrega tu cuenta bancaria principal, ahorro o efectivo (o dile a Colibrí: «Tengo Q4,000 en efectivo») para medir tu liquidez libre y ver tus movimientos del mes.
-              </p>
-            </GlassCard>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {liquidAccounts.map((acc) => {
-                const activity = accountMonthlyActivityMap.get(acc.id) ?? {
-                  entries: [],
-                  inflows: 0,
-                  outflows: 0,
-                  net: 0,
-                  count: 0,
-                };
-                const isRecurrenteAcc =
-                  acc.id === overview?.satOverview?.recurrenteAccountId ||
-                  acc.name.toLowerCase().includes("recurrente") ||
-                  acc.institution.toLowerCase().includes("recurrente");
-                return (
-                  <LiquidAccountCard
-                    key={acc.id}
-                    account={acc}
-                    activity={activity}
-                    monthLabel={monthLabel}
-                    displayCurrency={displayCur}
-                    fmtDisplay={fmtDisplay}
-                    expanded={Boolean(expandedAccountLedgers[acc.id])}
-                    saving={saving}
-                    onToggleExpanded={() => toggleAccountLedger(acc.id)}
-                    onAdjustBalance={() => openQuickReconcile(acc)}
-                    onScanBalance={() =>
-                      setScannerModal({ open: true, targetAccount: acc })
-                    }
-                    onWithdraw={
-                      isRecurrenteAcc
-                        ? () => {
-                            const defaultBank =
-                              liquidAccounts.find(
-                                (a) => a.id !== acc.id && a.is_default
-                              ) ??
-                              liquidAccounts.find(
-                                (a) =>
-                                  a.id !== acc.id &&
-                                  a.account_type !== "cash"
-                              ) ??
-                              liquidAccounts.find((a) => a.id !== acc.id) ??
-                              null;
-                            setTxModal({
-                              open: true,
-                              editing: null,
-                              preset: {
-                                tx_type: "transfer",
-                                amount: acc.current_balance,
-                                currency: acc.currency,
-                                account_id: acc.id,
-                                counterparty_account_id: defaultBank?.id ?? null,
-                                merchant: "Retiro Recurrente a banco",
-                                description:
-                                  "Transferencia de saldo de Recurrente hacia cuenta bancaria",
-                              },
-                            });
-                          }
-                        : undefined
-                    }
-                    onEdit={() => setAccountModal({ open: true, editing: acc })}
-                    onDelete={async () => {
-                      await deleteAccount(acc.id);
-                      showToast("Cuenta eliminada.");
-                    }}
-                    onViewAllMovements={() => openAccountMovements(acc.id)}
-                  />
-                );
-              })}
-            </div>
-          )}
-
-          {/* Section B: Tarjetas de crédito */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div>
-              <h2 className="text-sm font-semibold text-ink">Tarjetas de crédito</h2>
-              <p className="text-xs text-subtle">
-                Avisos en corte (para subir captura) y 5d / 2d / el día límite con Pago Contado y Mínimo.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Camera size={14} aria-hidden="true" />
-                Subir captura
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
-                }
-                className="btn-secondary min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <CreditCard size={14} />
-                Agregar tarjeta
-              </button>
-            </div>
-          </div>
-
-          {summary && creditCards.length > 0 && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 tabular-nums">
-              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between sm:block">
-                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
-                  Deuda total tarjetas ({creditCards.length})
-                </p>
-                <p
-                  className={`text-sm sm:text-base font-bold sm:mt-0.5 ${
-                    summary.totalCardDebtInBase > 0 ? "text-danger-text" : "text-ink"
-                  }`}
-                >
-                  {fmtDisplay(summary.totalCardDebtInBase)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between sm:block">
-                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
-                  Pago Contado del ciclo
-                </p>
-                <p className="text-sm sm:text-base font-bold text-ink sm:mt-0.5">
-                  {fmtDisplay(summary.totalCardContadoInBase)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between sm:block">
-                <p className="text-[10px] uppercase tracking-wide text-subtle font-semibold">
-                  Pago Mínimo pendiente
-                </p>
-                <p className="text-sm sm:text-base font-bold text-muted sm:mt-0.5">
-                  {fmtDisplay(summary.totalCardMinimumInBase)}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {creditCards.length === 0 ? (
-            <GlassCard className="text-center py-8 space-y-2.5">
-              <CreditCard size={24} className="mx-auto text-subtle" />
-              <p className="text-sm font-medium text-ink">Sin tarjetas configuradas aún</p>
-              <p className="text-xs text-subtle max-w-md mx-auto">
-                Sube una captura de tu banca en línea (BI, BAC, etc.) y Colibrí detecta automáticamente saldos en Q y US$, corte, pago contado y mínimo.
-              </p>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setScannerModal({ open: true, targetAccount: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 !py-2 !px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Camera size={14} />
-                  Subir captura de tarjeta
-                </button>
-              </div>
-            </GlassCard>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {creditCards.map((card) => {
-                const cyc = card.cycle;
-                const util = cyc?.utilizationPct ?? null;
-                const isBimonetary = Boolean(card.secondary_currency);
-                const contadoPrimary =
-                  cyc?.amountDueEstimate ?? card.statement_balance ?? card.current_balance;
-                const contadoSecondary = isBimonetary
-                  ? cyc?.secondaryAmountDueEstimate ??
-                    card.secondary_statement_balance ??
-                    card.secondary_balance ??
-                    0
-                  : 0;
-                const minPrimary = cyc?.minimumDueEstimate ?? card.minimum_payment ?? 0;
-                const minSecondary = isBimonetary
-                  ? cyc?.secondaryMinimumDueEstimate ?? card.secondary_minimum_payment ?? 0
-                  : 0;
-                const hasMinAmount = minPrimary > 0 || minSecondary > 0;
-
-                const contadoCombinedInBase =
-                  convertAmountBetweenCurrencies(
-                    contadoPrimary,
-                    card.currency,
-                    baseCur,
-                    baseCur,
-                    fxRates
-                  ) +
-                  (isBimonetary && card.secondary_currency
-                    ? convertAmountBetweenCurrencies(
-                        contadoSecondary,
-                        card.secondary_currency,
-                        baseCur,
-                        baseCur,
-                        fxRates
-                      )
-                    : 0);
-
-                const minCombinedInBase =
-                  convertAmountBetweenCurrencies(
-                    minPrimary,
-                    card.currency,
-                    baseCur,
-                    baseCur,
-                    fxRates
-                  ) +
-                  (isBimonetary && card.secondary_currency
-                    ? convertAmountBetweenCurrencies(
-                        minSecondary,
-                        card.secondary_currency,
-                        baseCur,
-                        baseCur,
-                        fxRates
-                      )
-                    : 0);
-
-                const hasAvail =
-                  (card.available_credit !== null && card.available_credit !== undefined) ||
-                  (isBimonetary &&
-                    card.secondary_available_credit !== null &&
-                    card.secondary_available_credit !== undefined);
-                const isOverLimit =
-                  (card.available_credit !== null &&
-                    card.available_credit !== undefined &&
-                    card.available_credit <= 0) ||
-                  (isBimonetary &&
-                    card.secondary_available_credit !== null &&
-                    card.secondary_available_credit !== undefined &&
-                    card.secondary_available_credit <= 0) ||
-                  (util !== null && util >= 100);
-
-                const statusPill = cyc?.isPaidThisCycle
-                  ? {
-                      label: "Ciclo pagado",
-                      cls: "border-success-line bg-success-soft text-success",
-                    }
-                  : cyc?.isMinimumPaidThisCycle
-                    ? {
-                        label: "Mínimo cubierto",
-                        cls: "border-primary/40 bg-primary/14 text-primary-bright",
-                      }
-                    : cyc?.urgency === "due_today"
-                      ? {
-                          label: "Vence hoy",
-                          cls: "border-danger-line bg-danger-soft text-danger-text",
-                        }
-                      : cyc?.urgency === "urgent_48h" && cyc.daysUntilDue !== null
-                        ? {
-                            label: `Vence en ${cyc.daysUntilDue}d`,
-                            cls: "border-danger-line bg-danger-soft text-danger-text",
-                          }
-                        : cyc?.urgency === "upcoming_5d" && cyc.daysUntilDue !== null
-                          ? {
-                              label: `Vence en ${cyc.daysUntilDue}d`,
-                              cls: "border-warning-line bg-warning-soft text-warning",
-                            }
-                          : cyc?.nextDueDate && cyc.daysUntilDue !== null
-                            ? {
-                                label: `Pago en ${cyc.daysUntilDue}d`,
-                                cls: "border-line bg-surface-soft text-muted",
-                              }
-                            : null;
-
-                return (
-                  <GlassCard key={card.id} className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <CreditCard size={16} className="text-primary-bright shrink-0" aria-hidden="true" />
-                          <h3 className="text-sm font-semibold text-ink truncate">
-                            {formatAccountDisplayName(card)}
-                          </h3>
-                          {statusPill && (
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusPill.cls}`}
-                            >
-                              {statusPill.label}
-                            </span>
-                          )}
-                          {isOverLimit && (
-                            <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger-text">
-                              Sin disponible
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-subtle mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span>
-                            {card.institution || "Tarjeta de crédito"}
-                            {card.is_default ? " · Principal" : ""}
-                          </span>
-                          <span className="rounded border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted">
-                            {card.currency}
-                            {isBimonetary ? ` + ${card.secondary_currency}` : ""}
-                          </span>
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setAccountModal({ open: true, editing: card })}
-                          aria-label="Editar tarjeta"
-                          className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink transition cursor-pointer"
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                        </button>
-                        <ConfirmDeleteButton
-                          disabled={saving}
-                          ariaLabel="Eliminar tarjeta"
-                          onConfirm={async () => {
-                            await deleteAccount(card.id);
-                            showToast("Tarjeta eliminada.");
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Available Credit / Over-Limit Banner */}
-                    {hasAvail && (
-                      <div
-                        className={`rounded-xl border px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 tabular-nums ${
-                          isOverLimit
-                            ? "border-danger-line bg-danger-soft/55 text-danger-text"
-                            : "border-line bg-surface-soft/35 text-muted"
-                        }`}
-                      >
-                        <span className="font-semibold">
-                          {isOverLimit
-                            ? "Sin disponible para gastar (sobregirada)"
-                            : "Crédito disponible"}
-                        </span>
-                        <span className="font-semibold tabular-nums text-ink">
-                          {card.available_credit !== null &&
-                          card.available_credit !== undefined
-                            ? formatMoney(card.available_credit, card.currency)
-                            : ""}
-                          {isBimonetary &&
-                          card.secondary_currency &&
-                          card.secondary_available_credit !== null &&
-                          card.secondary_available_credit !== undefined
-                            ? `${card.available_credit !== null && card.available_credit !== undefined ? " · " : ""}${formatMoney(card.secondary_available_credit, card.secondary_currency)}`
-                            : ""}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Fresh cut-off statement capture prompt */}
-                    {cyc?.needsFreshStatementCapture && (
-                      <button
-                        type="button"
-                        onClick={() => setScannerModal({ open: true, targetAccount: card })}
-                        className="w-full rounded-xl border border-warning-line bg-warning-soft/55 px-3 py-2 flex items-center justify-between gap-2 text-left hover:opacity-95 transition cursor-pointer"
-                      >
-                        <span className="text-[11px] font-medium text-warning">
-                          Nuevo corte (día {card.cut_off_day}) — Sube captura actualizada para ver Contado y Mínimo
-                        </span>
-                        <span className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-warning-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold text-ink">
-                          <Camera size={11} />
-                          Actualizar
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Responsive Bimonetary Debt & Payments Breakdown (Hero Debt + 2-up Contado/Mínimo on mobile) */}
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 tabular-nums">
-                      <div className="col-span-2 sm:col-span-1 rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
-                        <p className="text-[10px] uppercase tracking-wide font-semibold text-warning">
-                          Deuda total
-                        </p>
-                        <div className="flex flex-wrap items-baseline gap-x-2 mt-0.5 sm:block">
-                          <p
-                            className={`text-base sm:text-sm font-bold ${
-                              isOverLimit
-                                ? "text-danger-text"
-                                : card.current_balance > 0
-                                  ? "text-warning"
-                                  : "text-ink"
-                            }`}
-                          >
-                            {formatMoney(card.current_balance, card.currency)}
-                          </p>
-                          {isBimonetary && card.secondary_currency && (
-                            <p className="text-xs sm:text-[11px] font-semibold text-primary-bright">
-                              + {formatMoney(card.secondary_balance ?? 0, card.secondary_currency)}
-                            </p>
-                          )}
-                        </div>
-                        {(isBimonetary || card.currency !== displayCur) && (
-                          <p className="text-[10px] text-subtle mt-0.5">
-                            Total ≈ {fmtDisplay(card.balanceInBase)}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] uppercase tracking-wide font-semibold text-subtle">
-                          Pago Contado
-                        </p>
-                        <p className="text-sm font-bold text-ink mt-0.5">
-                          {formatMoney(contadoPrimary, card.currency)}
-                        </p>
-                        {isBimonetary && card.secondary_currency && (
-                          <p className="text-[11px] font-semibold text-primary-bright">
-                            + {formatMoney(contadoSecondary, card.secondary_currency)}
-                          </p>
-                        )}
-                        {(isBimonetary || card.currency !== displayCur) &&
-                          contadoCombinedInBase > 0 && (
-                            <p className="text-[10px] text-subtle mt-0.5">
-                              Total ≈ {fmtDisplay(contadoCombinedInBase)}
-                            </p>
-                          )}
-                      </div>
-
-                      <div className="rounded-xl border border-line bg-surface-soft/45 px-2.5 py-2">
-                        <p className="text-[10px] uppercase tracking-wide font-semibold text-subtle">
-                          Pago Mínimo
-                        </p>
-                        <p className="text-sm font-bold text-muted mt-0.5">
-                          {minPrimary > 0
-                            ? formatMoney(minPrimary, card.currency)
-                            : isBimonetary && minSecondary > 0
-                              ? formatMoney(0, card.currency)
-                              : "—"}
-                        </p>
-                        {isBimonetary && card.secondary_currency && (
-                          <p className="text-[11px] font-semibold text-muted">
-                            {minSecondary > 0
-                              ? `+ ${formatMoney(minSecondary, card.secondary_currency)}`
-                              : "—"}
-                          </p>
-                        )}
-                        {(isBimonetary || card.currency !== displayCur) &&
-                          minCombinedInBase > 0 && (
-                            <p className="text-[10px] text-subtle mt-0.5">
-                              Total ≈ {fmtDisplay(minCombinedInBase)}
-                            </p>
-                          )}
-                      </div>
-                    </div>
-
-                    {util !== null && (
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] text-subtle tabular-nums">
-                          <span>Uso de límite: {util}%</span>
-                          <span>Límite: {formatMoney(card.credit_limit!, card.currency)}</span>
-                        </div>
-                        <div className="h-2 rounded-full bg-surface-soft overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              util >= 70
-                                ? "bg-danger-solid"
-                                : util >= 30
-                                  ? "bg-warning"
-                                  : "bg-success"
-                            }`}
-                            style={{ width: `${Math.min(100, util)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {Boolean(expandedAccountLedgers[card.id]) && (
-                      <AccountMonthlyLedgerPanel
-                        panelId={`account-ledger-${card.id}`}
-                        accountCurrency={card.currency}
-                        monthLabel={monthLabel}
-                        activity={
-                          accountMonthlyActivityMap.get(card.id) ?? {
-                            entries: [],
-                            inflows: 0,
-                            outflows: 0,
-                            net: 0,
-                            count: 0,
-                          }
-                        }
-                        isLiability
-                        onViewAllMovements={() => openAccountMovements(card.id)}
-                      />
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
-                      <span className="text-subtle inline-flex items-center gap-1.5 text-xs">
-                        <CalendarClock size={13} aria-hidden="true" />
-                        Corte día {card.cut_off_day ?? "—"} · Pago día{" "}
-                        {card.payment_due_day ?? "—"}
-                        {cyc?.nextDueDate ? ` (${formatShortDateEs(cyc.nextDueDate)})` : ""}
-                      </span>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-expanded={Boolean(expandedAccountLedgers[card.id])}
-                          aria-controls={`account-ledger-${card.id}`}
-                          onClick={() => toggleAccountLedger(card.id)}
-                          className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${
-                            expandedAccountLedgers[card.id]
-                              ? "border-line-strong bg-surface-raised text-ink"
-                              : "border-line bg-surface-soft text-ink hover:border-line-strong"
-                          }`}
-                        >
-                          <span>
-                            Movimientos ({accountMonthlyActivityMap.get(card.id)?.count ?? 0})
-                          </span>
-                          {expandedAccountLedgers[card.id] ? (
-                            <ChevronUp size={12} aria-hidden="true" />
-                          ) : (
-                            <ChevronDown size={12} aria-hidden="true" />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setScannerModal({ open: true, targetAccount: card })}
-                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-primary/50 transition cursor-pointer"
-                        >
-                          <Camera size={12} aria-hidden="true" />
-                          Captura
-                        </button>
-
-                        {!cyc?.isPaidThisCycle && (
-                          <>
-                            {hasMinAmount && !cyc?.isMinimumPaidThisCycle && (
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() =>
-                                  setCardPaymentModal({
-                                    card,
-                                    initialTier: "minimum",
-                                  })
-                                }
-                                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[11px] font-semibold text-warning hover:opacity-90 transition cursor-pointer"
-                              >
-                                Mínimo
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() =>
-                                setCardPaymentModal({
-                                  card,
-                                  initialTier: "full",
-                                })
-                              }
-                              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-primary/45 bg-primary/14 px-2.5 py-1.5 text-[11px] font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
-                            >
-                              <Check size={12} aria-hidden="true" />
-                              Pagar Contado
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Investment Cash Accounts (same 2-column card grid with monthly ledger) */}
-          {investmentCashAccounts.length > 0 && (
-            <div className="space-y-3 pt-1">
-              <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                <Landmark size={15} className="text-muted" aria-hidden="true" />
-                Cuentas de inversión / efectivo en plataforma
-              </h2>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {investmentCashAccounts.map((acc) => {
-                  const activity = accountMonthlyActivityMap.get(acc.id) ?? {
-                    entries: [],
-                    inflows: 0,
-                    outflows: 0,
-                    net: 0,
-                    count: 0,
-                  };
-                  return (
-                    <LiquidAccountCard
-                      key={acc.id}
-                      account={acc}
-                      activity={activity}
-                      monthLabel={monthLabel}
-                      displayCurrency={displayCur}
-                      fmtDisplay={fmtDisplay}
-                      expanded={Boolean(expandedAccountLedgers[acc.id])}
-                      saving={saving}
-                      onToggleExpanded={() => toggleAccountLedger(acc.id)}
-                      onAdjustBalance={() => openQuickReconcile(acc)}
-                      onScanBalance={() =>
-                        setScannerModal({ open: true, targetAccount: acc })
-                      }
-                      onEdit={() => setAccountModal({ open: true, editing: acc })}
-                      onDelete={async () => {
-                        await deleteAccount(acc.id);
-                        showToast("Cuenta eliminada.");
-                      }}
-                      onViewAllMovements={() => openAccountMovements(acc.id)}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          })()
+            }
+            expandedAccountLedgers={expandedAccountLedgers}
+            onToggleAccountLedger={toggleAccountLedger}
+            fmtDisplay={fmtDisplay}
+            onToggleFavorite={async (acc) => {
+              const nextFav = !acc.is_favorite;
+              await toggleAccountFavorite(acc.id, nextFav);
+              showToast(
+                nextFav
+                  ? `${acc.name} marcada como favorita.`
+                  : `${acc.name} quitada de favoritas.`
+              );
+            }}
+            onOpenNewAccount={() =>
+              setAccountModal({ open: true, editing: null, defaultType: "checking" })
+            }
+            onOpenNewCard={() =>
+              setAccountModal({ open: true, editing: null, defaultType: "credit_card" })
+            }
+            onOpenScanner={(targetAccount) =>
+              setScannerModal({ open: true, targetAccount })
+            }
+            onEditAccount={(acc) =>
+              setAccountModal({ open: true, editing: acc })
+            }
+            onDeleteAccount={async (acc) => {
+              await deleteAccount(acc.id);
+              showToast(
+                acc.account_type === "credit_card"
+                  ? "Tarjeta eliminada."
+                  : "Cuenta eliminada."
+              );
+            }}
+            onOpenQuickReconcile={openQuickReconcile}
+            onWithdrawRecurrente={(acc) => {
+              const defaultBank =
+                liquidAccounts.find((a) => a.id !== acc.id && a.is_default) ??
+                liquidAccounts.find(
+                  (a) => a.id !== acc.id && a.account_type !== "cash"
+                ) ??
+                liquidAccounts.find((a) => a.id !== acc.id) ??
+                null;
+              setTxModal({
+                open: true,
+                editing: null,
+                preset: {
+                  tx_type: "transfer",
+                  amount: acc.current_balance,
+                  currency: acc.currency,
+                  account_id: acc.id,
+                  counterparty_account_id: defaultBank?.id ?? null,
+                  merchant: "Retiro Recurrente a banco",
+                  description:
+                    "Transferencia de saldo de Recurrente hacia cuenta bancaria",
+                },
+              });
+            }}
+            onOpenCardPayment={(card, initialTier) =>
+              setCardPaymentModal({ card, initialTier })
+            }
+            onOpenAccountMovements={openAccountMovements}
+          />
         </div>
       )}
 
