@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { FINANCE_ACCOUNT_TYPES } from "@/features/finance/types";
+import { ACCOUNT_COLOR_KEYS } from "@/features/finance/utils/account-colors";
 import {
   deleteFinanceAccount,
   recordCreditCardCyclePayment,
@@ -43,6 +44,7 @@ const patchAccountSchema = z.object({
   is_default: z.boolean().optional(),
   is_favorite: z.boolean().optional(),
   sort_order: z.number().int().min(0).max(10000).optional(),
+  color_key: z.enum(["", ...ACCOUNT_COLOR_KEYS]).optional(),
   is_active: z.boolean().optional(),
   // Optional fields for `action: "mark_paid"`
   payment_tier: z.enum(["full", "minimum", "custom"]).optional().default("full"),

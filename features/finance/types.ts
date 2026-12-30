@@ -661,6 +661,7 @@ export interface FinanceAccount {
   is_default: boolean;
   is_favorite?: boolean;
   sort_order?: number;
+  color_key?: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;

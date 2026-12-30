@@ -423,6 +423,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
       is_default?: boolean;
       is_favorite?: boolean;
       sort_order?: number;
+      color_key?: string;
       today?: string;
     }) =>
       mutate("/api/finance/accounts", {
@@ -465,6 +466,42 @@ export function useFinanceOverview(params: { month: string; today: string }) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
           throw new Error(json.error || "No se pudo actualizar favorita.");
+        }
+        notifyFinanceUpdated();
+      } catch (err) {
+        if (prevData) {
+          writeCachedEntry(cacheKey, userScope, prevData);
+        }
+        throw err;
+      }
+    },
+    [cacheKey, userScope, today]
+  );
+
+  const updateAccountColor = useCallback(
+    async (id: string, colorKey: string) => {
+      const currentEntry = memoryCache.get(cacheKey);
+      const prevData = currentEntry?.data ?? lastByUser.get(userScope) ?? null;
+
+      if (prevData) {
+        const patched: FinanceOverviewPayload = {
+          ...prevData,
+          accounts: prevData.accounts.map((acc) =>
+            acc.id === id ? { ...acc, color_key: colorKey } : acc
+          ),
+        };
+        writeCachedEntry(cacheKey, userScope, patched);
+      }
+
+      try {
+        const res = await fetch(`/api/finance/accounts/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ color_key: colorKey, today }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          throw new Error(json.error || "No se pudo actualizar el color.");
         }
         notifyFinanceUpdated();
       } catch (err) {
@@ -1075,6 +1112,7 @@ export function useFinanceOverview(params: { month: string; today: string }) {
     createAccount,
     updateAccount,
     toggleAccountFavorite,
+    updateAccountColor,
     reconcileAccount,
     markCardPaid,
     scanStatementImage,

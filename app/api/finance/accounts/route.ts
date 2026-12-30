@@ -3,6 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { FINANCE_ACCOUNT_TYPES } from "@/features/finance/types";
+import { ACCOUNT_COLOR_KEYS } from "@/features/finance/utils/account-colors";
 import {
   createFinanceAccount,
   listFinanceAccounts,
@@ -37,6 +38,7 @@ const createAccountSchema = z.object({
   is_default: z.boolean().optional().default(false),
   is_favorite: z.boolean().optional().default(false),
   sort_order: z.number().int().min(0).max(10000).optional().default(0),
+  color_key: z.enum(["", ...ACCOUNT_COLOR_KEYS]).optional().default(""),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 

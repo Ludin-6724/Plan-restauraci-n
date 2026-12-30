@@ -8,6 +8,7 @@ import {
   type AllowedSatInvoiceMime,
 } from "@/features/sat-invoices/utils/sat-invoice-rules";
 import { upsertCalendarEventBySourceRef } from "@/features/calendar/services/calendar-repository";
+import { normalizeAccountColorKey } from "../utils/account-colors";
 import {
   buildReconcileTransactionSpec,
   type AccountReconcileReasonCode,
@@ -253,6 +254,7 @@ function mapAccount(row: Record<string, unknown>): FinanceAccount {
     is_default: Boolean(row.is_default),
     is_favorite: Boolean(row.is_favorite),
     sort_order: Math.max(0, Math.round(num(row.sort_order, 0))),
+    color_key: normalizeAccountColorKey(row.color_key),
     is_active: row.is_active !== false,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
@@ -701,6 +703,7 @@ export interface CreateFinanceAccountInput {
   is_default?: boolean;
   is_favorite?: boolean;
   sort_order?: number;
+  color_key?: string;
 }
 
 function accountDefaultScopeTypes(accountType: FinanceAccountType): FinanceAccountType[] {
@@ -839,6 +842,7 @@ export async function createFinanceAccount(
       is_default: Boolean(input.is_default),
       is_favorite: Boolean(input.is_favorite),
       sort_order: Math.max(0, Math.round(input.sort_order ?? 0)),
+      color_key: normalizeAccountColorKey(input.color_key),
       is_active: true,
     })
     .select("*")
@@ -1002,6 +1006,9 @@ export async function updateFinanceAccount(
     ...(patch.is_favorite !== undefined ? { is_favorite: Boolean(patch.is_favorite) } : {}),
     ...(patch.sort_order !== undefined
       ? { sort_order: Math.max(0, Math.min(10000, Math.round(patch.sort_order))) }
+      : {}),
+    ...(patch.color_key !== undefined
+      ? { color_key: normalizeAccountColorKey(patch.color_key) }
       : {}),
     ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),
   };

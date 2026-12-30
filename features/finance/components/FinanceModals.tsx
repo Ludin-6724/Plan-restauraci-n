@@ -3,6 +3,12 @@
 import { useState, type ReactNode } from "react";
 import { CurrencyToggle } from "./CurrencyToggle";
 import { FinanceModalFrame } from "./FinanceModalFrame";
+import { AccountColorPicker } from "./AccountColorPicker";
+import {
+  normalizeAccountColorKey,
+  resolveAccountColorKey,
+  type AccountColorKey,
+} from "../utils/account-colors";
 import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import { computeMonthlyYieldFromAnnualRate } from "../engine/investment-cashflow";
@@ -649,6 +655,7 @@ export function AccountFormModal({
     notes: string;
     is_default: boolean;
     is_favorite: boolean;
+    color_key: string;
   }) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
@@ -721,6 +728,9 @@ export function AccountFormModal({
   );
   const [isDefault, setIsDefault] = useState(initial?.is_default ?? false);
   const [isFavorite, setIsFavorite] = useState(initial?.is_favorite ?? false);
+  const [colorKey, setColorKey] = useState<AccountColorKey | "">(
+    normalizeAccountColorKey(initial?.color_key)
+  );
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [err, setErr] = useState<string | null>(null);
 
@@ -780,6 +790,7 @@ export function AccountFormModal({
         notes: notes.trim(),
         is_default: isDefault,
         is_favorite: isFavorite,
+        color_key: colorKey,
       });
       onClose();
     } catch (submitErr) {
@@ -1097,6 +1108,22 @@ export function AccountFormModal({
             </label>
           </>
         )}
+
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-muted block">
+            Color visual (opcional)
+          </span>
+          <AccountColorPicker
+            value={colorKey}
+            autoColorKey={resolveAccountColorKey({
+              color_key: "",
+              account_type: accountType,
+              institution,
+              name,
+            })}
+            onChange={setColorKey}
+          />
+        </div>
 
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
           <input
