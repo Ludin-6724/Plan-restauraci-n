@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, Bell, CalendarDays, Repeat, Trash2, X } from "lucide-react";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/Glass";
 import {
@@ -194,9 +195,11 @@ export function EventFormModal({
     }
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-scrim backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-scrim backdrop-blur-sm p-0 sm:p-4"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -206,7 +209,7 @@ export function EventFormModal({
         aria-modal="true"
         aria-label={editingEvent ? "Editar evento" : "Nuevo evento"}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-line bg-surface-raised shadow-2xl p-5 space-y-4"
+        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-line bg-surface-raised shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -512,6 +515,7 @@ export function EventFormModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

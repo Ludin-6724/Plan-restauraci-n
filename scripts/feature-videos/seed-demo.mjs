@@ -108,6 +108,7 @@ export async function seedDemoAccount() {
   // Reset optional tables cleanly so recordings start fresh
   await admin.from("ai_threads").delete().eq("user_id", uid);
   await admin.from("finance_reminder_log").delete().eq("user_id", uid);
+  await admin.from("calendar_events").delete().eq("user_id", uid);
 
   // 1) Accounts: BI Monetaria + Efectivo + BAC Clásica Bimoneda
   const { data: createdAccounts, error: accErr } = await admin
@@ -629,6 +630,66 @@ export async function seedDemoAccount() {
     .insert([...historicalRows, ...currentMonthRows]);
   if (txErr) {
     throw new Error(`Failed seeding transactions: ${txErr.message}`);
+  }
+
+  // Seed realistic personal calendar events alongside projected finance dates
+  const gtIso = (daysOffset, hhmm) =>
+    new Date(`${isoDateDaysOffset(daysOffset)}T${hhmm}:00-06:00`).toISOString();
+  const gtRemindIso = (daysOffset, hhmm, minutesBefore) =>
+    new Date(
+      Date.parse(`${isoDateDaysOffset(daysOffset)}T${hhmm}:00-06:00`) -
+        minutesBefore * 60_000
+    ).toISOString();
+
+  const { error: calErr } = await admin.from("calendar_events").insert([
+    {
+      user_id: uid,
+      title: "Reunión mensual con cliente",
+      starts_at: gtIso(0, "10:00"),
+      ends_at: gtIso(0, "11:00"),
+      all_day: false,
+      category: "empresa",
+      location: "Google Meet",
+      notes: "Revisar avances del mes y facturación",
+      status: "CONFIRMED",
+      reminder_minutes_before: 60,
+      remind_at: gtRemindIso(0, "10:00", 60),
+      reminder_status: "PENDING",
+      source: "MANUAL",
+    },
+    {
+      user_id: uid,
+      title: "Cita dental · Revisión",
+      starts_at: gtIso(2, "15:00"),
+      ends_at: gtIso(2, "16:00"),
+      all_day: false,
+      category: "salud",
+      location: "Zona 10",
+      notes: "Limpieza semestral",
+      status: "CONFIRMED",
+      reminder_minutes_before: 30,
+      remind_at: gtRemindIso(2, "15:00", 30),
+      reminder_status: "PENDING",
+      source: "MANUAL",
+    },
+    {
+      user_id: uid,
+      title: "Renovar seguro del carro",
+      starts_at: gtIso(4, "09:00"),
+      ends_at: gtIso(4, "09:45"),
+      all_day: false,
+      category: "finanzas",
+      location: "",
+      notes: "Confirmar póliza anual antes del vencimiento",
+      status: "CONFIRMED",
+      reminder_minutes_before: 60,
+      remind_at: gtRemindIso(4, "09:00", 60),
+      reminder_status: "PENDING",
+      source: "MANUAL",
+    },
+  ]);
+  if (calErr) {
+    console.warn(`Warning seeding calendar_events: ${calErr.message}`);
   }
 
   return { userId: uid, email: DEMO_EMAIL };

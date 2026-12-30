@@ -734,6 +734,107 @@ export const FEATURE_VIDEO_SCENES = [
       await page.waitForTimeout(2500);
     },
   },
+  {
+    id: "calendar-gift",
+    speedFactor: 0.86,
+    maxDurationSec: 12.5,
+    posterFromEndSec: 0.7,
+    captions: [
+      { start: "00:00.000", end: "00:03.800", text: "Tu Calendario incluido gratis une pagos de tarjetas, cobros y citas." },
+      { start: "00:03.800", end: "00:07.800", text: "Filtra pagos y cobros o agenda eventos con recordatorio Push 24/7." },
+      { start: "00:07.800", end: "00:11.800", text: "Todo ordenado en un solo calendario y sin gastar tu cuota IA." },
+    ],
+    run: async ({ page, baseUrl, startRecording }) => {
+      await page.goto(`${baseUrl}/finanzas?tab=calendario`, {
+        waitUntil: "networkidle",
+      });
+      await dismissInstallBannerIfVisible(page);
+      await page
+        .locator("button:visible", { hasText: /Nuevo evento/i })
+        .first()
+        .waitFor({ state: "visible", timeout: 20_000 });
+      await waitForPageSettled(page);
+      await startRecording();
+
+      // 1. Establishing shot: Included Calendar gift banner + monthly summary + colored month grid
+      await page.waitForTimeout(1600);
+
+      // 2. Toggle SaaS quick filter: Pagos y cobros -> Todo
+      const paymentsFilterBtn = page
+        .locator("button:visible", { hasText: /^Pagos y cobros$/i })
+        .first();
+      if (await paymentsFilterBtn.isVisible().catch(() => false)) {
+        await tapLocator(page, paymentsFilterBtn, { scrollIfNeeded: false });
+        await page.waitForTimeout(1150);
+      }
+
+      const allFilterBtn = page
+        .locator("button:visible", { hasText: /^Todo$/i })
+        .first();
+      if (await allFilterBtn.isVisible().catch(() => false)) {
+        await tapLocator(page, allFilterBtn, { scrollIfNeeded: false });
+        await page.waitForTimeout(700);
+      }
+
+      // 3. Smoothly reveal Day Agenda showing personal events + projected payments together
+      const agendaItem = page
+        .locator("text=Reunión mensual con cliente")
+        .first();
+      if (await agendaItem.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, agendaItem, {
+          offsetTop: 150,
+          durationMs: 560,
+        });
+      } else {
+        await smoothScrollToY(page, 460, 560);
+      }
+      await page.waitForTimeout(1650);
+
+      // 4. Scroll back up and tap "Nuevo evento" to schedule a real reminder (0 AI quota)
+      await smoothScrollToY(page, 0, 480);
+      const newEventBtn = page
+        .locator("button:visible", { hasText: /Nuevo evento/i })
+        .first();
+      await tapLocator(page, newEventBtn, { scrollIfNeeded: false });
+
+      const modal = page.locator('[role="dialog"][aria-label="Nuevo evento"]').first();
+      await modal.waitFor({ state: "visible", timeout: 15_000 });
+      await page.waitForTimeout(450);
+
+      const titleInput = modal.locator('input[type="text"]').first();
+      await titleInput.fill("Cita con contador");
+      await page.waitForTimeout(450);
+
+      const finanzasCatBtn = modal
+        .locator("button:visible", { hasText: /^Finanzas$/i })
+        .first();
+      if (await finanzasCatBtn.isVisible().catch(() => false)) {
+        await tapLocator(page, finanzasCatBtn, { scrollIfNeeded: false });
+        await page.waitForTimeout(350);
+      }
+
+      const submitBtn = modal
+        .locator('button[type="submit"]', { hasText: /Agendar evento/i })
+        .first();
+      await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
+      await page.waitForTimeout(300);
+      await tapLocator(page, submitBtn, { scrollIfNeeded: false });
+      await modal.waitFor({ state: "hidden", timeout: 15_000 });
+      await page.waitForTimeout(400);
+
+      // 5. Frame the updated Day Agenda showing the newly created event + existing payments
+      const createdEvent = page.locator("text=Cita con contador").first();
+      if (await createdEvent.isVisible().catch(() => false)) {
+        await smoothScrollToLocator(page, createdEvent, {
+          offsetTop: 150,
+          durationMs: 520,
+        });
+      } else {
+        await smoothScrollToY(page, 460, 520);
+      }
+      await page.waitForTimeout(2200);
+    },
+  },
 ];
 
 export const HERO_REEL_CAPTIONS = [
