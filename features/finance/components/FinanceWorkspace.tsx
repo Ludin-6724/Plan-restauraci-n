@@ -89,6 +89,8 @@ import { AccountsOverviewHub } from "./AccountsOverviewHub";
 import { CapitalQuickAccountsStrip } from "./CapitalQuickAccountsStrip";
 import { DebtsOverviewHub } from "./DebtsOverviewHub";
 import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
+import { HomeReceivablesCard } from "./HomeReceivablesCard";
+import { PatrimonioNavDeck } from "./PatrimonioNavDeck";
 import {
   ACCOUNT_COLOR_PRESETS,
   getTransactionCategoryTone,
@@ -121,6 +123,7 @@ import { shouldRenderColibriSaasShell } from "@/lib/pwa/app-surface";
 import {
   FINANCE_SHELL_ACTION_EVENT,
   formatShortDateEs,
+  isPatrimonioTab,
   resolveFinanceTabParam,
   type FinanceShellAction,
   type FinanceTabId,
@@ -1787,9 +1790,37 @@ export function FinanceWorkspace() {
       </div>
       )}
 
-      {/* Compact 1-line contextual strip on non-Resumen tabs (saves ~340px vertical space on mobile) */}
+      {/* Frictionless 2x2 Live-Balance Patrimonio Deck on Mobile SaaS (replaces sticky top sub-bar) */}
+      {isSaasCustomer && isPatrimonioTab(tab) && (
+        <PatrimonioNavDeck
+          activeTab={tab}
+          liquidAssetsInBase={summary?.liquidAssetsInBase ?? 0}
+          liquidCount={liquidAccounts.length}
+          creditCardsCount={creditCards.length}
+          totalDebtInBase={summary?.totalDebtInBase ?? 0}
+          activeDebtsCount={activeDebts.length + legacyLoanAccounts.length}
+          totalIncomingPoolInBase={
+            (summary?.totalReceivablesInBase ?? 0) +
+            recurringIncomes.reduce(
+              (sum, r) => sum + Math.max(0, r.monthlyNormalizedInBase),
+              0
+            )
+          }
+          receivablesCount={activeReceivablesCount + recurringIncomes.length}
+          totalInvestmentsInBase={summary?.totalInvestmentsValueInBase ?? 0}
+          investmentsCount={overview?.investments.length ?? 0}
+          fmtDisplay={fmtDisplay}
+          onSelectTab={(target) => selectTab(target)}
+        />
+      )}
+
+      {/* Compact 1-line contextual strip on non-Resumen tabs (suppressed on mobile Patrimonio where PatrimonioNavDeck already shows live balances) */}
       {tab !== "resumen" && summary && (
-        <div className="rounded-xl border border-line bg-surface-raised/75 px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs tabular-nums">
+        <div
+          className={`rounded-xl border border-line bg-surface-raised/75 px-3 py-2 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs tabular-nums ${
+            isSaasCustomer && isPatrimonioTab(tab) ? "hidden lg:flex" : "flex"
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-muted">
               Capital:{" "}
@@ -2311,6 +2342,22 @@ export function FinanceWorkspace() {
             />
           )}
 
+          {/* Positive-cashflow "Dinero por cobrar" card directly on Inicio for breathing room */}
+          {!loading && overview && (activeReceivablesCount > 0 || recurringIncomes.length > 0) && (
+            <HomeReceivablesCard
+              receivables={receivables}
+              recurringIncomes={recurringIncomes}
+              totalReceivablesInBase={summary?.totalReceivablesInBase ?? 0}
+              receivables30dInBase={summary?.receivables30dInBase ?? 0}
+              upcomingObligations30dInBase={summary?.upcomingUnpaid30dInBase ?? 0}
+              saving={saving}
+              fmtDisplay={fmtDisplay}
+              onCollectReceivable={(rec) => setReceivableCollectModal(rec)}
+              onCollectRecurring={(inc) => setRecurringPaymentModal(inc)}
+              onViewAll={() => selectTab("cobrar")}
+            />
+          )}
+
           {/* Accessible 1-tap Interactive Charts directly on SaaS Home (Flujo 6m · Gastos · Balance) */}
           {isSaasCustomer && !loading && overview && (
             <HomeQuickChartsCard
@@ -2553,64 +2600,6 @@ export function FinanceWorkspace() {
                 )}
                 </>
               )}
-            </GlassCard>
-          )}
-
-          {/* Compact Incoming Cashflow Preview (owner Hoy or SaaS Análisis so SaaS Hoy stays <=4 calm modules) */}
-          {activeReceivablesCount > 0 && (!isSaasCustomer || resumenView === "analisis") && (
-            <GlassCard className="space-y-2.5 !p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Briefcase size={15} className="text-muted shrink-0" aria-hidden="true" />
-                  <h2 className="text-sm font-semibold text-ink">
-                    Próximos ingresos por cobrar
-                  </h2>
-                  <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-semibold text-ink tabular-nums">
-                    {fmtDisplay(summary?.totalReceivablesInBase ?? 0)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectTab("cobrar")}
-                  className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
-                >
-                  Ver todos ({activeReceivablesCount}) →
-                </button>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {receivables
-                  .filter((r) => r.status === "pending" || r.status === "partial")
-                  .slice(0, 3)
-                  .map((rec) => (
-                    <div
-                      key={rec.id}
-                      className="rounded-xl border border-line bg-surface-soft/50 p-3 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-ink truncate">
-                          {rec.client_name}
-                        </p>
-                        <p className="text-[11px] text-subtle truncate">
-                          {rec.project_title}
-                          {rec.expected_date ? ` · ${formatShortDateEs(rec.expected_date)}` : ""}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0 space-y-1">
-                        <p className="text-xs font-bold text-success tabular-nums">
-                          +{formatMoney(rec.remaining_amount, rec.currency)}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setReceivableCollectModal(rec)}
-                          className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-success-line bg-success-soft px-2.5 py-1 text-[11px] font-semibold text-success hover:opacity-90 cursor-pointer"
-                        >
-                          <ArrowDownLeft size={11} aria-hidden="true" />
-                          Cobrar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </div>
             </GlassCard>
           )}
             </>

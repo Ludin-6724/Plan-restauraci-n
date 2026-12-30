@@ -35,7 +35,6 @@ import {
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import {
   DESKTOP_SIDEBAR_GROUPS,
-  PATRIMONIO_SUBTABS,
   dispatchFinanceShellAction,
   getDestinationById,
   isPatrimonioTab,
@@ -686,37 +685,6 @@ export function ColibriSaasShell({
               </button>
             </div>
           </div>
-
-          {/* Mobile Cuentas Sub-Bar (clean 1-level strip ONLY when inside Cuentas) */}
-          {isPatrimonioTab(activeTab) && (
-            <div className="lg:hidden border-t border-line bg-surface-soft/50 px-3 py-1.5">
-              <nav
-                aria-label="Secciones de cuentas y patrimonio"
-                className="mx-auto grid max-w-lg grid-cols-4 gap-1"
-              >
-                {PATRIMONIO_SUBTABS.map((tabId) => {
-                  const dest = getDestinationById(tabId);
-                  const active = activeTab === tabId;
-                  return (
-                    <button
-                      key={tabId}
-                      type="button"
-                      data-tour={!isDesktop ? `nav-${tabId}` : undefined}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => navigateTab(tabId)}
-                      className={`min-h-11 rounded-lg px-1.5 text-xs font-semibold truncate transition cursor-pointer ${
-                        active
-                          ? "bg-primary text-on-primary"
-                          : "text-muted hover:text-ink hover:bg-hover"
-                      }`}
-                    >
-                      {dest.shortLabel}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-          )}
         </header>
 
         {/* Universal Mobile Install Banner (Android 1-tap + iPhone guided) */}

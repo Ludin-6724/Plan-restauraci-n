@@ -133,14 +133,14 @@ export function ReceivablesSection({
   return (
     <div className="space-y-4">
       {/* Executive Incoming Cashflow Header + 30d Coverage Projection */}
-      <GlassCard className="border-success-line/50 space-y-3.5">
+      <GlassCard className="border-success-line/65 space-y-3.5 !p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-0.5">
-            <p className="text-[11px] uppercase tracking-wider text-success font-semibold flex items-center gap-1.5">
-              <Briefcase size={13} aria-hidden="true" />
-              Próximos ingresos · Cuentas por cobrar
+            <p className="text-xs font-medium text-success flex items-center gap-1.5">
+              <Briefcase size={14} aria-hidden="true" />
+              Próximos ingresos por cobrar
             </p>
-            <p className="text-2xl sm:text-3xl font-bold text-ink tabular-nums tracking-tight">
+            <p className="text-2xl sm:text-3xl font-bold text-success tabular-nums tracking-tight">
               {fmtDisplay(totalIncomingPoolInBase)}
             </p>
             <p className="text-xs text-subtle tabular-nums">
@@ -245,12 +245,12 @@ export function ReceivablesSection({
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "work_sales"
-                ? "border-primary bg-primary/10"
-                : "border-line bg-surface-soft/45 hover:border-line-strong"
+                ? "border-brand-accent-line bg-brand-accent-soft/55 ring-1 ring-brand-accent/30"
+                : "border-brand-accent-line/65 bg-brand-accent-soft/35 hover:border-line-strong"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-muted">
+              <span className="text-[11px] font-semibold text-brand-accent">
                 Proyectos y ventas
               </span>
               <span className="text-[10px] font-mono text-subtle">
@@ -271,12 +271,12 @@ export function ReceivablesSection({
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "recurring"
-                ? "border-primary bg-primary/10"
-                : "border-line bg-surface-soft/45 hover:border-line-strong"
+                ? "border-info-line bg-info-soft/65 ring-1 ring-info/30"
+                : "border-info-line/65 bg-info-soft/40 hover:border-line-strong"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-muted">
+              <span className="text-[11px] font-semibold text-info">
                 Cobros recurrentes / mes
               </span>
               <span className="text-[10px] font-mono text-subtle">
@@ -297,12 +297,12 @@ export function ReceivablesSection({
             }
             className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
               groupFilter === "owed_to_me"
-                ? "border-primary bg-primary/10"
-                : "border-line bg-surface-soft/45 hover:border-line-strong"
+                ? "border-success-line bg-success-soft/65 ring-1 ring-success/30"
+                : "border-success-line/65 bg-success-soft/40 hover:border-line-strong"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-muted">
+              <span className="text-[11px] font-semibold text-success">
                 Me deben / reembolsos
               </span>
               <span className="text-[10px] font-mono text-subtle">
