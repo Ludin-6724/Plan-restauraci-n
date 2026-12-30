@@ -236,7 +236,7 @@ export function ColibriFeatureShowcase({
                     <p className="font-mono text-ink tabular-nums">
                       {item.examplePhrase}
                     </p>
-                    <p className="font-mono font-semibold text-ink tabular-nums">
+                    <p className="font-mono font-semibold text-success tabular-nums">
                       {item.previewResult}
                     </p>
                   </div>

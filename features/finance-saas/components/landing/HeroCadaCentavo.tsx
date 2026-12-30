@@ -86,6 +86,21 @@ export function HeroCadaCentavo({ onStartTrial }: { onStartTrial: () => void }) 
           tarjeta mensual o transferencia local
         </a>
       </p>
+
+      <div className="mt-7 sm:mt-9 flex justify-center">
+        <a
+          href="#flujo-5s"
+          className="group inline-flex flex-col items-center gap-1.5 rounded-lg px-3 py-1 text-xs text-subtle hover:text-ink transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <span>Desliza · Ver flujo en 5 s</span>
+          <span
+            aria-hidden="true"
+            className="relative block h-5 w-[2px] overflow-hidden rounded-full bg-line"
+          >
+            <span className="colibri-scroll-drop block h-2.5 w-full rounded-full bg-success" />
+          </span>
+        </a>
+      </div>
     </BackgroundPaths>
   );
 }

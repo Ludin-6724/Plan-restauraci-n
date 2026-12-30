@@ -132,19 +132,19 @@ export function HeroFlightScene() {
           </div>
           <p
             translate="no"
-            className="font-mono text-xl sm:text-2xl font-bold text-ink tabular-nums tracking-tight"
+            className="font-mono text-xl sm:text-2xl font-bold text-success tabular-nums tracking-tight"
           >
             {formatGtqLanding(freeLiquidity)}
           </p>
         </div>
 
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
-          <div className="bg-ink h-full w-[72%] rounded-full" />
+          <div className="bg-success h-full w-[72%] rounded-full" />
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-subtle font-mono tabular-nums">
           <span>Cupo seguro hoy: Q118.33/día</span>
-          <span className="text-ink font-sans font-medium">
+          <span className="text-success font-sans font-medium">
             Sin sorpresas a fin de mes
           </span>
         </div>

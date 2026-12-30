@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, Download, Lock, Moon, Sun } from "lucide-react";
 import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import { useFinanceLandingTheme } from "@/components/theme/use-resolved-theme";
@@ -39,6 +39,16 @@ import { SecurityBand } from "./landing/SecurityBand";
 import { TrustStrip } from "./landing/TrustStrip";
 import { ColibriFeatureShowcase } from "./showcase/ColibriFeatureShowcase";
 
+const LANDING_NAV_SECTIONS = [
+  { id: "como-funciona", label: "Cómo funciona" },
+  { id: "que-puedes-hacer", label: "Videos" },
+  { id: "pruebalo", label: "Simulador" },
+  { id: "precio", label: "Precio" },
+  { id: "preguntas", label: "Preguntas" },
+] as const;
+
+type LandingNavSectionId = (typeof LANDING_NAV_SECTIONS)[number]["id"];
+
 export function ColibriFinanceLoginScreen({
   errorHint,
   pricing = DEFAULT_LANDING_PRICING,
@@ -50,6 +60,9 @@ export function ColibriFinanceLoginScreen({
   const landingTheme = useFinanceLandingTheme();
   const isDarkTheme = landingTheme === "grafito";
   const [scrolled, setScrolled] = useState(false);
+  const [activeSection, setActiveSection] =
+    useState<LandingNavSectionId | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
   const [authModalState, setAuthModalState] = useState<{
     open: boolean;
     mode: ColibriAuthMode;
@@ -65,12 +78,60 @@ export function ColibriFinanceLoginScreen({
   const [pricingGoogleBusy, setPricingGoogleBusy] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 12);
+    let rafId: number | null = null;
+
+    const syncScroll = () => {
+      rafId = null;
+      const y = window.scrollY;
+      setScrolled(y > 12);
+      if (y < 240) {
+        setActiveSection(null);
+      }
+      const bar = progressBarRef.current;
+      if (bar) {
+        const maxScroll = Math.max(
+          1,
+          document.documentElement.scrollHeight - window.innerHeight
+        );
+        const ratio = Math.min(1, Math.max(0, y / maxScroll));
+        bar.style.transform = `scaleX(${ratio})`;
+      }
     };
-    onScroll();
+
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncScroll);
+    };
+
+    syncScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", onScroll, { passive: true });
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              const id = entry.target.id as LandingNavSectionId;
+              setActiveSection(id);
+            }
+          }
+        },
+        { rootMargin: "-20% 0px -65% 0px", threshold: 0 }
+      );
+      for (const { id } of LANDING_NAV_SECTIONS) {
+        const el = document.getElementById(id);
+        if (el) observer.observe(el);
+      }
+    }
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
   }, []);
 
   const support = getColibriSupportLinks(
@@ -159,36 +220,29 @@ export function ColibriFinanceLoginScreen({
             aria-label="Secciones principales"
             className="hidden md:flex items-center gap-1 text-xs font-medium text-muted"
           >
-            <a
-              href="#como-funciona"
-              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
-            >
-              Cómo funciona
-            </a>
-            <a
-              href="#que-puedes-hacer"
-              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
-            >
-              Videos
-            </a>
-            <a
-              href="#pruebalo"
-              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
-            >
-              Simulador
-            </a>
-            <a
-              href="#precio"
-              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
-            >
-              Precio
-            </a>
-            <a
-              href="#preguntas"
-              className="inline-flex min-h-9 items-center rounded-lg px-3 hover:text-ink hover:bg-hover transition-colors motion-reduce:transition-none"
-            >
-              Preguntas
-            </a>
+            {LANDING_NAV_SECTIONS.map(({ id, label }) => {
+              const isActive = activeSection === id;
+              return (
+                <a
+                  key={id}
+                  href={`#${id}`}
+                  aria-current={isActive ? "location" : undefined}
+                  className={`relative inline-flex min-h-9 items-center rounded-lg px-3 transition-colors motion-reduce:transition-none ${
+                    isActive
+                      ? "text-ink font-semibold"
+                      : "hover:text-ink hover:bg-hover"
+                  }`}
+                >
+                  <span>{label}</span>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-3 bottom-1 h-[2px] rounded-full bg-success"
+                    />
+                  )}
+                </a>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
@@ -228,6 +282,16 @@ export function ColibriFinanceLoginScreen({
             </button>
           </div>
         </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden"
+        >
+          <div
+            ref={progressBarRef}
+            style={{ transform: "scaleX(0)" }}
+            className="h-full w-full origin-left bg-success will-change-transform"
+          />
+        </div>
       </header>
 
       {/* Mobile Install Banner (iOS Safari guided + Android 1-tap, auto-hidden when installed) */}
@@ -240,8 +304,9 @@ export function ColibriFinanceLoginScreen({
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
           {/* SECTION 1B: HUMMINGBIRD FLIGHT DEMO (PHOTO / VOICE / TAP → FREE LIQUIDITY) */}
           <section
+            id="flujo-5s"
             aria-label="Demostración: de una foto o tu voz a tu liquidez libre"
-            className="py-10 sm:py-14"
+            className="scroll-mt-20 py-10 sm:py-14"
           >
             <div className="mx-auto max-w-xl">
               <HeroFlightScene />
@@ -274,10 +339,10 @@ export function ColibriFinanceLoginScreen({
                 </p>
               </div>
 
-              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border colibri-mono-pill px-3 py-1 text-xs font-semibold text-ink shrink-0">
+              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-success-line bg-success-soft px-3 py-1 text-xs font-semibold text-ink shrink-0">
                 <span
                   aria-hidden="true"
-                  className="colibri-live-pulse h-2 w-2 rounded-full bg-ink"
+                  className="colibri-live-pulse h-2 w-2 rounded-full bg-success"
                 />
                 <span>Simulador en vivo · Cero registro</span>
               </span>
@@ -302,11 +367,11 @@ export function ColibriFinanceLoginScreen({
             </div>
 
             <div className="rounded-2xl border border-line bg-surface-1 overflow-hidden divide-y divide-line text-xs sm:text-sm">
-              <div className="hidden md:grid md:grid-cols-12 md:gap-4 bg-surface px-5 py-3 text-xs font-semibold text-subtle">
-                <div className="md:col-span-3">Criterio real</div>
-                <div className="md:col-span-3">App de tu banco</div>
-                <div className="md:col-span-3">Hoja de Excel</div>
-                <div className="md:col-span-3 text-ink font-semibold">
+              <div className="hidden md:grid md:grid-cols-12 bg-surface text-xs font-semibold text-subtle">
+                <div className="md:col-span-3 md:px-5 md:py-3">Criterio real</div>
+                <div className="md:col-span-3 md:px-5 md:py-3">App de tu banco</div>
+                <div className="md:col-span-3 md:px-5 md:py-3">Hoja de Excel</div>
+                <div className="md:col-span-3 md:px-5 md:py-3 md:border-l md:border-success-line md:bg-success-soft text-success font-semibold">
                   Colibrí Finanzas
                 </div>
               </div>
@@ -314,27 +379,27 @@ export function ColibriFinanceLoginScreen({
               {COLIBRI_COMPARISON_ROWS.map((row) => (
                 <div
                   key={row.criterion}
-                  className="grid grid-cols-1 gap-2 px-5 py-4 md:grid-cols-12 md:gap-4 md:items-center"
+                  className="grid grid-cols-1 gap-2 px-5 py-4 md:grid-cols-12 md:gap-0 md:px-0 md:py-0 md:items-stretch"
                 >
-                  <div className="md:col-span-3 font-semibold text-ink">
+                  <div className="md:col-span-3 md:px-5 md:py-4 md:flex md:items-center font-semibold text-ink">
                     {row.criterion}
                   </div>
-                  <div className="md:col-span-3 text-subtle">
+                  <div className="md:col-span-3 md:px-5 md:py-4 md:flex md:items-center text-subtle">
                     <span className="md:hidden font-medium text-muted">
                       Banco:{" "}
                     </span>
                     {row.bankApp}
                   </div>
-                  <div className="md:col-span-3 text-subtle">
+                  <div className="md:col-span-3 md:px-5 md:py-4 md:flex md:items-center text-subtle">
                     <span className="md:hidden font-medium text-muted">
                       Excel:{" "}
                     </span>
                     {row.spreadsheet}
                   </div>
-                  <div className="md:col-span-3 font-medium text-ink flex items-start gap-2">
+                  <div className="md:col-span-3 md:px-5 md:py-4 md:border-l md:border-success-line md:bg-success-soft font-medium text-ink flex items-start md:items-center gap-2">
                     <Check
                       size={15}
-                      className="text-ink shrink-0 mt-0.5"
+                      className="text-success shrink-0 mt-0.5 md:mt-0"
                       aria-hidden="true"
                     />
                     <span>{row.colibri}</span>

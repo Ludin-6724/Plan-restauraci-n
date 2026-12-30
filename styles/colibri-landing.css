@@ -104,6 +104,21 @@
   }
 }
 
+@keyframes colibri-scroll-drop {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0;
+  }
+  35%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 180%, 0);
+    opacity: 0;
+  }
+}
+
 .colibri-bird-float {
   animation: colibri-mark-float 2.4s ease-in-out 1;
 }
@@ -117,11 +132,16 @@
   animation: colibri-live-dot 1.8s ease-in-out 3;
 }
 
+.colibri-scroll-drop {
+  animation: colibri-scroll-drop 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 /* Smooth pause when offscreen or tab hidden (never resets or flickers) */
 [data-in-view="false"] .bg-path-flow,
 [data-in-view="false"] .colibri-bird-float,
 [data-in-view="false"] .colibri-bloom-card,
-[data-in-view="false"] .colibri-live-pulse {
+[data-in-view="false"] .colibri-live-pulse,
+[data-in-view="false"] .colibri-scroll-drop {
   animation-play-state: paused;
 }
 
@@ -152,8 +172,14 @@
   .bg-path-flow,
   .bg-title-word,
   .colibri-bird-float,
-  .colibri-live-pulse {
+  .colibri-live-pulse,
+  .colibri-scroll-drop {
     animation: none !important;
+  }
+
+  .colibri-scroll-drop {
+    opacity: 0.7 !important;
+    transform: none !important;
   }
 
   .bg-path-flow {

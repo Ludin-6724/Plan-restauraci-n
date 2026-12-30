@@ -273,7 +273,7 @@ export function PricingSection({
                 aria-hidden="true"
                 className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft"
               >
-                <div className="colibri-timeline-fill bg-ink h-full w-full rounded-full" />
+                <div className="colibri-timeline-fill bg-success h-full w-full rounded-full" />
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px] leading-snug">
@@ -335,7 +335,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -346,7 +346,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -357,7 +357,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -368,7 +368,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Check
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -378,7 +378,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <Smartphone
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
@@ -388,7 +388,7 @@ export function PricingSection({
                 <li className="flex items-start gap-2">
                   <ShieldCheck
                     size={15}
-                    className="text-ink shrink-0 mt-0.5"
+                    className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>Sin contratos · Cambia de método o cancela en 1 clic</span>

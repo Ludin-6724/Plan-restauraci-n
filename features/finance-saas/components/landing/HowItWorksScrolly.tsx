@@ -86,7 +86,7 @@ export function HowItWorksScrolly({
           >
             <div
               style={{ width: `${progressPct}%` }}
-              className="bg-ink h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+              className="bg-success h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
             />
           </div>
 
@@ -103,14 +103,14 @@ export function HowItWorksScrolly({
                   data-step-index={idx}
                   onClick={() => setActiveIdx(idx)}
                   className={`p-5 sm:p-7 transition-colors motion-reduce:transition-none lg:cursor-pointer ${
-                    isActive ? "bg-surface-raised/80" : "hover:bg-hover"
+                    isActive ? "bg-surface-soft/70" : "hover:bg-hover"
                   }`}
                 >
                   <div className="flex items-start gap-4">
                     <span
                       className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold tabular-nums transition-colors ${
                         isActive
-                          ? "border-ink bg-ink text-canvas"
+                          ? "border-success bg-success text-canvas"
                           : "border-line bg-surface text-muted"
                       }`}
                     >
@@ -124,7 +124,11 @@ export function HowItWorksScrolly({
                       <p className="text-sm text-muted leading-relaxed text-pretty max-w-[58ch]">
                         {step.detail}
                       </p>
-                      <p className="font-mono text-xs font-semibold text-ink tabular-nums pt-0.5">
+                      <p
+                        className={`font-mono text-xs font-semibold tabular-nums pt-0.5 transition-colors ${
+                          isActive ? "text-success" : "text-ink"
+                        }`}
+                      >
                         {step.sampleLabel}
                       </p>
 
@@ -155,7 +159,7 @@ export function HowItWorksScrolly({
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 rounded-full bg-ink"
+                  className="colibri-live-pulse h-2 w-2 rounded-full bg-success"
                 />
                 <span>Paso {activeStep.stepNumber} de 3 en vivo</span>
               </span>
