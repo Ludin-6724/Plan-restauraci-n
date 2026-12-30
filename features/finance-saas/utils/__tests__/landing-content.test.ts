@@ -13,7 +13,7 @@ describe("landing-content", () => {
     expect(paymentFaq?.a).toContain("Recurrente");
     expect(paymentFaq?.a).toContain("48 horas");
     expect(paymentFaq?.a).toContain("0%");
-    expect(COLIBRI_COMPARISON_ROWS).toHaveLength(4);
+    expect(COLIBRI_COMPARISON_ROWS).toHaveLength(5);
   });
 
   it("translates raw Supabase English auth errors to actionable Spanish", () => {

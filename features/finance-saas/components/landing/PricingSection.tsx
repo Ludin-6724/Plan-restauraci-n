@@ -3,9 +3,11 @@
 import { useRef, useState } from "react";
 import {
   Building2,
+  CalendarDays,
   Check,
   CreditCard,
   Loader2,
+  Mic,
   ShieldCheck,
   Smartphone,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import {
   type LandingPaymentMethodId,
 } from "../../utils/landing-content";
 import { GoogleMark } from "../ColibriAuthModal";
+import { CardInterestSavingsCalc } from "./CardInterestSavingsCalc";
 
 export interface LandingPricingConfig {
   transferGtq: number;
@@ -94,6 +97,9 @@ export function PricingSection({
           {TRIAL_DURATION_DAYS} pagas como te quede más cómodo.
         </p>
       </div>
+
+      {/* Honest Interactive Card Interest Savings Calculator */}
+      <CardInterestSavingsCalc planPriceGtq={activeMethod.priceGtq} />
 
       {/* Unified Plan Fundador Architectural Container (zero nested card elevation) */}
       <div className="rounded-2xl border border-line-strong bg-surface-1 overflow-hidden">
@@ -366,13 +372,36 @@ export function PricingSection({
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
+                  <Mic
+                    size={15}
+                    className="text-success shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Notas de voz estilo WhatsApp (funciona offline) + consultas
+                    rápidas en <strong>0 cuota IA</strong>
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CalendarDays
+                    size={15}
+                    className="text-success shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Calendario de pagos y citas incluido gratis con avisos Push
+                    24/7
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
                   <Check
                     size={15}
                     className="text-success shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>
-                    Registro manual, inversiones e informes ilimitados siempre
+                    Cuentas a color, Pagos fijos sin duplicar, inversiones e
+                    informes ilimitados
                   </span>
                 </li>
                 <li className="flex items-start gap-2">

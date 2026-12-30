@@ -212,10 +212,44 @@
   box-shadow: 0 1px 4px var(--line-strong);
 }
 
+/* Subtle flanking real app screenshots in the Hero Split stage (xl+) */
+.colibri-hero-flank {
+  opacity: 0.88;
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms ease;
+}
+
+.colibri-hero-flank-left {
+  transform: rotate(-5deg) translate3d(0, 0, 0);
+}
+
+.colibri-hero-flank-left:hover,
+.colibri-hero-flank-left:focus-visible {
+  opacity: 1;
+  transform: rotate(-2deg) translate3d(-6px, -6px, 0);
+}
+
+.colibri-hero-flank-right {
+  transform: rotate(5deg) translate3d(0, 0, 0);
+}
+
+.colibri-hero-flank-right:hover,
+.colibri-hero-flank-right:focus-visible {
+  opacity: 1;
+  transform: rotate(2deg) translate3d(6px, -6px, 0);
+}
+
 /* ----------------------------------------------------------------------------
  * Reduced-Motion Path (preserves composed final state & feedback)
  * ---------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  .colibri-hero-flank,
+  .colibri-hero-flank-left,
+  .colibri-hero-flank-right {
+    transition: none !important;
+    transform: none !important;
+  }
   .bg-path-flow,
   .bg-title-word,
   .colibri-bird-float,

@@ -3,12 +3,10 @@
 /**
  * Monochrome Editorial Background Paths — Pure CSS GPU/SVG Architecture.
  *
- * Replaces 72 JS-driven Framer Motion SVG loops (which thrashed CPU & flickered
- * on hydration) with:
  * - Static symmetrical architectural contour ribbons (zero per-frame JS work)
  * - 10 smooth unidirectional CSS-animated green highlights (negative delays so
  *   frame 0 is already balanced; zero ping-pong snap or burst)
- * - CSS `mask-image` radial feathering behind center copy (zero scrim banding)
+ * - CSS `mask-image` radial feathering behind copy (zero scrim banding)
  * - Offscreen pause via `data-in-view` (`animation-play-state: paused`, never resets)
  */
 
@@ -29,8 +27,6 @@ interface RibbonPath {
 
 function buildRibbons(): RibbonPath[] {
   return Array.from({ length: RIBBON_COUNT }, (_, i) => {
-    // Every path starts strictly off the left edge (x = -120) and exits off the
-    // right edge (x = 1560), sweeping in a harmonic S-curve across 1440x820.
     const yStart = -120 + i * 38;
     const c1x = 340 + i * 16;
     const c1y = 56 + i * 32;
@@ -42,7 +38,6 @@ function buildRibbons(): RibbonPath[] {
     const animated = FLOW_INDICES.has(i);
     const flowSlot = animated ? Math.floor(i / 3) : 0;
     const durationSec = 15 + flowSlot * 2.4;
-    // Negative delay pre-distributes highlights across the screen on first paint.
     const delaySec = -(flowSlot * 3.1 + 1.2);
 
     return {
@@ -70,7 +65,6 @@ function ContourLayer({ mirrored = false }: { mirrored?: boolean }) {
         mirrored ? "-scale-x-100" : ""
       }`}
     >
-      {/* Pass 1: Static architectural contour hairlines (zero per-frame cost) */}
       {RIBBONS.map((p) => (
         <path
           key={`base-${p.id}`}
@@ -82,7 +76,6 @@ function ContourLayer({ mirrored = false }: { mirrored?: boolean }) {
         />
       ))}
 
-      {/* Pass 2: 5 smooth unidirectional CSS-gliding emerald strokes per side */}
       {RIBBONS.filter((p) => p.animated).map((p) => (
         <path
           key={`flow-${p.id}`}
@@ -109,9 +102,11 @@ function ContourLayer({ mirrored = false }: { mirrored?: boolean }) {
 export function AnimatedTitle({
   title,
   className = "",
+  align = "center",
 }: {
   title: string;
   className?: string;
+  align?: "center" | "left";
 }) {
   const words = title.split(" ");
 
@@ -122,7 +117,11 @@ export function AnimatedTitle({
           key={`${word}-${idx}`}
           aria-hidden="true"
           style={{ "--word-delay": `${idx * 55}ms` } as CSSProperties}
-          className="bg-title-word inline-block whitespace-nowrap mx-[0.12em]"
+          className={`bg-title-word inline-block whitespace-nowrap ${
+            align === "left"
+              ? "mx-[0.1em] lg:mx-0 lg:mr-[0.22em] lg:last:mr-0"
+              : "mx-[0.12em]"
+          }`}
         >
           {word}
         </span>
@@ -134,18 +133,19 @@ export function AnimatedTitle({
 export function BackgroundPaths({
   title,
   header,
+  aside,
   children,
   className = "",
   titleClassName = "text-5xl sm:text-7xl md:text-8xl font-bold tracking-tighter",
 }: {
   title: string;
   header?: ReactNode;
+  aside?: ReactNode;
   children?: ReactNode;
   className?: string;
   titleClassName?: string;
 }) {
   const sectionRef = useRef<HTMLElement | null>(null);
-  // Defaults to true so SSR and frame 0 render smoothly with zero mount flicker.
   const [inView, setInView] = useState(true);
 
   useEffect(() => {
@@ -178,18 +178,34 @@ export function BackgroundPaths({
       data-in-view={inView ? "true" : "false"}
       className={`relative flex w-full items-center justify-center overflow-hidden bg-canvas ${className}`}
     >
-      {/* Isolated paint layer with smooth radial feathering behind center copy */}
       <div aria-hidden="true" className="bg-paths-stage pointer-events-none absolute inset-0">
         <ContourLayer />
         <ContourLayer mirrored />
       </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 text-center">
-        <div className="mx-auto max-w-5xl">
-          {header}
-          <AnimatedTitle title={title} className={titleClassName} />
-          {children}
-        </div>
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6">
+        {aside ? (
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-7 text-center lg:text-left">
+              {header}
+              <AnimatedTitle
+                title={title}
+                align="left"
+                className={titleClassName}
+              />
+              {children}
+            </div>
+            <div className="lg:col-span-5 flex justify-center lg:justify-end">
+              {aside}
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto max-w-5xl text-center">
+            {header}
+            <AnimatedTitle title={title} className={titleClassName} />
+            {children}
+          </div>
+        )}
       </div>
     </section>
   );

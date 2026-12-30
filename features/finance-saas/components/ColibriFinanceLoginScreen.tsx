@@ -18,7 +18,6 @@ import {
   ColibriAuthModal,
   type ColibriAuthMode,
 } from "./ColibriAuthModal";
-import { ColibriLiveSimulator } from "./ColibriLiveSimulator";
 import {
   InstallFinanceAppModal,
 } from "./InstallFinanceAppModal";
@@ -28,7 +27,6 @@ import {
 } from "./InstallFinanceAppButton";
 import { FinalCtaBand } from "./landing/FinalCtaBand";
 import { HeroCadaCentavo } from "./landing/HeroCadaCentavo";
-import { HeroFlightScene } from "./landing/HeroFlightScene";
 import { HowItWorksScrolly } from "./landing/HowItWorksScrolly";
 import {
   DEFAULT_LANDING_PRICING,
@@ -42,7 +40,6 @@ import { ColibriFeatureShowcase } from "./showcase/ColibriFeatureShowcase";
 const LANDING_NAV_SECTIONS = [
   { id: "como-funciona", label: "Cómo funciona" },
   { id: "que-puedes-hacer", label: "Videos" },
-  { id: "pruebalo", label: "Simulador" },
   { id: "precio", label: "Precio" },
   { id: "preguntas", label: "Preguntas" },
 ] as const;
@@ -60,6 +57,7 @@ export function ColibriFinanceLoginScreen({
   const landingTheme = useFinanceLandingTheme();
   const isDarkTheme = landingTheme === "grafito";
   const [scrolled, setScrolled] = useState(false);
+  const [showMobileCta, setShowMobileCta] = useState(false);
   const [activeSection, setActiveSection] =
     useState<LandingNavSectionId | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
@@ -84,15 +82,16 @@ export function ColibriFinanceLoginScreen({
       rafId = null;
       const y = window.scrollY;
       setScrolled(y > 12);
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      setShowMobileCta(y > 560 && y < maxScroll - 320);
       if (y < 240) {
         setActiveSection(null);
       }
       const bar = progressBarRef.current;
       if (bar) {
-        const maxScroll = Math.max(
-          1,
-          document.documentElement.scrollHeight - window.innerHeight
-        );
         const ratio = Math.min(1, Math.max(0, y / maxScroll));
         bar.style.transform = `scaleX(${ratio})`;
       }
@@ -298,60 +297,22 @@ export function ColibriFinanceLoginScreen({
       <InstallFinanceAppButton variant="banner" />
 
       <main id="inicio" className="scroll-mt-20 relative">
-        {/* SECTION 1: FULL-BLEED THESIS HERO — "CADA CENTAVO CUENTA" OVER ANIMATED PATHS */}
+        {/* SECTION 1: FULL-BLEED REAL-APP HERO SPLIT — "CADA CENTAVO CUENTA" + LIVE 15s REEL */}
         <HeroCadaCentavo onStartTrial={() => openAuthModal("signup")} />
 
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          {/* SECTION 1B: HUMMINGBIRD FLIGHT DEMO (PHOTO / VOICE / TAP → FREE LIQUIDITY) */}
-          <section
-            id="flujo-5s"
-            aria-label="Demostración: de una foto o tu voz a tu liquidez libre"
-            className="scroll-mt-20 py-10 sm:py-14"
-          >
-            <div className="mx-auto max-w-xl">
-              <HeroFlightScene />
-            </div>
-          </section>
-
           {/* SECTION 2: STATIC GUATEMALA TRUST & COMPATIBILITY STRIP */}
-          <TrustStrip />
+          <div className="pt-4 sm:pt-6">
+            <TrustStrip />
+          </div>
 
           {/* SECTION 3: 3-STEP SCROLLYTELLING ("ASÍ FUNCIONA" + STICKY PHONE) */}
           <HowItWorksScrolly onStartTrial={() => openAuthModal("signup")} />
 
-          {/* SECTION 4: INTERACTIVE FEATURE VIDEO SPOTLIGHT & SLIDER */}
+          {/* SECTION 4: INTERACTIVE FEATURE VIDEO SPOTLIGHT & SLIDER (13 REAL CLIPS) */}
           <ColibriFeatureShowcase onStartTrial={() => openAuthModal("signup")} />
 
-          {/* SECTION 5: LIVE INTERACTIVE SANDBOX SIMULATOR */}
-          <section
-            id="pruebalo"
-            className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-6"
-          >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="max-w-2xl space-y-2">
-                <h2 className="text-2xl sm:text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-ink text-balance">
-                  Pruébalo aquí mismo sin registrarte.
-                </h2>
-                <p className="text-sm sm:text-base text-muted leading-relaxed text-pretty">
-                  Toca un ejemplo, escribe un gasto o simula el escaneo de una
-                  captura bancaria para ver cómo cambia al instante tu pisto
-                  libre a 30 días.
-                </p>
-              </div>
-
-              <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-success-line bg-success-soft px-3 py-1 text-xs font-semibold text-ink shrink-0">
-                <span
-                  aria-hidden="true"
-                  className="colibri-live-pulse h-2 w-2 rounded-full bg-success"
-                />
-                <span>Simulador en vivo · Cero registro</span>
-              </span>
-            </div>
-
-            <ColibriLiveSimulator onStartTrial={() => openAuthModal("signup")} />
-          </section>
-
-          {/* SECTION 6: ARCHITECTURAL COMPARISON MATRIX (BANK APP vs EXCEL vs COLIBRÍ) */}
+          {/* SECTION 5: ARCHITECTURAL COMPARISON MATRIX (BANK APP vs EXCEL vs COLIBRÍ) */}
           <section
             id="comparativa"
             className="scroll-mt-20 border-t border-line py-14 sm:py-20 space-y-8"
@@ -482,7 +443,7 @@ export function ColibriFinanceLoginScreen({
       </main>
 
       {/* Quiet Architectural Grafito Footer */}
-      <footer className="border-t border-line py-6">
+      <footer className="border-t border-line pt-6 pb-24 md:py-6">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6 text-xs text-subtle">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-ink font-medium">
@@ -538,6 +499,33 @@ export function ColibriFinanceLoginScreen({
           </button>
         </div>
       </footer>
+
+      {/* Discreet Mobile Thumb-Zone Conversion Pill (appears past Hero, hides at Pricing & Footer) */}
+      {showMobileCta &&
+        activeSection !== "precio" &&
+        !authModalState.open &&
+        !installModalOpen && (
+          <div className="md:hidden fixed inset-x-0 bottom-0 z-30 pointer-events-none px-4 pb-3 safe-bottom">
+            <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-2.5 rounded-2xl border border-line-strong bg-canvas/95 px-3.5 py-2 shadow-xl backdrop-blur-md">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-ink truncate">
+                  {TRIAL_DURATION_DAYS} días gratis
+                </p>
+                <p className="text-[10px] text-subtle truncate">
+                  Sin tarjeta ni claves bancarias
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openAuthModal("signup")}
+                className="btn-primary min-h-10 !px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <span>Empezar gratis</span>
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
 
       {authModalState.open && (
         <ColibriAuthModal

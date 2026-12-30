@@ -79,10 +79,10 @@ export const COLIBRI_TRUST_GUARANTEES = [
 ] as const;
 
 export const COLIBRI_TRUST_STRIP_ITEMS = [
-  { label: "Lee capturas de BI, BAC y Banrural", highlight: true },
-  { label: "Bimoneda real Q y US$", highlight: true },
-  { label: "Calendario de eventos y pagos incluido", highlight: true },
-  { label: "Cero claves bancarias", highlight: false },
+  { label: "OCR para BI, BAC y Banrural (Q y US$)", highlight: true },
+  { label: "Notas de voz estilo WhatsApp (offline)", highlight: true },
+  { label: "Calendario de pagos y citas gratis", highlight: true },
+  { label: "Cero claves bancarias · Privado (RLS)", highlight: false },
 ] as const;
 
 export interface HowItWorksStep {
@@ -190,28 +190,34 @@ export interface LandingComparisonRow {
 
 export const COLIBRI_COMPARISON_ROWS: readonly LandingComparisonRow[] = [
   {
-    criterion: "Tarjetas en Q y US$",
+    criterion: "Tarjetas bimoneda (Q y US$)",
     bankApp: "Solo ves un banco a la vez",
     spreadsheet: "Tipo de cambio y cortes manuales",
-    colibri: "Unifica BI, BAC y Banrural con fechas de corte",
+    colibri: "Sliders con colores propios, OCR BI/BAC/Banrural y mejor tarjeta hoy",
   },
   {
     criterion: "Registro en la calle",
     bankApp: "No registra efectivo, tickets ni deudas personales",
     spreadsheet: "Se abandona al cuarto día",
-    colibri: "Foto a un ticket, voz para pagos fijos o abono en 1 toque",
+    colibri: "Notas de voz estilo WhatsApp (offline), foto a tickets y 0 cuota en consultas",
   },
   {
-    criterion: "Liquidez real a 30 días",
+    criterion: "Pagos fijos y deudas",
+    bankApp: "Sin control unificado de vencimientos",
+    spreadsheet: "Fácil duplicar pagos o olvidar cuotas",
+    colibri: "Agrupados por estado con «Vincular sin duplicar» e historial completo",
+  },
+  {
+    criterion: "Liquidez real y cupo diario",
     bankApp: "Solo muestra el saldo de hoy",
     spreadsheet: "Fórmulas frágiles que se desactualizan",
-    colibri: "Cruza banco + por cobrar − tarjetas − fijos",
+    colibri: "Cruza banco + por cobrar − tarjetas − fijos para tu Libre 30d y Disponible hoy",
   },
   {
-    criterion: "Privacidad bancaria",
-    bankApp: "N/A",
-    spreadsheet: "Archivo suelto sin respaldo cifrado",
-    colibri: "Cero claves bancarias · Capturas OCR + RLS",
+    criterion: "Calendario y privacidad",
+    bankApp: "Sin agenda personal ni avisos cruzados",
+    spreadsheet: "Archivo suelto sin alertas ni cifrado",
+    colibri: "Calendario incluido gratis (Push 24/7) · Cero claves bancarias + RLS",
   },
 ] as const;
 

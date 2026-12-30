@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { getFeatureShowcaseById } from "../../utils/feature-showcase";
+import {
+  COLIBRI_FEATURE_SHOWCASE,
+  getFeatureShowcaseById,
+} from "../../utils/feature-showcase";
 import { COLIBRI_HOW_IT_WORKS_STEPS } from "../../utils/landing-content";
 import { ColibriFeatureVideo } from "../showcase/ColibriFeatureVideo";
 import {
@@ -91,10 +94,10 @@ export function HowItWorksScrolly({
         </div>
 
         <a
-          href="#pruebalo"
+          href="#que-puedes-hacer"
           className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-ink hover:text-muted underline underline-offset-4 self-start lg:self-auto"
         >
-          <span>Probar el simulador interactivo abajo</span>
+          <span>Explorar los {COLIBRI_FEATURE_SHOWCASE.length} videos reales abajo</span>
           <ArrowRight size={13} aria-hidden="true" />
         </a>
       </div>

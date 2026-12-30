@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeftRight, Building2, CreditCard, Lock } from "lucide-react";
+import { Building2, CalendarDays, Lock, Mic } from "lucide-react";
 import { COLIBRI_TRUST_STRIP_ITEMS } from "../../utils/landing-content";
 
-const STRIP_ICONS = [Building2, ArrowLeftRight, Lock, CreditCard] as const;
+const STRIP_ICONS = [Building2, Mic, CalendarDays, Lock] as const;
 
 export function TrustStrip() {
   return (
