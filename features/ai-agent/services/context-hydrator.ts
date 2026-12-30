@@ -42,6 +42,11 @@ import {
 } from "@/features/finance/engine/upcoming-obligations-summary";
 import { formatWeeklyCloseContextBlock } from "@/features/finance/engine/weekly-close-brief";
 import {
+  buildFeesAndSpendingSummary,
+  formatFeesAndSpendingContextLines,
+  type ExpenseSummaryTxInput,
+} from "@/features/finance/engine/fees-and-spending-summary";
+import {
   formatAccountDisplayName,
   formatMoney,
   getFinanceCategoryLabel,
@@ -143,6 +148,7 @@ export async function hydrateAgentContext(params: {
     snapshotRes,
     spendSummary,
     financeOverview,
+    financeYtdExpensesRes,
   ] = await Promise.all([
     scope.trading
       ? admin
@@ -362,6 +368,16 @@ export async function hydrateAgentContext(params: {
     scope.finance
       ? getFinanceOverview({ userId, today }).catch(() => null)
       : Promise.resolve(null),
+    scope.finance
+      ? admin
+          .from("finance_transactions")
+          .select("tx_date, amount_in_base, category_slug, merchant, description, tags")
+          .eq("user_id", userId)
+          .eq("tx_type", "expense")
+          .gte("tx_date", `${today.slice(0, 4)}-01-01`)
+          .lte("tx_date", today)
+          .limit(3000)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
   ]);
 
   const circuitBreaker =
@@ -799,6 +815,32 @@ export async function hydrateAgentContext(params: {
       summaryLines.push(`FINANCE_MONTH_EXPENSES_BY_CATEGORY: ${catLines.join(" | ")}`);
     }
 
+    const ytdExpenseRows: ExpenseSummaryTxInput[] = (
+      (financeYtdExpensesRes?.data ?? []) as Array<Record<string, unknown>>
+    ).map((r) => ({
+      tx_date: String(r.tx_date ?? ""),
+      amount_in_base: Number(r.amount_in_base ?? 0),
+      category_slug: typeof r.category_slug === "string" ? r.category_slug : null,
+      merchant: typeof r.merchant === "string" ? r.merchant : null,
+      description: typeof r.description === "string" ? r.description : null,
+      tags: Array.isArray(r.tags)
+        ? r.tags.filter((t): t is string => typeof t === "string")
+        : null,
+    }));
+    const feesAndSpending = buildFeesAndSpendingSummary({
+      ytdExpenses: ytdExpenseRows,
+      currentMonth: financeOverview.month,
+      categories: financeOverview.categories,
+    });
+    summaryLines.push(
+      ...formatFeesAndSpendingContextLines({
+        summary: feesAndSpending,
+        baseCur,
+        monthlyCashflow: financeOverview.monthlyTrend,
+        compact: scope.compactOverview,
+      })
+    );
+
     if (financeOverview.incomeByCategory.length > 0) {
       const incLines = financeOverview.incomeByCategory
         .slice(0, scope.compactOverview ? 5 : 8)
@@ -929,12 +971,17 @@ export async function hydrateAgentContext(params: {
       const recPart = sat.recurrenteAccountName
         ? ` | ${sat.recurrenteAccountName}_por_retirar=${formatMoney(sat.recurrentePendingWithdrawalGtq, "GTQ")}`
         : "";
+      const receiptPart = cur.declaration?.receipt_storage_path
+        ? " | comprobante_pago=subido"
+        : cur.status === "paid" || cur.status === "declared"
+          ? " | comprobante_pago=sin_subir"
+          : "";
       const prevPart =
         prev.status === "pending" && (sat.enabled || prev.totalInvoicedGtq > 0)
           ? ` | mes_anterior(${prev.periodMonth})=${formatMoney(prev.totalInvoicedGtq, "GTQ")} est=${formatMoney(prev.estimatedTaxGtq, "GTQ")} status=pending`
           : "";
       summaryLines.push(
-        `FINANCE_SAT_TAX (${cur.periodMonth}, ${regimeLabel}, rate=${sat.taxRatePct}%): facturado_total=${formatMoney(cur.totalInvoicedGtq, "GTQ")} (desarrollos=${formatMoney(cur.invoicedDevelopmentsGtq, "GTQ")}, suscripciones=${formatMoney(cur.invoicedSubscriptionsGtq, "GTQ")}, otros=${formatMoney(cur.invoicedOtherGtq, "GTQ")}) | impuesto_estimado=${formatMoney(cur.estimatedTaxGtq, "GTQ")} | status=${cur.status} | ingresos_sin_factura=${formatMoney(cur.uninvoicedIncomeGtq, "GTQ")}${recPart}${prevPart}`
+        `FINANCE_SAT_TAX (${cur.periodMonth}, ${regimeLabel}, rate=${sat.taxRatePct}%): facturado_total=${formatMoney(cur.totalInvoicedGtq, "GTQ")} (desarrollos=${formatMoney(cur.invoicedDevelopmentsGtq, "GTQ")}, suscripciones=${formatMoney(cur.invoicedSubscriptionsGtq, "GTQ")}, otros=${formatMoney(cur.invoicedOtherGtq, "GTQ")}) | impuesto_estimado=${formatMoney(cur.estimatedTaxGtq, "GTQ")} | status=${cur.status}${receiptPart} | ingresos_sin_factura=${formatMoney(cur.uninvoicedIncomeGtq, "GTQ")}${recPart}${prevPart}`
       );
     }
 

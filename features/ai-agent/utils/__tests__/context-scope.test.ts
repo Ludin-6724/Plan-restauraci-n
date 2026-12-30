@@ -112,6 +112,32 @@ describe("resolveContextScope", () => {
     expect(scope.trading).toBe(false);
   });
 
+  it("routes commission, Recurrente/INFILE, and SAT declaration questions to finance without breaking AI spend routing", () => {
+    const feesScope = resolveContextScope({
+      message: "¿Cuánto he gastado en comisiones este mes?",
+    });
+    expect(feesScope.finance).toBe(true);
+    expect(feesScope.calendar).toBe(false);
+
+    const infileScope = resolveContextScope({
+      message: "¿Cuánto me ha cobrado Recurrente e INFILE este año?",
+    });
+    expect(infileScope.finance).toBe(true);
+
+    const satScope = resolveContextScope({
+      message: "¿Ya subí el comprobante de la declaración SAT de diciembre?",
+    });
+    expect(satScope.finance).toBe(true);
+    expect(satScope.calendar).toBe(false);
+
+    // Ensure AI spend question remains scoped to AI spend, not personal finance
+    const aiSpend = resolveContextScope({
+      message: "¿Cuánto llevo gastado en IA este mes?",
+    });
+    expect(aiSpend.spend).toBe(true);
+    expect(aiSpend.finance).toBe(false);
+  });
+
   it("hydrates activity (and calendar for races) on calisthenics, MTB, body weight, and race questions", () => {
     const mtbScope = resolveContextScope({
       message: "¿Cómo voy físicamente en calistenia y MTB este mes?",
