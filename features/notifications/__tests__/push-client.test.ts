@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   arrayBuffersEqual,
+  detectClientOsFromInput,
   detectPushEnvironmentFromInput,
+  formatClientOsTargetEs,
+  isPushBannerSnoozed,
+  shouldShowPushOnboardingBanner,
+  snoozePushBanner,
 } from "../push-client";
 
 const IPHONE_SAFARI_UA =
@@ -126,5 +131,134 @@ describe("push-client iOS environment detection", () => {
     expect(arrayBuffersEqual(a, c)).toBe(false);
     expect(arrayBuffersEqual(a, d)).toBe(false);
     expect(arrayBuffersEqual(null, a)).toBe(false);
+  });
+
+  it("detects client OS accurately across iPhone, iPad, iPadOS 13+, Android, macOS, and Windows", () => {
+    expect(detectClientOsFromInput(IPHONE_SAFARI_UA, 5)).toBe("iphone");
+    expect(
+      detectClientOsFromInput(
+        "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+        5
+      )
+    ).toBe("ipad");
+    expect(detectClientOsFromInput(IPADOS_DESKTOP_UA, 5)).toBe("ipad");
+    expect(detectClientOsFromInput(IPADOS_DESKTOP_UA, 0)).toBe("macos");
+    expect(detectClientOsFromInput(ANDROID_CHROME_UA, 5)).toBe("android");
+    expect(
+      detectClientOsFromInput(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0",
+        0
+      )
+    ).toBe("windows");
+    expect(detectClientOsFromInput("CustomBot/1.0", 0)).toBe("other");
+
+    expect(formatClientOsTargetEs("iphone")).toBe("tu iPhone");
+    expect(formatClientOsTargetEs("ipad")).toBe("tu iPad");
+    expect(formatClientOsTargetEs("android")).toBe("tu Android");
+    expect(formatClientOsTargetEs("macos")).toBe("tu Mac");
+    expect(formatClientOsTargetEs("windows")).toBe("tu PC");
+    expect(formatClientOsTargetEs("other")).toBe("este dispositivo");
+  });
+
+  it("decides PushOnboardingBanner visibility cleanly without colliding with Install banner", () => {
+    const iosStandaloneEnv = {
+      status: "supported" as const,
+      isIos: true,
+      isStandalone: true,
+    };
+    const iosSafariEnv = {
+      status: "ios_needs_install" as const,
+      isIos: true,
+      isStandalone: false,
+    };
+    const androidEnv = {
+      status: "supported" as const,
+      isIos: false,
+      isStandalone: false,
+    };
+
+    // iPhone Home Screen PWA -> 1-tap activate
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosStandaloneEnv,
+        subscribed: false,
+        permission: "default",
+        snoozed: false,
+      })
+    ).toBe("activate");
+
+    // Already subscribed, snoozed, or denied -> hidden
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosStandaloneEnv,
+        subscribed: true,
+        permission: "granted",
+        snoozed: false,
+      })
+    ).toBe("hidden");
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosStandaloneEnv,
+        subscribed: false,
+        permission: "default",
+        snoozed: true,
+      })
+    ).toBe("hidden");
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosStandaloneEnv,
+        subscribed: false,
+        permission: "denied",
+        snoozed: false,
+      })
+    ).toBe("hidden");
+
+    // Finanzas mobile browser while Install banner is active -> hidden (no double banner)
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: androidEnv,
+        subscribed: false,
+        permission: "default",
+        snoozed: false,
+        suppressForInstallBanner: true,
+      })
+    ).toBe("hidden");
+
+    // Bosque on iPhone Safari (allowIosInstallGuide=true) -> ios_install_guide
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosSafariEnv,
+        subscribed: false,
+        permission: "unsupported",
+        snoozed: false,
+        allowIosInstallGuide: true,
+      })
+    ).toBe("ios_install_guide");
+
+    // Finanzas on iPhone Safari (allowIosInstallGuide=false) -> hidden (handled by InstallFinanceAppButton)
+    expect(
+      shouldShowPushOnboardingBanner({
+        env: iosSafariEnv,
+        subscribed: false,
+        permission: "unsupported",
+        snoozed: false,
+        allowIosInstallGuide: false,
+      })
+    ).toBe("hidden");
+  });
+
+  it("persists and expires 7-day push banner snooze accurately", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    const t0 = 1_700_000_000_000;
+    expect(isPushBannerSnoozed(t0, storage)).toBe(false);
+    snoozePushBanner(7, t0, storage);
+    expect(isPushBannerSnoozed(t0 + 6 * 86_400_000, storage)).toBe(true);
+    expect(isPushBannerSnoozed(t0 + 7 * 86_400_000 + 1, storage)).toBe(false);
   });
 });

@@ -53,6 +53,7 @@ import {
   useFinanceInstallGuidance,
 } from "./InstallFinanceAppButton";
 import { InstallFinanceAppModal } from "./InstallFinanceAppModal";
+import { PushOnboardingBanner } from "@/features/notifications/components/PushOnboardingBanner";
 
 const LazyColibriWelcomeTour = dynamic(
   () => import("./tour/ColibriWelcomeTour").then((m) => m.ColibriWelcomeTour),
@@ -572,6 +573,9 @@ export function ColibriSaasShell({
 
         {/* Universal Mobile Install Banner (Android 1-tap + iPhone guided) */}
         <InstallFinanceAppButton variant="banner" />
+
+        {/* Proactive OS-Aware Push Activation Banner (defers to Install Banner when visible) */}
+        <PushOnboardingBanner variant="finance" suppressWhenInstallBannerActive />
 
         {/* AI Assistant Dialog Host (no floating desktop mascot dock for SaaS) */}
         <AiAgentShellLauncher hideFloatingDock />

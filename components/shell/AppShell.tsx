@@ -61,6 +61,14 @@ const NotificationBell = dynamic(
   { ssr: false }
 );
 
+const PushOnboardingBanner = dynamic(
+  () =>
+    import("@/features/notifications/components/PushOnboardingBanner").then(
+      (m) => m.PushOnboardingBanner
+    ),
+  { ssr: false }
+);
+
 const AiAgentShellLauncher = dynamic(
   () =>
     import("@/features/ai-agent/components/ai-agent-shell-launcher").then(
@@ -380,6 +388,7 @@ export function AppShell({
               <NotificationBell scope="app" />
             </div>
           </header>
+          {user && <PushOnboardingBanner variant="bosque" />}
           <div className="relative z-10">{children}</div>
         </div>
       </main>

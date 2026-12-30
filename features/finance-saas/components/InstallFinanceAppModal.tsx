@@ -202,8 +202,9 @@ export function InstallFinanceAppModal({
               />
             </ol>
             <p className="rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-[11px] text-muted">
-              Al abrirla desde el ícono funcionará a pantalla completa, sin barra de Safari y
-              respetando el notch y la barra inferior de tu iPhone.
+              Al abrirla desde el ícono funcionará a pantalla completa sin barras de Safari y
+              podrás <strong className="text-ink">activar notificaciones push en tu iPhone</strong>{" "}
+              para cortes de tarjeta y pagos.
             </p>
           </div>
         )}

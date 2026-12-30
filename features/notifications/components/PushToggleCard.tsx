@@ -22,7 +22,9 @@ import {
   clearAppBadgeBestEffort,
   detectPushEnvironment,
   getExistingPushRegistration,
+  notifyPushSubscriptionChanged,
   subscribeDeviceToPush,
+  subscribePushStatusChanged,
 } from "../push-client";
 
 interface ReminderPreferences {
@@ -198,8 +200,27 @@ export function PushToggleCard({
         /* ignore */
       }
     })();
+
+    const unsubscribeStatus = subscribePushStatusChanged(() => {
+      if (!supported || cancelled) return;
+      void (async () => {
+        try {
+          const reg = await getExistingPushRegistration();
+          const sub = await reg?.pushManager.getSubscription();
+          if (!cancelled) {
+            const isSub = Boolean(sub);
+            setSubscribed(isSub);
+            onSubscribedChange?.(isSub);
+          }
+        } catch {
+          /* ignore */
+        }
+      })();
+    });
+
     return () => {
       cancelled = true;
+      unsubscribeStatus();
     };
   }, [env.isIos, env.isStandalone, onColibriOrigin, onSubscribedChange, supported]);
 
@@ -264,6 +285,7 @@ export function PushToggleCard({
 
       setSubscribed(true);
       onSubscribedChange?.(true);
+      notifyPushSubscriptionChanged();
       if (!isFinance) setShowSchedule(true);
       setMsg("✓ Notificaciones activadas en este dispositivo. Toca «Probar» para verificar.");
     } catch (e) {
@@ -290,6 +312,7 @@ export function PushToggleCard({
       setSubscribed(false);
       onSubscribedChange?.(false);
       clearAppBadgeBestEffort();
+      notifyPushSubscriptionChanged();
       setMsg("Notificaciones desactivadas en este dispositivo.");
     } catch {
       setMsg("No se pudo desactivar la suscripción.");

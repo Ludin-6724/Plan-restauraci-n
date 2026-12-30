@@ -21,7 +21,9 @@ import {
   clearAppBadgeBestEffort,
   detectPushEnvironment,
   getExistingPushRegistration,
+  notifyPushSubscriptionChanged,
   subscribeDeviceToPush,
+  subscribePushStatusChanged,
 } from "@/features/notifications/push-client";
 
 interface FinanceReminderNotification {
@@ -261,8 +263,21 @@ export function FinanceNotificationBell() {
         if (!cancelled) setPushChecked(true);
       }
     })();
+    const unsubscribeStatus = subscribePushStatusChanged(() => {
+      if (pushEnv.status !== "supported" || cancelled) return;
+      void (async () => {
+        try {
+          const reg = await getExistingPushRegistration();
+          const sub = await reg?.pushManager.getSubscription();
+          if (!cancelled) setPushSubscribed(Boolean(sub));
+        } catch {
+          /* ignore */
+        }
+      })();
+    });
     return () => {
       cancelled = true;
+      unsubscribeStatus();
     };
   }, [open, user, pushEnv.status, pushPublicKey]);
 
@@ -294,6 +309,7 @@ export function FinanceNotificationBell() {
       }
       setPushSubscribed(true);
       setPushStatusMsg("✓ Avisos push activados en este dispositivo.");
+      notifyPushSubscriptionChanged();
     } catch (e) {
       setPushStatusMsg(
         e instanceof Error ? e.message : "No se pudieron activar las notificaciones."

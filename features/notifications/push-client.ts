@@ -10,10 +10,142 @@ export type PushEnvironmentStatus =
   | "ios_unsupported_version"
   | "unsupported";
 
+export type ClientOsKind =
+  | "iphone"
+  | "ipad"
+  | "android"
+  | "macos"
+  | "windows"
+  | "other";
+
+export type PushOnboardingBannerMode =
+  | "activate"
+  | "ios_install_guide"
+  | "hidden";
+
 export interface PushEnvironmentInfo {
   status: PushEnvironmentStatus;
   isIos: boolean;
   isStandalone: boolean;
+}
+
+export function detectClientOsFromInput(
+  userAgent: string,
+  maxTouchPoints = 0
+): ClientOsKind {
+  const ua = userAgent || "";
+  if (/iPhone|iPod/i.test(ua)) return "iphone";
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1)) {
+    return "ipad";
+  }
+  if (/Android/i.test(ua)) return "android";
+  if (/Macintosh|Mac OS X/i.test(ua)) return "macos";
+  if (/Windows/i.test(ua)) return "windows";
+  return "other";
+}
+
+export function detectClientOs(): ClientOsKind {
+  if (typeof window === "undefined") return "other";
+  return detectClientOsFromInput(
+    window.navigator.userAgent || "",
+    window.navigator.maxTouchPoints ?? 0
+  );
+}
+
+export function formatClientOsTargetEs(os: ClientOsKind): string {
+  switch (os) {
+    case "iphone":
+      return "tu iPhone";
+    case "ipad":
+      return "tu iPad";
+    case "android":
+      return "tu Android";
+    case "macos":
+      return "tu Mac";
+    case "windows":
+      return "tu PC";
+    default:
+      return "este dispositivo";
+  }
+}
+
+export function shouldShowPushOnboardingBanner(input: {
+  env: PushEnvironmentInfo;
+  subscribed: boolean;
+  permission: NotificationPermission | "unsupported";
+  snoozed: boolean;
+  suppressForInstallBanner?: boolean;
+  allowIosInstallGuide?: boolean;
+}): PushOnboardingBannerMode {
+  if (input.subscribed || input.snoozed || input.suppressForInstallBanner) {
+    return "hidden";
+  }
+  if (input.env.status === "supported") {
+    return input.permission === "denied" ? "hidden" : "activate";
+  }
+  if (
+    input.allowIosInstallGuide &&
+    (input.env.status === "ios_needs_install" ||
+      input.env.status === "ios_in_app_browser")
+  ) {
+    return "ios_install_guide";
+  }
+  return "hidden";
+}
+
+export const PUSH_BANNER_SNOOZE_KEY = "bosque-push-banner-snooze-until";
+export const PUSH_STATUS_CHANGED_EVENT = "bosque:push-status-changed";
+
+export function isPushBannerSnoozed(
+  nowMs = Date.now(),
+  storage?: Pick<Storage, "getItem"> | null
+): boolean {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+        ? window.localStorage
+        : null;
+  if (!store) return false;
+  try {
+    const raw = store.getItem(PUSH_BANNER_SNOOZE_KEY);
+    if (!raw) return false;
+    const until = Number(raw);
+    return Number.isFinite(until) && until > nowMs;
+  } catch {
+    return false;
+  }
+}
+
+export function snoozePushBanner(
+  days = 7,
+  nowMs = Date.now(),
+  storage?: Pick<Storage, "setItem"> | null
+): void {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+        ? window.localStorage
+        : null;
+  if (!store) return;
+  try {
+    const until = nowMs + Math.max(1, days) * 86_400_000;
+    store.setItem(PUSH_BANNER_SNOOZE_KEY, String(until));
+  } catch {
+    /* ignore restricted storage */
+  }
+}
+
+export function notifyPushSubscriptionChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(PUSH_STATUS_CHANGED_EVENT));
+}
+
+export function subscribePushStatusChanged(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(PUSH_STATUS_CHANGED_EVENT, cb);
+  return () => window.removeEventListener(PUSH_STATUS_CHANGED_EVENT, cb);
 }
 
 export interface PushEnvironmentInput {
