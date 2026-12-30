@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import { ArrowDownLeft, ChevronRight, Repeat } from "lucide-react";
-import { GlassCard } from "@/components/ui/Glass";
 import {
   formatMoney,
   type FinanceReceivableWithMetrics,
@@ -131,7 +130,11 @@ export function HomeReceivablesCard({
   if (totalCount === 0) return null;
 
   return (
-    <GlassCard className="border-success-line/70 bg-success-soft/25 space-y-3 !p-4">
+    <section
+      data-account-color="emerald"
+      aria-label="Dinero por cobrar"
+      className="home-kpi-surface rounded-2xl border p-4 space-y-3"
+    >
       {/* Header: Positive Incoming Pool + Ver todos */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -240,6 +243,6 @@ export function HomeReceivablesCard({
           </div>
         ))}
       </div>
-    </GlassCard>
+    </section>
   );
 }

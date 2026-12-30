@@ -318,3 +318,21 @@
 .acct-credit-bar {
   background-color: var(--acct-card-bar);
 }
+
+/* --- Home KPI Tinted Card Surfaces (immune to unlayered .glass-card override) --- */
+.home-kpi-surface {
+  background-image: var(--acct-wash);
+  background-color: var(--surface-raised-solid);
+  border-color: var(--acct-border);
+  box-shadow: var(--card-shadow);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.home-kpi-interactive:hover {
+  border-color: var(--acct-dot);
+  box-shadow: var(--card-shadow-hover);
+}
+
+.home-kpi-accent-text {
+  color: var(--acct-badge-fg);
+}

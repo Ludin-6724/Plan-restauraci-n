@@ -32,7 +32,6 @@ import {
   CreditCard,
   Download,
   HandCoins,
-  Info,
   Mic,
   Pencil,
   Plus,
@@ -82,8 +81,8 @@ import {
 import { ReceivablesSection } from "./ReceivablesSection";
 import { ConfirmDeleteButton } from "./ConfirmDeleteButton";
 import { AccountsOverviewHub } from "./AccountsOverviewHub";
-import { CapitalQuickAccountsStrip } from "./CapitalQuickAccountsStrip";
 import { DebtsOverviewHub } from "./DebtsOverviewHub";
+import { HomeKpiDeck } from "./HomeKpiDeck";
 import { HomeQuickChartsCard } from "./HomeQuickChartsCard";
 import { HomeReceivablesCard } from "./HomeReceivablesCard";
 import { PatrimonioNavDeck } from "./PatrimonioNavDeck";
@@ -544,7 +543,6 @@ export function FinanceWorkspace() {
   }, [quickAddOpen]);
 
   // Modal states
-  const [showLibreInfo, setShowLibreInfo] = useState(false);
   const [calendarCreateToken, setCalendarCreateToken] = useState(0);
   const [txModal, setTxModal] = useState<{
     open: boolean;
@@ -1927,336 +1925,22 @@ export function FinanceWorkspace() {
 
       {/* Tiered Executive KPI Strip shown on Resumen only so inner tabs open immediately above the fold */}
       {tab === "resumen" && !isDayZeroEmpty && (
-      <div className="space-y-2.5">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div data-tour="liquidity-card" className="h-full">
-          <GlassCard className="space-y-1.5 !p-4 h-full">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-muted flex items-center gap-1.5">
-                <Wallet size={13} className="text-primary-bright" aria-hidden="true" />
-                Capital actual
-              </p>
-              {summary && liquidAccounts.length > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={showLibreInfo}
-                  aria-controls="libre-30d-info"
-                  onClick={() => setShowLibreInfo((v) => !v)}
-                  title="Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días"
-                  className={`inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:text-[10px] font-semibold tabular-nums transition cursor-pointer ${
-                    summary.projectedFreeLiquidityInBase < 0
-                      ? "border-danger-line bg-danger-soft text-danger-text"
-                      : "border-success-line bg-success-soft text-success"
-                  }`}
-                >
-                  <span>
-                    Libre 30d: {fmtDisplay(summary.projectedFreeLiquidityInBase, { compact: true })}
-                  </span>
-                  <Info size={11} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            {showLibreInfo && summary && liquidAccounts.length > 0 && (
-              <p
-                id="libre-30d-info"
-                className="rounded-lg border border-line bg-surface-soft/70 px-2.5 py-1.5 text-[11px] text-muted leading-snug"
-              >
-                Capital disponible menos tarjetas, deudas y gastos fijos que vencen en los próximos 30 días.
-              </p>
-            )}
-            {loading && !summary ? (
-              <div className="space-y-2 pt-1">
-                <div className="h-8 w-36 rounded-lg bg-surface-soft animate-pulse" />
-                <div className="h-3 w-44 rounded bg-surface-soft animate-pulse" />
-              </div>
-            ) : (
-              <>
-                <p
-                  className={`text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${
-                    (summary?.liquidAssetsInBase ?? 0) > 0
-                      ? "text-success"
-                      : (summary?.liquidAssetsInBase ?? 0) < 0
-                        ? "text-danger-text"
-                        : "text-ink"
-                  }`}
-                >
-                  {summary ? fmtDisplay(summary.liquidAssetsInBase) : fmtDisplay(0)}
-                </p>
-                <CapitalQuickAccountsStrip
-                  liquidAccounts={liquidAccounts}
-                  onSelectAccount={openAccountInHub}
-                  onViewAll={() => selectTab("tarjetas")}
-                  onAddFirstAccount={() =>
-                    setAccountModal({ open: true, editing: null, defaultType: "checking" })
-                  }
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => selectTab("cobrar")}
-                    className={
-                      summary && (summary.totalReceivablesInBase ?? 0) > 0
-                        ? "inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full border border-success-line/60 bg-success-soft/50 px-3 py-0.5 text-[11px] font-semibold text-success tabular-nums hover:border-success cursor-pointer"
-                        : "inline-flex min-h-11 sm:min-h-9 items-center gap-1 text-xs font-medium text-muted hover:text-success hover:underline cursor-pointer"
-                    }
-                  >
-                    <Briefcase size={10} aria-hidden="true" />
-                    {summary && (summary.totalReceivablesInBase ?? 0) > 0
-                      ? `Por cobrar: ${fmtDisplay(summary.totalReceivablesInBase ?? 0, { compact: true })} (${activeReceivablesCount})`
-                      : "Por cobrar →"}
-                  </button>
-                </div>
-              </>
-            )}
-          </GlassCard>
-          </div>
-
-          <GlassCard className="space-y-1.5 !p-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-muted">
-                Flujo de {formatMonthLabelEs(month)}
-              </p>
-              {summary && summary.monthDebtPaymentsInBase > 0 && (
-                <span className="text-[11px] font-medium text-subtle tabular-nums">
-                  Abonos −{fmtDisplay(summary.monthDebtPaymentsInBase, { compact: true })}
-                </span>
-              )}
-            </div>
-            {loading && !summary ? (
-              <div className="space-y-2 pt-1">
-                <div className="h-8 w-36 rounded-lg bg-surface-soft animate-pulse" />
-                <div className="h-3 w-44 rounded bg-surface-soft animate-pulse" />
-              </div>
-            ) : (
-              <>
-                <p
-                  className={`text-2xl sm:text-3xl font-bold tabular-nums tracking-tight ${
-                    (summary?.monthNetCashflowInBase ?? 0) >= 0
-                      ? "text-success"
-                      : "text-danger-text"
-                  }`}
-                >
-                  {summary
-                    ? fmtDisplay(summary.monthNetCashflowInBase, { signed: true })
-                    : fmtDisplay(0)}
-                </p>
-                {summary && (
-                  <>
-                    {(summary.monthIncomeInBase > 0 || summary.monthExpenseInBase > 0) && (() => {
-                      const totalFlow = summary.monthIncomeInBase + summary.monthExpenseInBase;
-                      const incPct = Math.round((summary.monthIncomeInBase / totalFlow) * 100);
-                      const expPct = Math.max(0, 100 - incPct);
-                      return (
-                        <div
-                          aria-hidden="true"
-                          className="h-1.5 w-full rounded-full bg-surface-soft overflow-hidden flex gap-0.5 mt-1"
-                        >
-                          {summary.monthIncomeInBase > 0 && (
-                            <span
-                              className="h-full bg-success rounded-l-full"
-                              style={{ width: `${Math.max(4, incPct)}%` }}
-                            />
-                          )}
-                          {summary.monthExpenseInBase > 0 && (
-                            <span
-                              className="h-full bg-danger-solid rounded-r-full"
-                              style={{ width: `${Math.max(4, expPct)}%` }}
-                            />
-                          )}
-                        </div>
-                      );
-                    })()}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums pt-0.5">
-                      <span className="text-success font-semibold">
-                        +{fmtDisplay(summary.monthIncomeInBase, { compact: true })} ingresos
-                      </span>
-                      <span
-                        className={
-                          summary.monthExpenseInBase > 0
-                            ? "text-danger-text font-medium"
-                            : "text-muted"
-                        }
-                      >
-                        −{fmtDisplay(summary.monthExpenseInBase, { compact: true })} gastos
-                      </span>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </GlassCard>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <button
-            type="button"
-            onClick={() => selectTab("deudas")}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
-          >
-            <GlassCard
-              className={`space-y-1 !p-3.5 h-full transition group-hover:border-line-strong ${
-                (summary?.totalDebtInBase ?? 0) > 0
-                  ? "border-danger-line/65 bg-danger-soft/30"
-                  : ""
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <p className="text-xs font-medium text-muted">
-                  Deudas totales
-                </p>
-                <span className="inline-flex items-center gap-0.5 shrink-0">
-                  <HandCoins
-                    size={12}
-                    className={(summary?.totalDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-muted"}
-                    aria-hidden="true"
-                  />
-                  <ChevronRight
-                    size={12}
-                    className="text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-                    aria-hidden="true"
-                  />
-                </span>
-              </div>
-              {loading && !summary ? (
-                <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
-              ) : (
-                <>
-                  <p
-                    className={`text-base sm:text-lg font-bold tabular-nums ${
-                      (summary?.totalDebtInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
-                    }`}
-                  >
-                    {summary ? fmtDisplay(summary.totalDebtInBase) : fmtDisplay(0)}
-                  </p>
-                  {summary && (
-                    <p className="text-[11px] text-subtle tabular-nums truncate">
-                      Tarj. {fmtDisplay(summary.totalCardDebtInBase, { compact: true })} · Gen.{" "}
-                      {fmtDisplay(summary.totalGeneralDebtInBase, { compact: true })}
-                    </p>
-                  )}
-                </>
-              )}
-            </GlassCard>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("movimientos")}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
-          >
-            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
-              <div className="flex items-center justify-between gap-1">
-                <p className="text-xs font-medium text-muted">
-                  Gastos del mes
-                </p>
-                <ChevronRight
-                  size={12}
-                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-                  aria-hidden="true"
-                />
-              </div>
-              {loading && !summary ? (
-                <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
-              ) : (
-                <>
-                  <p
-                    className={`text-base sm:text-lg font-bold tabular-nums ${
-                      (summary?.monthExpenseInBase ?? 0) > 0 ? "text-danger-text" : "text-ink"
-                    }`}
-                  >
-                    {summary ? fmtDisplay(summary.monthExpenseInBase) : fmtDisplay(0)}
-                  </p>
-                  {summary && (
-                    <p className="text-[11px] text-subtle tabular-nums truncate">
-                      Fijos/mes: {fmtDisplay(summary.monthlyRecurringExpensesInBase, { compact: true })}
-                    </p>
-                  )}
-                </>
-              )}
-            </GlassCard>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("inversiones")}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl group cursor-pointer"
-          >
-            <GlassCard className="space-y-1 !p-3.5 h-full transition group-hover:border-line-strong">
-              <div className="flex items-center justify-between gap-1">
-                <p className="text-xs font-medium text-muted">
-                  Inversiones
-                </p>
-                <ChevronRight
-                  size={12}
-                  className="text-subtle shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
-                  aria-hidden="true"
-                />
-              </div>
-              {loading && !summary ? (
-                <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
-              ) : (
-                <>
-                  <p className="text-base sm:text-lg font-bold text-ink tabular-nums">
-                    {summary
-                      ? fmtDisplay(
-                          summary.totalInvestmentsValueInBase +
-                            (isSaasCustomer
-                              ? 0
-                              : (overview?.tradingBridge.openPremiumInBase ?? 0))
-                        )
-                      : fmtDisplay(0)}
-                  </p>
-                  {summary && (
-                    <p className="text-[11px] text-subtle tabular-nums truncate">
-                      Retorno:{" "}
-                      <span
-                        className={
-                          summary.totalInvestmentsReturnInBase > 0
-                            ? "text-success font-medium"
-                            : summary.totalInvestmentsReturnInBase < 0
-                              ? "text-danger-text font-medium"
-                              : ""
-                        }
-                      >
-                        {fmtDisplay(summary.totalInvestmentsReturnInBase, {
-                          signed: true,
-                          compact: true,
-                        })}
-                      </span>
-                    </p>
-                  )}
-                </>
-              )}
-            </GlassCard>
-          </button>
-
-          <GlassCard className="space-y-1 !p-3.5">
-            <p className="text-xs font-medium text-muted">
-              Patrimonio neto
-            </p>
-            {loading && !summary ? (
-              <div className="h-6 w-24 rounded bg-surface-soft animate-pulse mt-1" />
-            ) : (
-              <>
-                <p
-                  className={`text-base sm:text-lg font-bold tabular-nums ${
-                    (summary?.netWorthInBase ?? 0) > 0
-                      ? "text-success"
-                      : (summary?.netWorthInBase ?? 0) < 0
-                        ? "text-danger-text"
-                        : "text-ink"
-                  }`}
-                >
-                  {summary ? fmtDisplay(summary.netWorthInBase) : fmtDisplay(0)}
-                </p>
-                <p className="text-[10px] text-muted truncate">
-                  Capital + Inv. − Deudas
-                </p>
-              </>
-            )}
-          </GlassCard>
-        </div>
-      </div>
+        <HomeKpiDeck
+          summary={summary ?? null}
+          loading={loading}
+          monthLabel={formatMonthLabelEs(month)}
+          liquidAccounts={liquidAccounts}
+          activeReceivablesCount={activeReceivablesCount}
+          tradingOpenPremiumInBase={
+            isSaasCustomer ? 0 : (overview?.tradingBridge.openPremiumInBase ?? 0)
+          }
+          fmtDisplay={fmtDisplay}
+          onSelectAccount={openAccountInHub}
+          onOpenNewAccount={() =>
+            setAccountModal({ open: true, editing: null, defaultType: "checking" })
+          }
+          onNavigateTab={(target) => selectTab(target)}
+        />
       )}
 
       {/* TAB 1: RESUMEN (Payment Radar + Visual Charts + Reconciled Coverage + Recent Movements) */}
