@@ -225,12 +225,18 @@ export function SaasCardEventsTab({
                             </strong>
                           </span>
                           {ev.gateway_fee_gtq ? (
-                            <span className="text-subtle">
-                              Recurrente −{formatMoney(ev.gateway_fee_gtq, "GTQ")}
+                            <span
+                              className="text-subtle"
+                              title="Comisión de pasarela de tarjeta cobrada por Recurrente (ej. 4.5% + Q2.00 en GTQ)"
+                            >
+                              Pasarela Recurrente −{formatMoney(ev.gateway_fee_gtq, "GTQ")}
                             </span>
                           ) : null}
                           {ev.fel_fee_gtq ? (
-                            <span className="text-subtle">
+                            <span
+                              className="text-subtle"
+                              title="Tarifa de certificación automática de factura FEL con INFILE"
+                            >
                               FEL INFILE −{formatMoney(ev.fel_fee_gtq, "GTQ")}
                             </span>
                           ) : null}

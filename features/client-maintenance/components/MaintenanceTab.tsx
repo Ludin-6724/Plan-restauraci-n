@@ -965,15 +965,15 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
                         </strong>
                       </span>
                       {c.latest_payment.gateway_fee !== null && (
-                        <span>
-                          Recurrente:{" "}
+                        <span title="Comisión de pasarela de tarjeta cobrada por Recurrente (ej. 4.5% + Q2.00 en GTQ)">
+                          Pasarela Recurrente:{" "}
                           <strong className="text-ink">
                             −{formatMoney(c.latest_payment.gateway_fee, "GTQ")}
                           </strong>
                         </span>
                       )}
                       {c.latest_payment.fel_fee !== null && (
-                        <span>
+                        <span title="Tarifa de certificación automática de factura FEL con INFILE">
                           FEL INFILE:{" "}
                           <strong className="text-ink">
                             −{formatMoney(c.latest_payment.fel_fee, "GTQ")}

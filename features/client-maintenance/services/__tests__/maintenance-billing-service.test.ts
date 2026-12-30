@@ -71,6 +71,14 @@ function makeDeps(
     collectReceivable: vi.fn(async () => ({
       transaction: { id: "tx-income-1" },
     })),
+    recordFees: vi.fn(async () => ({
+      alreadyRecorded: false,
+      totalFees: 0,
+      gatewayRecorded: false,
+      felRecorded: false,
+      currency: "GTQ",
+      transactionIds: [],
+    })),
     notifyPayment: vi.fn(async () => undefined),
     notifyFailed: vi.fn(async () => undefined),
     notifyCancelled: vi.fn(async () => undefined),
@@ -614,5 +622,58 @@ describe("deleteMaintenanceContractForOwner (guarded delete)", () => {
     expect(res.deletedPendingReceivable).toBe(false);
     expect(deleteReceivable).not.toHaveBeenCalled();
     expect(deleteContractRow).toHaveBeenCalledTimes(1);
+  });
+
+  it("automatically deducts Recurrente gateway and FEL INFILE fees on payment_succeeded", async () => {
+    const recordFees = vi.fn(async () => ({
+      alreadyRecorded: false,
+      totalFees: 13.5,
+      gatewayRecorded: true,
+      felRecorded: true,
+      currency: "GTQ",
+      transactionIds: ["tx-fee-gateway", "tx-fee-fel"],
+    }));
+
+    const deps = makeDeps({
+      claimEvent: vi.fn(async () => ({
+        action: "claimed" as const,
+        eventRowId: "ev-row-uuid-1",
+      })),
+      recordFees,
+    });
+
+    const event = parseRecurrenteWebhookPayload(
+      {
+        id: "pa_fee_test_1",
+        event_type: "payment_intent.succeeded",
+        live_mode: true,
+        amount_in_cents: 25000,
+        currency: "GTQ",
+        fee: 1325,
+        tax_invoicing_fee: 25,
+        receipt_number: "6661-9527",
+        metadata: {
+          purpose: "client_maintenance",
+          contract_id: "11111111-2222-3333-4444-555555555555",
+        },
+      },
+      "fb-fee-1"
+    );
+
+    const res = await processMaintenanceWebhookEvent(event, deps);
+    expect(res.handled).toBe(true);
+    expect(recordFees).toHaveBeenCalledTimes(1);
+    expect(recordFees).toHaveBeenCalledWith({
+      ownerUserId: "owner-uuid",
+      eventId: "ev-row-uuid-1",
+      gatewayFee: 13.25,
+      felFee: 0.25,
+      currency: "GTQ",
+      txDate: "2026-12-28",
+      holdingAccountId: "acc-recurrente",
+      clientLabel: "Clínica Demo",
+      receiptNumber: "6661-9527",
+      source: "RECURRING",
+    });
   });
 });

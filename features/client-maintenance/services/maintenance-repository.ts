@@ -400,8 +400,8 @@ export async function listConfirmedMaintenanceEventsForContracts(
 }
 
 export type ClaimEventResult =
-  | { action: "claimed" }
-  | { action: "reprocess" }
+  | { action: "claimed"; eventRowId?: string }
+  | { action: "reprocess"; eventRowId?: string }
   | {
       action: "deduplicated";
       existingStatus: ClientMaintenanceEventStatus;
@@ -465,12 +465,17 @@ export async function claimMaintenanceEvent(input: {
     payload: input.payload,
   };
 
-  const { error: insertErr } = await admin
+  const { data: insertedRow, error: insertErr } = await admin
     .from("client_maintenance_events")
-    .insert(rowPayload);
+    .insert(rowPayload)
+    .select("id")
+    .single();
 
   if (!insertErr) {
-    return { action: "claimed" };
+    return {
+      action: "claimed",
+      eventRowId: insertedRow?.id ? String(insertedRow.id) : undefined,
+    };
   }
 
   if (insertErr.code !== "23505") {
@@ -540,7 +545,10 @@ export async function claimMaintenanceEvent(input: {
         );
       }
       if (reclaimed) {
-        return { action: "reprocess" };
+        return {
+          action: "reprocess",
+          eventRowId: reclaimed.id ? String(reclaimed.id) : undefined,
+        };
       }
     }
 
@@ -599,11 +607,16 @@ export async function claimMaintenanceEvent(input: {
           .maybeSingle();
 
         if (expiredWinner) {
-          const { error: retryErr } = await admin
+          const { data: retryRow, error: retryErr } = await admin
             .from("client_maintenance_events")
-            .insert(rowPayload);
+            .insert(rowPayload)
+            .select("id")
+            .single();
           if (!retryErr) {
-            return { action: "claimed" };
+            return {
+              action: "claimed",
+              eventRowId: retryRow?.id ? String(retryRow.id) : undefined,
+            };
           }
           if (retryErr.code === "23505") {
             return {
@@ -626,11 +639,16 @@ export async function claimMaintenanceEvent(input: {
     }
 
     // Rare race: conflicting row transitioned to `failed` between our insert and lookup; retry once
-    const { error: retryErr } = await admin
+    const { data: retryRow, error: retryErr } = await admin
       .from("client_maintenance_events")
-      .insert(rowPayload);
+      .insert(rowPayload)
+      .select("id")
+      .single();
     if (!retryErr) {
-      return { action: "claimed" };
+      return {
+        action: "claimed",
+        eventRowId: retryRow?.id ? String(retryRow.id) : undefined,
+      };
     }
     if (retryErr.code === "23505") {
       return {

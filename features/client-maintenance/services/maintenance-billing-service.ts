@@ -4,7 +4,6 @@ import { getConfiguredOwnerEmail } from "@/lib/auth/owner";
 import { resolveRecurrenteHoldingAccount } from "@/features/finance/engine/sat-tax-summary";
 import {
   createFinanceReceivable,
-  createFinanceTransaction,
   deleteFinanceReceivable,
   getFinanceReceivableById,
   getOrCreateRecurrenteHoldingAccount,
@@ -12,6 +11,10 @@ import {
   listFinanceAccounts,
   recordFinanceReceivableCollection,
 } from "@/features/finance/services/finance-repository";
+import {
+  listRecordedFeeEventIdsForOwner,
+  recordRecurrentePaymentFeesForOwner,
+} from "@/features/finance/services/recurrente-fee-ledger";
 import {
   cancelRecurrenteSubscriptionAtPeriodEnd,
   createRecurrenteMaintenanceCheckout,
@@ -120,6 +123,7 @@ export interface MaintenanceWebhookDeps {
       source: "RECURRING";
     }
   ) => Promise<{ transaction: { id: string } }>;
+  recordFees?: typeof recordRecurrentePaymentFeesForOwner;
   notifyPayment: typeof notifyOwnerMaintenancePayment;
   notifyFailed: typeof notifyOwnerMaintenanceFailed;
   notifyCancelled: typeof notifyOwnerMaintenanceCancelled;
@@ -171,6 +175,7 @@ const defaultDeps: MaintenanceWebhookDeps = {
   getReceivable: getFinanceReceivableById,
   createReceivable: createFinanceReceivable,
   collectReceivable: recordFinanceReceivableCollection,
+  recordFees: recordRecurrentePaymentFeesForOwner,
   notifyPayment: notifyOwnerMaintenancePayment,
   notifyFailed: notifyOwnerMaintenanceFailed,
   notifyCancelled: notifyOwnerMaintenanceCancelled,
@@ -457,7 +462,7 @@ export async function processMaintenanceWebhookEvent(
       targetReceivableId = created.id;
     }
 
-    // 2) Record income transaction linked to the receivable + Recurrente holding account
+    // 2) Record gross SAT-invoiced income transaction linked to the receivable + Cuenta Recurrente
     const collected = await deps.collectReceivable(
       contract.owner_user_id,
       targetReceivableId!,
@@ -473,6 +478,27 @@ export async function processMaintenanceWebhookEvent(
         source: "RECURRING",
       }
     );
+
+    // 2b) Automatically deduct Recurrente gateway & INFILE FEL fees from Cuenta Recurrente
+    //     so the holding balance reflects the exact net withdrawable cash while preserving
+    //     the gross SAT income above for 5% Pequeño Contribuyente reporting.
+    const hasFees =
+      (event.gatewayFeeGtq !== null && event.gatewayFeeGtq > 0) ||
+      (event.felFeeGtq !== null && event.felFeeGtq > 0);
+    if (hasFees && deps.recordFees) {
+      await deps.recordFees({
+        ownerUserId: contract.owner_user_id,
+        eventId: claim.eventRowId || event.eventId,
+        gatewayFee: event.gatewayFeeGtq,
+        felFee: event.felFeeGtq,
+        currency: paidCurrency,
+        txDate: todayGt,
+        holdingAccountId,
+        clientLabel: contract.client_name,
+        receiptNumber: event.receiptNumber,
+        source: "RECURRING",
+      });
+    }
 
     // 3) Schedule the next cycle's receivable (+intervalDays)
     const nextDueDate = computeNextDueDate({
@@ -884,29 +910,7 @@ export async function createPublicMaintenanceCheckoutByToken(
   };
 }
 
-export async function listRecordedFeeEventIdsForOwner(
-  ownerUserId: string
-): Promise<Set<string>> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("finance_transactions")
-    .select("tags")
-    .eq("user_id", ownerUserId)
-    .eq("tx_type", "expense")
-    .eq("category_slug", "impuestos_comisiones")
-    .limit(500);
-
-  const ids = new Set<string>();
-  for (const row of (data ?? []) as Array<{ tags?: unknown }>) {
-    if (!Array.isArray(row.tags)) continue;
-    for (const tag of row.tags) {
-      if (typeof tag === "string" && tag.startsWith("fee_event:")) {
-        ids.add(tag.slice("fee_event:".length));
-      }
-    }
-  }
-  return ids;
-}
+export { listRecordedFeeEventIdsForOwner };
 
 export async function enrichMaintenanceContractsForOwner(
   ownerUserId: string,
@@ -1054,54 +1058,28 @@ export async function recordMaintenanceEventFeesForOwner(
     throw new Error("Este cobro no reporta comisiones de Recurrente ni FEL INFILE.");
   }
 
-  const feeTag = `fee_event:${event.id}`;
-  const admin = createAdminClient();
-  const { data: existingTx } = await admin
-    .from("finance_transactions")
-    .select("id")
-    .eq("user_id", ownerUserId)
-    .contains("tags", [feeTag])
-    .limit(1)
-    .maybeSingle();
-
-  if (existingTx?.id) {
-    return {
-      alreadyRecorded: true,
-      totalFees,
-      currency: event.currency || contract.currency,
-      transactionId: String(existingTx.id),
-    };
-  }
-
   const { holdingAccountId } = await defaultResolveHoldingAccountId(ownerUserId);
-  const feeParts: string[] = [];
-  if (event.gateway_fee && event.gateway_fee > 0) {
-    feeParts.push(`Recurrente Q${event.gateway_fee.toFixed(2)}`);
-  }
-  if (event.fel_fee && event.fel_fee > 0) {
-    feeParts.push(`FEL INFILE Q${event.fel_fee.toFixed(2)}`);
-  }
-  const receiptPart = event.receipt_number ? ` · Recibo #${event.receipt_number}` : "";
-  const txDate = (event.processed_at || event.created_at || "").slice(0, 10) || todayInGuatemala();
+  const txDate =
+    (event.processed_at || event.created_at || "").slice(0, 10) || todayInGuatemala();
 
-  const res = await createFinanceTransaction(ownerUserId, {
-    tx_type: "expense",
-    amount: totalFees,
+  const feeRes = await recordRecurrentePaymentFeesForOwner({
+    ownerUserId,
+    eventId: event.id,
+    gatewayFee: event.gateway_fee ?? null,
+    felFee: event.fel_fee ?? null,
     currency: event.currency || contract.currency || "GTQ",
-    tx_date: txDate,
-    account_id: holdingAccountId,
-    category_slug: "impuestos_comisiones",
-    merchant: "Comisión Recurrente + FEL INFILE",
-    description: `${feeParts.join(" + ")} · ${contract.client_name}${receiptPart}`,
-    tags: ["recurrente", "comision", "infile", "fel", feeTag],
+    txDate,
+    holdingAccountId,
+    clientLabel: contract.client_name,
+    receiptNumber: event.receipt_number,
     source: "MANUAL",
   });
 
   return {
-    alreadyRecorded: false,
-    totalFees,
-    currency: event.currency || contract.currency,
-    transactionId: res.transaction.id,
+    alreadyRecorded: feeRes.alreadyRecorded,
+    totalFees: feeRes.totalFees,
+    currency: feeRes.currency,
+    transactionId: feeRes.transactionIds[0] ?? null,
   };
 }
 

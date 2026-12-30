@@ -15,6 +15,10 @@ import {
   listFinanceAccounts,
   recordFinanceReceivableCollection,
 } from "@/features/finance/services/finance-repository";
+import {
+  listRecordedFeeEventIdsForOwner,
+  recordRecurrentePaymentFeesForOwner,
+} from "@/features/finance/services/recurrente-fee-ledger";
 import { resolveRecurrenteHoldingAccount } from "@/features/finance/engine/sat-tax-summary";
 import { isSmtpConfigured } from "@/lib/email/mailer";
 import { isWebPushConfigured } from "@/lib/push/web-push";
@@ -88,7 +92,6 @@ import {
   listMaintenanceContractsByOwner,
 } from "@/features/client-maintenance/services/maintenance-repository";
 import { listExternalBillingAppsByOwner } from "@/features/client-maintenance/services/billing-hub-repository";
-import { listRecordedFeeEventIdsForOwner } from "@/features/client-maintenance/services/maintenance-billing-service";
 import { listSatInvoicesBySaasUser } from "@/features/sat-invoices/services/sat-invoices-repository";
 import { buildInvoiceDownloadUrl } from "@/features/sat-invoices/utils/sat-invoice-rules";
 import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
@@ -589,8 +592,12 @@ async function recordOwnerCardIncomeSafe(params: {
   sub: FinanceSubscription;
   paidGtq: number;
   eventId: string;
+  feeEventId?: string;
   todayGt: string;
   invoiceUrl?: string;
+  gatewayFeeGtq?: number | null;
+  felFeeGtq?: number | null;
+  receiptNumber?: string;
 }): Promise<string | null> {
   const ownerId = await resolveOwnerUserId();
   if (!ownerId || ownerId === params.sub.user_id) return ownerId;
@@ -650,6 +657,26 @@ async function recordOwnerCardIncomeSafe(params: {
         invoice_source: "subscription",
         invoice_reference: invoiceRef,
         notes,
+        source: "RECURRING",
+      });
+    }
+
+    // Automatically deduct Recurrente gateway & FEL INFILE fees so Cuenta Recurrente
+    // matches the exact net balance while preserving SAT gross income above.
+    if (
+      (params.gatewayFeeGtq && params.gatewayFeeGtq > 0) ||
+      (params.felFeeGtq && params.felFeeGtq > 0)
+    ) {
+      await recordRecurrentePaymentFeesForOwner({
+        ownerUserId: ownerId,
+        eventId: params.feeEventId || params.eventId,
+        gatewayFee: params.gatewayFeeGtq ?? null,
+        felFee: params.felFeeGtq ?? null,
+        currency: "GTQ",
+        txDate: params.todayGt,
+        holdingAccountId: targetHolding?.id ?? null,
+        clientLabel: customerLabel,
+        receiptNumber: params.receiptNumber,
         source: "RECURRING",
       });
     }
@@ -718,12 +745,22 @@ async function claimUnclaimedCardPaymentsForSubscriber(
     const nextPeriodEnd = new Date(anchorMs + PAID_PERIOD_DAYS * 86_400_000);
     const nextDueYmd = todayInGuatemala(nextPeriodEnd);
 
+    const rawPayloadObj =
+      raw.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload)
+        ? (raw.payload as Record<string, unknown>)
+        : null;
+    const rawMeta = extractRecurrentePaymentMeta(rawPayloadObj);
+
     await recordOwnerCardIncomeSafe({
       sub: currentSub,
       paidGtq,
       eventId: providerEventId,
+      feeEventId: eventRowId,
       todayGt,
       invoiceUrl: String(raw.tax_invoice_url ?? ""),
+      gatewayFeeGtq: rawMeta.gatewayFeeGtq,
+      felFeeGtq: rawMeta.felFeeGtq,
+      receiptNumber: String(raw.receipt_number ?? "") || rawMeta.receiptNumber,
     });
 
     const { data: updated } = await admin
@@ -1233,7 +1270,9 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       total_fees_gtq: meta.totalFeesGtq,
       net_amount_gtq: netGtq,
       card_label: meta.cardLabel,
-      fee_recorded: false,
+      fee_recorded:
+        feeEventIds.has(String(row.id)) ||
+        feeEventIds.has(String(row.provider_event_id ?? "")),
     };
   });
 
@@ -2177,22 +2216,26 @@ export async function processRecurrenteWebhookEvent(
       : "";
   const initialInvoiceUrl = normalizeSafeInvoiceUrl(event.taxInvoiceUrl);
 
-  const { error: insertErr } = await admin.from("finance_billing_events").insert({
-    provider: "recurrente",
-    provider_event_id: event.eventId,
-    provider_intent_id: event.providerIntentId,
-    event_type: event.eventType,
-    user_id: sub?.user_id ?? null,
-    customer_email: event.customerEmail ?? "",
-    provider_subscription_id: event.providerSubscriptionId,
-    provider_customer_id: event.providerCustomerId,
-    amount_gtq: event.amountGtq,
-    currency: event.currency || "GTQ",
-    status: initialStatus,
-    tax_invoice_url: initialInvoiceUrl,
-    receipt_number: receiptNumber,
-    payload: event.rawPayload,
-  });
+  const { data: insertedBillingEvent, error: insertErr } = await admin
+    .from("finance_billing_events")
+    .insert({
+      provider: "recurrente",
+      provider_event_id: event.eventId,
+      provider_intent_id: event.providerIntentId,
+      event_type: event.eventType,
+      user_id: sub?.user_id ?? null,
+      customer_email: event.customerEmail ?? "",
+      provider_subscription_id: event.providerSubscriptionId,
+      provider_customer_id: event.providerCustomerId,
+      amount_gtq: event.amountGtq,
+      currency: event.currency || "GTQ",
+      status: initialStatus,
+      tax_invoice_url: initialInvoiceUrl,
+      receipt_number: receiptNumber,
+      payload: event.rawPayload,
+    })
+    .select("id")
+    .maybeSingle();
 
   if (insertErr) {
     if (insertErr.code === "23505") {
@@ -2315,8 +2358,14 @@ export async function processRecurrenteWebhookEvent(
         sub,
         paidGtq,
         eventId: event.eventId,
+        feeEventId: insertedBillingEvent?.id
+          ? String(insertedBillingEvent.id)
+          : event.eventId,
         todayGt,
         invoiceUrl: resolvedInvoiceUrl,
+        gatewayFeeGtq: event.gatewayFeeGtq,
+        felFeeGtq: event.felFeeGtq,
+        receiptNumber: event.receiptNumber || receiptNumber,
       });
 
       await admin
@@ -2945,6 +2994,26 @@ export async function claimUnclaimedEventAsOwner(params: {
       notes,
       source: "MANUAL",
     });
+
+    const payloadObj =
+      row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+        ? (row.payload as Record<string, unknown>)
+        : null;
+    const claimedMeta = extractRecurrentePaymentMeta(payloadObj);
+    if (claimedMeta.gatewayFeeGtq || claimedMeta.felFeeGtq) {
+      await recordRecurrentePaymentFeesForOwner({
+        ownerUserId: params.ownerUserId,
+        eventId: params.billingEventId,
+        gatewayFee: claimedMeta.gatewayFeeGtq,
+        felFee: claimedMeta.felFeeGtq,
+        currency: "GTQ",
+        txDate: todayGt,
+        holdingAccountId,
+        clientLabel: customerLabel,
+        receiptNumber: receiptNumber || claimedMeta.receiptNumber,
+        source: "MANUAL",
+      });
+    }
   } catch (finErr) {
     console.warn(
       "[finance-saas] owner manual claim income skipped:",
