@@ -4,7 +4,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   buildBosqueCanonicalUrl,
   isColibriHost,
+  isFinanceHost,
 } from "@/lib/pwa/host-manifest";
+import { resolveFinanceOrigin } from "@/lib/pwa/app-surface";
+import { sanitizeRelativePath } from "@/lib/security/origins";
 import { isAllowedPushEndpointUrl } from "./validate-endpoint";
 
 export type PushUrgency = "very-low" | "low" | "normal" | "high";
@@ -45,14 +48,37 @@ export function getVapidPublicKey(): string {
   return (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "").trim();
 }
 
+/**
+ * Ensures VAPID subject always conforms to RFC 8292 (`mailto:` or `https://`),
+ * which Apple's Web Push gateway (`web.push.apple.com`) strictly validates.
+ */
+export function normalizeVapidSubject(
+  rawSubject?: string | null,
+  smtpUser?: string | null
+): string {
+  const candidate = (rawSubject || "").trim();
+  if (candidate) {
+    if (/^(?:mailto:|https?:\/\/)/i.test(candidate)) {
+      return candidate;
+    }
+    if (candidate.includes("@") && !candidate.includes(" ")) {
+      return `mailto:${candidate}`;
+    }
+  }
+  const smtp = (smtpUser || "").trim();
+  if (smtp) {
+    return /^mailto:/i.test(smtp) ? smtp : `mailto:${smtp}`;
+  }
+  return "mailto:soporte@bosque.app";
+}
+
 function readVapidConfig(): VapidConfig | null {
   const publicKey = getVapidPublicKey();
   const privateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
-  const subject =
-    (process.env.VAPID_SUBJECT || "").trim() ||
-    (process.env.SMTP_USER
-      ? `mailto:${process.env.SMTP_USER.trim()}`
-      : "mailto:soporte@bosque.app");
+  const subject = normalizeVapidSubject(
+    process.env.VAPID_SUBJECT,
+    process.env.SMTP_USER
+  );
 
   if (!publicKey || !privateKey) return null;
   return { publicKey, privateKey, subject };
@@ -62,10 +88,32 @@ export function isWebPushConfigured(): boolean {
   return readVapidConfig() !== null;
 }
 
+function extractPushProviderHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).hostname.toLowerCase();
+  } catch {
+    return "invalid";
+  }
+}
+
+function buildCanonicalUrlForSubscription(
+  rawUrl: string,
+  appHost?: string | null
+): string {
+  if (isFinanceHost(appHost)) {
+    const trimmed = (rawUrl || "/finanzas").trim();
+    const safePath = sanitizeRelativePath(
+      trimmed.startsWith("/") ? trimmed : `/${trimmed}`
+    );
+    return new URL(safePath, resolveFinanceOrigin()).toString();
+  }
+  return buildBosqueCanonicalUrl(rawUrl);
+}
+
 /**
- * Partitions push subscriptions so Bosque de Restauración endpoints are always
- * targeted first and Colibrí-origin subscriptions act strictly as fallback
- * when no Bosque subscription exists or succeeds.
+ * Partitions push subscriptions so Bosque / Finanzas endpoints are always
+ * targeted first and Colibrí-chat-origin subscriptions act strictly as fallback
+ * when no primary subscription exists or succeeds.
  */
 export function partitionSubscriptionsByHost<
   T extends { app_host?: string | null },
@@ -84,7 +132,7 @@ export function partitionSubscriptionsByHost<
 
 async function deliverBatch(
   subs: StoredPushSubscription[],
-  bodyJson: string,
+  payload: PushNotificationPayload,
   options: { TTL: number; urgency: PushUrgency }
 ): Promise<{
   sent: number;
@@ -104,6 +152,20 @@ async function deliverBatch(
         staleIds.push(sub.id);
         return;
       }
+
+      const canonicalUrl = buildCanonicalUrlForSubscription(
+        payload.url,
+        sub.app_host
+      );
+      const bodyJson = JSON.stringify({
+        title: payload.title,
+        body: payload.body,
+        url: payload.url,
+        canonicalUrl,
+        tag: payload.tag ?? "bosque-routine",
+        actionLabel: payload.actionLabel ?? "Abrir",
+      });
+
       try {
         await webpush.sendNotification(
           {
@@ -123,19 +185,26 @@ async function deliverBatch(
           typeof err === "object" && err !== null && "statusCode" in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
+        const rawBody =
+          typeof err === "object" && err !== null && "body" in err
+            ? String((err as { body?: unknown }).body ?? "")
+            : "";
         errorStatuses.push(statusCode);
         if (statusCode === 404 || statusCode === 410 || statusCode === 403) {
           staleIds.push(sub.id);
-        } else {
-          console.warn(
-            "[web-push] delivery error:",
-            JSON.stringify({
-              statusCode: statusCode || "unknown",
-              host: sub.app_host || "legacy",
-              message: err instanceof Error ? err.message.slice(0, 140) : "error",
-            })
-          );
         }
+        // Always log structured, PII-safe diagnostics (including Apple APNs 403/400/410 reasons)
+        console.warn(
+          "[web-push] delivery error:",
+          JSON.stringify({
+            statusCode: statusCode || "unknown",
+            provider: extractPushProviderHost(sub.endpoint),
+            host: sub.app_host || "legacy",
+            pruned: statusCode === 404 || statusCode === 410 || statusCode === 403,
+            body: rawBody ? rawBody.slice(0, 160) : undefined,
+            message: err instanceof Error ? err.message.slice(0, 140) : "error",
+          })
+        );
       }
     })
   );
@@ -144,9 +213,9 @@ async function deliverBatch(
 }
 
 /**
- * Sends a high-urgency Web Push notification to the user's Bosque de Restauración
- * subscriptions (falling back to Colibrí-origin subscriptions only if none succeed).
- * Automatically cleans up expired/revoked/VAPID-mismatched endpoints (403/404/410).
+ * Sends a high-urgency Web Push notification to the user's primary subscriptions
+ * (Bosque / Colibrí Finanzas, falling back to Colibrí-chat subscriptions only if
+ * none succeed). Automatically cleans up expired/revoked endpoints (403/404/410).
  */
 export async function sendPushToUser(
   targetUserId: string,
@@ -171,16 +240,6 @@ export async function sendPushToUser(
 
   const urgency: PushUrgency = payload.urgency ?? "high";
   const ttlSeconds = payload.ttlSeconds ?? 60 * 60 * 12;
-  const canonicalUrl = buildBosqueCanonicalUrl(payload.url);
-
-  const bodyJson = JSON.stringify({
-    title: payload.title,
-    body: payload.body,
-    url: payload.url,
-    canonicalUrl,
-    tag: payload.tag ?? "bosque-routine",
-    actionLabel: payload.actionLabel ?? "Abrir",
-  });
 
   const typedSubs = subs as StoredPushSubscription[];
   const { primary, colibriFallback } = partitionSubscriptionsByHost(typedSubs);
@@ -193,17 +252,17 @@ export async function sendPushToUser(
   let usedColibriFallback = false;
 
   if (primary.length > 0) {
-    const primaryRes = await deliverBatch(primary, bodyJson, sendOptions);
+    const primaryRes = await deliverBatch(primary, payload, sendOptions);
     sent += primaryRes.sent;
     failed += primaryRes.failed;
     staleIds.push(...primaryRes.staleIds);
     errorStatuses.push(...primaryRes.errorStatuses);
   }
 
-  // Only fall back to Colibrí-origin subscriptions if no Bosque subscription succeeded
+  // Only fall back to Colibrí-origin subscriptions if no primary subscription succeeded
   if (sent === 0 && colibriFallback.length > 0) {
     usedColibriFallback = true;
-    const fallbackRes = await deliverBatch(colibriFallback, bodyJson, sendOptions);
+    const fallbackRes = await deliverBatch(colibriFallback, payload, sendOptions);
     sent += fallbackRes.sent;
     failed += fallbackRes.failed;
     staleIds.push(...fallbackRes.staleIds);

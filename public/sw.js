@@ -241,26 +241,54 @@ self.addEventListener("push", (event) => {
       : fallbackPath;
   const canonicalUrl = resolveSafeNotificationUrl(payload.canonicalUrl, targetPath);
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon,
-      badge: icon,
-      tag: payload.tag || (isFinanceOrigin ? "colibri-finance" : "bosque-routine"),
-      renotify: true,
-      vibrate: [180, 90, 180],
-      actions: [
-        {
-          action: "open",
-          title: payload.actionLabel || "Abrir",
-        },
-      ],
-      data: {
-        url: targetPath,
-        canonicalUrl,
+  const safeTitle =
+    typeof payload.title === "string" && payload.title.trim().length > 0
+      ? payload.title.trim()
+      : isFinanceOrigin
+        ? "Colibrí Finanzas"
+        : "Bosque de Restauración";
+  const safeBody =
+    typeof payload.body === "string" && payload.body.trim().length > 0
+      ? payload.body.trim()
+      : isFinanceOrigin
+        ? "Tienes un recordatorio financiero pendiente."
+        : "Tienes una actualización pendiente.";
+
+  const minimalOptions = {
+    body: safeBody,
+    icon,
+    tag: payload.tag || (isFinanceOrigin ? "colibri-finance" : "bosque-routine"),
+    data: {
+      url: targetPath,
+      canonicalUrl,
+    },
+  };
+
+  const richOptions = {
+    ...minimalOptions,
+    badge: icon,
+    renotify: true,
+    vibrate: [180, 90, 180],
+    actions: [
+      {
+        action: "open",
+        title: payload.actionLabel || "Abrir",
       },
-    })
-  );
+    ],
+  };
+
+  // Apple WebKit revokes subscriptions after 3 push events that fail to show a notification.
+  // Always fall back to minimal standard options if rich options reject on any browser.
+  const showPromise = self.registration
+    .showNotification(safeTitle, richOptions)
+    .catch(() => self.registration.showNotification(safeTitle, minimalOptions));
+
+  const badgePromise =
+    self.navigator && typeof self.navigator.setAppBadge === "function"
+      ? self.navigator.setAppBadge().catch(() => {})
+      : Promise.resolve();
+
+  event.waitUntil(Promise.all([showPromise, badgePromise]));
 });
 
 self.addEventListener("notificationclick", (event) => {
@@ -280,6 +308,10 @@ self.addEventListener("notificationclick", (event) => {
 
   event.waitUntil(
     (async () => {
+      if (self.navigator && typeof self.navigator.clearAppBadge === "function") {
+        await self.navigator.clearAppBadge().catch(() => {});
+      }
+
       // If a Bosque route notification arrived on Colibrí's origin, launch Bosque directly
       if (isColibriOrigin && !isColibriRoute && self.clients.openWindow) {
         try {

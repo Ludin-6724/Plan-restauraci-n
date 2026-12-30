@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { metric } from "@vercel/functions";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPushToUser } from "@/lib/push/web-push";
+import { isFinanceHost, normalizeHostHeader } from "@/lib/pwa/host-manifest";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +12,7 @@ type NotifyKind = "test" | "verify" | "nudge" | "cheer" | "comment" | "pillars_c
 
 interface NotifyRequestBody {
   kind?: NotifyKind;
+  surface?: "bosque" | "finance";
   partnershipId?: string;
   targetUserId?: string;
   itemLabel?: string;
@@ -35,15 +38,43 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Tipo de notificación requerido." }, { status: 400 });
     }
 
-    // Self test notification
+    // Self test notification (host/surface aware for Colibrí Finanzas vs Bosque)
     if (kind === "test") {
-      const result = await sendPushToUser(user.id, {
-        title: "Bosque de Restauración",
-        body: "¡Las notificaciones push están activas en este dispositivo!",
-        url: "/calendario",
-        tag: "bosque-test",
-        urgency: "high",
-        actionLabel: "Abrir calendario",
+      const requestHost = normalizeHostHeader(
+        request.headers.get("x-forwarded-host") || request.headers.get("host")
+      );
+      const isFinance =
+        payload.surface === "finance" || isFinanceHost(requestHost);
+      const result = await sendPushToUser(
+        user.id,
+        isFinance
+          ? {
+              title: "Colibrí Finanzas",
+              body: "¡Las notificaciones push están activas en este dispositivo!",
+              url: "/finanzas",
+              tag: "colibri-finance-test",
+              urgency: "high",
+              actionLabel: "Abrir Finanzas",
+            }
+          : {
+              title: "Bosque de Restauración",
+              body: "¡Las notificaciones push están activas en este dispositivo!",
+              url: "/calendario",
+              tag: "bosque-test",
+              urgency: "high",
+              actionLabel: "Abrir calendario",
+            }
+      );
+      metric("push.test_sent", 1, {
+        surface: isFinance ? "finance" : "bosque",
+        outcome:
+          result.sent > 0
+            ? "sent"
+            : result.reason === "no_subscriptions"
+              ? "no_subscriptions"
+              : result.reason === "vapid_not_configured"
+                ? "unconfigured"
+                : "failed",
       });
       return NextResponse.json({ ok: true, ...result });
     }

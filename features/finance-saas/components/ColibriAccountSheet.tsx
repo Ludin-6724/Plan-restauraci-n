@@ -36,6 +36,7 @@ import {
 } from "../utils/tour-storage";
 import { ColibriMark } from "./ColibriMark";
 import { InstallFinanceAppButton } from "./InstallFinanceAppButton";
+import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 
 const IN_APP_FAQS = [
   {
@@ -371,6 +372,9 @@ export function ColibriAccountSheet({
 
         {/* Install PWA App (Android 1-tap + iPhone Safari/Chrome visual guide) */}
         <InstallFinanceAppButton variant="card" />
+
+        {/* Web Push Notifications (iPhone Home Screen PWA, Android & Desktop) */}
+        <PushToggleCard variant="finance" compact />
 
         {/* Help, FAQ & Support */}
         <section className="rounded-2xl border border-line bg-surface-raised overflow-hidden">

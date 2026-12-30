@@ -16,11 +16,13 @@ import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui/Glass
 import {
   buildBosqueCanonicalUrl,
   isColibriHost,
+  isFinanceHost,
 } from "@/lib/pwa/host-manifest";
 import {
-  isIosBrowserNotStandalone,
-  isPushSupportedInBrowser,
-  urlBase64ToUint8Array,
+  clearAppBadgeBestEffort,
+  detectPushEnvironment,
+  getExistingPushRegistration,
+  subscribeDeviceToPush,
 } from "../push-client";
 
 interface ReminderPreferences {
@@ -35,29 +37,74 @@ interface ReminderPreferences {
 
 function detectBrowserTimezone(): string {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Mexico_City";
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Guatemala";
   } catch {
-    return "America/Mexico_City";
+    return "America/Guatemala";
   }
+}
+
+function PushCardSurface({
+  isFinance,
+  compact,
+  children,
+}: {
+  isFinance: boolean;
+  compact: boolean;
+  children: React.ReactNode;
+}) {
+  if (isFinance) {
+    return (
+      <div
+        className={`rounded-2xl border border-line bg-surface-raised space-y-2.5 ${
+          compact ? "p-3.5" : "p-4"
+        }`}
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <GlassCard className={`space-y-2.5 ${compact ? "!p-3.5" : ""}`}>
+      {children}
+    </GlassCard>
+  );
 }
 
 export function PushToggleCard({
   compact = false,
   isInviteeOnly = false,
+  variant,
+  onSubscribedChange,
 }: {
   compact?: boolean;
   isInviteeOnly?: boolean;
+  variant?: "bosque" | "finance";
+  onSubscribedChange?: (subscribed: boolean) => void;
 }) {
-  const [supported] = useState(() => isPushSupportedInBrowser());
-  const [iosNeedsInstall] = useState(() => isIosBrowserNotStandalone());
+  const [env] = useState(() => detectPushEnvironment());
+  const [onColibriOrigin] = useState(() =>
+    typeof window !== "undefined" ? isColibriHost(window.location.host) : false
+  );
+  const [resolvedVariant] = useState<"bosque" | "finance">(() => {
+    if (variant) return variant;
+    if (typeof window !== "undefined" && isFinanceHost(window.location.host)) {
+      return "finance";
+    }
+    return "bosque";
+  });
+  const isFinance = resolvedVariant === "finance";
+  const supported = env.status === "supported";
+  const appDisplayName = isFinance
+    ? "Finanzas"
+    : onColibriOrigin
+      ? "Colibrí"
+      : "Bosque";
+
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null
   );
   const [subscribed, setSubscribed] = useState(false);
-  const [onColibriOrigin] = useState(() =>
-    typeof window !== "undefined" ? isColibriHost(window.location.host) : false
-  );
   const [hasColibriSubscriptions, setHasColibriSubscriptions] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
     typeof window !== "undefined" && "Notification" in window
@@ -119,15 +166,17 @@ export function PushToggleCard({
 
       if (!supported) return;
       try {
-        const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+        const reg = await getExistingPushRegistration();
         const existing = await reg?.pushManager.getSubscription();
         if (!cancelled) {
-          setSubscribed(Boolean(existing));
+          const isSub = Boolean(existing);
+          setSubscribed(isSub);
+          onSubscribedChange?.(isSub);
         }
-        // Silently re-sync active Bosque subscription so app_host is recorded and stale server deletions self-heal
+        // Silently re-sync active subscription so app_host is recorded and stale server deletions self-heal
         if (
           existing &&
-          !onColibriOrigin &&
+          (!onColibriOrigin || (env.isIos && env.isStandalone)) &&
           typeof Notification !== "undefined" &&
           Notification.permission === "granted"
         ) {
@@ -152,7 +201,7 @@ export function PushToggleCard({
     return () => {
       cancelled = true;
     };
-  }, [onColibriOrigin, supported]);
+  }, [env.isIos, env.isStandalone, onColibriOrigin, onSubscribedChange, supported]);
 
   const savePreferences = async (nextPrefs: ReminderPreferences, silent = false) => {
     setPrefsBusy(true);
@@ -186,40 +235,26 @@ export function PushToggleCard({
         return;
       }
 
+      // CRITICAL for iOS WebKit: invoke requestPermission() BEFORE any await
+      // so Safari preserves the synchronous user-gesture activation token.
       const perm = await Notification.requestPermission();
       setPermission(perm);
       if (perm !== "granted") {
-        setMsg("Permiso denegado. Activa las notificaciones para este sitio en los ajustes del navegador.");
+        setMsg(
+          env.isIos && env.isStandalone
+            ? `Permiso denegado. En tu iPhone ve a Configuración → Notificaciones → ${appDisplayName} y activa Permitir notificaciones.`
+            : "Permiso denegado. Activa las notificaciones para este sitio en los ajustes del navegador."
+        );
         return;
       }
 
-      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      await navigator.serviceWorker.ready;
-
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidKey),
-        });
-      }
-
-      const subJson = sub.toJSON();
-      const saveRes = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          endpoint: sub.endpoint,
-          keys: subJson.keys,
-        }),
-      });
-      if (!saveRes.ok) {
-        const err = (await saveRes.json().catch(() => ({}))) as { error?: string };
-        setMsg(err.error || "No se pudo guardar la suscripción push.");
+      const subRes = await subscribeDeviceToPush(vapidKey);
+      if (!subRes.ok) {
+        setMsg(subRes.error);
         return;
       }
 
-      // Persist detected timezone + default reminder schedule immediately
+      // Persist detected timezone so scheduled reminders fire at the user's local hour
       const syncedPrefs: ReminderPreferences = {
         ...prefs,
         timezone: detectBrowserTimezone(),
@@ -228,8 +263,9 @@ export function PushToggleCard({
       void savePreferences(syncedPrefs, true);
 
       setSubscribed(true);
-      setShowSchedule(true);
-      setMsg("✓ Notificaciones activadas en este dispositivo.");
+      onSubscribedChange?.(true);
+      if (!isFinance) setShowSchedule(true);
+      setMsg("✓ Notificaciones activadas en este dispositivo. Toca «Probar» para verificar.");
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "No se pudieron activar las notificaciones.");
     } finally {
@@ -241,7 +277,7 @@ export function PushToggleCard({
     setBusy(true);
     setMsg(null);
     try {
-      const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+      const reg = await getExistingPushRegistration();
       const sub = await reg?.pushManager.getSubscription();
       if (sub) {
         await fetch("/api/push/subscribe", {
@@ -252,6 +288,8 @@ export function PushToggleCard({
         await sub.unsubscribe();
       }
       setSubscribed(false);
+      onSubscribedChange?.(false);
+      clearAppBadgeBestEffort();
       setMsg("Notificaciones desactivadas en este dispositivo.");
     } catch {
       setMsg("No se pudo desactivar la suscripción.");
@@ -289,7 +327,10 @@ export function PushToggleCard({
       const res = await fetch("/api/push/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "test" }),
+        body: JSON.stringify({
+          kind: "test",
+          surface: isFinance ? "finance" : "bosque",
+        }),
       });
       const json = (await res.json()) as {
         sent?: number;
@@ -315,20 +356,59 @@ export function PushToggleCard({
     }
   };
 
-  if (iosNeedsInstall) {
+  if (env.status === "ios_in_app_browser") {
     return (
-      <GlassCard className={`space-y-2 ${compact ? "!p-3.5" : ""}`}>
+      <PushCardSurface isFinance={isFinance} compact={compact}>
         <div className="flex items-start gap-2.5">
-          <Smartphone size={17} className="text-primary-bright shrink-0 mt-0.5" />
+          <Smartphone size={17} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-ink">Notificaciones push en iPhone / iPad</p>
-            <p className="text-xs text-muted">
-              Para recibir alertas push en iOS, toca <strong>Compartir</strong> en Safari →{" "}
-              <strong>Añadir a pantalla de inicio</strong>, abre la app desde el ícono y vuelve aquí para activarlas.
+            <p className="text-xs font-semibold text-ink">Notificaciones push en iPhone / iPad</p>
+            <p className="text-[11px] text-muted leading-relaxed">
+              Estás en un navegador interno (WhatsApp o redes). Abre este enlace en{" "}
+              <strong className="text-ink">Safari</strong> → toca{" "}
+              <strong className="text-ink">Compartir</strong> →{" "}
+              <strong className="text-ink">Agregar a pantalla de inicio</strong>, abre{" "}
+              <strong className="text-ink">{appDisplayName}</strong> desde el ícono y vuelve aquí para activarlas.
             </p>
           </div>
         </div>
-      </GlassCard>
+      </PushCardSurface>
+    );
+  }
+
+  if (env.status === "ios_needs_install") {
+    return (
+      <PushCardSurface isFinance={isFinance} compact={compact}>
+        <div className="flex items-start gap-2.5">
+          <Smartphone size={17} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-ink">Notificaciones push en iPhone / iPad</p>
+            <p className="text-[11px] text-muted leading-relaxed">
+              Apple solo permite notificaciones cuando abres la app instalada: toca{" "}
+              <strong className="text-ink">Compartir</strong> en Safari →{" "}
+              <strong className="text-ink">Agregar a pantalla de inicio</strong>, abre el ícono{" "}
+              <strong className="text-ink">{appDisplayName}</strong> y vuelve aquí para activarlas.
+            </p>
+          </div>
+        </div>
+      </PushCardSurface>
+    );
+  }
+
+  if (env.status === "ios_unsupported_version") {
+    return (
+      <PushCardSurface isFinance={isFinance} compact={compact}>
+        <div className="flex items-start gap-2.5">
+          <Smartphone size={17} className="text-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-ink">Notificaciones no disponibles en esta versión de iOS</p>
+            <p className="text-[11px] text-muted leading-relaxed">
+              Las notificaciones push en apps web de iPhone/iPad requieren{" "}
+              <strong className="text-ink">iOS 16.4 o superior</strong> y abrir la app desde la pantalla de inicio.
+            </p>
+          </div>
+        </div>
+      </PushCardSurface>
     );
   }
 
@@ -336,9 +416,11 @@ export function PushToggleCard({
     return null;
   }
 
-  if (onColibriOrigin) {
+  // On Colibrí chat origin, keep desktop/Android redirecting to Bosque,
+  // but on iOS standalone allow subscribing directly since iOS binds push per Home Screen origin.
+  if (onColibriOrigin && !isFinance && !(env.isIos && env.isStandalone)) {
     return (
-      <GlassCard className={`space-y-2.5 ${compact ? "!p-3.5" : ""}`}>
+      <PushCardSurface isFinance={isFinance} compact={compact}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-start gap-2.5">
             <Bell size={17} className="text-primary-bright shrink-0 mt-0.5" />
@@ -375,30 +457,32 @@ export function PushToggleCard({
           </div>
         </div>
         {msg && <p className="text-xs text-primary-bright">{msg}</p>}
-      </GlassCard>
+      </PushCardSurface>
     );
   }
 
   return (
-    <GlassCard className={`space-y-2.5 ${compact ? "!p-3.5" : ""}`}>
+    <PushCardSurface isFinance={isFinance} compact={compact}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-start gap-2.5">
           {subscribed ? (
-            <BellRing size={17} className="text-primary-bright shrink-0 mt-0.5" />
+            <BellRing size={17} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
           ) : (
-            <Bell size={17} className="text-primary-bright shrink-0 mt-0.5" />
+            <Bell size={17} className="text-primary-bright shrink-0 mt-0.5" aria-hidden="true" />
           )}
           <div>
-            <p className="text-sm font-semibold text-ink flex items-center gap-1.5 flex-wrap">
+            <p className={`${isFinance ? "text-xs" : "text-sm"} font-semibold text-ink flex items-center gap-1.5 flex-wrap`}>
               <span>Notificaciones push</span>
               {subscribed && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-primary/20 text-primary-bright border border-primary/40">
-                  <CheckCircle2 size={10} /> Activas
+                  <CheckCircle2 size={10} aria-hidden="true" /> Activas
                 </span>
               )}
             </p>
-            <p className="text-xs text-muted mt-0.5">
-              Avisos al instante (OK ✓, ánimo 💪, 5/5 pilares) y recordatorios diarios programados.
+            <p className={`${isFinance ? "text-[11px]" : "text-xs"} text-muted mt-0.5 leading-relaxed`}>
+              {isFinance
+                ? "Avisos de cortes de tarjeta, pagos mínimos/contado, cobros recurrentes y resumen semanal en este dispositivo."
+                : "Avisos al instante (OK ✓, ánimo 💪, 5/5 pilares) y recordatorios diarios programados."}
             </p>
           </div>
         </div>
@@ -406,19 +490,21 @@ export function PushToggleCard({
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
           {subscribed ? (
             <>
-              <button
-                type="button"
-                onClick={() => setShowSchedule((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-line bg-surface-raised text-xs text-ink hover:border-primary/50 transition"
-              >
-                <Clock size={12} className="text-primary-bright" />
-                Horarios
-                {showSchedule ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              </button>
+              {!isFinance && (
+                <button
+                  type="button"
+                  onClick={() => setShowSchedule((v) => !v)}
+                  className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 px-2.5 py-1.5 rounded-xl border border-line bg-surface-raised text-xs text-ink hover:border-primary/50 transition cursor-pointer"
+                >
+                  <Clock size={12} className="text-primary-bright" aria-hidden="true" />
+                  Horarios
+                  {showSchedule ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                </button>
+              )}
               <SecondaryButton
                 disabled={busy}
                 onClick={() => void sendTest()}
-                className="!py-1.5 !px-3 text-xs"
+                className="min-h-10 sm:min-h-8 !py-1.5 !px-3 text-xs cursor-pointer"
               >
                 Probar
               </SecondaryButton>
@@ -426,9 +512,9 @@ export function PushToggleCard({
                 type="button"
                 disabled={busy}
                 onClick={() => void disablePush()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-line text-xs text-muted hover:text-danger-text transition"
+                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 px-2.5 py-1.5 rounded-xl border border-line text-xs text-muted hover:text-danger-text transition cursor-pointer"
               >
-                <BellOff size={12} />
+                <BellOff size={12} aria-hidden="true" />
                 Desactivar
               </button>
             </>
@@ -436,17 +522,17 @@ export function PushToggleCard({
             <PrimaryButton
               disabled={busy || serverConfigured === false}
               onClick={() => void enablePush()}
-              className="!py-2 !px-3.5 text-xs inline-flex items-center gap-1.5"
+              className="min-h-11 sm:min-h-9 !py-2 !px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Bell size={13} />
+              <Bell size={13} aria-hidden="true" />
               {busy ? "Activando…" : "Activar notificaciones"}
             </PrimaryButton>
           )}
         </div>
       </div>
 
-      {/* Scheduled reminder times editor */}
-      {subscribed && showSchedule && (
+      {/* Scheduled reminder times editor (Bosque routine reminders only) */}
+      {!isFinance && subscribed && showSchedule && (
         <div className="pt-3 border-t border-line space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <p className="text-xs font-semibold text-ink">
@@ -552,7 +638,7 @@ export function PushToggleCard({
         </div>
       )}
 
-      {!onColibriOrigin && subscribed && hasColibriSubscriptions && (
+      {!isFinance && !onColibriOrigin && subscribed && hasColibriSubscriptions && (
         <div className="flex items-center justify-between gap-2 flex-wrap rounded-xl border border-line bg-surface-soft/50 px-3 py-2">
           <p className="text-[11px] text-muted">
             Detectamos una suscripción previa en la app de Colibrí. Puedes limpiarla para recibir todo solo en Bosque.
@@ -573,11 +659,13 @@ export function PushToggleCard({
         </p>
       )}
       {permission === "denied" && (
-        <p className="text-[11px] text-danger-text">
-          El navegador tiene bloqueadas las notificaciones para este sitio. Habilítalas en el candado de la barra de direcciones.
+        <p className="text-[11px] text-danger-text leading-relaxed">
+          {env.isIos && env.isStandalone
+            ? `Las notificaciones están bloqueadas en iOS. Ve a Configuración → Notificaciones → ${appDisplayName} y activa Permitir notificaciones.`
+            : "El navegador tiene bloqueadas las notificaciones para este sitio. Habilítalas en el candado de la barra de direcciones."}
         </p>
       )}
       {msg && <p className="text-xs text-primary-bright">{msg}</p>}
-    </GlassCard>
+    </PushCardSurface>
   );
 }

@@ -5,16 +5,24 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   Briefcase,
   CalendarClock,
   CheckCheck,
   Compass,
   CreditCard,
+  Smartphone,
   X,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { tryCreateClient } from "@/lib/supabase/client";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+import {
+  clearAppBadgeBestEffort,
+  detectPushEnvironment,
+  getExistingPushRegistration,
+  subscribeDeviceToPush,
+} from "@/features/notifications/push-client";
 
 interface FinanceReminderNotification {
   id: string;
@@ -133,6 +141,21 @@ export function FinanceNotificationBell() {
     user ? loadReadIds(user.id) : new Set()
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [pushEnv] = useState(() => detectPushEnvironment());
+  const [pushChecked, setPushChecked] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | "unsupported"
+  >(() =>
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported"
+  );
+  const [pushPublicKey, setPushPublicKey] = useState<string | null>(
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null
+  );
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatusMsg, setPushStatusMsg] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -210,6 +233,77 @@ export function FinanceNotificationBell() {
   }, [user, fetchReminders]);
 
   useEffect(() => {
+    if (!open || !user) return;
+    clearAppBadgeBestEffort();
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!pushPublicKey) {
+          const res = await fetch("/api/push/subscribe", { cache: "no-store" });
+          if (res.ok && !cancelled) {
+            const json = (await res.json()) as { publicKey?: string | null };
+            if (json.publicKey) setPushPublicKey(json.publicKey);
+          }
+        }
+        if (pushEnv.status === "supported") {
+          const reg = await getExistingPushRegistration();
+          const sub = await reg?.pushManager.getSubscription();
+          if (!cancelled) {
+            setPushSubscribed(Boolean(sub));
+            if (typeof Notification !== "undefined") {
+              setPushPermission(Notification.permission);
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        if (!cancelled) setPushChecked(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, user, pushEnv.status, pushPublicKey]);
+
+  const handleEnablePushFromBell = async () => {
+    if (pushEnv.status !== "supported" || pushBusy) return;
+    const vapidKey = pushPublicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+    if (!vapidKey) {
+      setPushStatusMsg("Falta configurar VAPID en el servidor.");
+      return;
+    }
+    setPushBusy(true);
+    setPushStatusMsg(null);
+    try {
+      // Must be invoked synchronously inside the click handler for iOS WebKit
+      const perm = await Notification.requestPermission();
+      setPushPermission(perm);
+      if (perm !== "granted") {
+        setPushStatusMsg(
+          pushEnv.isIos && pushEnv.isStandalone
+            ? "Actívalas en iPhone → Configuración → Notificaciones → Finanzas."
+            : "Activa las notificaciones en los ajustes del navegador."
+        );
+        return;
+      }
+      const res = await subscribeDeviceToPush(vapidKey);
+      if (!res.ok) {
+        setPushStatusMsg(res.error);
+        return;
+      }
+      setPushSubscribed(true);
+      setPushStatusMsg("✓ Avisos push activados en este dispositivo.");
+    } catch (e) {
+      setPushStatusMsg(
+        e instanceof Error ? e.message : "No se pudieron activar las notificaciones."
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  useEffect(() => {
     if (!open || isMobile) return;
     window.requestAnimationFrame(() => closeBtnRef.current?.focus());
 
@@ -244,6 +338,7 @@ export function FinanceNotificationBell() {
 
   const markAllRead = () => {
     if (!user) return;
+    clearAppBadgeBestEffort();
     setReadIds((prev) => {
       const next = new Set(prev);
       items.forEach((i) => next.add(i.id));
@@ -268,50 +363,116 @@ export function FinanceNotificationBell() {
 
   if (!user) return null;
 
-  const listBody =
-    items.length === 0 ? (
-      <div className="px-4 py-8 text-center space-y-1.5">
-        <Bell size={20} className="mx-auto text-subtle opacity-70" aria-hidden="true" />
-        <p className="text-xs font-medium text-ink">Todo al día</p>
-        <p className="text-[11px] text-subtle">
-          Aquí verás tus recordatorios de corte de tarjeta, vencimientos y resumen semanal.
-        </p>
-      </div>
-    ) : (
-      <div className="divide-y divide-line">
-        {items.map((item) => {
-          const unread = !readIds.has(item.id);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleOpenItem(item)}
-              className={`w-full text-left px-4 py-3 transition flex items-start gap-2.5 hover:bg-hover cursor-pointer ${
-                unread ? "bg-primary/8" : ""
-              }`}
-            >
-              {renderNotificationIcon(item)}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-ink truncate">{item.title}</p>
-                  <span className="text-[10px] text-subtle shrink-0 tabular-nums">
-                    {formatShortTime(item.createdAt, nowMs)}
-                  </span>
-                </div>
-                <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
-                  {item.body}
+  const pushPromptBanner =
+    pushChecked && !pushSubscribed ? (
+      pushEnv.status === "supported" ? (
+        <div className="border-b border-line bg-primary/8 px-4 py-3 space-y-2">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2 min-w-0">
+              <BellRing
+                size={15}
+                className="text-primary-bright shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-ink">
+                  Recibe estos avisos en tu celular
+                </p>
+                <p className="text-[11px] text-muted leading-snug mt-0.5">
+                  {pushPermission === "denied"
+                    ? pushEnv.isIos && pushEnv.isStandalone
+                      ? "Están bloqueadas en iOS: ve a Configuración → Notificaciones → Finanzas."
+                      : "Las notificaciones están bloqueadas en este navegador."
+                    : "Activa alertas push para cortes de tarjeta, vencimientos y cobros."}
                 </p>
               </div>
-              {unread && (
-                <span
-                  className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
-                  aria-label="Sin leer"
-                />
-              )}
-            </button>
-          );
-        })}
+            </div>
+            {pushPermission !== "denied" && (
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void handleEnablePushFromBell()}
+                className="btn-primary min-h-10 sm:min-h-8 shrink-0 px-3 text-[11px] font-semibold cursor-pointer"
+              >
+                {pushBusy ? "Activando…" : "Activar"}
+              </button>
+            )}
+          </div>
+          {pushStatusMsg && (
+            <p className="text-[11px] text-primary-bright">{pushStatusMsg}</p>
+          )}
+        </div>
+      ) : pushEnv.status === "ios_needs_install" ||
+        pushEnv.status === "ios_in_app_browser" ? (
+        <div className="border-b border-line bg-surface-soft/70 px-4 py-2.5 flex items-start gap-2">
+          <Smartphone
+            size={14}
+            className="text-primary-bright shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="text-[11px] text-muted leading-snug">
+            <strong className="text-ink">Alertas en iPhone:</strong> abre en Safari →{" "}
+            <strong className="text-ink">Compartir → Agregar a inicio</strong> y entra
+            desde el ícono para activar notificaciones push.
+          </p>
+        </div>
+      ) : null
+    ) : pushStatusMsg ? (
+      <div className="border-b border-line bg-primary/8 px-4 py-2 text-[11px] font-medium text-primary-bright">
+        {pushStatusMsg}
       </div>
+    ) : null;
+
+  const listBody =
+    items.length === 0 ? (
+      <>
+        {pushPromptBanner}
+        <div className="px-4 py-8 text-center space-y-1.5">
+          <Bell size={20} className="mx-auto text-subtle opacity-70" aria-hidden="true" />
+          <p className="text-xs font-medium text-ink">Todo al día</p>
+          <p className="text-[11px] text-subtle">
+            Aquí verás tus recordatorios de corte de tarjeta, vencimientos y resumen semanal.
+          </p>
+        </div>
+      </>
+    ) : (
+      <>
+        {pushPromptBanner}
+        <div className="divide-y divide-line">
+          {items.map((item) => {
+            const unread = !readIds.has(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleOpenItem(item)}
+                className={`w-full text-left px-4 py-3 transition flex items-start gap-2.5 hover:bg-hover cursor-pointer ${
+                  unread ? "bg-primary/8" : ""
+                }`}
+              >
+                {renderNotificationIcon(item)}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink truncate">{item.title}</p>
+                    <span className="text-[10px] text-subtle shrink-0 tabular-nums">
+                      {formatShortTime(item.createdAt, nowMs)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted line-clamp-2 mt-0.5 leading-snug">
+                    {item.body}
+                  </p>
+                </div>
+                {unread && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
+                    aria-label="Sin leer"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </>
     );
 
   return (

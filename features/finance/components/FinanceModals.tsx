@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { CurrencyToggle } from "./CurrencyToggle";
 import { FinanceModalFrame } from "./FinanceModalFrame";
+import { PushToggleCard } from "@/features/notifications/components/PushToggleCard";
 import { convertAmountBetweenCurrencies } from "../engine/billing-cycle";
 import { computeMonthlyYieldFromAnnualRate } from "../engine/investment-cashflow";
 import {
@@ -2211,6 +2212,9 @@ export function FinancePrefsModal({
             className="input-field text-xs font-mono"
           />
         </label>
+
+        {/* Device Web Push activation (iPhone Home Screen PWA, Android & Desktop) */}
+        <PushToggleCard variant="finance" compact />
 
         {!isSaasCustomer && (
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
