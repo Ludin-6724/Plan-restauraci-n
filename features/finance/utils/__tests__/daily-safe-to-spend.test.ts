@@ -71,6 +71,19 @@ describe("computeDailySafeToSpend", () => {
     expect(pulse.dailyAllowanceInBase).toBe(0);
     expect(pulse.spentTodayInBase).toBe(35);
   });
+
+  it("uses neutral zero_balance status when free liquidity is exactly 0 instead of scary negative_liquidity", () => {
+    const pulse = computeDailySafeToSpend({
+      month: "2026-12",
+      today: "2026-12-29",
+      projectedFreeLiquidityInBase: 0,
+      transactions: [],
+    });
+
+    expect(pulse.status).toBe("zero_balance");
+    expect(pulse.dailyAllowanceInBase).toBe(0);
+    expect(pulse.remainingTodayInBase).toBe(0);
+  });
 });
 
 describe("computeCategoryBudgetProgress & MoM comparisons", () => {

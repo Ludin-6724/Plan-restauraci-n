@@ -11,9 +11,10 @@ import {
   buildScopedAgentRules,
   normalizeBosqueOperation,
 } from "../prompt-and-schema";
-import type {
-  AgentContextCatalogs,
-  BosqueOperation,
+import {
+  bosqueOperationSchema,
+  type AgentContextCatalogs,
+  type BosqueOperation,
 } from "../../types/bosque-operations";
 
 const BASE_CATALOGS: AgentContextCatalogs = {
@@ -2503,5 +2504,83 @@ describe("Colibrí personal finance integration", () => {
     expect(usdOnlyDebtRow?.value).toContain("Mínimo parcial (falta Q645.00)");
     expect(usdOnlyDebtRow?.value).not.toContain("Mínimo cubierto");
     expect(isAutoExecutableOperation(usdOnlyOp, usdOnlyDraft)).toBe(false);
+  });
+
+  it("recovers explicit opening balance on FINANCE_ACCOUNT CREATE even when model drops Q210 to null or 0", () => {
+    const emptyFinanceCatalogs: AgentContextCatalogs = {
+      ...BASE_CATALOGS,
+      finance: {
+        baseCurrency: "GTQ",
+        fxRates: { USD: 7.75 },
+        accounts: [],
+        investments: [],
+        debts: [],
+        receivables: [],
+        recurring: [],
+        recentTransactions: [],
+        summaryLines: [],
+      },
+    };
+
+    const makeCreateOp = (bal: number | null) =>
+      bosqueOperationSchema.parse({
+        state: "READY",
+        operation_type: "FINANCE_ACCOUNT",
+        confidence: "HIGH",
+        human_summary: "Crear cuenta Ahorros Banrural",
+        date: "2026-12-29",
+        missing_fields: [],
+        follow_up_question: null,
+        finance_account_data: {
+          sub_action: "CREATE",
+          account_ref: null,
+          name: "Ahorros Banrural",
+          account_type: "savings",
+          institution: null,
+          last4: null,
+          currency: null,
+          current_balance: bal,
+        },
+      });
+
+    // 1) Exact real user phrase when LLM leaves current_balance: null
+    const fromNull = normalizeBosqueOperation(makeCreateOp(null), "2026-12-29", {
+      rawMessage: "En mi cuenta bancaria de banrural (ahorro) tengo Q210",
+    });
+    expect(fromNull.finance_account_data?.current_balance).toBe(210);
+    expect(fromNull.finance_account_data?.currency).toBe("GTQ");
+    expect(fromNull.finance_account_data?.institution).toBe("Banrural");
+    expect(fromNull.finance_account_data?.account_type).toBe("savings");
+    const draftNull = buildBosqueActionDraft(fromNull, emptyFinanceCatalogs, "2026-12-29");
+    expect(draftNull.isReadyToConfirm).toBe(true);
+    expect(isAutoExecutableOperation(fromNull, draftNull)).toBe(true);
+
+    // 2) Exact real user phrase when LLM hallucinates current_balance: 0 despite Q210
+    const fromZeroBug = normalizeBosqueOperation(makeCreateOp(0), "2026-12-29", {
+      rawMessage: "En mi cuenta bancaria de banrural (ahorro) tengo Q210",
+    });
+    expect(fromZeroBug.finance_account_data?.current_balance).toBe(210);
+
+    // 3) Explicit zero balance IS honored cleanly
+    const explicitZero = normalizeBosqueOperation(makeCreateOp(null), "2026-12-29", {
+      rawMessage: "Tengo una cuenta de ahorro en Banrural en cero",
+    });
+    expect(explicitZero.finance_account_data?.current_balance).toBe(0);
+    const zeroDraft = buildBosqueActionDraft(explicitZero, emptyFinanceCatalogs, "2026-12-29");
+    expect(zeroDraft.isReadyToConfirm).toBe(true);
+
+    // 4) Ambiguous statement with NO balance and NO explicit zero/open-empty phrase asks instead of silently saving Q0.00
+    const missingBalOp = normalizeBosqueOperation(makeCreateOp(null), "2026-12-29", {
+      rawMessage: "Tengo una cuenta de ahorro en Banrural",
+    });
+    expect(missingBalOp.finance_account_data?.current_balance).toBeNull();
+    const missingBalDraft = buildBosqueActionDraft(
+      missingBalOp,
+      emptyFinanceCatalogs,
+      "2026-12-29"
+    );
+    expect(missingBalDraft.isReadyToConfirm).toBe(false);
+    expect(missingBalDraft.missingFields).toContain("current_balance");
+    expect(isAutoExecutableOperation(missingBalOp, missingBalDraft)).toBe(false);
   });
 });

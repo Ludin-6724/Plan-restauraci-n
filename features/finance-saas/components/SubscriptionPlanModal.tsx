@@ -18,7 +18,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
-import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
+import { openColibriSetupWizard } from "../utils/tour-storage";
 import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
 import type { SaasCustomerBillingRecord, SaasSessionPayload } from "../types";
 import { CancelSubscriptionModal } from "./CancelSubscriptionModal";
@@ -199,13 +199,7 @@ export function SubscriptionPlanModal({
     setCancelModalMode(null);
     onClose();
     window.requestAnimationFrame(() =>
-      openColibriForFinance({
-        voice: false,
-        guidedOnboarding: {
-          startStep: "liquid",
-          userName: session.userName,
-        },
-      })
+      openColibriSetupWizard({ startStep: "liquid" })
     );
   };
   const support = getColibriSupportLinks(

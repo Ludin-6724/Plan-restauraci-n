@@ -16,7 +16,12 @@ export interface DailySafeToSpendSnapshot {
   dailyAllowanceInBase: number;
   /** Remaining allowance for today (`dailyAllowanceInBase - spentTodayInBase`). */
   remainingTodayInBase: number;
-  status: "comfortable" | "tight" | "over" | "negative_liquidity";
+  status:
+    | "comfortable"
+    | "tight"
+    | "over"
+    | "zero_balance"
+    | "negative_liquidity";
 }
 
 export interface CategoryBudgetProgressItem {
@@ -93,7 +98,7 @@ export function computeDailySafeToSpend(params: {
   }
   spentTodayInBase = round2(spentTodayInBase);
 
-  if (projectedFreeLiquidityInBase <= 0) {
+  if (projectedFreeLiquidityInBase < 0) {
     return {
       isCurrentMonth,
       daysInMonth,
@@ -103,6 +108,19 @@ export function computeDailySafeToSpend(params: {
       dailyAllowanceInBase: 0,
       remainingTodayInBase: round2(-spentTodayInBase),
       status: "negative_liquidity",
+    };
+  }
+
+  if (projectedFreeLiquidityInBase === 0) {
+    return {
+      isCurrentMonth,
+      daysInMonth,
+      daysRemainingInclusive,
+      spentTodayInBase,
+      todayTxCount,
+      dailyAllowanceInBase: 0,
+      remainingTodayInBase: 0,
+      status: "zero_balance",
     };
   }
 

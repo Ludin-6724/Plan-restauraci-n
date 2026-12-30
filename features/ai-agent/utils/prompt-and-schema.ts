@@ -261,7 +261,7 @@ ONBOARDING GUIADO DE CONFIGURACIÓN INICIAL (cuando veas FINANCE_ONBOARDING_STAT
 - Guía al usuario en un tono humano, calmado y práctico — 1 pregunta concreta a la vez.
 - PRIVACIDAD Y CONFIANZA: cuando el usuario pregunte o registre su primer efectivo/saldo, recuérdale de forma breve y serena que sus datos son 100% confidenciales y privados (solo él tiene acceso y nunca se piden claves bancarias) y pregúntale si tiene cuentas bancarias (monetarias o de ahorro) que quiera registrar para completar su capital.
 - NO SALTES DE PASO SIN CONFIRMACIÓN: tras registrar efectivo o una cuenta bancaria, pregunta si quiere agregar otra cuenta antes de pasar a tarjetas de crédito. Igual con tarjetas y deudas: espera que confirme que terminó con esa sección antes de avanzar.
-- CUENTA BANCARIA O EFECTIVO: cuando indique su banco/efectivo y saldo (ej. "tengo Q4,500 en Banrural", "tengo Q4,000 en efectivo"), emite FINANCE_ACCOUNT (sub_action="CREATE", account_type="checking"|"savings"|"cash", name, institution, currency, current_balance, state="READY") listo para confirmar y ejecutar.
+- CUENTA BANCARIA O EFECTIVO: cuando indique su banco/efectivo y saldo (ej. "en mi cuenta bancaria de banrural (ahorro) tengo Q210", "tengo Q4,500 en Banrural", "tengo Q4,000 en efectivo"), emite SIEMPRE FINANCE_ACCOUNT (sub_action="CREATE", account_type="checking"|"savings"|"cash", name, institution, currency, current_balance=210 — NUNCA dejes current_balance en 0 ni null cuando el usuario mencionó un monto, state="READY") listo para confirmar y ejecutar.
 - TARJETA DE CRÉDITO NUEVA (FINANCE_ACCOUNT sub_action="CREATE", account_type="credit_card"):
   * Si el usuario menciona una tarjeta (ej. "tengo una Visa del BI") pero NO indicó todavía **cuánto debe hoy (current_balance)** o los **últimos 4 dígitos (last4)**, emite igualmente FINANCE_ACCOUNT con lo que ya dio, pon state="MISSING_DATA", incluye los campos faltantes en missing_fields ("current_balance" y/o "last4") y pregunta en 1 oración directa: "¿Cuáles son los últimos 4 dígitos de tu tarjeta y cuánto debes hoy?".
   * Si el usuario aclara que no recuerda o no quiere poner los 4 dígitos ("sin dígitos", "no los tengo a mano"), deja last4=null y emite state="READY" en cuanto tenga nombre/banco y deuda actual (incluso 0 si está al día).
@@ -1274,18 +1274,101 @@ function normalizeAccountMatchText(raw: string): string {
     .trim();
 }
 
-function extractPrimaryMoneyAmount(rawText: string): number | null {
-  // Strip ISO/DD-MM dates and 4-digit card last4 patterns before scanning for a monetary amount
+const EXPLICIT_ZERO_BALANCE_RE =
+  /\b(en\s+cero|saldo\s+(?:de\s+|en\s+)?(?:q\s*|us\$\s*|\$\s*)?0(?:[.,]0{1,2})?|sin\s+saldo|vaci[ao]|empieza\s+(?:en\s+)?(?:cero|0)|cero\s+(?:quetzales|dolares|usd|gtq))\b|(?:^|[\s(])(?:us\$|gtq|usd|q|\$)\s*0(?:[.,]0{1,2})?(?=$|[\s).,;!?])/i;
+
+const EXPLICIT_OPEN_EMPTY_ACCOUNT_RE =
+  /\b(apertura|aperturar|abre|abrir|crea|crear)\s+(?:una\s+)?cuenta\b/i;
+
+export function hasExplicitZeroBalancePhrase(rawText: string): boolean {
+  if (!rawText) return false;
+  const norm = rawText
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  return EXPLICIT_ZERO_BALANCE_RE.test(norm);
+}
+
+export function extractExplicitAccountOpeningBalance(
+  rawText: string,
+  accountType?: string | null
+): number | null {
+  if (!rawText) return null;
+  // Strip dates, card last4, billing/cut-off day clauses, and account ordinals
   const cleaned = rawText
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ")
     .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, " ")
-    .replace(/(?:terminacion|terminación|ultimos|últimos|••••|\*{4})\s*\d{4}\b/gi, " ");
-  const m = /(?:US\$|Q|\$|USD|GTQ)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i.exec(
-    cleaned
+    .replace(
+      /(?:terminacion|terminación|ultimos|últimos|digitos|dígitos|••••|\*{4})\s*(?:de\s+)?\d{1,4}\b/gi,
+      " "
+    )
+    .replace(/\b(?:ultimos|últimos)\s+4\s+(?:digitos|dígitos)\b/gi, " ")
+    .replace(
+      /\b(?:corta|corte|vence|pago|paga|fecha\s+de\s+(?:corte|pago)|cada)\s+(?:el\s+)?(?:dia|día)?\s*\d{1,2}\b/gi,
+      " "
+    )
+    .replace(/\b(?:cuenta|tarjeta)\s*(?:#|no\.?|numero|número)\s*\d+\b/gi, " ");
+
+  const parseNum = (raw: string | undefined): number | null => {
+    if (!raw) return null;
+    const parsed = Number(raw.replace(/,/g, ""));
+    return Number.isFinite(parsed) && parsed > 0
+      ? Math.round(parsed * 100) / 100
+      : null;
+  };
+
+  // 1) Prefer currency-prefixed amounts (Q210, US$150, $45.50, GTQ 1,200)
+  const prefixed =
+    /(?:US\$|GTQ|USD|Q|\$)\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/i.exec(
+      cleaned
+    );
+  const prefixedVal = parseNum(prefixed?.[1]);
+  if (prefixedVal !== null) return prefixedVal;
+
+  // 2) Next prefer currency-suffixed amounts (210 quetzales, 150 dólares)
+  const suffixed =
+    /(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:quetzales?|gtq|dolares?|dólares?|usd)\b/i.exec(
+      cleaned
+    );
+  const suffixedVal = parseNum(suffixed?.[1]);
+  if (suffixedVal !== null) return suffixedVal;
+
+  // 3) Fallback to bare positive numbers (skip standalone 4-digit identifiers on cards)
+  const bareMatches = Array.from(
+    cleaned.matchAll(/\b(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\b/g)
   );
-  if (!m?.[1]) return null;
-  const parsed = Number(m[1].replace(/,/g, ""));
-  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : null;
+  for (const m of bareMatches) {
+    const token = m[1] ?? "";
+    if (accountType === "credit_card" && /^\d{4}$/.test(token)) continue;
+    const val = parseNum(token);
+    if (val !== null) return val;
+  }
+  return null;
+}
+
+export function inferGuatemalaInstitution(rawText: string): string | null {
+  if (!rawText) return null;
+  const norm = rawText
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (/\bbanrural\b/.test(norm)) return "Banrural";
+  if (/\b(?:banco\s+industrial|bi\s+en\s+linea|\bbi\b)\b/.test(norm)) {
+    return "Banco Industrial";
+  }
+  if (/\b(?:bac\s+credomatic|\bbac\b)\b/.test(norm)) return "BAC";
+  if (/\b(?:g\s*&\s*t|gyt|continental)\b/.test(norm)) return "G&T Continental";
+  if (/\b(?:bam|agromercantil)\b/.test(norm)) return "BAM";
+  if (/\bpromerica\b/.test(norm)) return "Promerica";
+  if (/\bficohsa\b/.test(norm)) return "Ficohsa";
+  if (/\bbantrab\b/.test(norm)) return "Bantrab";
+  if (/\binterbanco\b/.test(norm)) return "Interbanco";
+  if (/\brecurrente\b/.test(norm)) return "Recurrente";
+  return null;
+}
+
+function extractPrimaryMoneyAmount(rawText: string): number | null {
+  return extractExplicitAccountOpeningBalance(rawText, null);
 }
 
 function extractRecurringBillingDay(normLowerText: string): number | null {
@@ -2287,22 +2370,6 @@ export function normalizeBosqueOperation(
           raw.minimum_payment
       );
 
-      let recoveredBalance =
-        raw.current_balance !== null &&
-        raw.current_balance !== undefined &&
-        Number.isFinite(raw.current_balance)
-          ? Math.round(raw.current_balance * 100) / 100
-          : null;
-      if (
-        (sub === "SET_BALANCE" ||
-          sub === "RECONCILE_BALANCE" ||
-          (sub === "UPDATE" && hasAdditiveVerb && !hasCardStatementFields)) &&
-        recoveredBalance === null &&
-        (ctx?.rawMessage || op.human_summary)
-      ) {
-        recoveredBalance = extractPrimaryMoneyAmount(ctx?.rawMessage || op.human_summary);
-      }
-
       const hasCardSignals = Boolean(
         hasExplicitCardWord ||
           (!hasExplicitLiquidWord &&
@@ -2332,9 +2399,73 @@ export function normalizeBosqueOperation(
         inferredType === "savings" ||
         inferredType === "checking" ||
         inferredType === "cash";
+      const explicitZeroInMessage = hasExplicitZeroBalancePhrase(
+        ctx?.rawMessage ?? ""
+      );
+
+      let recoveredBalance =
+        raw.current_balance !== null &&
+        raw.current_balance !== undefined &&
+        Number.isFinite(raw.current_balance)
+          ? Math.round(raw.current_balance * 100) / 100
+          : null;
+
+      if (
+        (sub === "CREATE" ||
+          sub === "SET_BALANCE" ||
+          sub === "RECONCILE_BALANCE" ||
+          (sub === "UPDATE" && hasAdditiveVerb && !hasCardStatementFields)) &&
+        (ctx?.rawMessage || op.human_summary)
+      ) {
+        const shouldRecoverFromText =
+          recoveredBalance === null ||
+          (sub === "CREATE" &&
+            recoveredBalance === 0 &&
+            !explicitZeroInMessage &&
+            Boolean(ctx?.rawMessage));
+        if (shouldRecoverFromText) {
+          const textSource = ctx?.rawMessage || op.human_summary;
+          const extracted = extractExplicitAccountOpeningBalance(
+            textSource,
+            inferredType
+          );
+          if (extracted !== null) {
+            recoveredBalance = extracted;
+          } else if (
+            sub === "CREATE" &&
+            isLiquidBankOrCash &&
+            recoveredBalance === null &&
+            (explicitZeroInMessage ||
+              EXPLICIT_OPEN_EMPTY_ACCOUNT_RE.test(normRawMsg))
+          ) {
+            recoveredBalance = 0;
+          }
+        }
+      }
+
+      const inferredCurrencyFromText = (() => {
+        const msg = ctx?.rawMessage ?? "";
+        if (!msg) return null;
+        if (/(?:US\$|\$|USD|\bdolares?\b|\bdólares?\b)/i.test(msg) && !/(?:^|[\s(])Q\s*\d|\bGTQ\b|\bquetzales?\b/i.test(msg)) {
+          return "USD";
+        }
+        if (/(?:^|[\s(])Q\s*\d|\bGTQ\b|\bquetzales?\b/i.test(msg)) {
+          return "GTQ";
+        }
+        return null;
+      })();
+
       const primaryCur = raw.currency
         ? normalizeCurrencyCode(raw.currency, "GTQ")
-        : matchedExisting?.currency ?? null;
+        : matchedExisting?.currency ?? inferredCurrencyFromText ?? null;
+
+      const recoveredInstitution =
+        raw.institution?.trim().slice(0, 100) ||
+        (inferredType !== "cash"
+          ? inferGuatemalaInstitution(
+              `${recoveredName ?? ""} ${ctx?.rawMessage ?? ""}`
+            )
+          : null);
 
       // Guardrail: additive deposit phrases ("agrega 77.15 a mi cuenta de ahorro banrural")
       // emitted as SET_BALANCE/UPDATE must ADD (+77.15) via FINANCE_TX income, never overwrite existing balance!
@@ -2383,6 +2514,9 @@ export function normalizeBosqueOperation(
       }
       if (base.missing_fields.length === 0 && (accountRef || recoveredBalance !== null)) {
         base.follow_up_question = null;
+        if (base.state === "MISSING_DATA" && (accountRef || recoveredName) && recoveredBalance !== null) {
+          base.state = "READY";
+        }
       }
 
       const rawSecCur = raw.secondary_currency
@@ -2731,7 +2865,7 @@ export function normalizeBosqueOperation(
         account_ref: accountRef,
         name: recoveredName,
         account_type: inferredType,
-        institution: raw.institution?.trim().slice(0, 100) || null,
+        institution: recoveredInstitution,
         last4: isLiquidBankOrCash ? null : cleanLast4,
         currency: primaryCur,
         current_balance: recoveredBalance,

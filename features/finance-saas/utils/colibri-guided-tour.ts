@@ -190,39 +190,85 @@ export function classifySavedGuidedItem(params: {
   return { kind: "other", label: params.receiptTitle };
 }
 
+export interface GuidedPostSaveContext {
+  /** Whether the user already has a cash account (before or including the item just saved). */
+  hasCash?: boolean;
+  /** Whether the user already has at least one bank checking/savings account. */
+  hasBank?: boolean;
+  /** Exact saved receipt detail (e.g. "Saldo Q210.00") to confirm back explicitly. */
+  savedDetail?: string | null;
+  /** Avoid repeating the confidentiality blurb once already shown in this thread. */
+  privacyAlreadyShown?: boolean;
+}
+
+function extractSavedEntityLabel(receiptTitle?: string): string | null {
+  if (!receiptTitle) return null;
+  const cleaned = receiptTitle
+    .replace(
+      /^(?:Cuenta guardada|Cuenta actualizada|Tarjeta guardada|Deuda registrada|Pago recurrente registrado|Compromiso guardado)\s*[·•-]\s*/i,
+      ""
+    )
+    .trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 /**
  * Builds the exact next guided prompt after a save. Crucially NEVER advances
  * out of Step 1 (Capital), Step 2 (Tarjetas) or Step 3 (Deudas/fijos) until
- * the user explicitly confirms they are done with that step.
+ * the user explicitly confirms they are done with that step, and adapts to
+ * what accounts the user ALREADY registered so it never asks redundant questions.
  */
 export function buildGuidedPostSaveFollowUp(
   step: GuidedOnboardingStep | "done" | null,
-  saved: GuidedSavedItemSummary
+  saved: GuidedSavedItemSummary,
+  context?: GuidedPostSaveContext
 ): { message: string; markCardAdded?: boolean } | null {
   if (!step || step === "done" || step === "guide") return null;
 
+  const entityName = extractSavedEntityLabel(saved.label);
+  const detailText = context?.savedDetail?.trim() || null;
+  const explicitConfirmation =
+    entityName && detailText
+      ? `Listo, guardé **${entityName}** (${detailText}).`
+      : entityName
+        ? `Listo, guardé **${entityName}**.`
+        : null;
+
   if (step === "liquid") {
     if (saved.kind === "liquid_cash") {
+      if (context?.hasBank) {
+        return {
+          message: [
+            explicitConfirmation ?? "Listo, registré tu efectivo.",
+            "¿Tienes **otra cuenta bancaria** que quieras sumar, o ya terminaste con tus cuentas para pasar a **Tarjetas de crédito**?",
+          ].join("\n"),
+        };
+      }
+      const privacyLine = context?.privacyAlreadyShown
+        ? "¿Tienes **cuentas bancarias (monetarias o de ahorro)** donde manejes tu capital y que quieras sumar ahora?"
+        : `¿Tienes **cuentas bancarias (monetarias o de ahorro)** donde manejes tu capital y que quieras sumar ahora? ${COLIBRI_PRIVACY_NOTE}`;
       return {
         message: [
-          "Listo, registré tu efectivo.",
-          `¿Tienes **cuentas bancarias (monetarias o de ahorro)** donde manejes tu capital y que quieras sumar ahora? ${COLIBRI_PRIVACY_NOTE}`,
+          explicitConfirmation ?? "Listo, registré tu efectivo.",
+          privacyLine,
           "Cuando termines de registrar tus cuentas, toca **«Listo con cuentas → Tarjetas»** o dímelo aquí.",
         ].join("\n"),
       };
     }
     if (saved.kind === "liquid_bank") {
+      const nextQuestion = context?.hasCash
+        ? "¿Tienes **otra cuenta bancaria** que quieras agregar, o ya terminaste con tus cuentas para pasar a **Tarjetas de crédito**?"
+        : "¿Tienes **otra cuenta de ahorro, monetaria o efectivo** que quieras agregar, o ya terminaste con tus cuentas para pasar a **Tarjetas de crédito**?";
       return {
         message: [
-          "Cuenta bancaria registrada en tu capital.",
-          "¿Tienes **otra cuenta de ahorro, monetaria o efectivo** que quieras agregar, o ya terminaste con tus cuentas para pasar a **Tarjetas de crédito**?",
+          explicitConfirmation ?? "Cuenta bancaria registrada en tu capital.",
+          nextQuestion,
         ].join("\n"),
       };
     }
     if (saved.kind === "credit_card") {
       return {
-        message:
-          "Tarjeta registrada. ¿Quieres agregar otra cuenta o tarjeta, o continuamos al siguiente paso?",
+        message: `${explicitConfirmation ?? "Tarjeta registrada."} ¿Quieres agregar otra cuenta o tarjeta, o continuamos al siguiente paso?`,
         markCardAdded: true,
       };
     }
@@ -232,8 +278,7 @@ export function buildGuidedPostSaveFollowUp(
   if (step === "card") {
     if (saved.kind === "credit_card") {
       return {
-        message:
-          "Tarjeta registrada. ¿Tienes **otra tarjeta de crédito** que quieras agregar (por chat o captura), o ya terminaste con tarjetas para pasar a **Deudas y gastos fijos**?",
+        message: `${explicitConfirmation ?? "Tarjeta registrada."} ¿Tienes **otra tarjeta de crédito** que quieras agregar (por chat o captura), o ya terminaste con tarjetas para pasar a **Deudas y gastos fijos**?`,
         markCardAdded: true,
       };
     }
@@ -243,8 +288,7 @@ export function buildGuidedPostSaveFollowUp(
   if (step === "obligations") {
     if (saved.kind === "obligation") {
       return {
-        message:
-          "Guardado. ¿Agregamos **otra deuda o gasto fijo**, o pasamos a la **Guía rápida de Colibrí** para ver cómo usar patrimonio, operaciones diarias, inversiones y el plan con IA?",
+        message: `${explicitConfirmation ?? "Guardado."} ¿Agregamos **otra deuda o gasto fijo**, o pasamos a la **Guía rápida de Colibrí** para ver cómo usar patrimonio, operaciones diarias, inversiones y el plan con IA?`,
       };
     }
     return null;

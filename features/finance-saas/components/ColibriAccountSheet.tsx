@@ -24,7 +24,6 @@ import { useResolvedTheme } from "@/components/theme/use-resolved-theme";
 import { ThemePickerCompact } from "@/components/theme/ThemePicker";
 import { writeFinanceLandingTheme } from "@/lib/theme-boot";
 import type { ThemeId } from "@/lib/types";
-import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import {
   dispatchFinanceShellAction,
   getColibriSupportLinks,
@@ -32,6 +31,7 @@ import {
 import type { SaasSessionPayload } from "../types";
 import {
   openColibriHelpCenter,
+  openColibriSetupWizard,
   openColibriWelcomeTour,
 } from "../utils/tour-storage";
 import { ColibriMark } from "./ColibriMark";
@@ -219,13 +219,7 @@ export function ColibriAccountSheet({
             onClick={() => {
               onClose();
               window.requestAnimationFrame(() =>
-                openColibriForFinance({
-                  voice: false,
-                  guidedOnboarding: {
-                    startStep: "liquid",
-                    userName: session.userName,
-                  },
-                })
+                openColibriSetupWizard({ startStep: "liquid" })
               );
             }}
             className="w-full min-h-13 px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-hover transition cursor-pointer"
@@ -236,10 +230,10 @@ export function ColibriAccountSheet({
               </span>
               <span className="min-w-0">
                 <span className="block text-xs font-semibold text-ink">
-                  Asistente de configuración guiada
+                  Guía de configuración inicial
                 </span>
                 <span className="block text-[11px] text-subtle truncate">
-                  Registra capital, tarjetas y deudas paso a paso
+                  Registra capital, tarjetas y deudas paso a paso (0 cuota IA)
                 </span>
               </span>
             </span>

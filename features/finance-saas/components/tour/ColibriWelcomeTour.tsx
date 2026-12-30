@@ -11,6 +11,7 @@ import type { FinanceTabId } from "../../navigation";
 import {
   COLIBRI_OPEN_WELCOME_TOUR_EVENT,
   CURRENT_WELCOME_TOUR_VERSION,
+  openColibriSetupWizard,
   readLocalTourCompleted,
   readLocalTourGoal,
   subscribeWelcomeTourStorage,
@@ -66,6 +67,7 @@ export function ColibriWelcomeTour({
   );
 
   const [manualStage, setManualStage] = useState<ActiveStage | null>(null);
+  const [storyMode, setStoryMode] = useState<"quick" | "full">("quick");
   const [goal, setGoal] = useState<OnboardingGoal>("spending");
 
   const resolvedGoal: OnboardingGoal =
@@ -143,6 +145,7 @@ export function ColibriWelcomeTour({
       } else if (phase === "capture") {
         setManualStage("capture-prompt");
       } else {
+        setStoryMode("full");
         setManualStage("story");
       }
     };
@@ -181,8 +184,18 @@ export function ColibriWelcomeTour({
   if (stage === "story") {
     return (
       <WelcomeStoryModal
+        mode={manualStage === "story" ? storyMode : "quick"}
         userName={userName}
         initialGoal={resolvedGoal}
+        onStartSetupWizard={(chosenGoal) => {
+          setGoal(chosenGoal);
+          void persistCompletion(chosenGoal);
+          setManualStage("idle");
+          const startStep = resolveInitialGuidedStepForGoal(chosenGoal);
+          window.requestAnimationFrame(() =>
+            openColibriSetupWizard({ startStep })
+          );
+        }}
         onStartSpotlight={(chosenGoal) => {
           setGoal(chosenGoal);
           void persistGoalOnly(chosenGoal);
@@ -236,13 +249,7 @@ export function ColibriWelcomeTour({
         void persistCompletion(resolvedGoal);
         setManualStage("idle");
         window.requestAnimationFrame(() =>
-          openColibriForFinance({
-            voice: false,
-            guidedOnboarding: {
-              startStep,
-              userName,
-            },
-          })
+          openColibriSetupWizard({ startStep })
         );
       }}
       onFinish={() => {

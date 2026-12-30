@@ -1,3 +1,4 @@
+import type { GuidedOnboardingStep } from "@/features/finance/hooks/use-finance-overview";
 import { ONBOARDING_GOALS, type OnboardingGoal } from "@/features/finance/types";
 import type { FeatureShowcaseId } from "./feature-showcase";
 
@@ -5,6 +6,7 @@ export const CURRENT_WELCOME_TOUR_VERSION = 1;
 
 export const COLIBRI_OPEN_WELCOME_TOUR_EVENT = "colibri:open-welcome-tour";
 export const COLIBRI_OPEN_HELP_CENTER_EVENT = "colibri:open-help-center";
+export const COLIBRI_OPEN_SETUP_WIZARD_EVENT = "colibri:open-setup-wizard";
 
 export type WelcomeTourPhase = "story" | "spotlight" | "capture";
 
@@ -156,6 +158,19 @@ export function openColibriHelpCenter(initialVideoId?: FeatureShowcaseId): void 
     new CustomEvent(COLIBRI_OPEN_HELP_CENTER_EVENT, {
       detail: {
         initialVideoId: initialVideoId ?? null,
+      },
+    })
+  );
+}
+
+export function openColibriSetupWizard(options?: {
+  startStep?: GuidedOnboardingStep;
+}): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(COLIBRI_OPEN_SETUP_WIZARD_EVENT, {
+      detail: {
+        startStep: options?.startStep ?? "liquid",
       },
     })
   );

@@ -18,6 +18,7 @@ import {
 } from "@/features/finance/hooks/use-finance-overview";
 import {
   openColibriHelpCenter,
+  openColibriSetupWizard,
   openColibriWelcomeTour,
 } from "../utils/tour-storage";
 import { ColibriMark } from "./ColibriMark";
@@ -83,27 +84,15 @@ export function ColibriFinanceOnboardingCard({
 
   const steps = [
     {
-      id: "photo-or-voice",
-      done: hasTransaction,
-      title: "Toma foto a un ticket o dicta tu primer gasto",
-      detail:
-        "Fotografía cualquier recibo o dile «Gasté Q45 en almuerzo» para ver cómo funciona en 5 segundos.",
-      cta: "Tomar foto",
-      secondaryCta: "Dictar",
-      icon: Camera,
-      onClick: () => openColibriForFinance({ camera: true }),
-      onSecondaryClick: onStartVoiceCapture,
-    },
-    {
       id: "liquid",
       done: hasLiquidAccount,
-      title: "Registra tu saldo disponible",
+      title: "Registra tus cuentas bancarias o efectivo",
       detail:
-        "Agrega tu cuenta bancaria principal o efectivo para calcular tu pisto libre a 30 días.",
-      cta: "Agregar cuenta",
+        "Abre tu cuenta Banrural, BI, BAC o efectivo con su saldo actual al instante (no gasta cuota IA).",
+      cta: "Configurar capital",
       secondaryCta: null,
       icon: Wallet,
-      onClick: onOpenNewAccount,
+      onClick: () => openColibriSetupWizard({ startStep: "liquid" }),
       onSecondaryClick: null,
     },
     {
@@ -111,12 +100,25 @@ export function ColibriFinanceOnboardingCard({
       done: hasObligation,
       title: "Agrega tus tarjetas, deudas o pagos fijos",
       detail:
-        "Sube una captura bancaria de BI, BAC o Banrural o dicta tus pagos recurrentes del mes.",
-      cta: "Escanear captura",
-      secondaryCta: null,
+        "Sube una captura bancaria o registra tus pagos mensuales para ver cuánto dinero libre te queda a 30 días.",
+      cta: "Agregar compromisos",
+      secondaryCta: "Escanear",
       icon: CreditCard,
-      onClick: onOpenScanner,
-      onSecondaryClick: null,
+      onClick: () => openColibriSetupWizard({ startStep: "card" }),
+      onSecondaryClick: onOpenScanner,
+    },
+    {
+      id: "photo-or-voice",
+      done: hasTransaction,
+      title: "Registra tu primer gasto con foto o voz",
+      detail:
+        "Toma foto a cualquier ticket o dile «Gasté Q45 en almuerzo» para probar Colibrí IA en 5 segundos.",
+      cta: "Tomar foto",
+      secondaryCta: "Dictar",
+      icon: Camera,
+      onClick: () =>
+        openColibriForFinance({ camera: true, onboardingCapture: true }),
+      onSecondaryClick: onStartVoiceCapture,
     },
   ] as const;
 
@@ -135,10 +137,13 @@ export function ColibriFinanceOnboardingCard({
   };
 
   const guidedLabel = !hasLiquidAccount
-    ? "Configurar guiado con Colibrí (2 min)"
+    ? "Abrir guía de configuración (2 min · gratis)"
     : !hasObligation
-      ? "Agregar tarjetas con Colibrí"
-      : "Completar configuración con Colibrí";
+      ? "Continuar guía: tarjetas y pagos fijos"
+      : "Revisar mi guía de configuración";
+
+  // Keep onOpenNewAccount available without unused prop warning if caller passes it
+  void onOpenNewAccount;
 
   return (
     <GlassCard className="space-y-4">
@@ -150,7 +155,7 @@ export function ColibriFinanceOnboardingCard({
               : "Bienvenido a Colibrí Finanzas. Configura tu punto de partida."}
           </h2>
           <p className="text-xs sm:text-sm text-muted leading-relaxed">
-            Deja que Colibrí te guíe paso a paso por chat o voz — te preguntará tu saldo, tarjetas (últimos 4 dígitos y deuda) y compromisos para dejar todo listo al instante.
+            Registra tus bancos, efectivo, tarjetas y pagos fijos en una guía rápida de 4 pasos. No gasta tu cuota IA y se guarda al instante.
           </p>
         </div>
 
@@ -171,55 +176,59 @@ export function ColibriFinanceOnboardingCard({
         </div>
       </div>
 
-      {/* Primary Guided Setup Action Strip */}
-      <div className="rounded-xl border border-line bg-surface-soft/55 p-3.5 flex flex-col gap-3">
+      {/* Primary Zero-Quota Setup Wizard Action Strip */}
+      <div className="rounded-xl bg-surface-soft/55 p-3.5 flex flex-col gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-primary-bright">
             <ColibriMark size={17} />
           </span>
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-ink">
-              Configuración asistida en conversación
+              Guía interactiva paso a paso (sin gastar cuota IA)
             </p>
             <p className="text-xs text-muted">
-              Sin formularios largos: responde 3 preguntas y Colibrí crea tus cuentas y tarjetas.
+              Elige tu banco, escribe tu saldo y mira tu capital real actualizarse al momento.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onStartGuidedOnboarding(nextGuidedStep, false)}
-            className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <ColibriMark size={14} />
-            <span>{guidedLabel}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartGuidedOnboarding(nextGuidedStep, true)}
-            aria-label="Iniciar configuración guiada por voz"
-            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Mic size={13} aria-hidden="true" />
-            <span>Por voz</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openColibriHelpCenter()}
-            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Play size={13} className="text-primary-bright" aria-hidden="true" />
-            <span>Videos: cómo se hace</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openColibriWelcomeTour({ startPhase: "spotlight" })}
-            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw size={13} aria-hidden="true" />
-            <span>Tour guiado</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openColibriSetupWizard({ startStep: nextGuidedStep })}
+              className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ColibriMark size={14} />
+              <span>{guidedLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onStartGuidedOnboarding(nextGuidedStep, true)}
+              aria-label="Iniciar configuración guiada por voz"
+              className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Mic size={13} aria-hidden="true" />
+              <span>Por voz</span>
+            </button>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => openColibriHelpCenter()}
+              className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
+            >
+              <Play size={12} className="text-primary-bright" aria-hidden="true" />
+              <span>Videos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openColibriWelcomeTour({ startPhase: "spotlight" })}
+              className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              <span>Tour visual</span>
+            </button>
+          </div>
         </div>
       </div>
 

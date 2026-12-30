@@ -27,8 +27,10 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Layers,
+  Pencil,
   PieChart,
   RotateCcw,
+  SlidersHorizontal,
   Square,
   Undo2,
   X,
@@ -48,7 +50,9 @@ import {
   getColibriGuideTopic,
   matchGuidedStepTransitionIntent,
   type ColibriGuideTopicId,
+  type GuidedPostSaveContext,
 } from "@/features/finance-saas/utils/colibri-guided-tour";
+import { openColibriSetupWizard } from "@/features/finance-saas/utils/tour-storage";
 import { todayISO } from "@/lib/plan-calendar";
 import type {
   AiRequestUsageMeta,
@@ -435,6 +439,9 @@ export function BosqueAiAssistant({
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+  const [editingReceiptBalance, setEditingReceiptBalance] = useState<string>("");
+  const [savingReceiptId, setSavingReceiptId] = useState<string | null>(null);
   const [batchConfirming, setBatchConfirming] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [lastUsage, setLastUsage] = useState<AiRequestUsageMeta | null>(null);
@@ -830,7 +837,50 @@ export function BosqueAiAssistant({
             receiptTitle: payload.receiptTitle,
             undoKind: payload.undoTarget?.kind,
           });
-          const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+          const activeAccounts =
+            (payload.catalogs ?? catalogs).finance?.accounts ?? [];
+          const hasBank =
+            savedItem.kind === "liquid_bank" ||
+            activeAccounts.some(
+              (a) =>
+                a.accountType === "checking" || a.accountType === "savings"
+            ) ||
+            messages.some(
+              (m) =>
+                m.kind === "receipt" &&
+                !m.undone &&
+                classifySavedGuidedItem({
+                  receiptTitle: m.title,
+                  undoKind: m.undoTarget?.kind,
+                }).kind === "liquid_bank"
+            );
+          const hasCash =
+            savedItem.kind === "liquid_cash" ||
+            activeAccounts.some((a) => a.accountType === "cash") ||
+            messages.some(
+              (m) =>
+                m.kind === "receipt" &&
+                !m.undone &&
+                classifySavedGuidedItem({
+                  receiptTitle: m.title,
+                  undoKind: m.undoTarget?.kind,
+                }).kind === "liquid_cash"
+            );
+          const privacyAlreadyShown = messages.some(
+            (m) =>
+              m.kind === "assistant" && m.text.includes("100% confidenciales")
+          );
+          const followUpCtx: GuidedPostSaveContext = {
+            hasBank,
+            hasCash,
+            savedDetail: payload.receiptDetail ?? null,
+            privacyAlreadyShown,
+          };
+          const followUp = buildGuidedPostSaveFollowUp(
+            guidedStep,
+            savedItem,
+            followUpCtx
+          );
           if (followUp) {
             if (followUp.markCardAdded) setGuidedCardAdded(true);
             nextGuidedMessages.push({
@@ -885,7 +935,7 @@ export function BosqueAiAssistant({
         setExecutingId(null);
       }
     },
-    [guidedStep, loadProactiveCardReminders, messages, notifyDomainUpdated, onUsageReported]
+    [catalogs, guidedStep, loadProactiveCardReminders, messages, notifyDomainUpdated, onUsageReported]
   );
 
   const handleConfirmAllReady = useCallback(async () => {
@@ -1301,7 +1351,51 @@ export function BosqueAiAssistant({
               receiptTitle: lastReceipt.receiptTitle,
               undoKind: lastReceipt.undoTarget?.kind,
             });
-            const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+            const latestAccounts =
+              (payload.catalogs ?? catalogs).finance?.accounts ?? [];
+            const priorReceiptKinds = [
+              ...messages
+                .filter(
+                  (
+                    m
+                  ): m is Extract<PersistedChatMessage, { kind: "receipt" }> =>
+                    m.kind === "receipt" && !m.undone
+                )
+                .map((m) =>
+                  classifySavedGuidedItem({
+                    receiptTitle: m.title,
+                    undoKind: m.undoTarget?.kind,
+                  }).kind
+                ),
+              ...autoReceipts.map(
+                (r) =>
+                  classifySavedGuidedItem({
+                    receiptTitle: r.receiptTitle,
+                    undoKind: r.undoTarget?.kind,
+                  }).kind
+              ),
+            ];
+            const followUp = buildGuidedPostSaveFollowUp(
+              guidedStep,
+              savedItem,
+              {
+                hasBank:
+                  latestAccounts.some(
+                    (a) =>
+                      a.accountType === "checking" ||
+                      a.accountType === "savings"
+                  ) || priorReceiptKinds.includes("liquid_bank"),
+                hasCash:
+                  latestAccounts.some((a) => a.accountType === "cash") ||
+                  priorReceiptKinds.includes("liquid_cash"),
+                savedDetail: lastReceipt.receiptDetail ?? null,
+                privacyAlreadyShown: messages.some(
+                  (m) =>
+                    m.kind === "assistant" &&
+                    m.text.includes("100% confidenciales")
+                ),
+              }
+            );
             if (followUp) {
               if (followUp.markCardAdded) setGuidedCardAdded(true);
               autoGuidedFollowUps.push({
@@ -1390,7 +1484,51 @@ export function BosqueAiAssistant({
               receiptTitle: lastReceipt.receiptTitle,
               undoKind: lastReceipt.undoTarget?.kind,
             });
-            const followUp = buildGuidedPostSaveFollowUp(guidedStep, savedItem);
+            const latestAccounts =
+              (payload.catalogs ?? catalogs).finance?.accounts ?? [];
+            const priorReceiptKinds = [
+              ...messages
+                .filter(
+                  (
+                    m
+                  ): m is Extract<PersistedChatMessage, { kind: "receipt" }> =>
+                    m.kind === "receipt" && !m.undone
+                )
+                .map((m) =>
+                  classifySavedGuidedItem({
+                    receiptTitle: m.title,
+                    undoKind: m.undoTarget?.kind,
+                  }).kind
+                ),
+              ...autoReceipts.map(
+                (r) =>
+                  classifySavedGuidedItem({
+                    receiptTitle: r.receiptTitle,
+                    undoKind: r.undoTarget?.kind,
+                  }).kind
+              ),
+            ];
+            const followUp = buildGuidedPostSaveFollowUp(
+              guidedStep,
+              savedItem,
+              {
+                hasBank:
+                  latestAccounts.some(
+                    (a) =>
+                      a.accountType === "checking" ||
+                      a.accountType === "savings"
+                  ) || priorReceiptKinds.includes("liquid_bank"),
+                hasCash:
+                  latestAccounts.some((a) => a.accountType === "cash") ||
+                  priorReceiptKinds.includes("liquid_cash"),
+                savedDetail: lastReceipt.receiptDetail ?? null,
+                privacyAlreadyShown: messages.some(
+                  (m) =>
+                    m.kind === "assistant" &&
+                    m.text.includes("100% confidenciales")
+                ),
+              }
+            );
             if (followUp) {
               if (followUp.markCardAdded) setGuidedCardAdded(true);
               autoGuidedFollowUps.push({
@@ -1483,6 +1621,7 @@ export function BosqueAiAssistant({
       catalogs,
       guidedStep,
       loadProactiveCardReminders,
+      messages,
       handleConfirmDraft,
       handleDiscardDraft,
       handleOpenManual,
@@ -1603,18 +1742,83 @@ export function BosqueAiAssistant({
     ]);
   }, []);
 
-  const handlePrefillComposer = useCallback((text: string) => {
-    setInputText(text);
-    window.requestAnimationFrame(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>(
-        "textarea[data-chat-composer]"
-      );
-      if (textarea) {
-        textarea.focus();
-        textarea.setSelectionRange(text.length, text.length);
+  const handlePrefillComposer = useCallback(
+    (text: string, cursorIndex?: number) => {
+      setInputText(text);
+      const targetPos =
+        typeof cursorIndex === "number"
+          ? Math.max(0, Math.min(text.length, cursorIndex))
+          : text.length;
+      window.requestAnimationFrame(() => {
+        const textarea = document.querySelector<HTMLTextAreaElement>(
+          "textarea[data-chat-composer]"
+        );
+        if (textarea) {
+          textarea.focus();
+          textarea.setSelectionRange(targetPos, targetPos);
+        }
+      });
+    },
+    []
+  );
+
+  const handleSaveInlineAccountBalance = useCallback(
+    async (msgId: string, accountId: string, rawInput: string) => {
+      const cleaned = rawInput.replace(/,/g, "").trim();
+      const parsed = Number(cleaned);
+      if (!Number.isFinite(parsed) || parsed < 0) return;
+      setSavingReceiptId(msgId);
+      try {
+        const res = await fetch(`/api/finance/accounts/${accountId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ current_balance: Math.round(parsed * 100) / 100 }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          account?: {
+            current_balance: number;
+            currency: string;
+            account_type: string;
+          };
+          error?: string;
+        };
+        if (!res.ok || !data.account) {
+          throw new Error(data.error || "No se pudo actualizar el saldo.");
+        }
+        const acc = data.account;
+        const prefix =
+          acc.account_type === "credit_card" || acc.account_type === "loan"
+            ? "Deuda"
+            : "Saldo";
+        const nextDetail = `${prefix} ${formatMoney(acc.current_balance, acc.currency)}`;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.kind === "receipt"
+              ? { ...m, detail: nextDetail }
+              : m
+          )
+        );
+        setEditingReceiptId(null);
+        setEditingReceiptBalance("");
+        await notifyDomainUpdated("finance");
+      } catch (err) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: makeId(),
+            kind: "error",
+            text:
+              err instanceof Error
+                ? err.message
+                : "No se pudo actualizar el saldo.",
+          },
+        ]);
+      } finally {
+        setSavingReceiptId(null);
       }
-    });
-  }, []);
+    },
+    [notifyDomainUpdated]
+  );
 
   const handleToggleVoice = useCallback(() => {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
@@ -1990,7 +2194,28 @@ export function BosqueAiAssistant({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {msg.undoTarget?.kind === "FINANCE_ACCOUNT_CREATED" &&
+                    !msg.undone &&
+                    editingReceiptId !== msg.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const numMatch = /(\d+(?:,\d{3})*(?:\.\d{1,2})?)/.exec(
+                            msg.detail || ""
+                          );
+                          setEditingReceiptId(msg.id);
+                          setEditingReceiptBalance(
+                            numMatch ? numMatch[1]!.replace(/,/g, "") : ""
+                          );
+                        }}
+                        className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg border border-line bg-surface-soft/60 px-2.5 py-1 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+                      >
+                        <Pencil size={11} aria-hidden="true" />
+                        <span>Saldo</span>
+                      </button>
+                    )}
+
                   {msg.domainHref && !msg.undone && (() => {
                     const isAutopilot = msg.domainHref.includes("autopilotAmount=");
                     return (
@@ -2026,6 +2251,59 @@ export function BosqueAiAssistant({
                   )}
                 </div>
               </div>
+
+              {editingReceiptId === msg.id &&
+                msg.undoTarget?.kind === "FINANCE_ACCOUNT_CREATED" &&
+                !msg.undone && (() => {
+                  const targetAccountId = msg.undoTarget.accountId;
+                  return (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSaveInlineAccountBalance(
+                        msg.id,
+                        targetAccountId,
+                        editingReceiptBalance
+                      );
+                    }}
+                    className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-soft/65 p-2"
+                  >
+                    <label
+                      htmlFor={`receipt-bal-${msg.id}`}
+                      className="text-[11px] font-medium text-muted shrink-0"
+                    >
+                      Saldo real:
+                    </label>
+                    <input
+                      id={`receipt-bal-${msg.id}`}
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus
+                      value={editingReceiptBalance}
+                      onChange={(e) => setEditingReceiptBalance(e.target.value)}
+                      placeholder="0.00"
+                      className="min-h-9 w-28 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-semibold text-ink tabular-nums focus:border-primary focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingReceiptId === msg.id}
+                      className="btn-primary min-h-9 !py-1 !px-3 text-xs font-semibold cursor-pointer"
+                    >
+                      {savingReceiptId === msg.id ? "Guardando…" : "Guardar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingReceiptId(null);
+                        setEditingReceiptBalance("");
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-lg px-2 text-xs text-muted hover:text-ink transition cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </form>
+                  );
+                })()}
 
               {msg.detailLines.length > 0 && !msg.undone && (
                 <ul className="space-y-1 pl-5 text-[11px] text-ink/90">
@@ -2114,11 +2392,15 @@ export function BosqueAiAssistant({
   }, [
     batchConfirming,
     catalogs,
+    editingReceiptBalance,
+    editingReceiptId,
     executingId,
     handleConfirmDraft,
     handleDiscardDraft,
     handleOpenManual,
     handlePatchDraft,
+    handleSaveInlineAccountBalance,
+    savingReceiptId,
     handleRestoreDraft,
     handleUndoReceipt,
     isSaasCustomer,
@@ -2266,13 +2548,37 @@ export function BosqueAiAssistant({
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => setGuidedStep(null)}
-            className="inline-flex min-h-9 sm:min-h-7 items-center rounded-lg px-2 text-[11px] font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
-          >
-            Salir de guía
-          </button>
+          <div className="flex items-center gap-1.5">
+            {isSaasCustomer && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetStep: GuidedOnboardingStep =
+                    guidedStep === "card" ||
+                    guidedStep === "obligations" ||
+                    guidedStep === "guide"
+                      ? guidedStep
+                      : "liquid";
+                  setGuidedStep(null);
+                  onCloseModal();
+                  window.requestAnimationFrame(() =>
+                    openColibriSetupWizard({ startStep: targetStep })
+                  );
+                }}
+                className="inline-flex min-h-9 sm:min-h-7 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2 text-[11px] font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+              >
+                <SlidersHorizontal size={11} className="text-primary-bright" aria-hidden="true" />
+                <span>Guía rápida (0 cuota)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGuidedStep(null)}
+              className="inline-flex min-h-9 sm:min-h-7 items-center rounded-lg px-2 text-[11px] font-medium text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+            >
+              Salir de guía
+            </button>
+          </div>
         </div>
       )}
 
@@ -2559,14 +2865,14 @@ export function BosqueAiAssistant({
               <>
                 <button
                   type="button"
-                  onClick={() => handlePrefillComposer("Tengo Q en mi cuenta ")}
+                  onClick={() => handlePrefillComposer("Tengo Q en mi cuenta ", 7)}
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
                   Cuenta bancaria…
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrefillComposer("Tengo Q en efectivo")}
+                  onClick={() => handlePrefillComposer("Tengo Q en efectivo", 7)}
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
                   Efectivo…
@@ -2586,7 +2892,10 @@ export function BosqueAiAssistant({
                 <button
                   type="button"
                   onClick={() =>
-                    handlePrefillComposer("Tengo tarjeta  terminación  y debo Q")
+                    handlePrefillComposer(
+                      "Tengo tarjeta  terminación  y debo Q",
+                      14
+                    )
                   }
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
@@ -2623,14 +2932,14 @@ export function BosqueAiAssistant({
               <>
                 <button
                   type="button"
-                  onClick={() => handlePrefillComposer("Le debo Q a ")}
+                  onClick={() => handlePrefillComposer("Le debo Q a ", 9)}
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
                   Registrar deuda…
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrefillComposer("Pago Q de  cada día ")}
+                  onClick={() => handlePrefillComposer("Pago Q de  cada día ", 6)}
                   className="inline-flex min-h-11 sm:min-h-8 items-center rounded-full border border-line bg-surface-raised px-3 text-xs font-medium text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
                 >
                   Gasto fijo…

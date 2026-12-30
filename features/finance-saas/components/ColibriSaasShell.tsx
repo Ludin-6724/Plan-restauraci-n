@@ -24,6 +24,7 @@ import {
   getCachedLatestFinanceOverview,
   openColibriForFinance,
   subscribeLatestFinanceOverview,
+  type GuidedOnboardingStep,
 } from "@/features/finance/hooks/use-finance-overview";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import {
@@ -39,9 +40,12 @@ import type { SaasSessionPayload } from "../types";
 import type { FeatureShowcaseId } from "../utils/feature-showcase";
 import {
   COLIBRI_OPEN_HELP_CENTER_EVENT,
+  COLIBRI_OPEN_SETUP_WIZARD_EVENT,
   COLIBRI_OPEN_WELCOME_TOUR_EVENT,
+  CURRENT_WELCOME_TOUR_VERSION,
   readLocalTourCompleted,
   subscribeWelcomeTourStorage,
+  writeLocalTourCompleted,
 } from "../utils/tour-storage";
 import { shouldAutoStartTour } from "../utils/welcome-tour-steps";
 import { ColibriAccountSheet } from "./ColibriAccountSheet";
@@ -63,6 +67,14 @@ const LazyColibriWelcomeTour = dynamic(
 const LazyColibriHelpCenterSheet = dynamic(
   () =>
     import("./ColibriHelpCenterSheet").then((m) => m.ColibriHelpCenterSheet),
+  { ssr: false }
+);
+
+const LazyColibriSetupWizardModal = dynamic(
+  () =>
+    import("./setup/ColibriSetupWizardModal").then(
+      (m) => m.ColibriSetupWizardModal
+    ),
   { ssr: false }
 );
 
@@ -158,6 +170,10 @@ export function ColibriSaasShell({
     open: boolean;
     initialVideoId: FeatureShowcaseId | null;
   }>({ open: false, initialVideoId: null });
+  const [setupWizardState, setSetupWizardState] = useState<{
+    open: boolean;
+    startStep: GuidedOnboardingStep;
+  }>({ open: false, startStep: "liquid" });
   const [manualTourRequested, setManualTourRequested] = useState(false);
   const [lastPatrimonioTab, setLastPatrimonioTab] = useState<FinanceTabId>("tarjetas");
 
@@ -174,13 +190,42 @@ export function ColibriSaasShell({
     const onOpenTour = () => {
       setManualTourRequested(true);
     };
+    const onOpenSetupWizard = (evt: Event) => {
+      const detail = (
+        evt as CustomEvent<{ startStep?: GuidedOnboardingStep }>
+      ).detail;
+      setSetupWizardState({
+        open: true,
+        startStep: detail?.startStep ?? "liquid",
+      });
+    };
     window.addEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
     window.addEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
+    window.addEventListener(COLIBRI_OPEN_SETUP_WIZARD_EVENT, onOpenSetupWizard);
     return () => {
       window.removeEventListener(COLIBRI_OPEN_HELP_CENTER_EVENT, onOpenHelp);
       window.removeEventListener(COLIBRI_OPEN_WELCOME_TOUR_EVENT, onOpenTour);
+      window.removeEventListener(
+        COLIBRI_OPEN_SETUP_WIZARD_EVENT,
+        onOpenSetupWizard
+      );
     };
   }, []);
+
+  const handleCompleteSetupWizard = useCallback(() => {
+    setSetupWizardState((prev) => ({ ...prev, open: false }));
+    const uid = user?.id;
+    if (!uid) return;
+    writeLocalTourCompleted(uid, null, CURRENT_WELCOME_TOUR_VERSION);
+    void fetch("/api/finance/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        onboarding_tour_version: CURRENT_WELCOME_TOUR_VERSION,
+        onboarding_tour_completed_at: new Date().toISOString(),
+      }),
+    }).catch(() => {});
+  }, [user]);
 
   const shouldMountTour =
     manualTourRequested ||
@@ -808,6 +853,37 @@ export function ColibriSaasShell({
           onNavigateTab={navigateTab}
           onClose={() =>
             setHelpCenterState({ open: false, initialVideoId: null })
+          }
+        />
+      )}
+
+      {/* ZERO-QUOTA INTERACTIVE SETUP WIZARD */}
+      {setupWizardState.open && (
+        <LazyColibriSetupWizardModal
+          key={setupWizardState.startStep}
+          open={setupWizardState.open}
+          initialStep={setupWizardState.startStep}
+          userName={session.userName}
+          overview={cachedOverview}
+          onClose={() =>
+            setSetupWizardState((prev) => ({ ...prev, open: false }))
+          }
+          onComplete={handleCompleteSetupWizard}
+          onOpenScanner={() => dispatchFinanceShellAction("open-scanner")}
+          onOpenColibriVoice={() =>
+            openColibriForFinance({
+              voice: true,
+              guidedOnboarding: {
+                startStep: "liquid",
+                userName: session.userName,
+              },
+            })
+          }
+          onOpenColibriFreeCapture={() =>
+            openColibriForFinance({
+              voice: false,
+              onboardingCapture: true,
+            })
           }
         />
       )}

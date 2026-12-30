@@ -28,7 +28,9 @@ export function DailyPulseAndBudgetsCard({
       ? "text-danger-text"
       : dailyPulse.status === "tight"
         ? "text-warning"
-        : "text-ink";
+        : dailyPulse.status === "zero_balance"
+          ? "text-muted"
+          : "text-ink";
 
   return (
     <GlassCard className="space-y-3.5 !p-4">
@@ -41,16 +43,19 @@ export function DailyPulseAndBudgetsCard({
             </p>
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 tabular-nums">
               <span className={`text-xl sm:text-2xl font-bold tracking-tight ${pulseTone}`}>
-                {dailyPulse.status === "negative_liquidity"
+                {dailyPulse.status === "negative_liquidity" ||
+                dailyPulse.status === "zero_balance"
                   ? fmtDisplay(0)
                   : fmtDisplay(Math.max(0, dailyPulse.remainingTodayInBase))}
               </span>
               <span className="text-xs text-subtle">
                 {dailyPulse.status === "negative_liquidity"
                   ? "Tu liquidez libre a 30d está comprometida"
-                  : dailyPulse.status === "over"
-                    ? `Excediste tu cupo diario en ${fmtDisplay(Math.abs(dailyPulse.remainingTodayInBase))}`
-                    : `Cupo diario: ${fmtDisplay(dailyPulse.dailyAllowanceInBase)} · ${dailyPulse.daysRemainingInclusive}d restantes`}
+                  : dailyPulse.status === "zero_balance"
+                    ? "Agrega saldo a tus cuentas para calcular tu cupo diario"
+                    : dailyPulse.status === "over"
+                      ? `Excediste tu cupo diario en ${fmtDisplay(Math.abs(dailyPulse.remainingTodayInBase))}`
+                      : `Cupo diario: ${fmtDisplay(dailyPulse.dailyAllowanceInBase)} · ${dailyPulse.daysRemainingInclusive}d restantes`}
               </span>
             </div>
           </div>

@@ -87,4 +87,25 @@ describe("colibri-guided-tour", () => {
     expect(getColibriGuideTopic("plan_ia").body).toMatch(/Plan con IA/i);
     expect(getColibriGuideTopic("plan_ia").videoId).toBe("plan-ia");
   });
+
+  it("adapts post-save follow-ups when user already registered a bank account and confirms exact saved balance", () => {
+    const cashSaved = classifySavedGuidedItem({
+      receiptTitle: "Cuenta guardada · Efectivo",
+      undoKind: "FINANCE_ACCOUNT_CREATED",
+    });
+
+    const followUp = buildGuidedPostSaveFollowUp("liquid", cashSaved, {
+      hasBank: true,
+      hasCash: true,
+      savedDetail: "Saldo Q350.00",
+      privacyAlreadyShown: true,
+    });
+
+    expect(followUp).not.toBeNull();
+    expect(followUp!.message).toContain("Efectivo");
+    expect(followUp!.message).toContain("Saldo Q350.00");
+    // Must NOT ask from scratch "¿Tienes cuentas bancarias?" or repeat the full privacy blurb
+    expect(followUp!.message).toMatch(/otra cuenta bancaria/i);
+    expect(followUp!.message).not.toContain(COLIBRI_PRIVACY_NOTE);
+  });
 });

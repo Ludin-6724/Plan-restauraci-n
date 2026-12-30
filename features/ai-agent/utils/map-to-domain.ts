@@ -2764,6 +2764,11 @@ export function buildBosqueActionDraft(
             fallbackQuestion ||
             "¿Cuáles son los últimos 4 dígitos de tu tarjeta? (Si prefieres, puedes escribir «sin dígitos»).";
         }
+      } else if (!isCardAccount && (d?.current_balance === null || d?.current_balance === undefined)) {
+        missingFields.add("current_balance");
+        fallbackQuestion =
+          fallbackQuestion ||
+          "¿Con qué saldo inicial abrimos esta cuenta? (Escribe 0 si empieza vacía).";
       }
 
       title = derivedName

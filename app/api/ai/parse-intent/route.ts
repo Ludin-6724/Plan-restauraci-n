@@ -11,6 +11,8 @@ import { localDateIsoFromUtc } from "@/features/ai-agent/utils/spanish-datetime-
 import {
   buildAgentResponseSchema,
   buildScopedAgentRules,
+  extractExplicitAccountOpeningBalance,
+  hasExplicitZeroBalancePhrase,
   normalizeBosqueOperation,
 } from "@/features/ai-agent/utils/prompt-and-schema";
 import {
@@ -225,6 +227,8 @@ export async function POST(request: Request) {
 
     const scopedSchema = buildAgentResponseSchema(scope);
     const messageHasNumericAmount = /\d+/.test(message);
+    const explicitOpeningMoney = extractExplicitAccountOpeningBalance(message);
+    const explicitZeroBalance = hasExplicitZeroBalancePhrase(message);
 
     const result = await runAgentIntentRouter({
       message,
@@ -257,6 +261,16 @@ export async function POST(request: Request) {
             }
             if (sub === "CREATE" && !d.name && d.current_balance === null) {
               return "FINANCE_ACCOUNT (CREATE) sin nombre ni saldo.";
+            }
+            if (
+              (sub === "CREATE" ||
+                sub === "SET_BALANCE" ||
+                sub === "RECONCILE_BALANCE") &&
+              explicitOpeningMoney !== null &&
+              !explicitZeroBalance &&
+              (d.current_balance === null || d.current_balance === 0)
+            ) {
+              return `FINANCE_ACCOUNT (${sub}) omitió el saldo explícito (${explicitOpeningMoney}).`;
             }
             if (sub === "MARK_CARD_PAID" && !d.account_ref && !d.name && !d.last4) {
               return "FINANCE_ACCOUNT (MARK_CARD_PAID) sin tarjeta objetivo.";

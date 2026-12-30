@@ -48,18 +48,23 @@ const STORY_SLIDES = [
 const TOTAL_SCREENS = STORY_SLIDES.length + 1; // 3 stories + 1 goal selector
 
 export function WelcomeStoryModal({
+  mode = "quick",
   userName,
   initialGoal = "spending",
+  onStartSetupWizard,
   onStartSpotlight,
   onSkipAll,
 }: {
+  mode?: "quick" | "full";
   userName?: string;
   initialGoal?: OnboardingGoal;
+  onStartSetupWizard?: (goal: OnboardingGoal) => void;
   onStartSpotlight: (goal: OnboardingGoal) => void;
   onSkipAll: (goal: OnboardingGoal) => void;
 }) {
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(mode === "quick" ? STORY_SLIDES.length : 0);
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal>(initialGoal);
+  const isQuickMode = mode === "quick" && Boolean(onStartSetupWizard);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -92,35 +97,41 @@ export function WelcomeStoryModal({
       <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised max-h-[92dvh]">
         {/* Story progress segments + honest time estimate + always-visible Skip */}
         <div className="border-b border-line bg-surface px-4 pt-3.5 pb-3 space-y-2.5">
-          <div
-            aria-hidden="true"
-            className="grid grid-cols-4 gap-1.5"
-          >
-            {Array.from({ length: TOTAL_SCREENS }).map((_, segIdx) => (
-              <button
-                key={segIdx}
-                type="button"
-                tabIndex={-1}
-                onClick={() => setIndex(segIdx)}
-                className={`h-1.5 rounded-full transition-colors cursor-pointer ${
-                  segIdx <= index ? "bg-primary" : "bg-line-strong/60"
-                }`}
-              />
-            ))}
-          </div>
+          {!isQuickMode && (
+            <div
+              aria-hidden="true"
+              className="grid grid-cols-4 gap-1.5"
+            >
+              {Array.from({ length: TOTAL_SCREENS }).map((_, segIdx) => (
+                <button
+                  key={segIdx}
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setIndex(segIdx)}
+                  className={`h-1.5 rounded-full transition-colors cursor-pointer ${
+                    segIdx <= index ? "bg-primary" : "bg-line-strong/60"
+                  }`}
+                />
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium text-muted">
-              {userName?.trim()
-                ? `Bienvenido, ${userName.trim()} · Toma 1 minuto`
-                : "Bienvenido a Colibrí Finanzas · Toma 1 minuto"}
+              {isQuickMode
+                ? userName?.trim()
+                  ? `Bienvenido, ${userName.trim()} · Toma 2 minutos · Gratis`
+                  : "Bienvenido a Colibrí Finanzas · Toma 2 minutos · Gratis"
+                : userName?.trim()
+                  ? `Bienvenido, ${userName.trim()} · Toma 1 minuto`
+                  : "Bienvenido a Colibrí Finanzas · Toma 1 minuto"}
             </span>
             <button
               type="button"
               onClick={() => onSkipAll(selectedGoal)}
               className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
             >
-              <span>Saltar tour</span>
+              <span>{isQuickMode ? "Omitir" : "Saltar tour"}</span>
               <X size={14} aria-hidden="true" />
             </button>
           </div>
@@ -169,11 +180,14 @@ export function WelcomeStoryModal({
                   id="colibri-welcome-story-title"
                   className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-ink text-balance"
                 >
-                  ¿Qué quieres lograr primero?
+                  {isQuickMode
+                    ? "Configuremos tu punto de partida en 2 minutos"
+                    : "¿Qué quieres lograr primero?"}
                 </h2>
                 <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                  Adaptaremos tu recorrido de 6 pasos para mostrarte exactamente
-                  dónde está cada herramienta en tu pantalla.
+                  {isQuickMode
+                    ? "Elige tu prioridad y registra tus cuentas sin gastar tu cuota IA. Tus datos son 100% privados y nunca pedimos claves bancarias."
+                    : "Adaptaremos tu recorrido de 6 pasos para mostrarte exactamente dónde está cada herramienta en tu pantalla."}
                 </p>
               </div>
 
@@ -222,44 +236,66 @@ export function WelcomeStoryModal({
         </div>
 
         {/* Footer controls */}
-        <div className="border-t border-line bg-surface px-4 py-3 flex items-center justify-between gap-2">
-          {index > 0 ? (
-            <button
-              type="button"
-              onClick={() => setIndex((i) => Math.max(0, i - 1))}
-              className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ArrowLeft size={14} aria-hidden="true" />
-              <span>Anterior</span>
-            </button>
+        <div className="border-t border-line bg-surface px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          {isQuickMode ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onStartSpotlight(selectedGoal)}
+                className="min-h-11 sm:min-h-10 px-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+              >
+                Ver tour visual
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartSetupWizard!(selectedGoal)}
+                className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Configurar mis cuentas</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={() => onSkipAll(selectedGoal)}
-              className="min-h-11 sm:min-h-10 px-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
-            >
-              Explorar por mi cuenta
-            </button>
-          )}
+            <>
+              {index > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setIndex((i) => Math.max(0, i - 1))}
+                  className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Anterior</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSkipAll(selectedGoal)}
+                  className="min-h-11 sm:min-h-10 px-2 text-xs font-medium text-muted hover:text-ink transition cursor-pointer"
+                >
+                  Explorar por mi cuenta
+                </button>
+              )}
 
-          {!isGoalScreen ? (
-            <button
-              type="button"
-              onClick={() => setIndex((i) => Math.min(TOTAL_SCREENS - 1, i + 1))}
-              className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span>Siguiente</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onStartSpotlight(selectedGoal)}
-              className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span>Mostrarme la pantalla (6 pasos)</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
+              {!isGoalScreen ? (
+                <button
+                  type="button"
+                  onClick={() => setIndex((i) => Math.min(TOTAL_SCREENS - 1, i + 1))}
+                  className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Siguiente</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onStartSpotlight(selectedGoal)}
+                  className="btn-primary min-h-11 sm:min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Mostrarme la pantalla (6 pasos)</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
