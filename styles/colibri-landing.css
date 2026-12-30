@@ -1,12 +1,14 @@
 /* ============================================================================
  * Colibrí Finanzas Landing — Notion-Inspired Monochrome Editorial System
- * Pure black, white & neutral gray tokens scoped to the public landing surface.
- * Zero greens, zero rainbow gradients, zero JS animation loops.
+ * Pure black, white & neutral gray tokens scoped to the public landing surface,
+ * with a single semantic green flow accent on the hero moving path pulses.
+ * Zero rainbow gradients, zero JS animation loops.
  * ============================================================================ */
 
 .colibri-landing {
   --mono-pill-bg: var(--surface-soft-solid);
   --mono-pill-line: var(--line-strong);
+  --bg-path-flow-stroke: var(--success);
 }
 
 .colibri-mono-pill {

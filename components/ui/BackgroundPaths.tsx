@@ -6,7 +6,7 @@
  * Replaces 72 JS-driven Framer Motion SVG loops (which thrashed CPU & flickered
  * on hydration) with:
  * - Static symmetrical architectural contour ribbons (zero per-frame JS work)
- * - 10 smooth unidirectional CSS-animated ink highlights (negative delays so
+ * - 10 smooth unidirectional CSS-animated green highlights (negative delays so
  *   frame 0 is already balanced; zero ping-pong snap or burst)
  * - CSS `mask-image` radial feathering behind center copy (zero scrim banding)
  * - Offscreen pause via `data-in-view` (`animation-play-state: paused`, never resets)
@@ -82,15 +82,15 @@ function ContourLayer({ mirrored = false }: { mirrored?: boolean }) {
         />
       ))}
 
-      {/* Pass 2: 5 smooth unidirectional CSS-gliding ink strokes per side */}
+      {/* Pass 2: 5 smooth unidirectional CSS-gliding emerald strokes per side */}
       {RIBBONS.filter((p) => p.animated).map((p) => (
         <path
           key={`flow-${p.id}`}
           d={p.d}
           pathLength={1000}
-          stroke="currentColor"
+          stroke="var(--bg-path-flow-stroke, var(--success))"
           strokeWidth={1.35}
-          strokeOpacity={mirrored ? 0.3 : 0.36}
+          strokeOpacity={mirrored ? 0.42 : 0.52}
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
           style={
