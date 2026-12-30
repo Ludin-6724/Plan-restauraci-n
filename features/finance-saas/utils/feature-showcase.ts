@@ -1,3 +1,4 @@
+import type { OnboardingGoal } from "@/features/finance/types";
 import type { FinanceShellAction, FinanceTabId } from "../navigation";
 import type { ColibriGuideTopicId } from "./colibri-guided-tour";
 
@@ -7,10 +8,13 @@ export type TourAnchorId =
   | "quick-capture"
   | "colibri-trigger"
   | "liquidity-card"
+  | "nav-calendario"
   | "nav-suscripciones"
   | "nav-deudas"
   | "nav-inversiones"
-  | "nav-estrategia";
+  | "nav-estrategia"
+  | "nav-patrimonio"
+  | "nav-menu";
 
 export type FeatureShowcaseId =
   | "receipt-photo"
@@ -21,7 +25,8 @@ export type FeatureShowcaseId =
   | "plan-ia"
   | "card-scanner"
   | "receivables"
-  | "weekly-close";
+  | "weekly-close"
+  | "calendar-gift";
 
 export interface FeatureVideoAsset {
   src: string;
@@ -320,6 +325,32 @@ export const COLIBRI_FEATURE_SHOWCASE: readonly FeatureShowcaseItem[] = [
       shellAction: "open-weekly-close",
     },
   },
+  {
+    id: "calendar-gift",
+    mode: "tap",
+    modeLabel: "Incluido gratis",
+    shortLabel: "Calendario",
+    title: "Calendario de eventos y pagos incluido gratis",
+    outcome:
+      "Ve cortes y vencimientos de tarjetas, pagos fijos, deudas y cobros esperados junto a tus citas personales y avisos Push 24/7 sin consumir cuota IA.",
+    examplePhrase: "Pago tarjeta BI + Cita contador 10:00 · Push 24/7",
+    previewBadge: "Regalo incluido · 0 cuota IA",
+    previewResult: "Eventos y pagos proyectados sin duplicados",
+    video: {
+      src: "/videos/features/weekly-close.mp4",
+      poster: "/videos/features/weekly-close.jpg",
+      captions: "/videos/features/weekly-close.vtt",
+      durationSec: 10,
+      aspect: "9:16",
+    },
+    tourAnchor: "nav-calendario",
+    guideTopic: "calendario",
+    tryAction: {
+      label: "Abrir mi Calendario",
+      kind: "tab",
+      tab: "calendario",
+    },
+  },
 ] as const;
 
 const SHOWCASE_BY_ID = new Map<FeatureShowcaseId, FeatureShowcaseItem>(
@@ -330,4 +361,23 @@ export function getFeatureShowcaseById(
   id: FeatureShowcaseId
 ): FeatureShowcaseItem {
   return SHOWCASE_BY_ID.get(id) ?? COLIBRI_FEATURE_SHOWCASE[0]!;
+}
+
+/**
+ * Selects the two strongest real MP4 feature demos tailored to the user's
+ * Day-0 onboarding goal so the welcome story proves value in under 30 seconds.
+ */
+export function getWelcomeDemoIdsForGoal(
+  goal: OnboardingGoal | null | undefined
+): readonly [FeatureShowcaseId, FeatureShowcaseId] {
+  if (goal === "debt") {
+    return ["card-scanner", "plan-ia"];
+  }
+  if (goal === "grow") {
+    return ["investments", "reports"];
+  }
+  if (goal === "explore") {
+    return ["receipt-photo", "card-scanner"];
+  }
+  return ["receipt-photo", "voice-recurring"];
 }

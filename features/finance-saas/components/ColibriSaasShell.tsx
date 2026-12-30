@@ -10,6 +10,7 @@ import {
   CalendarCheck2,
   CalendarDays,
   Compass,
+  HelpCircle,
   Menu,
   Mic,
   PanelLeftClose,
@@ -44,9 +45,12 @@ import {
   COLIBRI_OPEN_SETUP_WIZARD_EVENT,
   COLIBRI_OPEN_WELCOME_TOUR_EVENT,
   CURRENT_WELCOME_TOUR_VERSION,
+  openColibriHelpCenter,
+  openColibriWelcomeTour,
   readLocalTourCompleted,
   subscribeWelcomeTourStorage,
   writeLocalTourCompleted,
+  type WelcomeTourPhase,
 } from "../utils/tour-storage";
 import { shouldAutoStartTour } from "../utils/welcome-tour-steps";
 import { ColibriAccountSheet } from "./ColibriAccountSheet";
@@ -175,7 +179,10 @@ export function ColibriSaasShell({
     open: boolean;
     startStep: GuidedOnboardingStep;
   }>({ open: false, startStep: "liquid" });
-  const [manualTourRequested, setManualTourRequested] = useState(false);
+  const [manualTourLaunch, setManualTourLaunch] = useState<{
+    phase: WelcomeTourPhase;
+    nonce: number;
+  } | null>(null);
   const [lastPatrimonioTab, setLastPatrimonioTab] = useState<FinanceTabId>("tarjetas");
 
   useEffect(() => {
@@ -188,8 +195,14 @@ export function ColibriSaasShell({
         initialVideoId: detail?.initialVideoId ?? null,
       });
     };
-    const onOpenTour = () => {
-      setManualTourRequested(true);
+    const onOpenTour = (evt: Event) => {
+      const detail = (
+        evt as CustomEvent<{ startPhase?: WelcomeTourPhase }>
+      ).detail;
+      setManualTourLaunch((prev) => ({
+        phase: detail?.startPhase ?? "story",
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
     };
     const onOpenSetupWizard = (evt: Event) => {
       const detail = (
@@ -229,7 +242,7 @@ export function ColibriSaasShell({
   }, [user]);
 
   const shouldMountTour =
-    manualTourRequested ||
+    Boolean(manualTourLaunch) ||
     (!session.isOwner &&
       Boolean(cachedOverview) &&
       shouldAutoStartTour({
@@ -470,6 +483,24 @@ export function ColibriSaasShell({
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={() => openColibriHelpCenter()}
+            className="w-full min-h-9 rounded-xl border border-line bg-surface-soft/55 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <HelpCircle
+                size={15}
+                className="text-primary-bright shrink-0"
+                aria-hidden="true"
+              />
+              <span className="truncate">Guía y Tour</span>
+            </span>
+            <span className="shrink-0 rounded-full border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-muted">
+              10 videos
+            </span>
+          </button>
+
           <InstallFinanceAppButton variant="sidebar" />
 
           <button
@@ -686,19 +717,14 @@ export function ColibriSaasShell({
           <MobileNavButton
             label="Patrimonio"
             icon={Wallet}
+            dataTour="nav-patrimonio"
             active={isPatrimonioTab(activeTab) && !mobileMenuOpen}
             onClick={() => navigateTab(effectivePatrimonioTarget)}
           />
           <MobileNavButton
             label="Menú"
             icon={Menu}
-            dataTour={
-              activeTab === "suscripciones"
-                ? "nav-suscripciones"
-                : activeTab === "estrategia"
-                  ? "nav-estrategia"
-                  : undefined
-            }
+            dataTour="nav-menu"
             active={
               mobileMenuOpen ||
               activeTab === "calendario" ||
@@ -811,6 +837,26 @@ export function ColibriSaasShell({
             </div>
 
             <div className="rounded-2xl border border-line bg-surface-soft/45 divide-y divide-line overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  window.requestAnimationFrame(() => openColibriHelpCenter());
+                }}
+                className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <HelpCircle
+                    size={15}
+                    className="text-primary-bright shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">Guía, videos y tour en pantalla</span>
+                </span>
+                <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold text-muted">
+                  10 videos
+                </span>
+              </button>
               <InstallFinanceAppButton
                 variant="menu-row"
                 onOpenExternalGuide={() => {
@@ -915,16 +961,21 @@ export function ColibriSaasShell({
               onboardingCapture: true,
             })
           }
+          onStartScreenTour={() =>
+            openColibriWelcomeTour({ startPhase: "spotlight" })
+          }
         />
       )}
 
       {/* INTERACTIVE WELCOME TOUR (LAZY-LOADED ONLY WHEN NEEDED) */}
       {shouldMountTour && (
         <LazyColibriWelcomeTour
+          key={manualTourLaunch ? `manual-${manualTourLaunch.nonce}` : "auto"}
           userId={user?.id}
           userName={session.userName}
           isOwner={session.isOwner}
           activeTab={activeTab}
+          initialManualPhase={manualTourLaunch?.phase ?? null}
           onNavigateTab={navigateTab}
         />
       )}

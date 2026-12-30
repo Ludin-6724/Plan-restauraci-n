@@ -6,20 +6,35 @@ import {
 } from "../types";
 
 /**
- * Pure helper to check whether an authenticated user email matches the server-configured owner email.
+ * Pure helper to check whether an authenticated user email matches one or more
+ * server-configured Bosque owner emails (supports comma/semicolon-separated strings or arrays).
+ * Always fails closed in production when unconfigured.
  */
 export function matchesOwnerEmail(
   userEmail: string | null | undefined,
-  ownerEmail: string | null | undefined,
-  options?: { allowWhenUnconfigured?: boolean }
+  ownerEmail: string | readonly string[] | null | undefined,
+  options?: { allowWhenUnconfigured?: boolean; nodeEnv?: string }
 ): boolean {
-  const normalizedOwner = (ownerEmail ?? "").trim().toLowerCase();
+  const rawList = Array.isArray(ownerEmail)
+    ? ownerEmail
+    : ownerEmail
+      ? [ownerEmail]
+      : [];
+  const normalizedOwners = rawList
+    .flatMap((entry) =>
+      typeof entry === "string" ? entry.split(/[\s,;]+/) : []
+    )
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.includes("@"));
   const normalizedUser = (userEmail ?? "").trim().toLowerCase();
-  if (!normalizedOwner) {
+  const effectiveEnv = options?.nodeEnv ?? process.env.NODE_ENV;
+
+  if (normalizedOwners.length === 0) {
+    if (effectiveEnv === "production") return false;
     return Boolean(options?.allowWhenUnconfigured && normalizedUser);
   }
   if (!normalizedUser) return false;
-  return normalizedUser === normalizedOwner;
+  return normalizedOwners.includes(normalizedUser);
 }
 
 /**

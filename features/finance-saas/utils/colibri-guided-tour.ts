@@ -61,7 +61,7 @@ export const COLIBRI_GUIDE_TOPICS: readonly ColibriGuideTopic[] = [
     id: "calendario",
     shortLabel: "Calendario",
     title: "Calendario de eventos y pagos (incluido gratis)",
-    videoId: "voice-recurring",
+    videoId: "calendar-gift",
     body: [
       "**4. Calendario integrado de eventos y pagos (regalo incluido)**",
       "- **Todo en un mismo lugar:** ve tus cortes y fechas límite de tarjetas, gastos fijos, deudas y cobros esperados junto a tus citas, reuniones y recordatorios personales.",

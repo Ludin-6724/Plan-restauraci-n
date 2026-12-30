@@ -175,3 +175,59 @@ export function openColibriSetupWizard(options?: {
     })
   );
 }
+
+const CALENDAR_VISITED_KEY = "colibri-calendar-visited:v1";
+const calendarVisitedListeners = new Set<() => void>();
+
+export function buildCalendarVisitedStorageKey(
+  userId?: string | null
+): string {
+  const uid = userId?.trim();
+  return uid ? `${CALENDAR_VISITED_KEY}:${uid}` : CALENDAR_VISITED_KEY;
+}
+
+export function subscribeColibriCalendarVisited(cb: () => void): () => void {
+  calendarVisitedListeners.add(cb);
+  if (typeof window === "undefined") {
+    return () => {
+      calendarVisitedListeners.delete(cb);
+    };
+  }
+  window.addEventListener("storage", cb);
+  return () => {
+    calendarVisitedListeners.delete(cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+export function readColibriCalendarVisited(
+  userId?: string | null,
+  storage?: Pick<Storage, "getItem"> | null
+): boolean {
+  const targetStorage =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : null);
+  if (!targetStorage) return false;
+  try {
+    return (
+      targetStorage.getItem(buildCalendarVisitedStorageKey(userId)) === "1" ||
+      targetStorage.getItem(CALENDAR_VISITED_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markColibriCalendarVisited(
+  userId?: string | null,
+  storage?: Pick<Storage, "setItem"> | null
+): void {
+  const targetStorage =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : null);
+  if (!targetStorage) return;
+  try {
+    targetStorage.setItem(buildCalendarVisitedStorageKey(userId), "1");
+  } catch {
+    /* Ignore restricted storage environments */
+  }
+  calendarVisitedListeners.forEach((cb) => cb());
+}

@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Camera, Compass, Mic, Pointer, RotateCcw } from "lucide-react";
+import {
+  ArrowRight,
+  Camera,
+  Compass,
+  Mic,
+  Play,
+  Pointer,
+  Wallet,
+} from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
 import {
@@ -14,13 +22,16 @@ import {
   type FeatureShowcaseId,
   type FeatureShowcaseItem,
 } from "../utils/feature-showcase";
-import { openColibriWelcomeTour } from "../utils/tour-storage";
+import {
+  openColibriSetupWizard,
+  openColibriWelcomeTour,
+} from "../utils/tour-storage";
 import { ColibriFeatureVideo } from "./showcase/ColibriFeatureVideo";
 
 type ModeFilter = "all" | CaptureMode;
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: ModeFilter; label: string }> = [
-  { id: "all", label: "Todas (6)" },
+  { id: "all", label: `Todas (${COLIBRI_FEATURE_SHOWCASE.length})` },
   { id: "photo", label: "Con foto" },
   { id: "voice", label: "Con voz" },
   { id: "tap", label: "En un toque" },
@@ -78,24 +89,38 @@ export function ColibriHelpCenterSheet({
 
   return (
     <FinanceModalFrame
-      title="Cómo se hace en Colibrí"
-      subtitle="Ejemplos reales en video y acceso directo a cada herramienta. Consultar esta guía nunca gasta tu cuota IA."
+      title="Guía, videos y tour de Colibrí"
+      subtitle="Aprende las 10 herramientas con ejemplos reales en video y abre tu configuración guiada cuando quieras. Nunca consume tu cuota IA."
       onClose={onClose}
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-4">
-        {/* Replay Tour Controls */}
-        <div className="rounded-xl border border-line bg-surface p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="space-y-0.5 min-w-0">
+        {/* 3 One-Tap Learning & Setup Launchers */}
+        <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2.5">
+          <div className="space-y-0.5">
             <p className="text-xs sm:text-sm font-semibold text-ink">
-              ¿Quieres volver a ver el recorrido guiado?
+              Elige cómo quieres empezar o repasar (0 cuota IA)
             </p>
             <p className="text-xs text-muted">
-              Te señalamos paso a paso dónde está cada botón en tu pantalla.
+              Puedes configurar tus cuentas sin gastar IA, recorrer tu pantalla paso a paso o volver a ver la bienvenida.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.requestAnimationFrame(() =>
+                  openColibriSetupWizard({ startStep: "liquid" })
+                );
+              }}
+              className="btn-primary min-h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Wallet size={14} aria-hidden="true" />
+              <span>Configurar cuentas (0 cuota)</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -104,11 +129,12 @@ export function ColibriHelpCenterSheet({
                   openColibriWelcomeTour({ startPhase: "spotlight" })
                 );
               }}
-              className="btn-secondary min-h-10 px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary min-h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Compass size={13} className="text-primary-bright" aria-hidden="true" />
-              <span>Señalar en pantalla</span>
+              <Compass size={14} className="text-primary-bright" aria-hidden="true" />
+              <span>Tour en pantalla</span>
             </button>
+
             <button
               type="button"
               onClick={() => {
@@ -117,10 +143,10 @@ export function ColibriHelpCenterSheet({
                   openColibriWelcomeTour({ startPhase: "story" })
                 );
               }}
-              className="btn-primary min-h-10 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary min-h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <RotateCcw size={13} aria-hidden="true" />
-              <span>Repetir tour completo</span>
+              <Play size={14} className="text-primary-bright" aria-hidden="true" />
+              <span>Ver bienvenida con videos</span>
             </button>
           </div>
         </div>
@@ -155,7 +181,7 @@ export function ColibriHelpCenterSheet({
 
         {/* Two-column architectural viewer: Left selector list + Right real video & Try CTA */}
         <div className="rounded-2xl border border-line bg-surface overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-line">
-          <div className="md:col-span-6 divide-y divide-line">
+          <div className="md:col-span-6 divide-y divide-line max-h-[420px] md:max-h-[500px] overflow-y-auto">
             {visibleItems.map((item) => {
               const selected = activeItem.id === item.id;
               return (
@@ -186,6 +212,7 @@ export function ColibriHelpCenterSheet({
 
           <div className="md:col-span-6 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-surface-1">
             <ColibriFeatureVideo
+              key={activeItem.id}
               video={activeItem.video}
               title={activeItem.title}
               mode={activeItem.mode}

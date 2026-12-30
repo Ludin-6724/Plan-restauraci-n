@@ -9,6 +9,7 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Compass,
   CreditCard,
   Landmark,
   Mic,
@@ -65,6 +66,7 @@ export function ColibriSetupWizardModal({
   onOpenScanner,
   onOpenColibriVoice,
   onOpenColibriFreeCapture,
+  onStartScreenTour,
 }: {
   open: boolean;
   initialStep?: GuidedOnboardingStep;
@@ -75,6 +77,7 @@ export function ColibriSetupWizardModal({
   onOpenScanner: () => void;
   onOpenColibriVoice: () => void;
   onOpenColibriFreeCapture: () => void;
+  onStartScreenTour?: () => void;
 }) {
   const [step, setStep] = useState<GuidedOnboardingStep>(initialStep);
   const [busy, setBusy] = useState(false);
@@ -1808,17 +1811,32 @@ export function ColibriSetupWizardModal({
             </>
           ) : (
             <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  onComplete();
-                  window.requestAnimationFrame(onOpenColibriFreeCapture);
-                }}
-                className="btn-secondary min-h-11 sm:min-h-10 px-3.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles size={14} className="text-primary-bright" aria-hidden="true" />
-                <span>Probar foto o voz IA (cortesía)</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onComplete();
+                    window.requestAnimationFrame(onOpenColibriFreeCapture);
+                  }}
+                  className="btn-secondary min-h-11 sm:min-h-10 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles size={14} className="text-primary-bright" aria-hidden="true" />
+                  <span>Probar foto o voz IA (cortesía)</span>
+                </button>
+                {onStartScreenTour && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onComplete();
+                      window.requestAnimationFrame(onStartScreenTour);
+                    }}
+                    className="btn-secondary min-h-11 sm:min-h-10 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Compass size={14} className="text-primary-bright" aria-hidden="true" />
+                    <span>Ver tour en pantalla (45s)</span>
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={onComplete}

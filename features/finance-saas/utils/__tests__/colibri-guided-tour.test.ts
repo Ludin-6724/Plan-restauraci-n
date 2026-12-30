@@ -84,7 +84,7 @@ describe("colibri-guided-tour", () => {
     expect(getColibriGuideTopic("deudas").body).toMatch(/Deudas/i);
     expect(getColibriGuideTopic("deudas").videoId).toBe("debt-payment");
     expect(getColibriGuideTopic("calendario").body).toMatch(/Calendario integrado/i);
-    expect(getColibriGuideTopic("calendario").videoId).toBe("voice-recurring");
+    expect(getColibriGuideTopic("calendario").videoId).toBe("calendar-gift");
     expect(getColibriGuideTopic("inversiones").body).toMatch(/Inversiones/i);
     expect(getColibriGuideTopic("inversiones").videoId).toBe("investments");
     expect(getColibriGuideTopic("plan_ia").body).toMatch(/Plan con IA/i);

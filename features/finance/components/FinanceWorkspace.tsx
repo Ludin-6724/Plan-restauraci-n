@@ -106,6 +106,11 @@ import {
 import { useSaasSession } from "@/features/finance-saas/context/SaasSessionContext";
 import { ColibriFinanceOnboardingCard } from "@/features/finance-saas/components/ColibriFinanceOnboardingCard";
 import { InstallFinanceAppButton } from "@/features/finance-saas/components/InstallFinanceAppButton";
+import {
+  markColibriCalendarVisited,
+  readColibriCalendarVisited,
+  subscribeColibriCalendarVisited,
+} from "@/features/finance-saas/utils/tour-storage";
 import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import {
   FINANCE_SHELL_ACTION_EVENT,
@@ -667,10 +672,24 @@ export function FinanceWorkspace() {
   const {
     session: saasSession,
     refreshSession: refreshSaasSession,
+    openPlanModal,
     openPaymentModal,
   } = useSaasSession();
   const isOwner = Boolean(saasSession?.isOwner);
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+  const saasUserId = saasSession?.subscription?.user_id ?? null;
+
+  const hasVisitedCalendar = useSyncExternalStore(
+    subscribeColibriCalendarVisited,
+    () => readColibriCalendarVisited(saasUserId),
+    () => false
+  );
+
+  useEffect(() => {
+    if (isSaasCustomer && tab === "calendario") {
+      markColibriCalendarVisited(saasUserId);
+    }
+  }, [isSaasCustomer, saasUserId, tab]);
 
   const {
     overview,
@@ -1764,11 +1783,13 @@ export function FinanceWorkspace() {
           <ColibriFinanceOnboardingCard
             userName={saasSession?.userName}
             isEmptyWorkspace
+            isTrialUser={saasSession?.access?.effectiveTier === "trial"}
             hasLiquidAccount={liquidAccounts.length > 0}
             hasObligation={
               creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
             }
             hasTransaction={(overview?.transactions.length ?? 0) > 0}
+            hasVisitedCalendar={hasVisitedCalendar}
             onStartGuidedOnboarding={(startStep, voice) =>
               openColibriForFinance({
                 voice: Boolean(voice),
@@ -1783,6 +1804,8 @@ export function FinanceWorkspace() {
             onOpenNewAccount={() =>
               setAccountModal({ open: true, editing: null, defaultType: "checking" })
             }
+            onOpenCalendar={() => selectTab("calendario")}
+            onOpenPlan={openPlanModal}
           />
         </div>
       )}
@@ -2135,14 +2158,16 @@ export function FinanceWorkspace() {
 
           {(!isSaasCustomer || resumenView === "hoy") && (
             <>
-          {!loading && overview && (
+          {isSaasCustomer && !loading && overview && (
             <ColibriFinanceOnboardingCard
               userName={saasSession?.userName}
+              isTrialUser={saasSession?.access?.effectiveTier === "trial"}
               hasLiquidAccount={liquidAccounts.length > 0}
               hasObligation={
                 creditCards.length > 0 || debts.length > 0 || activeRecurringCount > 0
               }
               hasTransaction={(overview.transactions ?? []).length > 0}
+              hasVisitedCalendar={hasVisitedCalendar}
               onStartGuidedOnboarding={(startStep, voice) =>
                 openColibriForFinance({
                   voice: Boolean(voice),
@@ -2163,6 +2188,8 @@ export function FinanceWorkspace() {
                   defaultType: "checking",
                 })
               }
+              onOpenCalendar={() => selectTab("calendario")}
+              onOpenPlan={openPlanModal}
             />
           )}
 

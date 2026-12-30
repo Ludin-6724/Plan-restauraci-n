@@ -7,7 +7,7 @@ import {
   subscribeLatestFinanceOverview,
 } from "@/features/finance/hooks/use-finance-overview";
 import { formatMoney, type OnboardingGoal } from "@/features/finance/types";
-import type { FinanceTabId } from "../../navigation";
+import { dispatchFinanceShellAction, type FinanceTabId } from "../../navigation";
 import {
   COLIBRI_OPEN_WELCOME_TOUR_EVENT,
   CURRENT_WELCOME_TOUR_VERSION,
@@ -19,9 +19,9 @@ import {
   type WelcomeTourPhase,
 } from "../../utils/tour-storage";
 import {
-  buildTourSteps,
   resolveInitialGuidedStepForGoal,
   shouldAutoStartTour,
+  type WelcomeTourStep,
 } from "../../utils/welcome-tour-steps";
 import { FirstRealCaptureStep } from "./FirstRealCaptureStep";
 import { TourSpotlight } from "./TourSpotlight";
@@ -35,17 +35,26 @@ type ActiveStage =
   | "awaiting-real-capture"
   | "celebration";
 
+function mapPhaseToStage(phase: WelcomeTourPhase | null | undefined): ActiveStage | null {
+  if (!phase) return null;
+  if (phase === "spotlight") return "spotlight";
+  if (phase === "capture") return "capture-prompt";
+  return "story";
+}
+
 export function ColibriWelcomeTour({
   userId,
   userName,
   isOwner,
   activeTab,
+  initialManualPhase = null,
   onNavigateTab,
 }: {
   userId: string | null | undefined;
   userName?: string;
   isOwner: boolean;
   activeTab: FinanceTabId;
+  initialManualPhase?: WelcomeTourPhase | null;
   onNavigateTab: (tab: FinanceTabId) => void;
 }) {
   const overview = useSyncExternalStore(
@@ -66,8 +75,9 @@ export function ColibriWelcomeTour({
     () => null
   );
 
-  const [manualStage, setManualStage] = useState<ActiveStage | null>(null);
-  const [storyMode, setStoryMode] = useState<"quick" | "full">("quick");
+  const [manualStage, setManualStage] = useState<ActiveStage | null>(() =>
+    mapPhaseToStage(initialManualPhase)
+  );
   const [goal, setGoal] = useState<OnboardingGoal>("spending");
 
   const resolvedGoal: OnboardingGoal =
@@ -133,7 +143,7 @@ export function ColibriWelcomeTour({
     [userId]
   );
 
-  // Manual replay listener ("Repetir tour" from Account Sheet or Help Center)
+  // Manual replay listener ("Guía y Tour", Help Center, Account Sheet, Setup Wizard)
   useEffect(() => {
     const onManualOpen = (evt: Event) => {
       const detail = (
@@ -145,7 +155,6 @@ export function ColibriWelcomeTour({
       } else if (phase === "capture") {
         setManualStage("capture-prompt");
       } else {
-        setStoryMode("full");
         setManualStage("story");
       }
     };
@@ -168,7 +177,6 @@ export function ColibriWelcomeTour({
     };
   }, [persistCompletion, resolvedGoal, stage]);
 
-  const steps = useMemo(() => buildTourSteps(resolvedGoal), [resolvedGoal]);
   const recommendedGuidedStep = resolveInitialGuidedStepForGoal(resolvedGoal);
 
   const freeLiquidityFormatted = useMemo(() => {
@@ -177,6 +185,41 @@ export function ColibriWelcomeTour({
     return formatMoney(overview.summary.projectedFreeLiquidityInBase, base);
   }, [overview]);
 
+  const handleTrySpotlightAction = useCallback(
+    (step: WelcomeTourStep) => {
+      const tryIt = step.tryIt;
+      if (!tryIt) return;
+      void persistCompletion(resolvedGoal);
+
+      if (tryIt.action === "camera") {
+        setManualStage("awaiting-real-capture");
+        window.requestAnimationFrame(() =>
+          openColibriForFinance({ camera: true, onboardingCapture: true })
+        );
+        return;
+      }
+
+      if (tryIt.action === "voice") {
+        setManualStage("awaiting-real-capture");
+        window.requestAnimationFrame(() =>
+          openColibriForFinance({ voice: true, onboardingCapture: true })
+        );
+        return;
+      }
+
+      setManualStage("idle");
+      if (tryIt.action === "tab" && tryIt.tab) {
+        onNavigateTab(tryIt.tab);
+      } else if (tryIt.action !== "tab") {
+        const shellAction = tryIt.action;
+        window.requestAnimationFrame(() =>
+          dispatchFinanceShellAction(shellAction)
+        );
+      }
+    },
+    [onNavigateTab, persistCompletion, resolvedGoal]
+  );
+
   if (stage === "idle" || stage === "awaiting-real-capture") {
     return null;
   }
@@ -184,7 +227,6 @@ export function ColibriWelcomeTour({
   if (stage === "story") {
     return (
       <WelcomeStoryModal
-        mode={manualStage === "story" ? storyMode : "quick"}
         userName={userName}
         initialGoal={resolvedGoal}
         onStartSetupWizard={(chosenGoal) => {
@@ -213,9 +255,10 @@ export function ColibriWelcomeTour({
   if (stage === "spotlight") {
     return (
       <TourSpotlight
-        steps={steps}
+        goal={resolvedGoal}
         activeTab={activeTab}
         onNavigateTab={onNavigateTab}
+        onTryStepAction={handleTrySpotlightAction}
         onComplete={() => {
           onNavigateTab("resumen");
           setManualStage("capture-prompt");

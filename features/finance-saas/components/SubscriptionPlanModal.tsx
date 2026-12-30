@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -18,7 +18,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
+import {
+  getCachedLatestFinanceOverview,
+  subscribeLatestFinanceOverview,
+} from "@/features/finance/hooks/use-finance-overview";
+import { useData } from "@/lib/data-context";
 import { openColibriSetupWizard } from "../utils/tour-storage";
+import { buildTrialValueRecap } from "../utils/trial-value-recap";
 import { formatShortDateEs, getColibriSupportLinks } from "../navigation";
 import type { SaasCustomerBillingRecord, SaasSessionPayload } from "../types";
 import { CancelSubscriptionModal } from "./CancelSubscriptionModal";
@@ -74,6 +80,13 @@ export function SubscriptionPlanModal({
   onStartTransfer: () => void;
   onSessionChanged?: () => void;
 }) {
+  const { user } = useData();
+  const cachedUserId = user?.id ?? session.subscription?.user_id ?? null;
+  const cachedOverview = useSyncExternalStore(
+    subscribeLatestFinanceOverview,
+    () => getCachedLatestFinanceOverview(cachedUserId),
+    () => null
+  );
   const [history, setHistory] = useState<SaasCustomerBillingRecord[]>([]);
   const [selectedReceipt, setSelectedReceipt] =
     useState<SaasCustomerBillingRecord | null>(null);
@@ -127,6 +140,10 @@ export function SubscriptionPlanModal({
 
   const access = session.access;
   const quota = session.quota;
+  const trialValueRecap =
+    !access || access.effectiveTier === "trial" || access.effectiveTier === "expired"
+      ? buildTrialValueRecap(cachedOverview, access?.daysRemaining ?? null)
+      : null;
   const price = session.bankDetails.founderPriceGtq;
   const cardPrice = session.bankDetails.cardPriceGtq || price;
   const cardEnabled = Boolean(session.bankDetails.cardCheckoutEnabled);
@@ -389,6 +406,57 @@ export function SubscriptionPlanModal({
             </p>
           )}
         </section>
+
+        {/* Accumulated Value Recap for Trial / Expired Users with Real Data */}
+        {trialValueRecap?.hasProgress && (
+          <section className="rounded-2xl border border-line bg-surface-raised p-4 space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-xs sm:text-sm font-semibold text-ink">
+                {trialValueRecap.headline}
+              </h3>
+              <p className="text-xs text-muted leading-relaxed">
+                {trialValueRecap.summaryLine}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 tabular-nums">
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[11px] text-subtle">Cuentas y tarjetas</p>
+                <p className="text-sm font-semibold text-ink">
+                  {trialValueRecap.accountsCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[11px] text-subtle">Compromisos</p>
+                <p className="text-sm font-semibold text-ink">
+                  {trialValueRecap.obligationsCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[11px] text-subtle">Movimientos</p>
+                <p className="text-sm font-semibold text-ink">
+                  {trialValueRecap.transactionsCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-surface-soft/45 px-3 py-2">
+                <p className="text-[11px] text-subtle">Libre a 30 días</p>
+                <p
+                  className={`text-sm font-semibold truncate ${
+                    trialValueRecap.freeLiquidityInBase < 0
+                      ? "text-danger-text"
+                      : "text-success"
+                  }`}
+                >
+                  {trialValueRecap.freeLiquidityFormatted}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-subtle">
+              Incluye garantía de 7 días, tu Calendario de eventos y pagos gratis y registro manual ilimitado siempre tuyo.
+            </p>
+          </section>
+        )}
 
         {/* Monthly AI Quotas */}
         {quota && (

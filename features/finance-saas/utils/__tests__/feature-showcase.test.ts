@@ -4,14 +4,15 @@ import {
   COLIBRI_FEATURE_SHOWCASE,
   COLIBRI_HERO_REEL,
   getFeatureShowcaseById,
+  getWelcomeDemoIdsForGoal,
 } from "../feature-showcase";
 
 describe("feature-showcase", () => {
-  it("defines 9 unique concrete showcase items with valid video, poster, and Spanish captions paths", () => {
-    expect(COLIBRI_FEATURE_SHOWCASE).toHaveLength(9);
+  it("defines 10 unique concrete showcase items (including free Calendar) with valid video, poster, and Spanish captions paths", () => {
+    expect(COLIBRI_FEATURE_SHOWCASE).toHaveLength(10);
 
     const ids = new Set(COLIBRI_FEATURE_SHOWCASE.map((item) => item.id));
-    expect(ids.size).toBe(9);
+    expect(ids.size).toBe(10);
 
     const validTopics = new Set(COLIBRI_GUIDE_TOPICS.map((t) => t.id));
 
@@ -27,7 +28,7 @@ describe("feature-showcase", () => {
     expect(COLIBRI_HERO_REEL.video.src).toBe("/videos/features/hero-reel.mp4");
   });
 
-  it("covers photo receipt & card OCR, voice recurring, debt payments, receivables, weekly close, investments, reports, and AI plan", () => {
+  it("covers photo receipt & card OCR, voice recurring, debt payments, receivables, weekly close, investments, reports, AI plan, and Calendar gift", () => {
     const modes = new Set(COLIBRI_FEATURE_SHOWCASE.map((i) => i.mode));
     expect(modes.has("photo")).toBe(true);
     expect(modes.has("voice")).toBe(true);
@@ -41,6 +42,33 @@ describe("feature-showcase", () => {
     expect(getFeatureShowcaseById("plan-ia").tourAnchor).toBe("nav-estrategia");
     expect(getFeatureShowcaseById("card-scanner").mode).toBe("photo");
     expect(getFeatureShowcaseById("receivables").tryAction.tab).toBe("cobrar");
-    expect(getFeatureShowcaseById("weekly-close").tryAction.shellAction).toBe("open-weekly-close");
+    expect(getFeatureShowcaseById("weekly-close").tryAction.shellAction).toBe(
+      "open-weekly-close"
+    );
+    expect(getFeatureShowcaseById("calendar-gift").tourAnchor).toBe(
+      "nav-calendario"
+    );
+    expect(getFeatureShowcaseById("calendar-gift").tryAction.tab).toBe(
+      "calendario"
+    );
+  });
+
+  it("selects 2 distinct personalized welcome demos for each onboarding goal", () => {
+    expect(getWelcomeDemoIdsForGoal("spending")).toEqual([
+      "receipt-photo",
+      "voice-recurring",
+    ]);
+    expect(getWelcomeDemoIdsForGoal("debt")).toEqual([
+      "card-scanner",
+      "plan-ia",
+    ]);
+    expect(getWelcomeDemoIdsForGoal("grow")).toEqual([
+      "investments",
+      "reports",
+    ]);
+    expect(getWelcomeDemoIdsForGoal("explore")).toEqual([
+      "receipt-photo",
+      "card-scanner",
+    ]);
   });
 });

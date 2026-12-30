@@ -2,12 +2,14 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  CalendarDays,
   Camera,
   Check,
   CreditCard,
   Mic,
   Play,
   RotateCcw,
+  ShieldCheck,
   Wallet,
   X,
 } from "lucide-react";
@@ -54,21 +56,29 @@ export function ColibriFinanceOnboardingCard({
   hasLiquidAccount = false,
   hasObligation = false,
   hasTransaction = false,
+  hasVisitedCalendar = false,
   isEmptyWorkspace = false,
+  isTrialUser = false,
   onStartGuidedOnboarding,
   onStartVoiceCapture,
   onOpenScanner,
   onOpenNewAccount,
+  onOpenCalendar,
+  onOpenPlan,
 }: {
   userName?: string;
   hasLiquidAccount?: boolean;
   hasObligation?: boolean;
   hasTransaction?: boolean;
+  hasVisitedCalendar?: boolean;
   isEmptyWorkspace?: boolean;
+  isTrialUser?: boolean;
   onStartGuidedOnboarding: (step: GuidedOnboardingStep, voice?: boolean) => void;
   onStartVoiceCapture: () => void;
   onOpenScanner: () => void;
   onOpenNewAccount: () => void;
+  onOpenCalendar?: () => void;
+  onOpenPlan?: () => void;
 }) {
   const dismissed = useSyncExternalStore(
     subscribeDismissed,
@@ -86,9 +96,9 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "liquid",
       done: hasLiquidAccount,
-      title: "Registra tus cuentas bancarias o efectivo",
+      title: "Registra tu capital disponible",
       detail:
-        "Abre tu cuenta Banrural, BI, BAC o efectivo con su saldo actual al instante (no gasta cuota IA).",
+        "Agrega tus cuentas bancarias o efectivo con su saldo actual al instante (0 cuota IA).",
       cta: "Configurar capital",
       secondaryCta: null,
       icon: Wallet,
@@ -98,9 +108,9 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "cards",
       done: hasObligation,
-      title: "Agrega tus tarjetas, deudas o pagos fijos",
+      title: "Agrega 1 tarjeta, deuda o pago fijo",
       detail:
-        "Sube una captura bancaria o registra tus pagos mensuales para ver cuánto dinero libre te queda a 30 días.",
+        "Escanea una captura bancaria o anota un pago mensual para calcular tu Libre a 30 días.",
       cta: "Agregar compromisos",
       secondaryCta: "Escanear",
       icon: CreditCard,
@@ -110,15 +120,27 @@ export function ColibriFinanceOnboardingCard({
     {
       id: "photo-or-voice",
       done: hasTransaction,
-      title: "Registra tu primer gasto con foto o voz",
+      title: "Prueba la magia IA: foto a un ticket o dicta un gasto",
       detail:
-        "Toma foto a cualquier ticket o dile «Gasté Q45 en almuerzo» para probar Colibrí IA en 5 segundos.",
+        "Toma foto a cualquier recibo o di «Gasté Q45 en almuerzo» (cortesía de bienvenida).",
       cta: "Tomar foto",
       secondaryCta: "Dictar",
       icon: Camera,
       onClick: () =>
         openColibriForFinance({ camera: true, onboardingCapture: true }),
       onSecondaryClick: onStartVoiceCapture,
+    },
+    {
+      id: "calendar",
+      done: hasVisitedCalendar,
+      title: "Explora tu Calendario incluido y activa avisos",
+      detail:
+        "Mira tus citas personales, cortes de tarjeta y pagos proyectados en un solo calendario gratis (Push 24/7).",
+      cta: "Abrir Calendario",
+      secondaryCta: null,
+      icon: CalendarDays,
+      onClick: () => onOpenCalendar?.(),
+      onSecondaryClick: null,
     },
   ] as const;
 
@@ -151,17 +173,18 @@ export function ColibriFinanceOnboardingCard({
         <div className="space-y-1">
           <h2 className="text-base sm:text-lg font-semibold tracking-tight text-ink text-balance">
             {userName
-              ? `Bienvenido, ${userName}. Configura tu punto de partida.`
-              : "Bienvenido a Colibrí Finanzas. Configura tu punto de partida."}
+              ? `Bienvenido, ${userName}. Completa tu ruta de inicio.`
+              : "Bienvenido a Colibrí Finanzas. Completa tu ruta de inicio."}
           </h2>
           <p className="text-xs sm:text-sm text-muted leading-relaxed">
-            Registra tus bancos, efectivo, tarjetas y pagos fijos en una guía rápida de 4 pasos. No gasta tu cuota IA y se guarda al instante.
+            Cuatro pasos rápidos para ver tu dinero libre a 30 días, probar la
+            magia IA de cortesía y estrenar tu Calendario incluido.
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-ink tabular-nums">
-            {doneCount}/3
+            {doneCount}/{steps.length}
           </span>
           {!isEmptyWorkspace && (
             <button
@@ -218,7 +241,7 @@ export function ColibriFinanceOnboardingCard({
               className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
             >
               <Play size={12} className="text-primary-bright" aria-hidden="true" />
-              <span>Videos</span>
+              <span>10 videos</span>
             </button>
             <button
               type="button"
@@ -226,7 +249,7 @@ export function ColibriFinanceOnboardingCard({
               className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
             >
               <RotateCcw size={12} aria-hidden="true" />
-              <span>Tour visual</span>
+              <span>Tour en pantalla</span>
             </button>
           </div>
         </div>
@@ -236,11 +259,13 @@ export function ColibriFinanceOnboardingCard({
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-soft">
         <div
           className="h-full rounded-full bg-primary transition-[width] duration-300"
-          style={{ width: `${Math.max(8, Math.round((doneCount / steps.length) * 100))}%` }}
+          style={{
+            width: `${Math.max(8, Math.round((doneCount / steps.length) * 100))}%`,
+          }}
         />
       </div>
 
-      {/* 3 focused manual / shortcut checklist rows */}
+      {/* 4 focused activation checklist rows */}
       <div className="divide-y divide-line rounded-xl border border-line bg-surface-raised overflow-hidden">
         {steps.map((step) => {
           const Icon = step.icon;
@@ -302,6 +327,25 @@ export function ColibriFinanceOnboardingCard({
           );
         })}
       </div>
+
+      {/* Gentle momentum note once 3 of 4 milestones are completed */}
+      {doneCount >= 3 && isTrialUser && onOpenPlan && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success-line/70 bg-success-soft/45 px-3.5 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-2 text-ink font-medium">
+            <ShieldCheck size={15} className="text-success shrink-0" aria-hidden="true" />
+            <span>
+              ¡Gran avance! Ya tienes casi todo tu panel configurado en Colibrí.
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={onOpenPlan}
+            className="font-semibold text-primary-bright hover:underline cursor-pointer"
+          >
+            Ver mi Plan Fundador →
+          </button>
+        </div>
+      )}
     </GlassCard>
   );
 }

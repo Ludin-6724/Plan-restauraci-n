@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Play, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, Sparkles, X } from "lucide-react";
+import type { OnboardingGoal } from "@/features/finance/types";
 import type { FinanceTabId } from "../../navigation";
-import { getFeatureShowcaseById, type TourAnchorId } from "../../utils/feature-showcase";
-import type { WelcomeTourStep } from "../../utils/welcome-tour-steps";
+import {
+  getFeatureShowcaseById,
+  type TourAnchorId,
+} from "../../utils/feature-showcase";
+import {
+  buildTourStepsForViewport,
+  type WelcomeTourStep,
+} from "../../utils/welcome-tour-steps";
 import { ColibriFeatureVideo } from "../showcase/ColibriFeatureVideo";
 
 interface SpotlightRect {
@@ -46,15 +53,19 @@ function measureSpotlightRect(el: HTMLElement): SpotlightRect {
 }
 
 export function TourSpotlight({
-  steps,
+  goal = "explore",
+  steps: explicitSteps,
   activeTab,
   onNavigateTab,
+  onTryStepAction,
   onComplete,
   onSkip,
 }: {
-  steps: readonly WelcomeTourStep[];
+  goal?: OnboardingGoal;
+  steps?: readonly WelcomeTourStep[];
   activeTab: FinanceTabId;
   onNavigateTab: (tab: FinanceTabId) => void;
+  onTryStepAction?: (step: WelcomeTourStep) => void;
   onComplete: () => void;
   onSkip: () => void;
 }) {
@@ -70,8 +81,15 @@ export function TourSpotlight({
   );
   const activeAnchorRef = useRef<HTMLElement | null>(null);
 
-  const step = steps[stepIdx] ?? steps[0]!;
-  const isLastStep = stepIdx >= steps.length - 1;
+  const isMobileViewport = viewport.w < 1024;
+  const steps = useMemo(
+    () => explicitSteps ?? buildTourStepsForViewport(goal, isMobileViewport),
+    [explicitSteps, goal, isMobileViewport]
+  );
+
+  const safeStepIdx = Math.min(stepIdx, Math.max(0, steps.length - 1));
+  const step = steps[safeStepIdx] ?? steps[0]!;
+  const isLastStep = safeStepIdx >= steps.length - 1;
   const videoShowcase = useMemo(
     () => (step.videoId ? getFeatureShowcaseById(step.videoId) : null),
     [step.videoId]
@@ -95,11 +113,11 @@ export function TourSpotlight({
       const clamped = Math.max(0, Math.min(steps.length - 1, nextIdx));
       const target = steps[clamped];
       setStepIdx(clamped);
-      if (target?.route) {
+      if (target?.route && target.route !== activeTab) {
         onNavigateTab(target.route);
       }
     },
-    [onNavigateTab, steps]
+    [activeTab, onNavigateTab, steps]
   );
 
   // Navigate to initial step's route on mount if different
@@ -147,7 +165,6 @@ export function TourSpotlight({
       };
     }
 
-    setTargetRect(null);
     const observer = new MutationObserver(() => {
       if (!cancelled && tryAttach()) {
         observer.disconnect();
@@ -199,36 +216,35 @@ export function TourSpotlight({
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         if (isLastStep) onComplete();
-        else goToStep(stepIdx + 1);
-      } else if (e.key === "ArrowLeft" && stepIdx > 0) {
+        else goToStep(safeStepIdx + 1);
+      } else if (e.key === "ArrowLeft" && safeStepIdx > 0) {
         e.preventDefault();
-        goToStep(stepIdx - 1);
+        goToStep(safeStepIdx - 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goToStep, isLastStep, onComplete, onSkip, stepIdx]);
+  }, [goToStep, isLastStep, onComplete, onSkip, safeStepIdx]);
 
   const popoverStyle = useMemo<React.CSSProperties>(() => {
-    const isMobile = viewport.w < 640;
-    if (isMobile || !targetRect) {
-      // On mobile, dock at top if target is in the bottom half (e.g. bottom nav), else dock above bottom nav
+    if (isMobileViewport || !targetRect) {
       const targetInLowerHalf =
         targetRect && targetRect.top + targetRect.height / 2 > viewport.h * 0.56;
-      if (isMobile) {
+      if (isMobileViewport) {
+        const horiz = viewport.w >= 540 ? Math.round((viewport.w - 420) / 2) : 12;
         return targetInLowerHalf
-          ? { top: 68, left: 12, right: 12 }
-          : { bottom: 88, left: 12, right: 12 };
+          ? { top: 68, left: horiz, right: horiz }
+          : { bottom: 88, left: horiz, right: horiz };
       }
       return {
         top: "50%",
         left: "50%",
         transform: "translate(-50%, -50%)",
-        width: 360,
+        width: 368,
       };
     }
 
-    const cardWidth = 364;
+    const cardWidth = 372;
     const gap = 14;
     // If target is inside left sidebar, place popover to the right of target
     if (targetRect.left + targetRect.width < 280 && viewport.w >= 1024) {
@@ -236,10 +252,7 @@ export function TourSpotlight({
         viewport.w - cardWidth - 16,
         targetRect.left + targetRect.width + gap
       );
-      const top = Math.max(
-        16,
-        Math.min(viewport.h - 280, targetRect.top)
-      );
+      const top = Math.max(16, Math.min(viewport.h - 300, targetRect.top));
       return { top, left, width: cardWidth };
     }
 
@@ -252,7 +265,7 @@ export function TourSpotlight({
         targetRect.left + targetRect.width / 2 - cardWidth / 2
       )
     );
-    if (roomBelow >= 250) {
+    if (roomBelow >= 260) {
       return {
         top: targetRect.top + targetRect.height + gap,
         left,
@@ -264,7 +277,7 @@ export function TourSpotlight({
       left,
       width: cardWidth,
     };
-  }, [targetRect, viewport.h, viewport.w]);
+  }, [isMobileViewport, targetRect, viewport.h, viewport.w]);
 
   if (typeof document === "undefined") return null;
 
@@ -329,7 +342,7 @@ export function TourSpotlight({
             aria-live="polite"
             className="rounded-full border border-line bg-surface-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums"
           >
-            Paso {stepIdx + 1} de {steps.length}
+            Paso {safeStepIdx + 1} de {steps.length}
           </span>
           <button
             type="button"
@@ -353,26 +366,45 @@ export function TourSpotlight({
           </p>
         </div>
 
-        {videoShowcase && (
+        {(videoShowcase || (step.tryIt && onTryStepAction)) && (
           <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedVideoStepId((prev) =>
-                  prev === step.id ? null : step.id
-                )
-              }
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:border-line-strong transition cursor-pointer"
-            >
-              <Play size={12} className="text-primary-bright" aria-hidden="true" />
-              <span>
-                {showVideo
-                  ? "Ocultar video de ejemplo"
-                  : `Ver ejemplo en video (${videoShowcase.video.durationSec}s)`}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {step.tryIt && onTryStepAction && (
+                <button
+                  type="button"
+                  onClick={() => onTryStepAction(step)}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary-bright hover:bg-primary hover:text-on-primary transition cursor-pointer"
+                >
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>Probar ahora: {step.tryIt.label}</span>
+                </button>
+              )}
 
-            {showVideo && (
+              {videoShowcase && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedVideoStepId((prev) =>
+                      prev === step.id ? null : step.id
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink hover:border-line-strong transition cursor-pointer"
+                >
+                  <Play
+                    size={12}
+                    className="text-primary-bright"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {showVideo
+                      ? "Ocultar video"
+                      : `Ver video (${videoShowcase.video.durationSec}s)`}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {showVideo && videoShowcase && (
               <ColibriFeatureVideo
                 video={videoShowcase.video}
                 title={videoShowcase.title}
@@ -389,8 +421,8 @@ export function TourSpotlight({
         <div className="flex items-center justify-between gap-2 border-t border-line pt-2.5">
           <button
             type="button"
-            disabled={stepIdx === 0}
-            onClick={() => goToStep(stepIdx - 1)}
+            disabled={safeStepIdx === 0}
+            onClick={() => goToStep(safeStepIdx - 1)}
             className="btn-secondary min-h-10 px-3 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
           >
             <ArrowLeft size={13} aria-hidden="true" />
@@ -401,7 +433,7 @@ export function TourSpotlight({
             type="button"
             onClick={() => {
               if (isLastStep) onComplete();
-              else goToStep(stepIdx + 1);
+              else goToStep(safeStepIdx + 1);
             }}
             className="btn-primary min-h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
