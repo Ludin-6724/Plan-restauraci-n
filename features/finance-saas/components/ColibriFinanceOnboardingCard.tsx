@@ -8,7 +8,6 @@ import {
   CreditCard,
   Mic,
   Play,
-  RotateCcw,
   ShieldCheck,
   Wallet,
   X,
@@ -21,7 +20,6 @@ import {
 import {
   openColibriHelpCenter,
   openColibriSetupWizard,
-  openColibriWelcomeTour,
 } from "../utils/tour-storage";
 import { ColibriMark } from "./ColibriMark";
 
@@ -101,6 +99,7 @@ export function ColibriFinanceOnboardingCard({
         "Agrega tus cuentas bancarias o efectivo con su saldo actual al instante (0 cuota IA).",
       cta: "Configurar capital",
       secondaryCta: null,
+      secondaryIcon: null,
       icon: Wallet,
       onClick: () => openColibriSetupWizard({ startStep: "liquid" }),
       onSecondaryClick: null,
@@ -113,6 +112,7 @@ export function ColibriFinanceOnboardingCard({
         "Escanea una captura bancaria o anota un pago mensual para calcular tu Libre a 30 días.",
       cta: "Agregar compromisos",
       secondaryCta: "Escanear",
+      secondaryIcon: Camera,
       icon: CreditCard,
       onClick: () => openColibriSetupWizard({ startStep: "card" }),
       onSecondaryClick: onOpenScanner,
@@ -125,6 +125,7 @@ export function ColibriFinanceOnboardingCard({
         "Toma foto a cualquier recibo o di «Gasté Q45 en almuerzo» (cortesía de bienvenida).",
       cta: "Tomar foto",
       secondaryCta: "Dictar",
+      secondaryIcon: Mic,
       icon: Camera,
       onClick: () =>
         openColibriForFinance({ camera: true, onboardingCapture: true }),
@@ -138,6 +139,7 @@ export function ColibriFinanceOnboardingCard({
         "Mira tus citas personales, cortes de tarjeta y pagos proyectados en un solo calendario gratis (Push 24/7).",
       cta: "Abrir Calendario",
       secondaryCta: null,
+      secondaryIcon: null,
       icon: CalendarDays,
       onClick: () => onOpenCalendar?.(),
       onSecondaryClick: null,
@@ -145,7 +147,7 @@ export function ColibriFinanceOnboardingCard({
   ] as const;
 
   const doneCount = steps.filter((s) => s.done).length;
-  if (doneCount === steps.length || (dismissed && !isEmptyWorkspace)) {
+  if (doneCount === steps.length) {
     return null;
   }
 
@@ -158,14 +160,54 @@ export function ColibriFinanceOnboardingCard({
     }
   };
 
+  const handleRestore = () => {
+    try {
+      window.localStorage.removeItem(DISMISS_KEY);
+      window.dispatchEvent(new Event(DISMISS_EVENT));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  if (dismissed) {
+    if (!isEmptyWorkspace) return null;
+    return (
+      <div className="rounded-xl border border-line bg-surface-raised px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex items-center gap-2 min-w-0">
+          <ColibriMark size={16} className="text-brand-accent shrink-0" />
+          <span className="text-xs sm:text-sm font-semibold text-ink truncate">
+            Continuar configuración inicial ({doneCount}/{steps.length})
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openColibriSetupWizard({ startStep: nextGuidedStep })}
+            className="btn-primary min-h-11 sm:min-h-9 px-3.5 text-xs font-semibold cursor-pointer"
+          >
+            Configurar en 2 min
+          </button>
+          <button
+            type="button"
+            onClick={handleRestore}
+            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold cursor-pointer"
+          >
+            Ver pasos
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const guidedLabel = !hasLiquidAccount
     ? "Abrir guía de configuración (2 min · gratis)"
     : !hasObligation
       ? "Continuar guía: tarjetas y pagos fijos"
       : "Revisar mi guía de configuración";
 
-  // Keep onOpenNewAccount available without unused prop warning if caller passes it
+  // Keep props available for caller API compatibility
   void onOpenNewAccount;
+  void onStartGuidedOnboarding;
 
   return (
     <GlassCard className="space-y-4">
@@ -183,30 +225,28 @@ export function ColibriFinanceOnboardingCard({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="rounded-full border border-line bg-surface-soft px-2.5 py-1 text-[11px] font-semibold text-ink tabular-nums">
+          <span className="rounded-full border border-line bg-surface-soft px-2.5 py-1 text-xs font-semibold text-ink tabular-nums">
             {doneCount}/{steps.length}
           </span>
-          {!isEmptyWorkspace && (
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Ocultar guía de inicio"
-              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Ocultar guía de inicio"
+            className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      {/* Primary Zero-Quota Setup Wizard Action Strip */}
-      <div className="rounded-xl bg-surface-soft/55 p-3.5 flex flex-col gap-3">
+      {/* Primary Zero-Quota Setup Wizard Action Strip (focused 2-action bar, no wall of buttons) */}
+      <div className="rounded-xl bg-surface-soft/55 p-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2.5 min-w-0">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-primary-bright">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-raised text-brand-accent">
             <ColibriMark size={17} />
           </span>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-ink">
+            <p className="text-sm font-semibold text-ink">
               Guía interactiva paso a paso (sin gastar cuota IA)
             </p>
             <p className="text-xs text-muted">
@@ -214,44 +254,23 @@ export function ColibriFinanceOnboardingCard({
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openColibriSetupWizard({ startStep: nextGuidedStep })}
-              className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <ColibriMark size={14} />
-              <span>{guidedLabel}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onStartGuidedOnboarding(nextGuidedStep, true)}
-              aria-label="Iniciar configuración guiada por voz"
-              className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Mic size={13} aria-hidden="true" />
-              <span>Por voz</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => openColibriHelpCenter()}
-              className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
-            >
-              <Play size={12} className="text-primary-bright" aria-hidden="true" />
-              <span>10 videos</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openColibriWelcomeTour({ startPhase: "spotlight" })}
-              className="inline-flex min-h-9 items-center gap-1 font-medium text-muted hover:text-ink transition cursor-pointer"
-            >
-              <RotateCcw size={12} aria-hidden="true" />
-              <span>Tour en pantalla</span>
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openColibriSetupWizard({ startStep: nextGuidedStep })}
+            className="btn-primary min-h-11 sm:min-h-9 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ColibriMark size={14} />
+            <span>{guidedLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openColibriHelpCenter()}
+            className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Play size={12} className="text-brand-accent" aria-hidden="true" />
+            <span>Ver videos</span>
+          </button>
         </div>
       </div>
 
@@ -311,16 +330,19 @@ export function ColibriFinanceOnboardingCard({
                     <Icon size={13} aria-hidden="true" />
                     <span>{step.cta}</span>
                   </button>
-                  {step.secondaryCta && step.onSecondaryClick && (
-                    <button
-                      type="button"
-                      onClick={step.onSecondaryClick}
-                      className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Mic size={13} aria-hidden="true" />
-                      <span>{step.secondaryCta}</span>
-                    </button>
-                  )}
+                  {step.secondaryCta && step.onSecondaryClick && (() => {
+                    const SecondaryIcon = step.secondaryIcon ?? Mic;
+                    return (
+                      <button
+                        type="button"
+                        onClick={step.onSecondaryClick}
+                        className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <SecondaryIcon size={13} aria-hidden="true" />
+                        <span>{step.secondaryCta}</span>
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </div>

@@ -133,7 +133,7 @@ export function useSpeechDictation({
     recognition.onerror = (event) => {
       shouldAutoSendRef.current = false;
       setIsListening(false);
-      if (event.error !== "aborted" && event.error !== "no-speech") {
+      if (event.error !== "aborted") {
         onErrorRef.current?.(event.error);
       }
     };

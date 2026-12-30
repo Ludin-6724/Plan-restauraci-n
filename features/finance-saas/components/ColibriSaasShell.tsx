@@ -1,7 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ColibriLogo } from "@/components/ui/ColibriLogo";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -12,10 +18,8 @@ import {
   Compass,
   HelpCircle,
   Menu,
-  Mic,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Repeat,
   Wallet,
   WifiOff,
@@ -55,7 +59,6 @@ import {
 import { shouldAutoStartTour } from "../utils/welcome-tour-steps";
 import { ColibriAccountSheet } from "./ColibriAccountSheet";
 import { ColibriMark } from "./ColibriMark";
-import { ColibriQuickCaptureSheet } from "./ColibriQuickCaptureSheet";
 import { FinanceNotificationBell } from "./FinanceNotificationBell";
 import {
   InstallFinanceAppButton,
@@ -63,6 +66,7 @@ import {
 } from "./InstallFinanceAppButton";
 import { InstallFinanceAppModal } from "./InstallFinanceAppModal";
 import { PushOnboardingBanner } from "@/features/notifications/components/PushOnboardingBanner";
+import { updateFinanceUrlShallow } from "../utils/shallow-finance-url";
 
 const LazyColibriWelcomeTour = dynamic(
   () => import("./tour/ColibriWelcomeTour").then((m) => m.ColibriWelcomeTour),
@@ -128,6 +132,17 @@ const getOnlineClient = () =>
   typeof navigator !== "undefined" ? navigator.onLine : true;
 const getOnlineServer = () => true;
 
+function subscribeIsDesktop(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const mq = window.matchMedia("(min-width: 1024px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+const getIsDesktopClient = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(min-width: 1024px)").matches;
+const getIsDesktopServer = () => true;
+
 export function ColibriSaasShell({
   session,
   onOpenPlanModal,
@@ -155,6 +170,20 @@ export function ColibriSaasShell({
     getSidebarOpenClient,
     getSidebarOpenServer
   );
+  const isDesktop = useSyncExternalStore(
+    subscribeIsDesktop,
+    getIsDesktopClient,
+    getIsDesktopServer
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.colibriSidebar = sidebarOpen
+      ? "open"
+      : "closed";
+    return () => {
+      delete document.documentElement.dataset.colibriSidebar;
+    };
+  }, [sidebarOpen]);
 
   const cachedOverview = useSyncExternalStore(
     subscribeLatestFinanceOverview,
@@ -167,7 +196,6 @@ export function ColibriSaasShell({
     () => false
   );
 
-  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
@@ -184,6 +212,10 @@ export function ColibriSaasShell({
     nonce: number;
   } | null>(null);
   const [lastPatrimonioTab, setLastPatrimonioTab] = useState<FinanceTabId>("tarjetas");
+  const [pendingTab, setPendingTab] = useState<{
+    from: FinanceTabId;
+    to: FinanceTabId;
+  } | null>(null);
 
   useEffect(() => {
     const onOpenHelp = (evt: Event) => {
@@ -258,11 +290,13 @@ export function ColibriSaasShell({
 
   const isFinanceRoute = pathname === "/finanzas" || pathname?.startsWith("/finanzas/");
 
-  const activeTab: FinanceTabId = resolveFinanceTabParam(
+  const urlActiveTab: FinanceTabId = resolveFinanceTabParam(
     searchParams.get("tab"),
     searchParams.get("subtab"),
     searchParams.get("scanCard")
   );
+  const activeTab: FinanceTabId =
+    pendingTab && pendingTab.from === urlActiveTab ? pendingTab.to : urlActiveTab;
 
   useEffect(() => {
     if (!isFinanceRoute) {
@@ -276,6 +310,25 @@ export function ColibriSaasShell({
         setLastPatrimonioTab(nextTab);
       }
       setMobileMenuOpen(false);
+      setPendingTab(
+        nextTab === urlActiveTab ? null : { from: urlActiveTab, to: nextTab }
+      );
+
+      if (isFinanceRoute) {
+        startTransition(() => {
+          updateFinanceUrlShallow((params) => {
+            if (nextTab === "resumen") {
+              params.delete("tab");
+            } else {
+              params.set("tab", nextTab);
+            }
+            params.delete("subtab");
+            params.delete("scanCard");
+          }, "push");
+        });
+        return;
+      }
+
       const currentQs =
         typeof window !== "undefined" ? window.location.search : "";
       const params = new URLSearchParams(currentQs);
@@ -289,8 +342,11 @@ export function ColibriSaasShell({
       const qs = params.toString();
       router.push(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
     },
-    [router]
+    [isFinanceRoute, router, urlActiveTab]
   );
+
+  // Keep onOpenPaymentModal available for caller API compatibility
+  void onOpenPaymentModal;
 
   const activeDestination = getDestinationById(activeTab);
   const effectivePatrimonioTarget = isPatrimonioTab(activeTab)
@@ -394,30 +450,31 @@ export function ColibriSaasShell({
           </button>
         </div>
 
-        {/* Primary Quick Capture CTA */}
+        {/* Primary Colibrí Chat CTA (1-click multimodal: voice, photo, camera, text) */}
         <div className="px-3 pt-3 pb-2 space-y-1.5">
           <button
             type="button"
-            data-tour="quick-capture"
-            onClick={() => setQuickCaptureOpen(true)}
+            onClick={() => openColibriForFinance({ voice: false })}
             className="btn-primary w-full min-h-10 !py-2 !px-3 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
-              <Plus size={15} aria-hidden="true" />
-              <span>Registrar</span>
+              <ColibriMark size={15} />
+              <span>Abrir Colibrí</span>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-md bg-on-primary-soft px-1.5 py-0.5 text-[10px] font-medium">
-              <Mic size={10} aria-hidden="true" />
-              Voz / OCR
-            </span>
+            <kbd className="rounded-md bg-on-primary-soft px-1.5 py-0.5 text-[10px] font-mono font-medium">
+              ⌘K
+            </kbd>
           </button>
         </div>
 
         {/* Grouped Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4">
+        <nav
+          aria-label="Secciones de Colibrí Finanzas"
+          className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4"
+        >
           {DESKTOP_SIDEBAR_GROUPS.map((group) => (
             <div key={group.id} className="space-y-0.5">
-              <p className="px-2.5 pb-1 text-[11px] font-semibold text-subtle">
+              <p className="px-2.5 pb-1 text-xs font-semibold text-subtle">
                 {group.title}
               </p>
               {group.items.map((item) => {
@@ -427,7 +484,7 @@ export function ColibriSaasShell({
                   <button
                     key={item.id}
                     type="button"
-                    data-tour={`nav-${item.id}`}
+                    data-tour={isDesktop ? `nav-${item.id}` : undefined}
                     aria-current={active ? "page" : undefined}
                     onClick={() => navigateTab(item.id)}
                     className={`w-full min-h-9 px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2.5 transition cursor-pointer text-left ${
@@ -443,60 +500,64 @@ export function ColibriSaasShell({
                     />
                     <span className="truncate flex-1">{item.label}</span>
                     {item.badge && (
-                      <span className="shrink-0 rounded-full border border-line bg-surface-soft px-1.5 py-0.5 text-[9px] font-semibold text-subtle">
+                      <span className="shrink-0 rounded-full border border-line bg-surface-soft px-1.5 py-0.5 text-[10px] font-semibold text-subtle">
                         {item.badge}
                       </span>
                     )}
                   </button>
                 );
               })}
-              {group.id === "estrategia" && (
-                <button
-                  type="button"
-                  onClick={() => dispatchFinanceShellAction("open-weekly-close")}
-                  className="w-full min-h-9 px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2.5 text-muted hover:bg-hover hover:text-ink font-medium transition cursor-pointer text-left"
-                >
-                  <CalendarCheck2 size={15} aria-hidden="true" className="shrink-0" />
-                  <span className="truncate">Cierre semanal</span>
-                </button>
-              )}
             </div>
           ))}
+
+          {/* Distinct Quick Action section (opens drawer, not a page route) */}
+          <div className="space-y-0.5 border-t border-line pt-3">
+            <p className="px-2.5 pb-1 text-xs font-semibold text-subtle">
+              Acciones rápidas
+            </p>
+            <button
+              type="button"
+              onClick={() => dispatchFinanceShellAction("open-weekly-close")}
+              className="w-full min-h-9 px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 text-muted hover:bg-hover hover:text-ink font-medium transition cursor-pointer text-left"
+            >
+              <span className="inline-flex items-center gap-2.5 min-w-0">
+                <CalendarCheck2 size={15} aria-hidden="true" className="shrink-0" />
+                <span className="truncate">Cierre semanal</span>
+              </span>
+              <span className="text-[11px] text-subtle shrink-0" aria-hidden="true">
+                ↗
+              </span>
+            </button>
+          </div>
         </nav>
 
-        {/* Bottom Utility Dock: Plan/Quota + Install + Account */}
+        {/* Bottom Utility Dock: Plan/Quota + Guide + Install + Account */}
         <div className="border-t border-line p-2.5 space-y-2">
           <button
             type="button"
-            onClick={
-              session.isOwner
-                ? () => setAccountOpen(true)
-                : statusMeta.needsAction
-                  ? onOpenPaymentModal
-                  : onOpenPlanModal
-            }
+            onClick={session.isOwner ? () => setAccountOpen(true) : onOpenPlanModal}
             className="w-full rounded-xl border border-line bg-surface-raised p-2.5 text-left hover:border-line-strong transition space-y-1.5 cursor-pointer"
           >
             <div className="flex items-center justify-between gap-1.5">
               <span
-                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${statusMeta.tone}`}
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${statusMeta.tone}`}
               >
                 {statusMeta.short}
               </span>
               {statusMeta.needsAction && (
                 <span className="text-[11px] font-semibold text-primary-bright">
-                  Activar →
+                  Ver plan →
                 </span>
               )}
             </div>
             {session.isOwner ? (
-              <p className="text-[11px] text-subtle">
+              <p className="text-xs text-subtle">
                 Acceso ilimitado · Vista SaaS
               </p>
             ) : (
               quota && (
                 <p className="text-[11px] text-subtle tabular-nums">
-                  IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} OCR
+                  IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} fotos
                 </p>
               )
             )}
@@ -558,65 +619,43 @@ export function ColibriSaasShell({
               !sidebarOpen ? "lg:pl-24" : ""
             }`}
           >
-            {/* Left: Brand mark (mobile) + Active View Heading (single H1 per view) */}
-            <div className="flex items-center gap-2 min-w-0">
+            {/* Left: Brand mark (mobile) + Full Active View Heading (zero truncation on 375px) */}
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => navigateTab("resumen")}
                 aria-label="Ir al inicio de Colibrí Finanzas"
                 className="lg:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl cursor-pointer"
               >
-                <ColibriLogo variant="tile" size={34} />
+                <ColibriLogo variant="tile" size={32} />
               </button>
-              <div className="min-w-0">
-                <h1 className="block text-sm sm:text-base font-semibold tracking-tight text-ink truncate">
+              <div className="min-w-0 flex-1">
+                <h1 className="block text-base font-semibold tracking-tight text-ink truncate">
                   {activeDestination.label}
                 </h1>
               </div>
             </div>
 
-            {/* Right: Offline Warning + Colibrí Desktop Shortcut + Notifications + Account */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Right: Offline Warning + Desktop Colibrí Shortcut + Notifications + Account */}
+            <div className="flex items-center gap-2 shrink-0">
               {!isOnline && (
                 <span
                   role="status"
-                  className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                  className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning"
                 >
                   <WifiOff size={12} aria-hidden="true" />
                   <span className="hidden sm:inline">Sin conexión</span>
                 </span>
               )}
 
-              {/* Single clean plan pill on mobile (opens Mi Plan for customers, Cuenta for owner) */}
+              {/* Desktop canonical Colibrí shortcut (companion to floating mascot & Cmd+K) */}
               <button
                 type="button"
-                onClick={session.isOwner ? () => setAccountOpen(true) : onOpenPlanModal}
-                className={`lg:hidden inline-flex min-h-11 items-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition cursor-pointer ${statusMeta.tone}`}
-              >
-                {statusMeta.short}
-              </button>
-
-              {/* Mobile canonical Colibrí AI trigger */}
-              <button
-                type="button"
-                data-tour="colibri-trigger"
-                onClick={() => openColibriForFinance({ voice: false })}
-                aria-label="Abrir asistente Colibrí"
-                title="Abrir asistente Colibrí"
-                className="lg:hidden inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-line bg-surface-raised text-primary-bright hover:border-line-strong transition cursor-pointer"
-              >
-                <ColibriMark size={15} />
-              </button>
-
-              {/* Desktop canonical Colibrí AI trigger (quiet editorial command style) */}
-              <button
-                type="button"
-                data-tour="colibri-trigger"
                 onClick={() => openColibriForFinance({ voice: false })}
                 aria-label="Abrir asistente Colibrí (Cmd+K)"
                 className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
               >
-                <ColibriMark size={14} className="text-primary-bright" />
+                <ColibriMark size={14} className="text-brand-accent" />
                 <span>Colibrí</span>
                 <kbd className="rounded border border-line bg-surface-soft px-1 text-[10px] font-mono text-muted">
                   ⌘K
@@ -628,23 +667,31 @@ export function ColibriSaasShell({
               <button
                 type="button"
                 onClick={() => setAccountOpen(true)}
-                aria-label="Abrir cuenta y ajustes"
-                title="Cuenta, plan, apariencia y ayuda"
-                className={`inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-full border border-line bg-surface-soft text-xs font-bold text-ink hover:border-line-strong transition cursor-pointer ${
+                aria-label="Abrir cuenta, plan y ajustes"
+                title={`Cuenta y ajustes · ${statusMeta.short}`}
+                className={`relative inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-full border border-line bg-surface-soft text-xs font-bold text-ink hover:border-line-strong transition cursor-pointer ${
                   sidebarOpen ? "lg:hidden" : ""
                 }`}
               >
                 {userInitials}
+                {!session.isOwner &&
+                  statusMeta.needsAction &&
+                  (access?.effectiveTier === "expired" ||
+                    (access?.daysRemaining ?? 99) <= 3) && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-canvas bg-warning-accent"
+                    />
+                  )}
               </button>
             </div>
           </div>
 
-          {/* Mobile Patrimonio Sub-Bar (clean 1-level strip ONLY when inside Patrimonio) */}
+          {/* Mobile Cuentas Sub-Bar (clean 1-level strip ONLY when inside Cuentas) */}
           {isPatrimonioTab(activeTab) && (
             <div className="lg:hidden border-t border-line bg-surface-soft/50 px-3 py-1.5">
-              <div
-                role="navigation"
-                aria-label="Secciones de patrimonio"
+              <nav
+                aria-label="Secciones de cuentas y patrimonio"
                 className="mx-auto grid max-w-lg grid-cols-4 gap-1"
               >
                 {PATRIMONIO_SUBTABS.map((tabId) => {
@@ -654,10 +701,10 @@ export function ColibriSaasShell({
                     <button
                       key={tabId}
                       type="button"
-                      data-tour={`nav-${tabId}`}
+                      data-tour={!isDesktop ? `nav-${tabId}` : undefined}
                       aria-current={active ? "page" : undefined}
                       onClick={() => navigateTab(tabId)}
-                      className={`min-h-11 rounded-lg px-1.5 text-[11px] font-semibold truncate transition cursor-pointer ${
+                      className={`min-h-11 rounded-lg px-1.5 text-xs font-semibold truncate transition cursor-pointer ${
                         active
                           ? "bg-primary text-on-primary"
                           : "text-muted hover:text-ink hover:bg-hover"
@@ -667,7 +714,7 @@ export function ColibriSaasShell({
                     </button>
                   );
                 })}
-              </div>
+              </nav>
             </div>
           )}
         </header>
@@ -678,8 +725,8 @@ export function ColibriSaasShell({
         {/* Proactive OS-Aware Push Activation Banner (defers to Install Banner when visible) */}
         <PushOnboardingBanner variant="finance" suppressWhenInstallBannerActive />
 
-        {/* AI Assistant Dialog Host (no floating desktop mascot dock for SaaS) */}
-        <AiAgentShellLauncher hideFloatingDock />
+        {/* Draggable Floating Colibrí Mascot (Mobile + Desktop 1-tap chat gateway) */}
+        <AiAgentShellLauncher />
 
         {/* MAIN CONTENT AREA */}
         <main
@@ -701,7 +748,7 @@ export function ColibriSaasShell({
         </main>
       </div>
 
-      {/* MOBILE 5-SLOT THUMB-ZONE BOTTOM NAVIGATION */}
+      {/* MOBILE 5-SLOT THUMB-ZONE BOTTOM NAVIGATION (Option A: Colibrí floats cleanly above) */}
       <nav
         aria-label="Navegación inferior"
         className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-line safe-bottom"
@@ -719,34 +766,28 @@ export function ColibriSaasShell({
             active={activeTab === "movimientos" && !mobileMenuOpen}
             onClick={() => navigateTab("movimientos")}
           />
-
-          {/* Center Thumb-Zone Elevated Capture / Colibrí FAB */}
-          <div className="flex justify-center">
-            <button
-              type="button"
-              data-tour="quick-capture"
-              onClick={() => setQuickCaptureOpen(true)}
-              aria-label="Registrar gasto, dictar o escanear captura"
-              className="btn-primary -mt-3 h-12 w-12 !p-0 rounded-2xl shadow-md flex items-center justify-center cursor-pointer"
-            >
-              <Plus size={22} aria-hidden="true" />
-            </button>
-          </div>
-
           <MobileNavButton
-            label="Patrimonio"
+            label="Cuentas"
             icon={Wallet}
-            dataTour="nav-patrimonio"
+            dataTour={!isDesktop ? "nav-patrimonio" : undefined}
             active={isPatrimonioTab(activeTab) && !mobileMenuOpen}
             onClick={() => navigateTab(effectivePatrimonioTarget)}
           />
           <MobileNavButton
-            label="Menú"
+            label="Calendario"
+            icon={CalendarDays}
+            dataTour={!isDesktop ? "nav-calendario" : undefined}
+            active={activeTab === "calendario" && !mobileMenuOpen}
+            onClick={() => navigateTab("calendario")}
+          />
+          <MobileNavButton
+            label="Más"
             icon={Menu}
-            dataTour="nav-menu"
+            dataTour={!isDesktop ? "nav-menu" : undefined}
+            isDialogTrigger
+            dialogOpen={mobileMenuOpen}
             active={
               mobileMenuOpen ||
-              activeTab === "calendario" ||
               activeTab === "suscripciones" ||
               activeTab === "estrategia"
             }
@@ -755,170 +796,106 @@ export function ColibriSaasShell({
         </div>
       </nav>
 
-      {/* MOBILE "MENÚ" SHEET (Compromisos, Plan IA, Colibrí Chat, Mi Plan, Cuenta) */}
+      {/* MOBILE "MÁS" SHEET (Strictly 4 financial tools — zero overlap with top-right Account sheet) */}
       {mobileMenuOpen && (
         <FinanceModalFrame
-          title="Menú"
-          subtitle="Compromisos, estrategia IA, suscripción y ajustes de cuenta."
+          title="Más herramientas"
+          subtitle="Pagos fijos, estrategia de deudas, cierre semanal y guía."
           onClose={() => setMobileMenuOpen(false)}
           maxWidthClass="max-w-md"
         >
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-2.5">
             <button
               type="button"
-              onClick={() => navigateTab("calendario")}
-              className={`w-full min-h-14 rounded-2xl border p-3 text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
-                activeTab === "calendario"
+              onClick={() => navigateTab("suscripciones")}
+              className={`min-h-14 rounded-2xl border p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
+                activeTab === "suscripciones"
                   ? "border-primary bg-primary/12 text-primary-bright"
                   : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
               }`}
             >
-              <span className="inline-flex items-center gap-2.5 min-w-0">
-                <CalendarDays size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
-                <span className="min-w-0">
-                  <span className="block text-xs font-semibold">Calendario</span>
-                  <span className="block text-[10px] text-subtle truncate">
-                    Eventos personales, recordatorios y fechas de pago
-                  </span>
-                </span>
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
+                <Repeat size={18} aria-hidden="true" />
               </span>
-              <span className="shrink-0 rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
-                Incluido
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">Pagos fijos</span>
+                <span className="block text-xs text-subtle truncate">
+                  Suscripciones, servicios, alquiler y cuotas
+                </span>
               </span>
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTab("suscripciones")}
-                className={`min-h-14 rounded-2xl border p-3 text-left flex items-center gap-2.5 transition cursor-pointer ${
-                  activeTab === "suscripciones"
-                    ? "border-primary bg-primary/12 text-primary-bright"
-                    : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
-                }`}
-              >
-                <Repeat size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => navigateTab("estrategia")}
+              className={`min-h-14 rounded-2xl border p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
+                activeTab === "estrategia"
+                  ? "border-primary bg-primary/12 text-primary-bright"
+                  : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
+              }`}
+            >
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
+                <Compass size={18} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">Plan IA</span>
+                <span className="block text-xs text-subtle truncate">
+                  Ruta para salir antes de tarjetas y deudas
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                window.requestAnimationFrame(() =>
+                  dispatchFinanceShellAction("open-weekly-close")
+                );
+              }}
+              className="min-h-14 rounded-2xl border border-line bg-surface-soft/50 p-3.5 text-left flex items-center justify-between gap-3 text-ink hover:border-line-strong transition cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
+                  <CalendarCheck2 size={18} aria-hidden="true" />
+                </span>
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold">Compromisos</span>
-                  <span className="block text-[10px] text-subtle truncate">
-                    Fijos y variables
+                  <span className="block text-sm font-semibold">Cierre semanal</span>
+                  <span className="block text-xs text-subtle truncate">
+                    Confirma gastos variables y cobros en 2 minutos
                   </span>
                 </span>
-              </button>
+              </span>
+              <span className="text-xs text-subtle shrink-0" aria-hidden="true">
+                ↗
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => navigateTab("estrategia")}
-                className={`min-h-14 rounded-2xl border p-3 text-left flex items-center gap-2.5 transition cursor-pointer ${
-                  activeTab === "estrategia"
-                    ? "border-primary bg-primary/12 text-primary-bright"
-                    : "border-line bg-surface-soft/50 text-ink hover:border-line-strong"
-                }`}
-              >
-                <Compass size={18} className="shrink-0 text-primary-bright" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                window.requestAnimationFrame(() => openColibriHelpCenter());
+              }}
+              className="min-h-14 rounded-2xl border border-line bg-surface-soft/50 p-3.5 text-left flex items-center justify-between gap-3 text-ink hover:border-line-strong transition cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-raised border border-line text-brand-accent">
+                  <HelpCircle size={18} aria-hidden="true" />
+                </span>
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold">Plan IA</span>
-                  <span className="block text-[10px] text-subtle truncate">
-                    Ruta y deudas
+                  <span className="block text-sm font-semibold">Guía y videos</span>
+                  <span className="block text-xs text-subtle truncate">
+                    10 videos cortos y tour interactivo (0 cuota IA)
                   </span>
                 </span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(() =>
-                    dispatchFinanceShellAction("open-weekly-close")
-                  );
-                }}
-                className="min-h-12 rounded-xl border border-line bg-surface-soft/50 px-3 text-xs font-semibold text-ink hover:border-line-strong flex items-center gap-2 transition cursor-pointer"
-              >
-                <CalendarCheck2 size={15} className="text-primary-bright shrink-0" aria-hidden="true" />
-                <span className="truncate">Cierre semanal</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(() =>
-                    openColibriForFinance({ voice: false })
-                  );
-                }}
-                className="min-h-12 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-primary-bright flex items-center gap-2 cursor-pointer"
-              >
-                <Mic size={15} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">Chat Colibrí IA</span>
-              </button>
-            </div>
-
-            <div className="rounded-2xl border border-line bg-surface-soft/45 divide-y divide-line overflow-hidden">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(() => openColibriHelpCenter());
-                }}
-                className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <HelpCircle
-                    size={15}
-                    className="text-primary-bright shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">Guía, videos y tour en pantalla</span>
-                </span>
-                <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-[10px] font-semibold text-muted">
-                  10 videos
-                </span>
-              </button>
-              <InstallFinanceAppButton
-                variant="menu-row"
-                onOpenExternalGuide={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(() => setInstallGuideOpen(true));
-                }}
-              />
-              {!session.isOwner && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    window.requestAnimationFrame(onOpenPlanModal);
-                  }}
-                  className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
-                >
-                  <span>Mi Plan y Cuotas IA</span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${statusMeta.tone}`}
-                  >
-                    {statusMeta.short}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  window.requestAnimationFrame(() => setAccountOpen(true));
-                }}
-                className="w-full min-h-12 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-hover transition cursor-pointer"
-              >
-                <span>Cuenta, tema, instalar app y ayuda</span>
-                <span className="text-subtle">Abrir →</span>
-              </button>
-            </div>
+              </span>
+              <span className="shrink-0 rounded-full border border-line bg-surface-raised px-2 py-0.5 text-xs font-semibold text-muted">
+                10 videos
+              </span>
+            </button>
           </div>
         </FinanceModalFrame>
-      )}
-
-      {/* QUICK CAPTURE SHEET */}
-      {quickCaptureOpen && (
-        <ColibriQuickCaptureSheet onClose={() => setQuickCaptureOpen(false)} />
       )}
 
       {/* UNIFIED ACCOUNT & SETTINGS SHEET */}
@@ -1009,12 +986,16 @@ function MobileNavButton({
   icon: Icon,
   active,
   dataTour,
+  isDialogTrigger = false,
+  dialogOpen = false,
   onClick,
 }: {
   label: string;
   icon: typeof BarChart3;
   active: boolean;
   dataTour?: string;
+  isDialogTrigger?: boolean;
+  dialogOpen?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1022,14 +1003,16 @@ function MobileNavButton({
       type="button"
       data-tour={dataTour}
       onClick={onClick}
-      aria-current={active ? "page" : undefined}
-      className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-12 min-w-0 rounded-xl text-[10px] transition motion-safe:active:scale-95 cursor-pointer ${
+      aria-current={!isDialogTrigger && active ? "page" : undefined}
+      aria-haspopup={isDialogTrigger ? "dialog" : undefined}
+      aria-expanded={isDialogTrigger ? dialogOpen : undefined}
+      className={`flex flex-col items-center justify-center gap-0.5 py-1 min-h-12 min-w-0 rounded-xl text-[11px] transition motion-safe:active:scale-95 cursor-pointer ${
         active ? "text-primary-bright font-semibold" : "text-muted"
       }`}
     >
       <span
         className={`flex items-center justify-center w-9 h-7 rounded-full transition ${
-          active ? "bg-primary/14" : ""
+          active ? "bg-brand-accent-soft text-brand-accent" : ""
         }`}
       >
         <Icon size={19} aria-hidden="true" />

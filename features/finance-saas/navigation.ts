@@ -53,8 +53,8 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
   },
   {
     id: "suscripciones",
-    label: "Compromisos",
-    shortLabel: "Compromisos",
+    label: "Pagos fijos",
+    shortLabel: "Pagos fijos",
     description: "Gastos fijos, variables y cuotas",
     icon: Repeat,
     group: "diario",
@@ -71,7 +71,7 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
   {
     id: "tarjetas",
     label: "Cuentas y tarjetas",
-    shortLabel: "Cuentas",
+    shortLabel: "Tarjetas",
     description: "Capital líquido y tarjetas Q/US$",
     icon: CreditCard,
     group: "patrimonio",
@@ -87,7 +87,7 @@ export const FINANCE_NAV_DESTINATIONS: readonly FinanceNavDestination[] = [
   {
     id: "cobrar",
     label: "Por cobrar",
-    shortLabel: "Por cobrar",
+    shortLabel: "Cobros",
     description: "Ingresos pendientes y recurrentes",
     icon: Briefcase,
     group: "patrimonio",
@@ -129,7 +129,7 @@ export const DESKTOP_SIDEBAR_GROUPS: ReadonlyArray<{
   },
   {
     id: "patrimonio",
-    title: "Patrimonio",
+    title: "Cuentas y patrimonio",
     items: FINANCE_NAV_DESTINATIONS.filter((d) => d.group === "patrimonio"),
   },
   {

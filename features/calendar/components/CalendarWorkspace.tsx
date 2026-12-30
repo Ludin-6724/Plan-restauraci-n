@@ -459,13 +459,13 @@ export function CalendarWorkspace({
         </div>
       )}
 
-      {/* Single-Row Scrollable Category Pills + Compact Search */}
+      {/* Single-Row Scrollable Category Pills (with scroll-fade-x) + Compact 16px Search */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="calendar-no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 min-w-0">
+        <div className="calendar-no-scrollbar scroll-fade-x flex items-center gap-1.5 overflow-x-auto pr-6 pb-0.5 min-w-0">
           <button
             type="button"
             onClick={() => setCategoryFilter("all")}
-            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+            className={`shrink-0 min-h-11 sm:min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
               categoryFilter === "all"
                 ? "border-primary bg-primary text-on-primary"
                 : "border-line bg-surface-soft/50 text-muted hover:text-ink"
@@ -489,7 +489,7 @@ export function CalendarWorkspace({
                       }
                     : undefined
                 }
-                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                className={`shrink-0 min-h-11 sm:min-h-8 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
                   active
                     ? "text-ink"
                     : "border-line bg-surface-soft/50 text-muted hover:text-ink"
@@ -507,23 +507,33 @@ export function CalendarWorkspace({
 
         <div className="relative w-full sm:w-56 shrink-0">
           <Search
-            size={13}
+            size={14}
+            aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
           />
           <input
             type="search"
+            aria-label="Buscar evento o lugar"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar evento o lugar..."
-            className="input-field !py-1.5 !pl-8 text-xs"
+            className="input-field min-h-11 sm:min-h-9 !py-1.5 !pl-9 text-base sm:text-xs"
           />
         </div>
       </div>
 
       {/* Feedback Banner */}
       {bannerMsg && (
-        <div className="rounded-xl border border-primary/40 bg-primary/14 px-3.5 py-2 text-xs font-medium text-ink">
-          {bannerMsg}
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-success-line bg-success-soft px-3.5 py-2.5 text-xs font-semibold text-success flex items-center gap-2"
+        >
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full bg-success shrink-0"
+          />
+          <span>{bannerMsg}</span>
         </div>
       )}
 

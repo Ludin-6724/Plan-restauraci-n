@@ -15,8 +15,9 @@ describe("welcome-tour-steps", () => {
     for (const goal of ["spending", "debt", "grow", "explore"] as const) {
       const steps = buildTourSteps(goal);
       expect(steps).toHaveLength(6);
-      expect(steps[0]?.anchor).toBe("quick-capture");
+      expect(steps[0]?.anchor).toBe("colibri-trigger");
       expect(steps.some((s) => s.anchor === "nav-calendario")).toBe(true);
+      expect(new Set(steps.map((s) => s.anchor)).size).toBe(6);
       for (const step of steps) {
         if (step.videoId) {
           expect(validVideos.has(step.videoId)).toBe(true);
@@ -40,14 +41,16 @@ describe("welcome-tour-steps", () => {
     for (const goal of ["spending", "debt", "grow", "explore"] as const) {
       const mobileSteps = buildTourStepsForViewport(goal, true);
       expect(mobileSteps).toHaveLength(5);
-      expect(mobileSteps[0]?.anchor).toBe("quick-capture");
+      expect(mobileSteps[0]?.anchor).toBe("colibri-trigger");
+      expect(mobileSteps.some((s) => s.anchor === "nav-calendario")).toBe(true);
       for (const step of mobileSteps) {
         expect(allowedMobileAnchors.has(step.anchor)).toBe(true);
       }
     }
 
     const debtMobile = buildTourStepsForViewport("debt", true);
-    expect(debtMobile[2]?.anchor).toBe("nav-patrimonio");
+    expect(debtMobile[1]?.anchor).toBe("nav-patrimonio");
+    expect(debtMobile[2]?.anchor).toBe("nav-calendario");
     expect(debtMobile[3]?.anchor).toBe("nav-menu");
   });
 

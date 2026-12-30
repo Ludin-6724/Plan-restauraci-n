@@ -52,35 +52,23 @@ export interface WelcomeTourStep {
 }
 
 export const MOBILE_SAFE_TOUR_ANCHORS: readonly TourAnchorId[] = [
-  "quick-capture",
   "colibri-trigger",
   "liquidity-card",
   "nav-patrimonio",
+  "nav-calendario",
   "nav-menu",
 ] as const;
 
 const STEP_QUICK_CAPTURE: WelcomeTourStep = {
   id: "quick-capture",
-  anchor: "quick-capture",
+  anchor: "colibri-trigger",
   route: "resumen",
-  title: "Todo se registra desde aquí",
-  body: "Toca Registrar (+) para fotografiar un ticket, dictar un gasto, escanear tu estado de cuenta o anotar en 1 toque tus gastos más frecuentes.",
+  title: "Toca tu Colibrí flotante para registrar todo",
+  body: "Arrastra al Colibrí donde te quede más cómodo y tócalo una vez para abrir el chat: ahí eliges hablar por voz, tomar foto a un ticket, subir capturas o escribir.",
   videoId: "receipt-photo",
   tryIt: {
     label: "Probar cámara",
     action: "camera",
-  },
-};
-
-const STEP_COLIBRI_TRIGGER: WelcomeTourStep = {
-  id: "colibri-trigger",
-  anchor: "colibri-trigger",
-  route: "resumen",
-  title: "Háblale a Colibrí con tus propias palabras",
-  body: "Dile por ejemplo «Gasté Q85 en almuerzo con BAC» o pega una captura bancaria. Colibrí detecta moneda, cuenta y categoría por ti.",
-  tryIt: {
-    label: "Probar con voz",
-    action: "voice",
   },
 };
 
@@ -165,11 +153,11 @@ const STEP_MOBILE_PATRIMONIO: WelcomeTourStep = {
   id: "nav-patrimonio",
   anchor: "nav-patrimonio",
   route: "resumen",
-  title: "Tarjetas, deudas, cobros e inversiones",
-  body: "En Patrimonio encuentras tus tarjetas bimoneda (Q y US$), préstamos, cuentas por cobrar e inversiones ordenados en un solo toque.",
+  title: "Cuentas, tarjetas, deudas e inversiones",
+  body: "En Cuentas encuentras tus tarjetas bimoneda (Q y US$), préstamos, cobros pendientes e inversiones ordenados en un solo toque.",
   videoId: "debt-payment",
   tryIt: {
-    label: "Abrir Patrimonio",
+    label: "Abrir Cuentas",
     action: "tab",
     tab: "tarjetas",
   },
@@ -179,13 +167,13 @@ const STEP_MOBILE_MENU: WelcomeTourStep = {
   id: "nav-menu",
   anchor: "nav-menu",
   route: "resumen",
-  title: "Calendario incluido, Compromisos y Plan IA",
-  body: "En Menú tienes tu Calendario de eventos y pagos (incluido gratis), tus gastos fijos, Cierre semanal, Plan IA y los videos de ayuda.",
-  videoId: "calendar-gift",
+  title: "Pagos fijos, Plan IA y videos de ayuda",
+  body: "En Más tienes tus pagos fijos, el Plan IA para salir antes de deudas, tu Cierre semanal y los 10 videos de ayuda paso a paso.",
+  videoId: "plan-ia",
   tryIt: {
-    label: "Abrir Calendario",
+    label: "Abrir Plan IA",
     action: "tab",
-    tab: "calendario",
+    tab: "estrategia",
   },
 };
 
@@ -202,17 +190,17 @@ export function buildTourStepsForViewport(
     if (goal === "debt") {
       return [
         STEP_QUICK_CAPTURE,
-        STEP_COLIBRI_TRIGGER,
         STEP_MOBILE_PATRIMONIO,
+        STEP_CALENDAR,
         STEP_MOBILE_MENU,
         STEP_LIQUIDITY,
       ];
     }
     return [
       STEP_QUICK_CAPTURE,
-      STEP_COLIBRI_TRIGGER,
       STEP_LIQUIDITY,
       STEP_MOBILE_PATRIMONIO,
+      STEP_CALENDAR,
       STEP_MOBILE_MENU,
     ];
   }
@@ -220,21 +208,21 @@ export function buildTourStepsForViewport(
   if (goal === "debt") {
     return [
       STEP_QUICK_CAPTURE,
-      STEP_COLIBRI_TRIGGER,
+      STEP_LIQUIDITY,
       STEP_DEBTS,
       STEP_PLAN_IA,
       STEP_CALENDAR,
-      STEP_LIQUIDITY,
+      STEP_RECURRING,
     ];
   }
 
   if (goal === "grow") {
     return [
       STEP_QUICK_CAPTURE,
-      STEP_COLIBRI_TRIGGER,
       STEP_LIQUIDITY,
-      STEP_INVESTMENTS,
       STEP_CALENDAR,
+      STEP_INVESTMENTS,
+      STEP_RECURRING,
       STEP_PLAN_IA,
     ];
   }
@@ -242,21 +230,21 @@ export function buildTourStepsForViewport(
   if (goal === "spending") {
     return [
       STEP_QUICK_CAPTURE,
-      STEP_COLIBRI_TRIGGER,
       STEP_LIQUIDITY,
       STEP_CALENDAR,
       STEP_RECURRING,
+      STEP_DEBTS,
       STEP_PLAN_IA,
     ];
   }
 
   return [
     STEP_QUICK_CAPTURE,
-    STEP_COLIBRI_TRIGGER,
     STEP_LIQUIDITY,
     STEP_CALENDAR,
     STEP_DEBTS,
     STEP_INVESTMENTS,
+    STEP_PLAN_IA,
   ];
 }
 

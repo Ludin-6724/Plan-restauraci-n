@@ -94,8 +94,11 @@ export function DayAgendaContent({
               </span>
             )}
           </div>
-          <h3 className="text-base font-semibold capitalize text-ink mt-0.5 truncate">
-            {formatDisplayDate(selectedDate)}
+          <h3 className="text-base font-semibold text-ink mt-0.5 truncate">
+            {(() => {
+              const label = formatDisplayDate(selectedDate);
+              return label ? label.charAt(0).toUpperCase() + label.slice(1) : "";
+            })()}
           </h3>
         </div>
 

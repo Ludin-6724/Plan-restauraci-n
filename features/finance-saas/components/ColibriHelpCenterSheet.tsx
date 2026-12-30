@@ -8,7 +8,9 @@ import {
   Mic,
   Play,
   Pointer,
+  Search,
   Wallet,
+  X,
 } from "lucide-react";
 import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFrame";
 import { openColibriForFinance } from "@/features/finance/hooks/use-finance-overview";
@@ -57,14 +59,22 @@ export function ColibriHelpCenterSheet({
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState<ModeFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<FeatureShowcaseId>(
     initialVideoId ?? COLIBRI_FEATURE_SHOWCASE[0]!.id
   );
 
-  const visibleItems =
-    filter === "all"
-      ? COLIBRI_FEATURE_SHOWCASE
-      : COLIBRI_FEATURE_SHOWCASE.filter((item) => item.mode === filter);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleItems = COLIBRI_FEATURE_SHOWCASE.filter((item) => {
+    if (filter !== "all" && item.mode !== filter) return false;
+    if (!normalizedQuery) return true;
+    return (
+      item.title.toLowerCase().includes(normalizedQuery) ||
+      item.shortLabel.toLowerCase().includes(normalizedQuery) ||
+      item.outcome.toLowerCase().includes(normalizedQuery) ||
+      item.examplePhrase.toLowerCase().includes(normalizedQuery)
+    );
+  });
 
   const activeItem: FeatureShowcaseItem =
     visibleItems.find((item) => item.id === selectedId) ??
@@ -151,38 +161,83 @@ export function ColibriHelpCenterSheet({
           </div>
         </div>
 
-        {/* Mode Filters */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {FILTER_OPTIONS.map((opt) => {
-            const active = filter === opt.id;
-            return (
+        {/* Search + Mode Filters */}
+        <div className="space-y-2">
+          <div className="relative">
+            <Search
+              size={15}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Buscar guía o video"
+              placeholder="Buscar tema (ej. tarjeta, deuda, calendario, recibo)…"
+              className="input-field min-h-11 sm:min-h-9 !pl-9 !pr-11 text-base sm:text-sm"
+            />
+            {searchQuery && (
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => {
-                  setFilter(opt.id);
-                  const nextFirst =
-                    opt.id === "all"
-                      ? COLIBRI_FEATURE_SHOWCASE[0]
-                      : COLIBRI_FEATURE_SHOWCASE.find((i) => i.mode === opt.id);
-                  if (nextFirst) setSelectedId(nextFirst.id);
-                }}
-                className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition cursor-pointer ${
-                  active
-                    ? "border-primary bg-primary text-on-primary"
-                    : "border-line bg-surface-soft text-muted hover:text-ink"
-                }`}
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
               >
-                {opt.label}
+                <X size={14} aria-hidden="true" />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTER_OPTIONS.map((opt) => {
+              const active = filter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(opt.id);
+                    const nextFirst =
+                      opt.id === "all"
+                        ? COLIBRI_FEATURE_SHOWCASE[0]
+                        : COLIBRI_FEATURE_SHOWCASE.find((i) => i.mode === opt.id);
+                    if (nextFirst) setSelectedId(nextFirst.id);
+                  }}
+                  className={`min-h-11 sm:min-h-9 rounded-full border px-3 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-line bg-surface-soft text-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Two-column architectural viewer: Left selector list + Right real video & Try CTA */}
         <div className="rounded-2xl border border-line bg-surface overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-line">
           <div className="md:col-span-6 divide-y divide-line max-h-[420px] md:max-h-[500px] overflow-y-auto">
-            {visibleItems.map((item) => {
+            {visibleItems.length === 0 ? (
+              <div className="p-6 text-center space-y-2">
+                <p className="text-xs font-medium text-ink">
+                  No encontramos videos con «{searchQuery}».
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setFilter("all");
+                  }}
+                  className="btn-secondary min-h-11 sm:min-h-9 px-3 text-xs font-semibold cursor-pointer"
+                >
+                  Mostrar todos los videos
+                </button>
+              </div>
+            ) : (
+              visibleItems.map((item) => {
               const selected = activeItem.id === item.id;
               return (
                 <button
@@ -207,7 +262,8 @@ export function ColibriHelpCenterSheet({
                   </p>
                 </button>
               );
-            })}
+            })
+            )}
           </div>
 
           <div className="md:col-span-6 p-4 sm:p-5 flex flex-col justify-between gap-4 bg-surface-1">

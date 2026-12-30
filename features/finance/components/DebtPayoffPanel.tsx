@@ -120,7 +120,7 @@ export function DebtPayoffPanel({
         <div
           role="group"
           aria-label="Estrategia de pago de deudas"
-          className="inline-flex rounded-xl border border-line bg-surface-soft p-0.5 text-xs font-semibold"
+          className="grid w-full sm:w-auto grid-cols-2 rounded-xl border border-line bg-surface-soft p-0.5 text-xs font-semibold"
         >
           {(
             [
@@ -133,7 +133,7 @@ export function DebtPayoffPanel({
               type="button"
               aria-pressed={strategy === opt.id}
               onClick={() => setStrategy(opt.id)}
-              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-1 transition cursor-pointer ${
+              className={`min-h-11 sm:min-h-9 rounded-lg px-2.5 py-1 text-center transition cursor-pointer ${
                 strategy === opt.id
                   ? "bg-primary text-on-primary"
                   : "text-muted hover:text-ink"
@@ -148,7 +148,7 @@ export function DebtPayoffPanel({
       {/* Extra monthly payment controls (continuous slider + numeric input + presets) */}
       <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/35 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-2.5 py-1.5 text-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30 transition">
+          <label className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 py-1.5 text-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30 transition">
             <span className="text-muted font-medium">Extra / mes ({baseCur}):</span>
             <input
               type="number"
@@ -159,7 +159,7 @@ export function DebtPayoffPanel({
               step="100"
               value={extraInput}
               onChange={(e) => setExtraInput(e.target.value)}
-              className="w-24 bg-transparent text-right font-bold text-ink tabular-nums focus:outline-none"
+              className="w-24 bg-transparent text-right text-base sm:text-sm font-bold text-ink tabular-nums focus:outline-none"
             />
           </label>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Abono extra rápido">
@@ -173,7 +173,7 @@ export function DebtPayoffPanel({
                   onClick={() => setExtraInput(String(preset))}
                   className={`min-h-11 sm:min-h-9 rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums transition cursor-pointer ${
                     active
-                      ? "border-primary bg-primary/16 text-primary-bright"
+                      ? "border-primary bg-primary text-on-primary"
                       : "border-line bg-surface-raised text-muted hover:text-ink"
                   }`}
                 >
@@ -183,22 +183,26 @@ export function DebtPayoffPanel({
             })}
           </div>
         </div>
-        <div className="space-y-1">
-          <input
-            type="range"
-            aria-label="Abono extra mensual"
-            min={0}
-            max={sliderMax}
-            step={100}
-            value={Math.min(sliderMax, extraMonthlyInBase)}
-            onChange={(e) => setExtraInput(e.target.value)}
-            className="minimal-slider w-full"
-          />
-          <div className="flex justify-between text-[10px] text-subtle tabular-nums">
+        <div className="space-y-1.5">
+          <div className="flex min-h-11 items-center">
+            <input
+              type="range"
+              aria-label="Abono extra mensual"
+              min={0}
+              max={sliderMax}
+              step={100}
+              value={Math.min(sliderMax, extraMonthlyInBase)}
+              onChange={(e) => setExtraInput(e.target.value)}
+              className="minimal-slider w-full"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs text-subtle tabular-nums">
             <span>{fmtDisplay(0)}</span>
-            <span>Desliza para ver tu fecha libre cambiar al instante</span>
             <span>{fmtDisplay(sliderMax, { compact: true })}</span>
           </div>
+          <p className="text-center text-xs text-muted">
+            Desliza para ver tu fecha libre cambiar al instante
+          </p>
         </div>
       </div>
 

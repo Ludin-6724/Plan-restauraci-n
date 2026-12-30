@@ -571,13 +571,31 @@ export const FINANCE_CATEGORY_MAP = new Map<string, FinanceCategoryDef>(
   DEFAULT_FINANCE_CATEGORIES.map((c) => [c.slug, c])
 );
 
+const LEGACY_CATEGORY_FALLBACK_LABELS: Record<string, string> = {
+  alimentacion: "Alimentación",
+  comida: "Alimentación",
+  rendimientos: "Rendimientos",
+  inversiones: "Inversiones",
+  educacion: "Educación",
+  tecnologia: "Tecnología",
+  prestamos: "Préstamos",
+  credito: "Crédito",
+  otros: "Otros",
+};
+
 export function getFinanceCategoryLabel(
   slug: string,
   customCategories?: Array<{ slug: string; name: string }>
 ): string {
   const custom = customCategories?.find((c) => c.slug === slug);
   if (custom) return custom.name;
-  return FINANCE_CATEGORY_MAP.get(slug)?.name ?? slug.replace(/_/g, " ");
+  const known = FINANCE_CATEGORY_MAP.get(slug)?.name;
+  if (known) return known;
+  const normalized = slug.trim().toLowerCase();
+  const legacy = LEGACY_CATEGORY_FALLBACK_LABELS[normalized];
+  if (legacy) return legacy;
+  const readable = slug.replace(/_/g, " ").trim();
+  return readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : "Otros";
 }
 
 export const ONBOARDING_GOALS = ["spending", "debt", "grow", "explore"] as const;

@@ -600,8 +600,8 @@ const STATUS = {
   dark: { success: "#4ade80", warning: "#f0b95b", danger: "#ff8da0", info: "#7dd3fc", spiritual: "#e7c873" },
   flatDark: { success: "#7db89c", warning: "#d4b178", danger: "#d98d96", info: "#8daec8", spiritual: "#cab892" },
   light: { success: "#166534", warning: "#854d0e", danger: "#b4232c", info: "#155e96", spiritual: "#8a5a00" },
-  /* Monochrome Notion themes reuse Calendar hues + pure red (R1); Papel warning uses crisp Notion ink over luminous yellow highlight (zero muddy brown). */
-  monoLight: { success: "#15803d", warning: "#37352f", danger: "#c81e1e", info: "#0369a1", spiritual: "#3b3a36" },
+  /* Monochrome Notion themes reuse Calendar hues + pure red (R1); Papel success >= 6.5:1 on surface-soft and warning uses AAA amber-brown (>= 7:1 on warning-soft). */
+  monoLight: { success: "#166534", warning: "#78350f", danger: "#c81e1e", info: "#0369a1", spiritual: "#3b3a36" },
   monoDark: { success: "#4ade80", warning: "#fde047", danger: "#f87171", info: "#38bdf8", spiritual: "#d4d4d0" },
 } as const;
 
@@ -658,7 +658,7 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
     "--surface-hover": rgba(text, isLight ? 0.05 : 0.06),
     "--overlay-scrim": isLight ? "rgba(15, 15, 15, 0.35)" : "rgba(0, 0, 0, 0.6)",
     "--line-strong": rgba(text, isLight ? 0.2 : 0.22),
-    "--nav-bg": rgba(canvas, isFlat ? 0.98 : 0.96),
+    "--nav-bg": isFlat ? canvas : rgba(canvas, 0.96),
     "--sidebar-bg": isFlat ? v["--forest-mid"] : rgba(canvas, 0.94),
     "--input-bg": isLight ? "#ffffff" : isFlat ? surface1 : rgba(canvas, 0.72),
     "--input-border": isLight
@@ -667,12 +667,26 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
         ? rgba(text, 0.42)
         : rgba(text, 0.45),
 
-    /* Brand accent (pure platinum/primary-bright in flat-dark Grafito; primary in light) */
-    "--brand-accent": isLight ? primary : v["--primary-bright"],
-    "--brand-accent-soft": isLight ? rgba(primary, 0.1) : rgba(primary, 0.1),
-    "--brand-accent-line": isLight
-      ? rgba(primary, 0.28)
-      : rgba(v["--primary-bright"], 0.28),
+    /* Brand accent (restrained Colibrí quetzal-teal in monochrome themes; theme primary elsewhere) */
+    "--brand-accent": isMono
+      ? isLight
+        ? "#0f766e"
+        : "#2dd4bf"
+      : isLight
+        ? primary
+        : v["--primary-bright"],
+    "--brand-accent-soft": isMono
+      ? isLight
+        ? "rgba(15, 118, 110, 0.1)"
+        : "rgba(45, 212, 191, 0.12)"
+      : rgba(primary, 0.1),
+    "--brand-accent-line": isMono
+      ? isLight
+        ? "rgba(15, 118, 110, 0.3)"
+        : "rgba(45, 212, 191, 0.32)"
+      : isLight
+        ? rgba(primary, 0.28)
+        : rgba(v["--primary-bright"], 0.28),
 
     /* Cards & controls (shape differs between immersive and flat) */
     "--card-bg": isFlat ? surface1 : `linear-gradient(155deg, ${v["--surface-raised"]}, ${v["--surface"]})`,
@@ -714,7 +728,7 @@ export function getThemeVars(theme: ThemeDef): Record<string, string> {
       : rgba(status.success, lineA),
     "--success-solid": statusSolid.success,
     "--warning": status.warning,
-    "--warning-accent": isMono ? (isLight ? "#eab308" : "#fde047") : status.warning,
+    "--warning-accent": isMono ? (isLight ? "#d97706" : "#fde047") : status.warning,
     "--warning-soft": isMono
       ? isLight
         ? "rgba(250, 204, 21, 0.22)"

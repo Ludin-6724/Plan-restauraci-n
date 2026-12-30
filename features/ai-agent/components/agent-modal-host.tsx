@@ -408,7 +408,7 @@ export function AgentModalHost({
             animateDismiss();
           }}
           aria-label="Desliza hacia abajo o toca para minimizar"
-          className="mx-auto mb-0.5 flex min-h-6 w-24 cursor-grab items-center justify-center py-2 active:cursor-grabbing"
+          className="mx-auto flex min-h-9 w-28 cursor-grab items-center justify-center py-2 active:cursor-grabbing"
         >
           <span className="h-1.5 w-11 rounded-full bg-subtle/40" />
         </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -77,13 +77,36 @@ export function WelcomeStoryModal({
 }) {
   const [step, setStep] = useState(0);
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal>(initialGoal);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (dialog && !dialog.open) {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
+    return () => {
+      if (dialog?.open) {
+        try {
+          dialog.close();
+        } catch {
+          /* ignore already closed */
+        }
+      }
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onSkipAll(selectedGoal);
-      } else if (e.key === "ArrowRight" && step < TOTAL_STEPS - 1) {
+      if (e.key === "ArrowRight" && step < TOTAL_STEPS - 1) {
         setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
       } else if (e.key === "ArrowLeft" && step > 0) {
         setStep((s) => Math.max(0, s - 1));
@@ -91,7 +114,7 @@ export function WelcomeStoryModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onSkipAll, selectedGoal, step]);
+  }, [step]);
 
   const demoIds = getWelcomeDemoIdsForGoal(selectedGoal);
   const activeDemo =
@@ -114,26 +137,40 @@ export function WelcomeStoryModal({
           : `Paso ${TOTAL_STEPS} de ${TOTAL_STEPS} · Regalo incluido`;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-labelledby="colibri-welcome-story-title"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-scrim p-3 sm:p-6 backdrop-blur-xs"
+      onCancel={(e) => {
+        e.preventDefault();
+        onSkipAll(selectedGoal);
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          onSkipAll(selectedGoal);
+        }
+      }}
+      className="fixed inset-0 m-0 h-[100dvh] w-[100vw] max-h-none max-w-none bg-transparent p-3 sm:p-6 text-ink backdrop:bg-scrim open:flex items-center justify-center [&:not([open])]:hidden"
     >
-      <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised max-h-[92dvh]">
-        {/* Progress bar + honest step label + always-visible Skip */}
-        <div className="border-b border-line bg-surface px-4 pt-3.5 pb-3 space-y-2.5">
-          <div aria-hidden="true" className="grid grid-cols-4 gap-1.5">
+      <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised max-h-[92dvh] shadow-2xl">
+        {/* Progress bar (>= 44px touch wrappers) + honest step label + always-visible Skip */}
+        <div className="border-b border-line bg-surface px-4 pt-1 pb-2.5 space-y-1">
+          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Pasos de bienvenida">
             {Array.from({ length: TOTAL_STEPS }).map((_, segIdx) => (
               <button
                 key={segIdx}
                 type="button"
-                tabIndex={-1}
+                aria-label={`Ir al paso ${segIdx + 1} de ${TOTAL_STEPS}`}
+                aria-current={segIdx === step ? "step" : undefined}
                 onClick={() => setStep(segIdx)}
-                className={`h-1.5 rounded-full transition-colors cursor-pointer ${
-                  segIdx <= step ? "bg-primary" : "bg-line-strong/60"
-                }`}
-              />
+                className="flex min-h-11 items-center cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-full rounded-full transition-colors ${
+                    segIdx <= step ? "bg-primary" : "bg-line-strong/60"
+                  }`}
+                />
+              </button>
             ))}
           </div>
 
@@ -144,7 +181,7 @@ export function WelcomeStoryModal({
             <button
               type="button"
               onClick={() => onSkipAll(selectedGoal)}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted hover:text-ink hover:bg-hover transition cursor-pointer"
             >
               <span>Saltar</span>
               <X size={14} aria-hidden="true" />
@@ -405,6 +442,6 @@ export function WelcomeStoryModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

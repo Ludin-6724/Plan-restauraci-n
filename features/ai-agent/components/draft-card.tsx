@@ -181,17 +181,30 @@ export function DraftCard({
         </button>
       </div>
 
-      {/* Structured Detail Rows */}
-      {draft.detailRows.length > 0 && (
-        <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-line/80 bg-surface-soft/45 p-2.5 sm:grid-cols-2">
-          {draft.detailRows.map((row, idx) => (
-            <div key={`${row.label}-${idx}`} className="text-xs">
-              <span className="text-subtle">{row.label}: </span>
-              <span className="font-medium text-ink">{row.value}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Structured Detail Rows (omit fields already rendered inside the inline FINANCE_TX editor to avoid duplicate cards) */}
+      {(() => {
+        const isInlineFinanceTx =
+          op.operation_type === "FINANCE_TX" && Boolean(op.finance_tx_data);
+        const visibleDetailRows = isInlineFinanceTx
+          ? draft.detailRows.filter(
+              (row) =>
+                !/^(monto|categor[ií]a|concepto|comercio|fecha)$/i.test(
+                  row.label.trim()
+                )
+            )
+          : draft.detailRows;
+        if (visibleDetailRows.length === 0) return null;
+        return (
+          <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-line/80 bg-surface-soft/45 p-2.5 sm:grid-cols-2">
+            {visibleDetailRows.map((row, idx) => (
+              <div key={`${row.label}-${idx}`} className="text-xs">
+                <span className="text-subtle">{row.label}: </span>
+                <span className="font-medium text-ink">{row.value}</span>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Zero-Token Inline Quick-Edit Inputs for Direct IBKR Trade Creation (Simple & Spreads) */}
       {op.operation_type === "TRADE_CREATE" && op.trade_create_data && (() => {
@@ -1721,7 +1734,7 @@ export function DraftCard({
                 });
               }}
               placeholder="Ej. 85.00"
-              className="input-field min-h-10 !py-2 text-xs tabular-nums"
+              className="input-field min-h-11 sm:min-h-10 !py-2 text-base sm:text-sm tabular-nums"
             />
           </div>
           <label className="block space-y-1">
@@ -1741,38 +1754,45 @@ export function DraftCard({
                 })
               }
               placeholder="Ej. Almuerzo, Cliente X"
-              className="input-field min-h-10 !py-2 text-xs"
+              className="input-field min-h-11 sm:min-h-10 !py-2 text-base sm:text-sm"
             />
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
               Categoría
             </span>
-            <select
-              value={op.finance_tx_data.category_slug ?? ""}
-              onChange={(e) =>
-                onPatchDraft({
-                  ...op,
-                  finance_tx_data: {
-                    ...op.finance_tx_data!,
-                    category_slug: e.target.value || null,
-                  },
-                })
-              }
-              className="input-field min-h-10 !py-2 text-xs"
-            >
-              <option value="">Automática</option>
-              {DEFAULT_FINANCE_CATEGORIES.filter((c) => {
-                const t = op.finance_tx_data?.tx_type ?? "expense";
-                if (t === "income" || t === "investment_yield") return c.kind === "income";
-                if (t === "expense" || t === "debt_payment") return c.kind === "expense";
-                return c.kind === "investment";
-              }).map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                value={op.finance_tx_data.category_slug ?? ""}
+                onChange={(e) =>
+                  onPatchDraft({
+                    ...op,
+                    finance_tx_data: {
+                      ...op.finance_tx_data!,
+                      category_slug: e.target.value || null,
+                    },
+                  })
+                }
+                className="input-field appearance-none min-h-11 sm:min-h-10 !py-2 !pr-9 text-base sm:text-sm"
+              >
+                <option value="">Automática</option>
+                {DEFAULT_FINANCE_CATEGORIES.filter((c) => {
+                  const t = op.finance_tx_data?.tx_type ?? "expense";
+                  if (t === "income" || t === "investment_yield") return c.kind === "income";
+                  if (t === "expense" || t === "debt_payment") return c.kind === "expense";
+                  return c.kind === "investment";
+                }).map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted"
+              />
+            </div>
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
@@ -1787,7 +1807,7 @@ export function DraftCard({
                   date: e.target.value || "",
                 })
               }
-              className="input-field min-h-10 !py-2 text-xs font-mono"
+              className="input-field min-h-11 sm:min-h-10 !py-2 text-base sm:text-sm tabular-nums"
             />
           </label>
         </div>

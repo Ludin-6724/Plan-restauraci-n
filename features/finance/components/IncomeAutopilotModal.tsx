@@ -431,7 +431,7 @@ export function IncomeAutopilotModal({
 
             {configuredGivingPct > 0 && (
               <div className="flex items-end">
-                <label className="w-full min-h-10 rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer">
+                <label className="w-full min-h-11 rounded-xl border border-line bg-surface-soft/45 px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer">
                   <span className="font-medium text-ink">
                     {isSaasCustomer
                       ? `Aplicar apartado (${configuredGivingPct}%)`
@@ -441,7 +441,7 @@ export function IncomeAutopilotModal({
                     type="checkbox"
                     checked={includeGiving}
                     onChange={(e) => setIncludeGiving(e.target.checked)}
-                    className="h-4 w-4 accent-primary"
+                    className="h-5 w-5 shrink-0 accent-primary"
                   />
                 </label>
               </div>

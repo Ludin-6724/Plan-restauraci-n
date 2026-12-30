@@ -18,7 +18,7 @@ describe("Colibrí SaaS navigation configuration", () => {
     expect(new Set(groupedIds).size).toBe(FINANCE_NAV_DESTINATIONS.length);
     expect(DESKTOP_SIDEBAR_GROUPS.map((g) => g.title)).toEqual([
       "Operación diaria",
-      "Patrimonio",
+      "Cuentas y patrimonio",
       "Estrategia",
     ]);
   });
@@ -45,7 +45,9 @@ describe("Colibrí SaaS navigation configuration", () => {
     expect(getDestinationById("calendario").label).toBe("Calendario");
     expect(getDestinationById("calendario").badge).toBe("Incluido");
     expect(getDestinationById("tarjetas").label).toBe("Cuentas y tarjetas");
-    expect(getDestinationById("suscripciones").shortLabel).toBe("Compromisos");
+    expect(getDestinationById("tarjetas").shortLabel).toBe("Tarjetas");
+    expect(getDestinationById("cobrar").shortLabel).toBe("Cobros");
+    expect(getDestinationById("suscripciones").shortLabel).toBe("Pagos fijos");
     expect(formatShortDateEs("2026-05-01")).toContain("2026");
   });
 

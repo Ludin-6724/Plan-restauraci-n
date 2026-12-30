@@ -127,9 +127,10 @@ export function ChatComposer({
     el.style.overflowY = scrollHeight > 112 ? "auto" : "hidden";
   }, []);
 
-  // Auto-resize height up to 4 lines without layout thrash
+  // Auto-resize height up to 4 lines on next animation frame to avoid sync layout reflow per keystroke
   useEffect(() => {
-    resizeTextarea();
+    const rafId = window.requestAnimationFrame(resizeTextarea);
+    return () => window.cancelAnimationFrame(rafId);
   }, [value, resizeTextarea]);
 
   const canSend =
@@ -246,7 +247,7 @@ export function ChatComposer({
             ? "border-danger-line bg-danger-soft"
             : dragging
               ? "border-line-strong bg-surface-raised"
-              : "border-line bg-surface-soft/55 focus-within:border-line-strong focus-within:bg-surface-raised focus-within:ring-1 focus-within:ring-line-strong"
+              : "border-line bg-surface-soft/55 focus-within:border-primary focus-within:bg-surface-raised focus-within:ring-2 focus-within:ring-primary/20"
         }`}
       >
         {/* Gallery / screenshot multi-select input */}
@@ -304,10 +305,10 @@ export function ChatComposer({
               ? "Escuchando… habla ahora"
               : "Escribe, dicta o sube una foto…"
           }
-          className="order-1 sm:order-2 min-h-[40px] max-h-[112px] w-full min-w-0 sm:flex-1 resize-none bg-transparent py-1.5 sm:py-2 px-1 text-base sm:text-sm text-ink [-webkit-text-fill-color:currentColor] caret-primary placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
+          className="order-1 sm:order-2 min-h-[44px] sm:min-h-[40px] max-h-[112px] w-full min-w-0 sm:flex-1 resize-none bg-transparent py-2 px-1 text-base sm:text-sm text-ink [-webkit-text-fill-color:currentColor] caret-primary placeholder:text-subtle focus:outline-none focus-visible:outline-none leading-snug"
         />
 
-        <div className="order-2 flex items-center justify-between gap-1 sm:contents">
+        <div className="order-2 flex items-center justify-between gap-1.5 sm:contents">
           <div className="flex items-center gap-1 sm:order-1 sm:shrink-0">
             <button
               type="button"
@@ -315,9 +316,10 @@ export function ChatComposer({
               disabled={disabled || isCompressingImages || atImageLimit}
               aria-label="Adjuntar hasta 4 imágenes desde galería"
               title="Adjuntar 1 a 4 capturas o fotos (o pegar con Cmd+V / Ctrl+V)"
-              className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <ImagePlus size={17} aria-hidden="true" />
+              <span className="text-xs font-medium sm:hidden">Foto</span>
             </button>
             <button
               type="button"
@@ -325,23 +327,24 @@ export function ChatComposer({
               disabled={disabled || isCompressingImages || atImageLimit}
               aria-label="Tomar foto con la cámara"
               title="Tomar foto con la cámara (recibo, factura o estado de cuenta)"
-              className="inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="inline-flex min-h-11 px-2.5 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line/70 sm:border-transparent bg-surface-raised/70 sm:bg-transparent text-ink sm:text-muted hover:border-line hover:bg-surface-raised hover:text-ink transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Camera size={17} aria-hidden="true" />
+              <span className="text-xs font-medium sm:hidden">Cámara</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1 sm:order-3 sm:shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-1 sm:order-3 sm:shrink-0">
             {speechSupported ? (
               <button
                 type="button"
                 onClick={onToggleVoice}
                 aria-label={isListening ? "Detener dictado" : "Dictar por voz"}
-                className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
+                className={`inline-flex min-h-11 px-3 sm:px-0 sm:h-10 sm:w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border transition cursor-pointer ${
                   isListening
                     ? "ai-orb-listening border-danger-solid bg-danger-solid text-on-solid"
                     : canSend
-                      ? "border-transparent text-muted hover:bg-surface-raised hover:text-ink"
+                      ? "border-line/70 sm:border-transparent text-ink sm:text-muted hover:bg-surface-raised hover:text-ink"
                       : "border-line bg-surface-raised text-ink hover:border-line-strong hover:bg-hover"
                 }`}
               >
@@ -350,6 +353,9 @@ export function ChatComposer({
                 ) : (
                   <Mic size={16} aria-hidden="true" />
                 )}
+                <span className="text-xs font-semibold sm:hidden">
+                  {isListening ? "Parar" : "Voz"}
+                </span>
               </button>
             ) : (
               <button
@@ -370,7 +376,7 @@ export function ChatComposer({
               className={`inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition ${
                 canSend
                   ? "btn-primary !h-11 !w-11 sm:!h-10 sm:!w-10 !p-0 !rounded-xl shadow-xs cursor-pointer"
-                  : "border border-line/60 bg-surface-raised/60 text-subtle opacity-50 cursor-not-allowed"
+                  : "border border-line bg-surface-raised text-muted opacity-70 cursor-not-allowed"
               }`}
             >
               <ArrowUp size={17} aria-hidden="true" />

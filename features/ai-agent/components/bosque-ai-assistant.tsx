@@ -26,7 +26,9 @@ import {
   CreditCard,
   ExternalLink,
   Image as ImageIcon,
+  ImagePlus,
   Layers,
+  Mic,
   Pencil,
   PieChart,
   RotateCcw,
@@ -404,10 +406,12 @@ export function BosqueAiAssistant({
   const { user } = useData();
   const {
     session: saasSession,
+    isColibriSaasMode,
     refreshSession: refreshSaasSession,
     openPlanModal,
   } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+  const isSaasSurface = isColibriSaasMode || isSaasCustomer;
   const userId = user?.id ?? null;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -1644,7 +1648,7 @@ export function BosqueAiAssistant({
   );
 
   const speech = useSpeechDictation({
-    lang: isSaasCustomer ? "es-GT" : "es-MX",
+    lang: isSaasSurface ? "es-GT" : "es-MX",
     isOpen,
     autoListenToken,
     onTranscriptChange: (t) => setInputText(t),
@@ -1654,11 +1658,31 @@ export function BosqueAiAssistant({
     onError: (code) => {
       const handled = onVoiceErrorCode?.(code);
       if (handled) return;
-      setVoiceError(
-        code === "not-allowed"
-          ? "Permiso de micrófono denegado en el navegador."
-          : "No se pudo usar el micrófono. Escribe tu mensaje."
-      );
+      if (code === "no-speech") {
+        setVoiceError(
+          "No detecté voz — toca «Voz» y habla cerca del micrófono para intentar de nuevo."
+        );
+        return;
+      }
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setVoiceError(
+          "Permiso de micrófono denegado. Habilítalo en los ajustes del navegador o escribe aquí."
+        );
+        return;
+      }
+      if (code === "audio-capture") {
+        setVoiceError(
+          "No se detectó ningún micrófono disponible. Revisa tus permisos o escribe tu mensaje."
+        );
+        return;
+      }
+      if (code === "network") {
+        setVoiceError(
+          "Sin conexión estable para dictado por voz. Intenta de nuevo o escribe tu mensaje."
+        );
+        return;
+      }
+      setVoiceError("No se pudo iniciar el micrófono. Toca «Voz» de nuevo o escribe tu mensaje.");
     },
   });
 
@@ -2431,7 +2455,7 @@ export function BosqueAiAssistant({
   const contextualChips = useMemo<string[]>(() => {
     if (isAnalyzing || speech.isListening) return [];
     if (pendingImages.length > 0) {
-      return isSaasCustomer
+      return isSaasSurface
         ? [...FINANCE_SAAS_IMAGE_CONTEXT_CHIPS]
         : [...IMAGE_CONTEXT_CHIPS];
     }
@@ -2439,7 +2463,7 @@ export function BosqueAiAssistant({
     if (messages.length === 0 || openDraftMessages.length > 0) return [];
     const lastMsg = messages[messages.length - 1];
     if (lastMsg?.kind === "receipt" && !lastMsg.undone) {
-      if (isSaasCustomer) {
+      if (isSaasSurface) {
         return [
           "¿Qué tarjeta vence pronto?",
           "¿Cuánto llevo gastado este mes?",
@@ -2461,7 +2485,7 @@ export function BosqueAiAssistant({
   }, [
     guidedStep,
     isAnalyzing,
-    isSaasCustomer,
+    isSaasSurface,
     messages,
     openDraftMessages.length,
     pendingImages.length,
@@ -2473,21 +2497,21 @@ export function BosqueAiAssistant({
       ? "Analizando imagen…"
       : "Clasificando y preparando acción…"
     : analyzingStage === 0
-      ? isSaasCustomer
+      ? isSaasSurface
         ? "Consultando tus finanzas…"
         : "Consultando tu Bosque (agenda, rutinas, metas)…"
       : "Preparando respuesta…";
 
   const starterPrompts = useMemo<StarterPromptItem[]>(
     () =>
-      isSaasCustomer
+      isSaasSurface
         ? FINANCE_SAAS_STARTER_PROMPTS
         : getTimeAwareStarterPrompts().map((text) => ({
             label: text,
             text,
             mode: "send" as const,
           })),
-    [isSaasCustomer]
+    [isSaasSurface]
   );
 
   const handleSelectStarterPrompt = (item: StarterPromptItem) => {
@@ -2684,22 +2708,56 @@ export function BosqueAiAssistant({
         className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3"
       >
         {messages.length === 0 ? (
-          <div className="py-5 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-primary/40 bg-surface-raised shadow-md">
+          <div className="py-4 space-y-4 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border-2 border-brand-accent/45 bg-surface-raised shadow-md">
               <HummingbirdMascot size={46} animated facing="right" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-ink">
-                {isSaasCustomer
-                  ? "¿Qué movimiento o cuenta registramos hoy?"
+              <p className="text-base font-semibold text-ink">
+                {isSaasSurface
+                  ? "¿Cómo quieres registrar hoy?"
                   : "¿Qué organizamos o registramos hoy?"}
               </p>
-              <p className="text-xs text-muted max-w-sm mx-auto leading-relaxed">
-                {isSaasCustomer
-                  ? "Registra gastos e ingresos por voz, revisa fechas de corte de tarjetas, controla deudas y cobros, o pega una captura bancaria."
+              <p className="text-xs sm:text-sm text-muted max-w-sm mx-auto leading-relaxed">
+                {isSaasSurface
+                  ? "Elige hablar por voz, tomar foto a un recibo, subir una captura bancaria o escribir abajo."
                   : "Registra rutinas y hábitos, organiza recordatorios en tu calendario o revisa tus tickets de trading. Escribe, dicta por voz o pega una captura."}
               </p>
             </div>
+
+            {/* Direct synchronous multimodal triggers inside user tap gesture (zero modal handoff) */}
+            {isSaasSurface && (
+              <div className="mx-auto grid max-w-sm grid-cols-3 gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={handleToggleVoice}
+                  disabled={isAnalyzing}
+                  className="min-h-14 rounded-2xl border border-brand-accent-line bg-brand-accent-soft px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-xs font-semibold text-ink hover:border-brand-accent transition cursor-pointer disabled:opacity-50"
+                >
+                  <Mic size={18} className="text-brand-accent" aria-hidden="true" />
+                  <span>Hablar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => composerActionsRef.current?.openCamera()}
+                  disabled={isAnalyzing || isCompressingImages}
+                  className="min-h-14 rounded-2xl border border-line bg-surface-raised px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer disabled:opacity-50"
+                >
+                  <Camera size={18} className="text-brand-accent" aria-hidden="true" />
+                  <span>Cámara</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => composerActionsRef.current?.openGallery()}
+                  disabled={isAnalyzing || isCompressingImages}
+                  className="min-h-14 rounded-2xl border border-line bg-surface-raised px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer disabled:opacity-50"
+                >
+                  <ImagePlus size={18} className="text-brand-accent" aria-hidden="true" />
+                  <span>Subir foto</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-wrap justify-center gap-1.5 pt-1">
               {starterPrompts.map((prompt) => (
                 <button
@@ -2709,16 +2767,16 @@ export function BosqueAiAssistant({
                   className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink hover:border-primary hover:bg-surface-soft transition text-left cursor-pointer"
                 >
                   {prompt.icon === "card" && (
-                    <CreditCard size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                    <CreditCard size={13} className="text-brand-accent shrink-0" aria-hidden="true" />
                   )}
                   {prompt.icon === "chart" && (
-                    <PieChart size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                    <PieChart size={13} className="text-brand-accent shrink-0" aria-hidden="true" />
                   )}
                   {prompt.icon === "expense" && (
-                    <ArrowUpRight size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                    <ArrowUpRight size={13} className="text-brand-accent shrink-0" aria-hidden="true" />
                   )}
                   {prompt.icon === "income" && (
-                    <ArrowDownLeft size={13} className="text-primary-bright shrink-0" aria-hidden="true" />
+                    <ArrowDownLeft size={13} className="text-brand-accent shrink-0" aria-hidden="true" />
                   )}
                   <span>{prompt.label}</span>
                 </button>

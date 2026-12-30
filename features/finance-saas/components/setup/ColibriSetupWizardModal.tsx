@@ -1067,12 +1067,12 @@ export function ColibriSetupWizardModal({
 
                 {/* Optional dual-currency USD toggle */}
                 <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
+                  <label className="inline-flex min-h-11 items-center gap-2.5 py-1 text-xs font-medium text-ink cursor-pointer">
                     <input
                       type="checkbox"
                       checked={cardHasUsd}
                       onChange={(e) => setCardHasUsd(e.target.checked)}
-                      className="h-4 w-4 rounded border-line accent-primary"
+                      className="h-5 w-5 rounded border-line accent-primary"
                     />
                     <span>También tengo deuda en US$</span>
                   </label>
@@ -1374,12 +1374,12 @@ export function ColibriSetupWizardModal({
                     </div>
                   </div>
 
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
+                  <label className="inline-flex min-h-11 items-center gap-2.5 py-1 text-xs font-medium text-ink cursor-pointer">
                     <input
                       type="checkbox"
                       checked={billVariable}
                       onChange={(e) => setBillVariable(e.target.checked)}
-                      className="h-4 w-4 rounded border-line accent-primary"
+                      className="h-5 w-5 rounded border-line accent-primary"
                     />
                     <span>El monto cambia cada mes (solo recordatorio)</span>
                   </label>

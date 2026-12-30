@@ -12,6 +12,8 @@ import {
 import dynamic from "next/dynamic";
 import { useData } from "@/lib/data-context";
 import { fetchWithTimeout } from "@/lib/boot-resilience";
+import { shouldRenderColibriSaasShell } from "@/lib/pwa/app-surface";
+import { isFinanceHost } from "@/lib/pwa/host-manifest";
 import { getSession, onAuthStateEvent } from "@/lib/supabase/auth";
 import type { SaasSessionPayload } from "../types";
 import {
@@ -41,6 +43,12 @@ const TransferPaymentModal = dynamic(
 interface SaasSessionContextValue {
   session: SaasSessionPayload | null;
   loading: boolean;
+  /**
+   * True when the current surface runs as Colibrí Finanzas SaaS (dedicated finance host
+   * or authenticated non-owner customer). Single source of truth shared by Shell,
+   * Floating Mascot Launcher, Assistant, and Finance Workspace to avoid Bosque copy leaks.
+   */
+  isColibriSaasMode: boolean;
   refreshSession: () => Promise<void>;
   /** Opens read-only "Mi Plan y Cuotas" overview modal (with CTA to activate/renew). */
   openPlanModal: () => void;
@@ -51,6 +59,7 @@ interface SaasSessionContextValue {
 const SaasSessionContext = createContext<SaasSessionContextValue>({
   session: null,
   loading: false,
+  isColibriSaasMode: false,
   refreshSession: async () => {},
   openPlanModal: () => {},
   openPaymentModal: () => {},
@@ -173,6 +182,17 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
     : null;
   const loading = Boolean(userId && fetchedForUserId !== userId && !cachedForUser);
 
+  const isDedicatedFinanceHost =
+    typeof window !== "undefined" && isFinanceHost(window.location.host);
+  const isColibriSaasMode = Boolean(
+    isDedicatedFinanceHost ||
+      (effectiveSession &&
+        shouldRenderColibriSaasShell({
+          isOwner: effectiveSession.isOwner,
+          isDedicatedFinanceHost,
+        }))
+  );
+
   const openPlanModal = useCallback(() => {
     setActiveModal("plan");
   }, []);
@@ -185,11 +205,19 @@ export function SaasSessionProvider({ children }: { children: ReactNode }) {
     () => ({
       session: effectiveSession,
       loading,
+      isColibriSaasMode,
       refreshSession,
       openPlanModal,
       openPaymentModal,
     }),
-    [effectiveSession, loading, refreshSession, openPlanModal, openPaymentModal]
+    [
+      effectiveSession,
+      loading,
+      isColibriSaasMode,
+      refreshSession,
+      openPlanModal,
+      openPaymentModal,
+    ]
   );
 
   return (

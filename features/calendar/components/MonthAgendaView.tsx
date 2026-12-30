@@ -126,7 +126,7 @@ export function MonthAgendaView({
                 onChangeMonth(now);
                 onSelectDate(today);
               }}
-              className="rounded-lg border border-line bg-surface-soft/70 px-2.5 py-1 text-xs font-medium text-ink hover:border-primary/60 transition"
+              className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg border border-line bg-surface-soft/70 px-3 py-1 text-xs font-medium text-ink hover:border-primary/60 transition cursor-pointer"
             >
               Hoy
             </button>
@@ -134,17 +134,17 @@ export function MonthAgendaView({
               type="button"
               onClick={() => onChangeMonth(subMonths(monthAnchor, 1))}
               aria-label="Mes anterior"
-              className="rounded-lg border border-line bg-surface-soft/70 p-1.5 text-muted hover:text-ink hover:border-primary/60 transition"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border border-line bg-surface-soft/70 text-muted hover:text-ink hover:border-primary/60 transition cursor-pointer"
             >
-              <ChevronLeft size={15} />
+              <ChevronLeft size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => onChangeMonth(addMonths(monthAnchor, 1))}
               aria-label="Mes siguiente"
-              className="rounded-lg border border-line bg-surface-soft/70 p-1.5 text-muted hover:text-ink hover:border-primary/60 transition"
+              className="inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg border border-line bg-surface-soft/70 text-muted hover:text-ink hover:border-primary/60 transition cursor-pointer"
             >
-              <ChevronRight size={15} />
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -175,7 +175,8 @@ export function MonthAgendaView({
                 (e) => e.status !== "CANCELLED"
               );
               const previewChips = dayEvents.slice(0, 3);
-              const mobileOverflow = Math.max(0, dayEvents.length - 2);
+              const mobileDots = dayEvents.slice(0, 4);
+              const mobileOverflow = Math.max(0, dayEvents.length - 4);
               const desktopOverflow = Math.max(0, dayEvents.length - 3);
 
               return (
@@ -190,7 +191,7 @@ export function MonthAgendaView({
                       handleDayClick(key);
                     }
                   }}
-                  className={`group relative flex flex-col justify-between p-1 sm:p-2 transition cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-primary min-h-[82px] sm:min-h-[108px] lg:min-h-[126px] ${
+                  className={`group relative flex flex-col justify-between p-1.5 sm:p-2 transition cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-primary min-h-[58px] sm:min-h-[108px] lg:min-h-[126px] ${
                     totalWeeks <= 5
                       ? "xl:min-h-[calc((100dvh-235px)/5)]"
                       : "xl:min-h-[calc((100dvh-235px)/6)]"
@@ -233,9 +234,33 @@ export function MonthAgendaView({
                     </button>
                   </div>
 
-                  {/* Miniature Event Preview Chips (Directly Visible Without Clicking) */}
-                  <div className="flex-1 flex flex-col gap-[3px] sm:gap-1 min-w-0">
-                    {previewChips.map((ev, idx) => {
+                  {/* Mobile: crisp color-coded dots (full titles live directly below in DayAgendaInlineCard — avoids unreadable "Pago ..." stubs) */}
+                  {dayEvents.length > 0 && (
+                    <div className="flex sm:hidden flex-wrap items-center gap-1 pt-1">
+                      {mobileDots.map((ev) => {
+                        const meta = CALENDAR_CATEGORY_META[ev.category];
+                        return (
+                          <span
+                            key={ev.id}
+                            aria-hidden="true"
+                            style={{ backgroundColor: meta.dotColor }}
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              ev.status === "COMPLETED" ? "opacity-45" : ""
+                            }`}
+                          />
+                        );
+                      })}
+                      {mobileOverflow > 0 && (
+                        <span className="text-[10px] font-semibold text-primary-bright tabular-nums leading-none">
+                          +{mobileOverflow}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Desktop (>= sm): Miniature Event Preview Chips */}
+                  <div className="hidden sm:flex flex-1 flex-col gap-1 min-w-0">
+                    {previewChips.map((ev) => {
                       const meta = CALENDAR_CATEGORY_META[ev.category];
                       const finMeta = financeMetaByEventId?.[ev.id];
                       const done = ev.status === "COMPLETED";
@@ -260,22 +285,20 @@ export function MonthAgendaView({
                             borderLeftColor: meta.dotColor,
                             backgroundColor: meta.tintBg,
                           }}
-                          className={`${
-                            idx === 2 ? "hidden sm:flex" : "flex"
-                          } items-center gap-1 w-full min-w-0 text-left rounded-[4px] sm:rounded-md border-l-2 sm:border-l-[3px] px-1 sm:px-1.5 py-[2px] sm:py-[3px] hover:brightness-110 transition ${
+                          className={`flex items-center gap-1 w-full min-w-0 text-left rounded-md border-l-[3px] px-1.5 py-[3px] hover:brightness-110 transition ${
                             highlighted ? "ring-1 ring-primary" : ""
                           } ${done ? "opacity-55 line-through" : ""}`}
                         >
                           {startLabel && (
-                            <span className="hidden sm:inline shrink-0 font-mono text-[10px] font-semibold tabular-nums text-ink/80">
+                            <span className="shrink-0 font-mono text-[10px] font-semibold tabular-nums text-ink/80">
                               {startLabel}
                             </span>
                           )}
-                          <span className="truncate text-[9px] sm:text-[11px] font-medium leading-[1.15] text-ink">
+                          <span className="truncate text-[11px] font-medium leading-[1.15] text-ink">
                             {ev.title}
                           </span>
                           {finMeta?.amountLabel && (
-                            <span className="hidden md:inline shrink-0 ml-auto font-mono text-[9px] font-semibold tabular-nums text-ink/80">
+                            <span className="hidden md:inline shrink-0 ml-auto font-mono text-[10px] font-semibold tabular-nums text-ink/80">
                               {finMeta.amountLabel}
                             </span>
                           )}
@@ -283,12 +306,6 @@ export function MonthAgendaView({
                       );
                     })}
 
-                    {/* Overflow Indicator: Mobile (+N) vs Desktop (+N más) */}
-                    {mobileOverflow > 0 && (
-                      <span className="sm:hidden text-[9px] font-mono font-semibold text-primary-bright px-0.5 leading-tight">
-                        +{mobileOverflow}
-                      </span>
-                    )}
                     {desktopOverflow > 0 && (
                       <button
                         type="button"
@@ -296,7 +313,7 @@ export function MonthAgendaView({
                           e.stopPropagation();
                           handleDayClick(key);
                         }}
-                        className="hidden sm:inline-flex items-center self-start rounded px-1 py-0.5 text-[10px] font-semibold text-primary-bright hover:underline leading-tight"
+                        className="inline-flex items-center self-start rounded px-1 py-0.5 text-[11px] font-semibold text-primary-bright hover:underline leading-tight"
                       >
                         +{desktopOverflow} más
                       </button>

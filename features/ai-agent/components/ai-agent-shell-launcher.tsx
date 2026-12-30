@@ -41,12 +41,13 @@ function preloadColibriModal() {
 }
 
 const POSITION_STORAGE_KEY = "bosque:ai-mascot-pos:v1";
-const MASCOT_SIZE = 60;
+const DESKTOP_MASCOT_SIZE = 60;
+const MOBILE_MASCOT_SIZE = 56;
 const EDGE_MARGIN = 14;
 const DESKTOP_BREAKPOINT_PX = 1024;
 const DESKTOP_SIDEBAR_WIDTH_PX = 224;
 const DESKTOP_BOTTOM_MARGIN = 22;
-const FALLBACK_MOBILE_BOTTOM_MARGIN = 106; // Keeps clear of mobile bottom navigation bar + safe-area
+const FALLBACK_MOBILE_BOTTOM_MARGIN = 96; // Keeps clear of mobile bottom navigation bar + safe-area
 const DRAG_THRESHOLD_PX = 6;
 
 interface NormalizedPos {
@@ -81,15 +82,18 @@ function getViewportBounds() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const isDesktop = vw >= DESKTOP_BREAKPOINT_PX;
+  const mascotSize = isDesktop ? DESKTOP_MASCOT_SIZE : MOBILE_MASCOT_SIZE;
   const sidebarOpen =
-    isDesktop && document.documentElement.classList.contains("sidebar-open");
+    isDesktop &&
+    (document.documentElement.classList.contains("sidebar-open") ||
+      document.documentElement.dataset.colibriSidebar === "open");
   const bottomMargin = isDesktop
     ? DESKTOP_BOTTOM_MARGIN
     : getMobileBottomClearance();
   const minX = sidebarOpen ? DESKTOP_SIDEBAR_WIDTH_PX + EDGE_MARGIN : EDGE_MARGIN;
-  const maxX = Math.max(minX, vw - MASCOT_SIZE - EDGE_MARGIN);
-  const minY = EDGE_MARGIN;
-  const maxY = Math.max(minY, vh - MASCOT_SIZE - bottomMargin);
+  const maxX = Math.max(minX, vw - mascotSize - EDGE_MARGIN);
+  const minY = isDesktop ? EDGE_MARGIN : 68; // Keep clear of mobile 52px sticky topbar
+  const maxY = Math.max(minY, vh - mascotSize - bottomMargin);
   return { vw, vh, minX, maxX, minY, maxY };
 }
 
@@ -147,13 +151,22 @@ function pixelsToNormalized(x: number, y: number): NormalizedPos {
  */
 export function AiAgentShellLauncher({
   hideFloatingDock = false,
+  showVoiceSatellite,
 }: {
-  /** When true (Colibrí Finanzas SaaS shell), suppresses the desktop floating mascot because navigation owns the canonical AI trigger. */
+  /** When true, suppresses the floating mascot dock entirely. */
   hideFloatingDock?: boolean;
+  /** Whether to show the secondary 1-tap voice satellite next to the orb (defaults to Bosque-only; SaaS uses a clean 1-tap orb directly into multimodal chat). */
+  showVoiceSatellite?: boolean;
 } = {}) {
   const { refreshFromCloud } = useData();
-  const { session: saasSession, openPlanModal } = useSaasSession();
+  const {
+    session: saasSession,
+    isColibriSaasMode,
+    openPlanModal,
+  } = useSaasSession();
   const isSaasCustomer = Boolean(saasSession && !saasSession.isOwner);
+  const renderVoiceSatellite =
+    showVoiceSatellite ?? !isColibriSaasMode;
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [autoListenToken, setAutoListenToken] = useState(0);
@@ -294,9 +307,12 @@ export function AiAgentShellLauncher({
       applyMascotTransform(next.x, next.y, next.facing);
     };
 
-    let lastSidebarOpen = document.documentElement.classList.contains("sidebar-open");
+    const readSidebarOpen = () =>
+      document.documentElement.classList.contains("sidebar-open") ||
+      document.documentElement.dataset.colibriSidebar === "open";
+    let lastSidebarOpen = readSidebarOpen();
     const handleSidebarToggle = () => {
-      const nextSidebarOpen = document.documentElement.classList.contains("sidebar-open");
+      const nextSidebarOpen = readSidebarOpen();
       if (nextSidebarOpen === lastSidebarOpen) return;
       lastSidebarOpen = nextSidebarOpen;
       const next = normalizedToPixels(normPosRef.current);
@@ -306,7 +322,7 @@ export function AiAgentShellLauncher({
     const observer = new MutationObserver(handleSidebarToggle);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "data-colibri-sidebar"],
     });
 
     window.addEventListener("resize", handleResize);
@@ -323,6 +339,22 @@ export function AiAgentShellLauncher({
       }
     };
   }, [applyMascotTransform]);
+
+  // Idle-preload Colibrí chat modal chunks after hydration so the very first tap opens without waterfall lag
+  useEffect(() => {
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => preloadColibriModal(), {
+        timeout: 1500,
+      });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => preloadColibriModal(), 900);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Global Cmd+K / Ctrl+K shortcut
   useEffect(() => {
@@ -380,6 +412,7 @@ export function AiAgentShellLauncher({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
+    preloadColibriModal();
 
     if (snapTransitionTimerRef.current) {
       clearTimeout(snapTransitionTimerRef.current);
@@ -496,28 +529,30 @@ export function AiAgentShellLauncher({
 
   return (
     <>
-      {/* Draggable Floating Hummingbird Mascot (Bosque Desktop only — SaaS & mobile use dedicated nav triggers) */}
+      {/* Draggable Floating Hummingbird Mascot (Mobile + Desktop thumb-zone 1-tap AI gateway) */}
       {!hideFloatingDock && (
       <div
         ref={mascotRef}
         data-facing="left"
         data-hidden={isOpen ? "true" : undefined}
-        className="hummingbird-mascot-dock group hidden lg:block fixed top-0 left-0 z-40 h-[60px] w-[60px] touch-none select-none"
+        className={`hummingbird-mascot-dock group fixed top-0 left-0 z-40 h-[56px] w-[56px] sm:h-[60px] sm:w-[60px] touch-none select-none ${
+          isColibriSaasMode ? "block" : "hidden lg:block"
+        }`}
       >
         {/* Subtle floating label tooltip on desktop hover */}
         <div
           data-mascot-tooltip
           aria-hidden="true"
-          className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-line bg-surface-raised/95 px-2.5 py-1 text-[10px] font-semibold text-ink shadow-md opacity-0 translate-y-1 transition duration-150 group-hover:opacity-100 group-hover:translate-y-0 hidden md:flex items-center gap-1.5"
+          className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-line bg-surface-raised/95 px-2.5 py-1 text-[11px] font-semibold text-ink shadow-md opacity-0 translate-y-1 transition duration-150 group-hover:opacity-100 group-hover:translate-y-0 hidden md:flex items-center gap-1.5"
         >
-          <span>Colibrí</span>
+          <span>Colibrí IA</span>
           <span className="text-subtle font-normal">· Arrastra</span>
-          <kbd className="rounded bg-surface-soft px-1 py-0.2 font-mono text-[9px] text-subtle border border-line/70">
+          <kbd className="rounded bg-surface-soft px-1 py-0.2 font-mono text-[10px] text-subtle border border-line/70">
             ⌘K
           </kbd>
         </div>
 
-        {/* Soft iridescent ambient aura */}
+        {/* Soft ambient brand aura */}
         <span
           aria-hidden="true"
           className="hummingbird-mascot-aura pointer-events-none absolute -inset-2 rounded-full"
@@ -526,6 +561,7 @@ export function AiAgentShellLauncher({
         {/* Primary Draggable & Clickable Hummingbird Button */}
         <button
           type="button"
+          data-tour={isColibriSaasMode ? "colibri-trigger" : undefined}
           onPointerEnter={preloadColibriModal}
           onFocus={preloadColibriModal}
           onPointerDown={handlePointerDown}
@@ -533,18 +569,19 @@ export function AiAgentShellLauncher({
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
           onClick={handleMascotClick}
-          aria-label="Asistente Colibrí: arrastra para moverlo o haz clic para conversar (Cmd+K)"
-          title="Asistente Colibrí · Arrastra para mover o clic para abrir (⌘K)"
-          className="hummingbird-mascot-shell relative flex h-full w-full cursor-pointer active:cursor-grabbing items-center justify-center rounded-full border border-primary/45 bg-surface-raised/85 shadow-xl backdrop-blur-md hover:border-primary-bright/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          aria-label="Abrir asistente Colibrí (arrastra para moverlo o toca para conversar con voz, foto o texto)"
+          title="Asistente Colibrí · Toca para abrir chat o arrastra para mover (⌘K)"
+          className="hummingbird-mascot-shell relative flex h-full w-full cursor-pointer active:cursor-grabbing items-center justify-center rounded-full border-2 border-brand-accent/60 bg-surface-raised shadow-xl hover:border-brand-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <HummingbirdMascot
-            size={58}
+            size={52}
             animated
-            className="drop-shadow-md"
+            className="drop-shadow-sm"
           />
         </button>
 
-        {/* Satellite 1-Tap Voice Dictation Button (>= 44px touch target) */}
+        {/* Satellite 1-Tap Voice Dictation Button (Bosque non-SaaS mode only; SaaS keeps 1 clean orb straight to chat) */}
+        {renderVoiceSatellite && (
         <button
           type="button"
           data-mascot-voice
@@ -563,10 +600,11 @@ export function AiAgentShellLauncher({
             <Mic size={14} aria-hidden="true" />
           </span>
         </button>
+        )}
       </div>
       )}
 
-      {/* Lazy-Mounted Native 60fps <dialog> Host (chunks download only on hover/focus or first open) */}
+      {/* Lazy-Mounted Native 60fps <dialog> Host (chunks preloaded on idle + pointerdown) */}
       {hasOpened && (
       <AgentModalHost
         isOpen={isOpen}
@@ -574,8 +612,8 @@ export function AiAgentShellLauncher({
         onClose={handleClose}
         title="Colibrí"
         subtitle={
-          isSaasCustomer
-            ? "Finanzas personales · Voz y OCR"
+          isColibriSaasMode
+            ? "Voz · Cámara · Foto"
             : "Finanzas · Agenda · Rutinas · Trading"
         }
         headerActions={
@@ -589,14 +627,14 @@ export function AiAgentShellLauncher({
                 }}
                 aria-label={`Cuota IA: ${saasSession.quota.chatUsed} de ${saasSession.quota.chatLimit} mensajes usados este mes`}
                 title="Ver tu plan y cuotas IA"
-                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 text-xs font-semibold text-ink hover:border-primary/50 transition tabular-nums cursor-pointer"
               >
-                <Gauge size={12} className="text-primary-bright shrink-0" aria-hidden="true" />
+                <Gauge size={12} className="text-brand-accent shrink-0" aria-hidden="true" />
                 <span>
                   {saasSession.quota.chatUsed}/{saasSession.quota.chatLimit}
                 </span>
               </button>
-            ) : !isSaasCustomer ? (
+            ) : !isColibriSaasMode ? (
               <ColibriSpendPill
                 sessionDeltaUsd={sessionSpend.usd}
                 sessionDeltaRequests={sessionSpend.reqs}
@@ -612,7 +650,7 @@ export function AiAgentShellLauncher({
                     type="button"
                     onClick={handleConfirmReset}
                     aria-label="Confirmar nueva conversación"
-                    className="cursor-pointer min-h-9 sm:min-h-7 rounded-lg px-2 py-1 text-xs font-semibold text-warning transition hover:bg-surface-raised"
+                    className="cursor-pointer min-h-11 sm:min-h-8 rounded-lg px-2.5 py-1 text-xs font-semibold text-warning transition hover:bg-surface-raised"
                   >
                     ¿Limpiar?
                   </button>
@@ -620,9 +658,9 @@ export function AiAgentShellLauncher({
                     type="button"
                     onClick={() => setConfirmReset(false)}
                     aria-label="Cancelar nueva conversación"
-                    className="inline-flex min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:text-ink"
+                    className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:text-ink"
                   >
-                    <X size={13} aria-hidden="true" />
+                    <X size={14} aria-hidden="true" />
                   </button>
                 </div>
               ) : (

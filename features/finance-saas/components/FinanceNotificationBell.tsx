@@ -490,7 +490,11 @@ export function FinanceNotificationBell() {
         </div>
       ) : null
     ) : pushStatusMsg ? (
-      <div className="border-b border-line bg-primary/8 px-4 py-2 text-[11px] font-medium text-primary-bright">
+      <div
+        role="status"
+        aria-live="polite"
+        className="border-b border-line bg-primary/8 px-4 py-2 text-xs font-medium text-primary-bright"
+      >
         {pushStatusMsg}
       </div>
     ) : null;
@@ -535,10 +539,13 @@ export function FinanceNotificationBell() {
                   </p>
                 </div>
                 {unread && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5"
-                    aria-label="Sin leer"
-                  />
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-brand-accent shrink-0 mt-1.5"
+                    />
+                    <span className="sr-only">Sin leer</span>
+                  </>
                 )}
               </button>
             );
@@ -563,7 +570,7 @@ export function FinanceNotificationBell() {
         }
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="relative inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-xl border border-line bg-surface-soft text-muted hover:text-ink hover:border-line-strong transition cursor-pointer"
+        className="relative inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-full sm:rounded-xl border border-line bg-surface-soft text-muted hover:text-ink hover:border-line-strong transition cursor-pointer"
       >
         <Bell size={16} className={unreadCount > 0 ? "text-primary-bright" : ""} aria-hidden="true" />
         {unreadCount > 0 && (
@@ -605,7 +612,26 @@ export function FinanceNotificationBell() {
         <div
           ref={panelRef}
           role="dialog"
+          aria-modal="true"
           aria-label="Avisos de pagos y tarjetas"
+          onKeyDown={(e) => {
+            if (e.key !== "Tab" || !panelRef.current) return;
+            const focusables = Array.from(
+              panelRef.current.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+              )
+            );
+            if (focusables.length === 0) return;
+            const first = focusables[0]!;
+            const last = focusables[focusables.length - 1]!;
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }}
           className="absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface-raised shadow-2xl z-50 overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2">

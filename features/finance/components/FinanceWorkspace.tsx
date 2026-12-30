@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -42,10 +43,12 @@ import {
   Repeat,
   Search,
   Settings2,
+  SlidersHorizontal,
   TrendingUp,
   Wallet,
   X,
 } from "lucide-react";
+import { updateFinanceUrlShallow } from "@/features/finance-saas/utils/shallow-finance-url";
 import { GlassCard, PrimaryButton } from "@/components/ui/Glass";
 import { todayISO } from "@/lib/plan-calendar";
 import {
@@ -398,7 +401,6 @@ function downloadTransactionsCsv(
 }
 
 export function FinanceWorkspace() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const today = todayISO();
   const scanCardParam = searchParams.get("scanCard");
@@ -417,6 +419,7 @@ export function FinanceWorkspace() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [weeklyCloseOpen, setWeeklyCloseOpen] = useState(false);
   const [budgetsModalOpen, setBudgetsModalOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [dismissedRitualParam, setDismissedRitualParam] = useState<string | null>(null);
   const [resumenView, setResumenView] = useState<"hoy" | "analisis">("hoy");
   const [showAllRadar, setShowAllRadar] = useState(false);
@@ -428,6 +431,7 @@ export function FinanceWorkspace() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const voiceShortcutHandledRef = useRef(false);
   const billingHandledRef = useRef<string | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ritualParam = searchParams.get("ritual");
   const activeWeeklyCloseOpen =
@@ -443,54 +447,62 @@ export function FinanceWorkspace() {
     syncFinanceUrlParams({ voice: null, source: null });
   }, [voiceParam]);
 
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, []);
+
   const selectTab = useCallback(
     (nextTab: FinanceTab, overrides?: Record<string, string | null>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (nextTab === "resumen") {
-        params.delete("tab");
-      } else {
-        params.set("tab", nextTab);
-      }
-      params.delete("subtab");
-      params.delete("scanCard");
-      if (overrides) {
-        for (const [k, v] of Object.entries(overrides)) {
-          if (v === null || v === "" || v === "all") params.delete(k);
-          else params.set(k, v);
-        }
-      }
-      const qs = params.toString();
-      router.push(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
+      startTransition(() => {
+        updateFinanceUrlShallow((params) => {
+          if (nextTab === "resumen") {
+            params.delete("tab");
+          } else {
+            params.set("tab", nextTab);
+          }
+          params.delete("subtab");
+          params.delete("scanCard");
+          if (overrides) {
+            for (const [k, v] of Object.entries(overrides)) {
+              if (v === null || v === "" || v === "all") params.delete(k);
+              else params.set(k, v);
+            }
+          }
+        }, "push");
+      });
     },
-    [router, searchParams]
+    []
   );
 
   const replaceFinanceParams = useCallback(
     (updates: Record<string, string | null>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      for (const [k, v] of Object.entries(updates)) {
-        if (v === null || v === "" || v === "all") params.delete(k);
-        else params.set(k, v);
-      }
-      const qs = params.toString();
-      router.replace(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
+      startTransition(() => {
+        updateFinanceUrlShallow((params) => {
+          for (const [k, v] of Object.entries(updates)) {
+            if (v === null || v === "" || v === "all") params.delete(k);
+            else params.set(k, v);
+          }
+        }, "replace");
+      });
     },
-    [router, searchParams]
+    []
   );
 
-  const selectMonth = useCallback(
-    (nextMonth: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (nextMonth === todayISO().slice(0, 7)) {
-        params.delete("month");
-      } else {
-        params.set("month", nextMonth);
-      }
-      const qs = params.toString();
-      router.replace(qs ? `/finanzas?${qs}` : "/finanzas", { scroll: false });
-    },
-    [router, searchParams]
-  );
+  const selectMonth = useCallback((nextMonth: string) => {
+    startTransition(() => {
+      updateFinanceUrlShallow((params) => {
+        if (nextMonth === todayISO().slice(0, 7)) {
+          params.delete("month");
+        } else {
+          params.set("month", nextMonth);
+        }
+      }, "replace");
+    });
+  }, []);
 
   useEffect(() => {
     if (!quickAddOpen) return;
@@ -616,8 +628,16 @@ export function FinanceWorkspace() {
     });
   };
 
-  // Movement filters derived reactively from URL query params (Back/Forward & drilldown safe)
-  const txSearch = searchParams.get("q") ?? "";
+  // Movement filters derived reactively from URL query params (instant client search + 250ms shallow URL sync)
+  const urlTxSearch = searchParams.get("q") ?? "";
+  const [draftTxSearch, setDraftTxSearch] = useState<{
+    base: string;
+    value: string;
+  } | null>(null);
+  const txSearch =
+    draftTxSearch && draftTxSearch.base === urlTxSearch
+      ? draftTxSearch.value
+      : urlTxSearch;
   const txTypeFilter = searchParams.get("type") ?? "all";
   const txAccountFilter = searchParams.get("account") ?? "all";
   const txCategoryFilter = searchParams.get("category") ?? "all";
@@ -625,16 +645,25 @@ export function FinanceWorkspace() {
   const txSort: "date_desc" | "amount_desc" | "amount_asc" =
     rawSort === "amount_desc" || rawSort === "amount_asc" ? rawSort : "date_desc";
 
+  const activeAdvancedFilterCount =
+    (txTypeFilter !== "all" ? 1 : 0) +
+    (txAccountFilter !== "all" ? 1 : 0) +
+    (txCategoryFilter !== "all" ? 1 : 0) +
+    (txSort !== "date_desc" ? 1 : 0);
+
   const hasActiveTxFilters = Boolean(
-    txSearch.trim() ||
-      txTypeFilter !== "all" ||
-      txAccountFilter !== "all" ||
-      txCategoryFilter !== "all" ||
-      txSort !== "date_desc"
+    txSearch.trim() || activeAdvancedFilterCount > 0
   );
 
   const updateTxSearch = (value: string) => {
-    replaceFinanceParams({ q: value.trim() ? value : null });
+    setDraftTxSearch({ base: urlTxSearch, value });
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      replaceFinanceParams({ q: value.trim() ? value : null });
+    }, 250);
   };
 
   const updateTxTypeFilter = (value: string) => {
@@ -654,6 +683,11 @@ export function FinanceWorkspace() {
   };
 
   const clearTxFilters = () => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    setDraftTxSearch(null);
     replaceFinanceParams({
       q: null,
       type: null,
@@ -757,27 +791,30 @@ export function FinanceWorkspace() {
   );
   const displayCur = storedDisplayCur ?? baseCur;
 
-  const fmtDisplay = (
-    amountInBase: number,
-    options?: { signed?: boolean; compact?: boolean }
-  ) =>
-    formatMoney(
-      convertAmountBetweenCurrencies(
-        amountInBase,
-        baseCur,
+  const fmtDisplay = useCallback(
+    (amountInBase: number, options?: { signed?: boolean; compact?: boolean }) =>
+      formatMoney(
+        convertAmountBetweenCurrencies(
+          amountInBase,
+          baseCur,
+          displayCur,
+          baseCur,
+          fxRates
+        ),
         displayCur,
-        baseCur,
-        fxRates
+        options
       ),
-      displayCur,
-      options
-    );
+    [baseCur, displayCur, fxRates]
+  );
 
-  const fmtEquivalentInDisplay = (amount: number, itemCur: string) =>
-    formatMoney(
-      convertAmountBetweenCurrencies(amount, itemCur, displayCur, baseCur, fxRates),
-      displayCur
-    );
+  const fmtEquivalentInDisplay = useCallback(
+    (amount: number, itemCur: string) =>
+      formatMoney(
+        convertAmountBetweenCurrencies(amount, itemCur, displayCur, baseCur, fxRates),
+        displayCur
+      ),
+    [baseCur, displayCur, fxRates]
+  );
   const accounts = useMemo(() => overview?.accounts ?? [], [overview]);
   const debts = useMemo(() => overview?.debts ?? [], [overview]);
   const receivables = useMemo(() => overview?.receivables ?? [], [overview]);
@@ -1243,9 +1280,16 @@ export function FinanceWorkspace() {
                   {formatMonthLabelEs(month)}
                   {refreshing && (
                     <span
-                      aria-label="Actualizando cifras"
-                      className="h-1.5 w-1.5 rounded-full bg-primary-bright animate-pulse shrink-0"
-                    />
+                      role="status"
+                      aria-live="polite"
+                      className="inline-flex items-center"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-brand-accent motion-safe:animate-pulse shrink-0"
+                      />
+                      <span className="sr-only">Actualizando cifras</span>
+                    </span>
                   )}
                 </span>
                 <button
@@ -1265,26 +1309,7 @@ export function FinanceWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Desktop quick capture shortcuts (secondary to sidebar primary Registrar CTA) */}
-            <button
-              type="button"
-              onClick={() => openColibriForFinance({ voice: true })}
-              className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-primary/50 hover:bg-hover transition cursor-pointer"
-            >
-              <Mic size={13} className="text-primary-bright" aria-hidden="true" />
-              <span>Dictar</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setScannerModal({ open: true, targetAccount: null })}
-              className="hidden lg:inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-raised px-3 text-xs font-semibold text-ink hover:border-line-strong hover:bg-hover transition cursor-pointer"
-            >
-              <Camera size={13} className="text-primary-bright" aria-hidden="true" />
-              <span>Captura</span>
-            </button>
-
-            {/* 1-tap display currency toggle (Q GTQ | $ USD) */}
+            {/* 1-tap display currency toggle (Q GTQ | $ USD, >= 44px touch targets on mobile) */}
             <div
               role="group"
               aria-label="Moneda de visualización"
@@ -1299,7 +1324,7 @@ export function FinanceWorkspace() {
                     type="button"
                     onClick={() => setStoredDisplayCurrency(cur)}
                     aria-pressed={active}
-                    className={`min-h-11 sm:min-h-9 min-w-10 sm:min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
+                    className={`min-h-11 sm:min-h-9 min-w-11 sm:min-w-9 rounded-lg px-2.5 text-xs font-semibold transition cursor-pointer ${
                       active
                         ? "bg-primary text-on-primary"
                         : "text-muted hover:text-ink hover:bg-hover"
@@ -2425,8 +2450,8 @@ export function FinanceWorkspace() {
             </GlassCard>
           )}
 
-          {/* Compact Incoming Cashflow Preview on Resumen (strictly separate from outgoing debts) */}
-          {activeReceivablesCount > 0 && (
+          {/* Compact Incoming Cashflow Preview (owner Hoy or SaaS Análisis so SaaS Hoy stays <=4 calm modules) */}
+          {activeReceivablesCount > 0 && (!isSaasCustomer || resumenView === "analisis") && (
             <GlassCard className="space-y-2.5 !p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -2568,7 +2593,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => selectTab("movimientos")}
-                  className="inline-flex min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
+                  className="inline-flex min-h-11 sm:min-h-9 items-center text-xs font-semibold text-primary-bright hover:underline cursor-pointer"
                 >
                   Ver todos
                 </button>
@@ -2616,7 +2641,7 @@ export function FinanceWorkspace() {
                 type="button"
                 aria-expanded={voiceExamplesExpanded}
                 onClick={() => setShowVoiceExamples(!voiceExamplesExpanded)}
-                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="w-full min-h-11 sm:min-h-9 flex items-center justify-between gap-2 text-left cursor-pointer"
               >
                 <span className="text-xs font-semibold text-muted flex items-center gap-1.5">
                   <Mic size={13} aria-hidden="true" /> Comandos rápidos de voz
@@ -2648,7 +2673,7 @@ export function FinanceWorkspace() {
                   <button
                     type="button"
                     onClick={() => openColibriForFinance({ voice: true })}
-                    className="btn-primary w-full !py-2 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="btn-primary w-full min-h-11 sm:min-h-9 !py-2 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Mic size={13} aria-hidden="true" />
                     Hablar con Colibrí
@@ -2727,8 +2752,9 @@ export function FinanceWorkspace() {
             </GlassCard>
           )}
 
-          {/* Guatemala SAT Tax Closing & Recurrente Holding Account Card */}
-          {!loading &&
+          {/* Guatemala SAT Tax Closing & Recurrente Holding Account Card (shown in Análisis on SaaS so Hoy stays calm) */}
+          {(!isSaasCustomer || resumenView === "analisis") &&
+            !loading &&
             overview?.satOverview &&
             (overview.satOverview.enabled ||
               overview.satOverview.currentMonth.totalInvoicedGtq > 0 ||
@@ -2781,8 +2807,8 @@ export function FinanceWorkspace() {
               />
             )}
 
-          {/* Visual Savings Goals ("Metas de ahorro / Apartados") */}
-          {!loading && overview && (
+          {/* Visual Savings Goals ("Metas de ahorro / Apartados" — lives in Análisis on SaaS so Hoy stays <=4 calm modules) */}
+          {(!isSaasCustomer || resumenView === "analisis") && !loading && overview && (
             <SavingsGoalsPanel
               goals={savingsGoals}
               liquidAccounts={liquidAccounts}
@@ -2893,43 +2919,78 @@ export function FinanceWorkspace() {
           aria-labelledby={isSaasCustomer ? undefined : "finance-tab-movimientos"}
         >
         <GlassCard className="space-y-3.5">
-          <div className="space-y-2">
-            <div className="relative w-full">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                ref={txSearchInputRef}
-                type="search"
-                name="finance-tx-search"
-                autoComplete="off"
-                aria-label="Buscar movimientos por comercio, categoría o tarjeta"
-                value={txSearch}
-                onChange={(e) => updateTxSearch(e.target.value)}
-                placeholder="Buscar comercio, categoría, tarjeta…"
-                className="input-field min-h-11 sm:min-h-9 !pl-8 !pr-11 !py-2 text-xs"
-              />
-              {txSearch && (
-                <button
-                  type="button"
-                  onClick={() => updateTxSearch("")}
-                  aria-label="Limpiar búsqueda"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
+          <div className="space-y-2.5">
+            {/* Clean 1-row mobile primary bar: Search (16px, zero iOS zoom) + Filter toggle + Nuevo */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  size={15}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={txSearchInputRef}
+                  type="search"
+                  name="finance-tx-search"
+                  autoComplete="off"
+                  aria-label="Buscar movimientos por comercio, categoría o tarjeta"
+                  value={txSearch}
+                  onChange={(e) => updateTxSearch(e.target.value)}
+                  placeholder="Buscar comercio, categoría, tarjeta…"
+                  className="input-field min-h-11 sm:min-h-9 !pl-9 !pr-11 !py-2 text-base sm:text-sm"
+                />
+                {txSearch && (
+                  <button
+                    type="button"
+                    onClick={() => updateTxSearch("")}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 items-center justify-center rounded-lg text-muted hover:text-ink cursor-pointer"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                aria-expanded={mobileFiltersOpen}
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                className={`sm:hidden shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition cursor-pointer ${
+                  mobileFiltersOpen || activeAdvancedFilterCount > 0
+                    ? "border-primary bg-primary/12 text-primary-bright"
+                    : "border-line bg-surface-soft text-ink"
+                }`}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                <span>Filtros</span>
+                {activeAdvancedFilterCount > 0 && (
+                  <span className="rounded-full bg-primary text-on-primary px-1.5 py-0.2 text-[10px] font-bold tabular-nums">
+                    {activeAdvancedFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTxModal({ open: true, editing: null })}
+                className="sm:hidden btn-primary shrink-0 min-h-11 !py-2 !px-3 text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>Nuevo</span>
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className={`${
+                mobileFiltersOpen ? "flex" : "hidden sm:flex"
+              } flex-wrap items-center justify-between gap-2`}
+            >
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
                 <select
                   value={txTypeFilter}
                   onChange={(e) => updateTxTypeFilter(e.target.value)}
                   aria-label="Filtrar por tipo"
-                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-base sm:text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todos los tipos</option>
                   <option value="expense">Gastos</option>
@@ -2942,7 +3003,7 @@ export function FinanceWorkspace() {
                   value={txAccountFilter}
                   onChange={(e) => updateTxAccountFilter(e.target.value)}
                   aria-label="Filtrar por cuenta"
-                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-base sm:text-xs flex-1 sm:flex-none"
                 >
                   <option value="all">Todas las cuentas</option>
                   {accounts.map((a) => (
@@ -2960,7 +3021,7 @@ export function FinanceWorkspace() {
                     )
                   }
                   aria-label="Ordenar movimientos"
-                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-xs flex-1 sm:flex-none"
+                  className="input-field min-w-0 max-w-full !w-auto min-h-11 sm:min-h-9 !py-1.5 text-base sm:text-xs flex-1 sm:flex-none"
                 >
                   <option value="date_desc">Más recientes</option>
                   <option value="amount_desc">Mayor monto</option>
@@ -2990,7 +3051,7 @@ export function FinanceWorkspace() {
                 <button
                   type="button"
                   onClick={() => setTxModal({ open: true, editing: null })}
-                  className="btn-primary min-h-11 sm:min-h-9 !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  className="hidden sm:inline-flex btn-primary min-h-9 !py-1.5 !px-3 text-xs items-center gap-1.5 cursor-pointer"
                 >
                   <Plus size={13} aria-hidden="true" />
                   Nuevo
@@ -3315,7 +3376,7 @@ export function FinanceWorkspace() {
                         setQuickBalanceAcc(null);
                         setScannerModal({ open: true, targetAccount: acc });
                       }}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-2.5 text-[11px] font-semibold text-primary-bright hover:border-primary/50 transition cursor-pointer"
+                      className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-soft px-3 text-xs font-semibold text-primary-bright hover:border-primary/50 transition cursor-pointer"
                     >
                       <Camera size={12} aria-hidden="true" />
                       <span>Leer saldo desde foto</span>
@@ -3364,7 +3425,7 @@ export function FinanceWorkspace() {
                             }
                           }
                         }}
-                        className="input-field min-h-10 sm:min-h-9 !py-1.5 text-xs font-bold tabular-nums"
+                        className="input-field min-h-11 sm:min-h-9 !py-1.5 text-base sm:text-sm font-bold tabular-nums"
                         required
                       />
                     </label>
@@ -3753,7 +3814,7 @@ export function FinanceWorkspace() {
                             ? "Sin disponible para gastar (sobregirada)"
                             : "Crédito disponible"}
                         </span>
-                        <span className="font-mono font-semibold">
+                        <span className="font-semibold tabular-nums text-ink">
                           {card.available_credit !== null &&
                           card.available_credit !== undefined
                             ? formatMoney(card.available_credit, card.currency)
@@ -3904,11 +3965,11 @@ export function FinanceWorkspace() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
-                      <span className="text-subtle inline-flex items-center gap-1.5 text-[11px]">
-                        <CalendarClock size={13} />
+                      <span className="text-subtle inline-flex items-center gap-1.5 text-xs">
+                        <CalendarClock size={13} aria-hidden="true" />
                         Corte día {card.cut_off_day ?? "—"} · Pago día{" "}
                         {card.payment_due_day ?? "—"}
-                        {cyc?.nextDueDate ? ` (${cyc.nextDueDate})` : ""}
+                        {cyc?.nextDueDate ? ` (${formatShortDateEs(cyc.nextDueDate)})` : ""}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -4329,8 +4390,8 @@ export function FinanceWorkspace() {
                           {dueLabel}
                         </span>
                         {debt.due_date && (
-                          <p className="text-[10px] font-mono text-subtle mt-0.5">
-                            {debt.due_date}
+                          <p className="text-xs text-subtle mt-1 tabular-nums">
+                            {formatShortDateEs(debt.due_date)}
                           </p>
                         )}
                       </div>
@@ -5224,12 +5285,12 @@ export function FinanceWorkspace() {
           <button
             type="button"
             onClick={() => setPrefsModalOpen(true)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface-soft/50 px-3 py-1 text-[11px] text-subtle hover:border-primary/50 hover:text-ink transition cursor-pointer"
+            className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface-soft/50 px-3 py-1 text-xs text-subtle hover:border-primary/50 hover:text-ink transition cursor-pointer"
           >
             <Wallet size={12} aria-hidden="true" />
             <span>
               Vista: <strong className="text-ink">{displayCur}</strong> · Base: {baseCur} · 1 USD ={" "}
-              {fxRates.USD ?? 7.75} {baseCur} · Editar TC
+              {fxRates.USD ?? 7.75} {baseCur} · Tipo de cambio
             </span>
           </button>
         </div>

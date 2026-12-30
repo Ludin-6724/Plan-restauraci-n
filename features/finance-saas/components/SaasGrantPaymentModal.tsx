@@ -132,12 +132,12 @@ export function SaasGrantPaymentModal({
           </div>
         </div>
 
-        <label className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-soft/50 p-3 cursor-pointer">
+        <label className="flex min-h-11 items-start gap-2.5 rounded-xl border border-line bg-surface-soft/50 p-3 cursor-pointer">
           <input
             type="checkbox"
             checked={recordIncome}
             onChange={(e) => setRecordIncome(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-primary"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
           />
           <span className="space-y-0.5">
             <span className="block font-semibold text-ink">
@@ -182,12 +182,12 @@ export function SaasGrantPaymentModal({
               )}
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+            <label className="flex min-h-11 items-center gap-2.5 py-1 text-xs text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={isInvoiced}
                 onChange={(e) => setIsInvoiced(e.target.checked)}
-                className="h-4 w-4 accent-primary"
+                className="h-5 w-5 shrink-0 accent-primary"
               />
               <span>Marcar como facturado para declaración SAT (suscripción)</span>
             </label>

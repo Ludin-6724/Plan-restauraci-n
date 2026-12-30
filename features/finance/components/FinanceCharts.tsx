@@ -424,8 +424,8 @@ export function ExpenseCategoryDonut({
 
   const focusedSlice = slices.find((s) => s.slug === activeSlug) ?? null;
 
-  const size = 148;
-  const stroke = 20;
+  const size = 168;
+  const stroke = 18;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
 
@@ -507,9 +507,20 @@ export function ExpenseCategoryDonut({
                     strokeDasharray={seg.dashArray}
                     strokeDashoffset={seg.dashOffset}
                     opacity={dimmed ? 0.35 : 1}
-                    className="cursor-pointer transition-opacity duration-150"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${seg.name}: ${fmtDisplay(seg.totalInBase)} (${seg.sharePct}%)`}
+                    className="cursor-pointer transition-opacity duration-150 focus:outline-none focus-visible:opacity-100"
                     onMouseEnter={() => setActiveSlug(seg.slug)}
                     onMouseLeave={() => setActiveSlug(null)}
+                    onFocus={() => setActiveSlug(seg.slug)}
+                    onBlur={() => setActiveSlug(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setActiveSlug((cur) => (cur === seg.slug ? null : seg.slug));
+                      }
+                    }}
                     onClick={() =>
                       setActiveSlug((cur) => (cur === seg.slug ? null : seg.slug))
                     }
@@ -517,8 +528,8 @@ export function ExpenseCategoryDonut({
                 );
               })}
             </svg>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3 tabular-nums">
-              <span className="text-[10px] font-medium text-subtle truncate max-w-full">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-7 tabular-nums">
+              <span className="text-[11px] font-medium text-subtle leading-tight line-clamp-2 max-w-[104px]">
                 {focusedSlice ? focusedSlice.name : "Total mes"}
               </span>
               <span className="text-sm font-bold text-ink leading-tight mt-0.5">
@@ -527,7 +538,7 @@ export function ExpenseCategoryDonut({
                   : fmtDisplay(totalExpenseInBase, { compact: true })}
               </span>
               {focusedSlice && (
-                <span className="text-[10px] font-semibold text-muted">
+                <span className="text-[11px] font-semibold text-muted">
                   {focusedSlice.sharePct}%
                 </span>
               )}

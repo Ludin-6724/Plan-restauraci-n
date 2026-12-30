@@ -99,9 +99,11 @@ describe("THEME_BOOT_SCRIPT payload budget & monochrome Notion lock", () => {
     expect(THEME_BOOT_SCRIPT).toContain('"grafito"');
     const papelVars = getThemeVars(THEMES.find((t) => t.id === "blanco")!);
     expect(papelVars["--primary"]).toBe("#191919");
-    expect(papelVars["--brand-accent"]).toBe("#191919");
+    expect(papelVars["--brand-accent"]).toBe("#0f766e");
+    expect(papelVars["--nav-bg"]).toBe("#ffffff");
     const grafitoVars = getThemeVars(THEMES.find((t) => t.id === "grafito")!);
-    expect(grafitoVars["--brand-accent"]).toBe("#ffffff");
+    expect(grafitoVars["--brand-accent"]).toBe("#2dd4bf");
+    expect(grafitoVars["--nav-bg"]).toBe("#141414");
   });
 });
 
@@ -135,10 +137,11 @@ describe("Monochrome Notion semantic accents (Calendar palette + R1 red)", () =>
       const chartCats = [1, 2, 3, 4, 5, 6].map((n) => v[`--chart-cat-${n}`].toLowerCase()).sort();
       expect(chartCats).toEqual(calendarColors);
 
-      // Warning accent exists and Papel warning uses crisp Notion ink (AAA ≥ 7) over luminous yellow highlight
+      // Warning accent exists and Papel warning uses warm AAA amber-brown (≥ 7:1) over yellow highlight, while success passes AA (≥ 4.5:1) on surface-soft
       expect(v["--warning-accent"]).toMatch(/^#/);
+      expect(contrastRatio(v["--success"], v["--surface-soft-solid"])).toBeGreaterThanOrEqual(4.5);
       if (isLight) {
-        expect(v["--warning"]).toBe("#37352f");
+        expect(v["--warning"]).toBe("#78350f");
         expect(contrastRatio(v["--warning"], solid(v["--warning-soft"], v["--surface-1"]))).toBeGreaterThanOrEqual(7);
       }
     }
