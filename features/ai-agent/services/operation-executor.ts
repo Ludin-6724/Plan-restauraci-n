@@ -22,6 +22,12 @@ import {
   updateCalendarEvent,
   upsertCalendarEventBySourceRef,
 } from "@/features/calendar/services/calendar-repository";
+import {
+  createResponsibility,
+  deleteResponsibility,
+  updateResponsibility,
+} from "@/features/responsibilities/services/responsibilities-repository";
+import { RESPONSIBILITY_HORIZON_META } from "@/features/responsibilities/types";
 import { lbToKg } from "@/features/fitness/engine/body-metrics";
 import {
   CALENDAR_CATEGORY_META,
@@ -132,7 +138,7 @@ export interface ExecutionReceiptResult {
   receiptDetail: string;
   detailLines: string[];
   undoTarget: ReceiptUndoTarget;
-  domainRefresh: "trading" | "activities" | "calendar" | "finance";
+  domainRefresh: "trading" | "activities" | "calendar" | "finance" | "responsibilities";
   domainHref: string;
   advisorUsage?: AiRequestUsageMeta;
   followUpNote?: string | null;
@@ -1468,6 +1474,145 @@ export async function executeBosqueOperation(params: {
         },
         domainRefresh: "activities",
         domainHref: "/palabra?tab=ideas",
+      };
+    }
+
+    case "RESPONSIBILITY_ITEM": {
+      const d = operation.responsibility_data!;
+      const sub = d.sub_action ?? "CREATE";
+
+      if (sub === "CREATE") {
+        const created = await createResponsibility({
+          userId,
+          todayYmd: catalogs.today,
+          input: {
+            title: d.title!,
+            notes: d.notes ?? "",
+            horizon: d.horizon ?? (d.due_date ? "today" : "season"),
+            dueDate: d.due_date ?? null,
+            category: d.category ?? "personal",
+            source: "AGENT",
+          },
+        });
+        const hMeta = RESPONSIBILITY_HORIZON_META[created.horizon];
+        return {
+          ok: true,
+          receiptTitle: `Por hacer · ${created.title}`,
+          receiptDetail: created.due_date
+            ? `${hMeta.label} (${created.due_date})`
+            : `${hMeta.label} · visible en Diario y Calendario`,
+          detailLines: [
+            `Horizonte: ${hMeta.label}`,
+            ...(created.due_date ? [`Fecha calendario: ${created.due_date}`] : []),
+            ...(created.notes ? [created.notes] : []),
+          ],
+          undoTarget: {
+            kind: "RESPONSIBILITY_CREATED",
+            recordId: created.id,
+          },
+          domainRefresh: "responsibilities",
+          domainHref: "/diario?tab=hacer",
+        };
+      }
+
+      const target = mapped.resolvedResponsibility!;
+      if (sub === "COMPLETE") {
+        const { item, previous } = await updateResponsibility({
+          userId,
+          id: target.id,
+          todayYmd: catalogs.today,
+          patch: { status: "done" },
+        });
+        return {
+          ok: true,
+          receiptTitle: `Completada · ${item.title}`,
+          receiptDetail: "Marcada como hecha en Por hacer y Calendario",
+          detailLines: [
+            `Horizonte: ${RESPONSIBILITY_HORIZON_META[item.horizon].label}`,
+          ],
+          undoTarget: {
+            kind: "RESPONSIBILITY_RESTORE",
+            recordId: item.id,
+            previousPatch: {
+              status: previous.status,
+              completed_at: previous.completed_at,
+            },
+          },
+          domainRefresh: "responsibilities",
+          domainHref: "/diario?tab=hacer",
+        };
+      }
+
+      if (sub === "DELETE") {
+        await deleteResponsibility({ userId, id: target.id });
+        return {
+          ok: true,
+          receiptTitle: `Eliminada · ${target.title}`,
+          receiptDetail: "Quitada de Por hacer",
+          detailLines: [],
+          undoTarget: {
+            kind: "RESPONSIBILITY_RESTORE",
+            recordId: target.id,
+            previousPatch: {
+              title: target.title,
+              notes: target.notes,
+              horizon: target.horizon,
+              due_date: target.dueDate,
+              target_week_start: target.targetWeekStart,
+              target_month: target.targetMonth,
+              category: target.category,
+              status: target.status,
+              completed_at: null,
+            },
+          },
+          domainRefresh: "responsibilities",
+          domainHref: "/diario?tab=hacer",
+        };
+      }
+
+      // UPDATE
+      const { item, previous } = await updateResponsibility({
+        userId,
+        id: target.id,
+        todayYmd: catalogs.today,
+        patch: {
+          ...(d.title ? { title: d.title } : {}),
+          ...(d.notes !== null && d.notes !== undefined ? { notes: d.notes } : {}),
+          ...(d.horizon ? { horizon: d.horizon } : {}),
+          ...(d.due_date !== null && d.due_date !== undefined
+            ? { dueDate: d.due_date }
+            : {}),
+          ...(d.category ? { category: d.category } : {}),
+        },
+      });
+      const hMeta = RESPONSIBILITY_HORIZON_META[item.horizon];
+      return {
+        ok: true,
+        receiptTitle: `Actualizada · ${item.title}`,
+        receiptDetail: item.due_date
+          ? `${hMeta.label} (${item.due_date})`
+          : hMeta.label,
+        detailLines: [
+          `Horizonte: ${hMeta.label}`,
+          ...(item.due_date ? [`Fecha: ${item.due_date}`] : []),
+        ],
+        undoTarget: {
+          kind: "RESPONSIBILITY_RESTORE",
+          recordId: item.id,
+          previousPatch: {
+            title: previous.title,
+            notes: previous.notes,
+            horizon: previous.horizon,
+            due_date: previous.due_date,
+            target_week_start: previous.target_week_start,
+            target_month: previous.target_month,
+            category: previous.category,
+            status: previous.status,
+            completed_at: previous.completed_at,
+          },
+        },
+        domainRefresh: "responsibilities",
+        domainHref: "/diario?tab=hacer",
       };
     }
 
@@ -3128,7 +3273,7 @@ export async function executeBosqueOperation(params: {
 export async function undoBosqueOperation(params: {
   userId: string;
   undoTarget: ReceiptUndoTarget;
-}): Promise<{ ok: true; domainRefresh: "trading" | "activities" | "calendar" | "finance" }> {
+}): Promise<{ ok: true; domainRefresh: "trading" | "activities" | "calendar" | "finance" | "responsibilities" }> {
   const { userId, undoTarget } = params;
   const admin = createAdminClient();
 
@@ -3659,6 +3804,40 @@ export async function undoBosqueOperation(params: {
         }
       }
       return { ok: true, domainRefresh: "finance" };
+    }
+
+    case "RESPONSIBILITY_CREATED": {
+      await deleteResponsibility({ userId, id: undoTarget.recordId });
+      return { ok: true, domainRefresh: "responsibilities" };
+    }
+
+    case "RESPONSIBILITY_RESTORE": {
+      const safeRespPatch = sanitizeUndoPatch(
+        "journal_responsibilities",
+        undoTarget.previousPatch
+      );
+      if (Object.keys(safeRespPatch).length > 0) {
+        const { data: existingResp } = await admin
+          .from("journal_responsibilities")
+          .select("id")
+          .eq("id", undoTarget.recordId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (existingResp) {
+          await admin
+            .from("journal_responsibilities")
+            .update(safeRespPatch)
+            .eq("id", undoTarget.recordId)
+            .eq("user_id", userId);
+        } else {
+          await admin.from("journal_responsibilities").insert({
+            ...safeRespPatch,
+            id: undoTarget.recordId,
+            user_id: userId,
+          });
+        }
+      }
+      return { ok: true, domainRefresh: "responsibilities" };
     }
   }
 }

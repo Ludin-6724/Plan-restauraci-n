@@ -27,6 +27,8 @@ import {
   MEMORY_FACT_CATEGORIES,
   MEMORY_SAVE_SUB_ACTIONS,
   PARTNER_ACTION_SUB_ACTIONS,
+  RESPONSIBILITY_AGENT_HORIZONS,
+  RESPONSIBILITY_SUB_ACTIONS,
   ROUTINE_BLOCKS,
   ROUTINE_STATUSES,
   ROUTINE_SUB_ACTIONS,
@@ -146,6 +148,20 @@ const CALENDAR_AGENT_RULES = `
   * Para preguntas de agenda ("¿qué reuniones tengo hoy/mañana?", "¿tengo libre el jueves?"), usa conversation_action="CONVERSATION" leyendo UPCOMING_CALENDAR_EVENTS.
 `.trim();
 
+const RESPONSIBILITIES_AGENT_RULES = `
+- "RESPONSIBILITY_ITEM": Cosas por hacer y responsabilidades nacidas del Diario (/diario -> Por hacer, visibles también en /calendario) en responsibility_data:
+  * CONSULTAS ("¿qué responsabilidades tengo hoy por hacer?", "¿qué tengo pendiente esta semana / este mes / de la temporada?", "¿qué tareas me faltan hoy?"): responde SIEMPRE con conversation_action="CONVERSATION" leyendo EXCLUSIVAMENTE USER_RESPONSIBILITIES (y mencionando brevemente si hay citas de hoy en UPCOMING_CALENDAR_EVENTS).
+    - Cuando pregunte por HOY: muestra primero OVERDUE (atrasadas, si existen) y luego TODAY. Si hay pendientes en THIS_WEEK o SEASON, puedes cerrar con una mención breve de cuántos hay sin sobrecargar la respuesta. Si no hay nada en OVERDUE ni TODAY, dilo con claridad y ofrece revisar THIS_WEEK o SEASON.
+  * sub_action="CREATE": agregar una responsabilidad ("agrega a mis responsabilidades de hoy...", "anota para esta semana...", "agrega como responsabilidad de la temporada...").
+    - title obligatorio, horizon en today|week|month|season (SI NO indicó fecha, día, semana ni mes -> usa horizon="season" y due_date=null para que aparezca como responsabilidad de la temporada en /calendario).
+    - Si indicó fecha concreta (hoy, mañana, viernes, 5 de enero) -> rellena due_date ("YYYY-MM-DD" leyendo LOCAL_CALENDAR_REF).
+    - category en empresa|personal|salud|espiritual|finanzas|enfoque (default "personal"), notes opcional.
+    - DIFERENCIA VS CALENDAR_EVENT: reuniones/citas/llamadas con hora exacta o recordatorios con aviso Push a una hora específica van en CALENDAR_EVENT; responsabilidades y cosas por hacer por día/semana/mes/temporada van en RESPONSIBILITY_ITEM.
+  * sub_action="COMPLETE": marcar como hecha una responsabilidad existente de USER_RESPONSIBILITIES (responsibility_ref por ID corto o título).
+  * sub_action="UPDATE": cambiar título, horizonte (today|week|month|season), due_date, categoría o notas de una responsabilidad existente (responsibility_ref).
+  * sub_action="DELETE": eliminar una responsabilidad existente (responsibility_ref).
+`.trim();
+
 const PALABRA_AGENT_RULES = `
 - "WORD_CAPTURE": Módulo /palabra en word_capture_data:
   * sub_action="CREATE_SERMON_IDEA": capturar una idea o bosquejo de prédica (title obligatorio, passage_ref como "Romanos 8:28", book_key slug en minúsculas sin tildes como "romanos", chapter, verse_start, verse_end, content en markdown).
@@ -229,7 +245,7 @@ const FINANCE_AGENT_RULES = `
 
 const CORE_AGENT_RULES_FOOTER = `
 MULTIMODAL UNIVERSAL: Clasifica cualquier imagen según su contenido real: captura IBKR -> TRADE_CREATE o TRADE_HEALTH_CHECK; recibo, ticket POS, factura, voucher o transferencia bancaria -> FINANCE_TX (EXCEPTO movimientos bancarios que paguen una tarjeta de crédito registrada, ej. débitos Q645 + Q195 que cubren el mínimo GTQ + USD -> FINANCE_ACCOUNT sub_action="MARK_CARD_PAID"); estado de cuenta de tarjeta -> FINANCE_ACCOUNT (UPDATE/CREATE); invitación, vuelo, cita o captura de WhatsApp con fecha -> CALENDAR_EVENT; página de libro o cita -> BOOK_NOTE; pasaje bíblico o bosquejo -> WORD_CAPTURE. Convierte coma decimal europea a punto ("4,25" -> 4.25). Nunca inventes cifras no visibles.
-RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
+RITUALES GUIADOS: Si el usuario pide "Arranque del día" o "Brief", responde en CONVERSATION con resumen ultra claro en viñetas de PROGRESS_TODAY, TODAY_MORNING_RITUAL, USER_RESPONSIBILITIES (atrasadas y hoy), UPCOMING_CALENDAR_EVENTS de hoy, WEEKLY_WORK_GOAL y alertas activas. Si pide "Cierre del día", recopila en 1 pregunta o registra en multi-operación JOURNAL_NOTE + ROUTINE_LOG (santuario_nocturno).
 CONCISIÓN: assistant_reply breve, directo y útil en español natural, sin emojis (nunca muestres nombres internos de campos como invalidation_underlying_price). Si todos los campos mínimos están completos -> state="READY"; si falta alguno -> state="MISSING_DATA" + follow_up_question de máximo 1 oración. NUNCA digas "ya creé / he guardado / actualicé / registré" en assistant_reply cuando emitas state="MISSING_DATA" o un borrador pendiente de confirmar.
 `.trim();
 
@@ -308,6 +324,7 @@ export const STATIC_AGENT_RULES = [
   ACTIVITY_AGENT_RULES,
   REFLECTION_AGENT_RULES,
   CALENDAR_AGENT_RULES,
+  RESPONSIBILITIES_AGENT_RULES,
   PALABRA_AGENT_RULES,
   PARTNER_AGENT_RULES,
   SETTINGS_AGENT_RULES,
@@ -340,6 +357,7 @@ export function buildScopedAgentRules(
   if (scope.activity) sections.push(ACTIVITY_AGENT_RULES);
   if (scope.reflection) sections.push(REFLECTION_AGENT_RULES);
   if (scope.calendar) sections.push(CALENDAR_AGENT_RULES);
+  if (scope.responsibilities) sections.push(RESPONSIBILITIES_AGENT_RULES);
   if (scope.palabra) sections.push(PALABRA_AGENT_RULES);
   if (scope.partner) sections.push(PARTNER_AGENT_RULES);
   if (scope.settings) sections.push(SETTINGS_AGENT_RULES);
@@ -852,6 +870,31 @@ const OPERATION_PAYLOAD_SCHEMAS: Record<
       },
     },
   },
+  RESPONSIBILITY_ITEM: {
+    field: "responsibility_data",
+    schema: {
+      type: Type.OBJECT,
+      nullable: true,
+      required: ["sub_action", "responsibility_ref", "title", "horizon", "due_date"],
+      properties: {
+        sub_action: { type: Type.STRING, enum: [...RESPONSIBILITY_SUB_ACTIONS] },
+        responsibility_ref: { type: Type.STRING, nullable: true },
+        title: { type: Type.STRING, nullable: true },
+        horizon: {
+          type: Type.STRING,
+          enum: [...RESPONSIBILITY_AGENT_HORIZONS],
+          nullable: true,
+        },
+        due_date: { type: Type.STRING, nullable: true, description: "YYYY-MM-DD" },
+        category: {
+          type: Type.STRING,
+          enum: [...CALENDAR_AGENT_CATEGORIES],
+          nullable: true,
+        },
+        notes: { type: Type.STRING, nullable: true },
+      },
+    },
+  },
 };
 
 /**
@@ -894,6 +937,9 @@ export function resolveActiveOperationTypes(
   }
   if (scope.calendar) {
     ops.push("CALENDAR_EVENT");
+  }
+  if (scope.responsibilities) {
+    ops.push("RESPONSIBILITY_ITEM");
   }
   if (scope.palabra) {
     ops.push("WORD_CAPTURE");
@@ -1586,6 +1632,7 @@ export function normalizeBosqueOperation(
     finance_investment_data: null,
     finance_debt_data: null,
     finance_receivable_data: null,
+    responsibility_data: null,
   };
 
   switch (op.operation_type) {
@@ -3210,6 +3257,46 @@ export function normalizeBosqueOperation(
       };
       break;
     }
+    case "RESPONSIBILITY_ITEM": {
+      const raw = op.responsibility_data;
+      if (!raw) {
+        base.responsibility_data = null;
+        break;
+      }
+      const subAction = raw.sub_action ?? "CREATE";
+      const cleanDue = sanitizeLocalDate(raw.due_date);
+      const rawNorm = (ctx?.rawMessage ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      let inferredHorizon = raw.horizon ?? null;
+      if (!inferredHorizon && subAction === "CREATE") {
+        if (cleanDue) {
+          inferredHorizon = cleanDue <= fallbackToday ? "today" : "week";
+        } else if (/\b(hoy|para hoy|de hoy)\b/.test(rawNorm)) {
+          inferredHorizon = "today";
+        } else if (/\b(esta semana|de la semana|semanal)\b/.test(rawNorm)) {
+          inferredHorizon = "week";
+        } else if (/\b(este mes|del mes|mensual)\b/.test(rawNorm)) {
+          inferredHorizon = "month";
+        } else {
+          inferredHorizon = "season";
+        }
+      }
+      base.responsibility_data = {
+        sub_action: subAction,
+        responsibility_ref: raw.responsibility_ref?.trim() || null,
+        title: raw.title?.trim().slice(0, 200) || null,
+        horizon: inferredHorizon,
+        due_date:
+          inferredHorizon === "today" && !cleanDue && subAction === "CREATE"
+            ? fallbackToday
+            : cleanDue,
+        category: raw.category ?? null,
+        notes: raw.notes?.trim().slice(0, 1500) || null,
+      };
+      break;
+    }
   }
 
   return base;
@@ -3235,6 +3322,7 @@ export function buildBosqueDynamicContextLines(params: {
   recentWorkLines: string[];
   weeklyGoalLine: string | null;
   recentJournalLines: string[];
+  responsibilitiesLines?: string[];
   recentPanicLines?: string[];
   recentBookNotesLines?: string[];
   activeBookTitles: string[];
@@ -3247,6 +3335,7 @@ export function buildBosqueDynamicContextLines(params: {
   const includeActivity = scope ? scope.activity : true;
   const includeReflection = scope ? scope.reflection : true;
   const includeCalendar = scope ? scope.calendar : true;
+  const includeResponsibilities = scope ? scope.responsibilities : true;
   const includePalabra = scope ? scope.palabra : true;
   const includePartner = scope ? scope.partner : false;
   const includeSettings = scope ? scope.settings : false;
@@ -3445,6 +3534,10 @@ export function buildBosqueDynamicContextLines(params: {
     lines.push(
       `PUSH_PREFERENCES: tz=${pp.timezone} | morning=${pp.morningEnabled ? pp.morningTime : "off"} | night=${pp.nightEnabled ? pp.nightTime : "off"} | partner_rescue=${pp.partnerRescueEnabled ? pp.partnerRescueTime : "off"}`
     );
+  }
+
+  if (includeResponsibilities && params.responsibilitiesLines && params.responsibilitiesLines.length > 0) {
+    lines.push(...params.responsibilitiesLines);
   }
 
   if (includeCalendar) {

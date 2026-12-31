@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Bell,
   Check,
+  CheckSquare,
   ExternalLink,
   MapPin,
   Mic,
@@ -29,12 +30,14 @@ import {
   normalizeSafeUrl,
 } from "../utils/calendar-math";
 import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
+import type { ResponsibilityCalendarItemMeta } from "../utils/responsibilities-calendar-overlay";
 
 interface DayAgendaContentProps {
   selectedDate: string;
   events: CalendarEvent[];
   highlightedEventId: string | null;
   financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  responsibilityMetaByEventId?: Record<string, ResponsibilityCalendarItemMeta>;
   onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onCreateForDate: (ymd: string) => void;
   onEditEvent: (ev: CalendarEvent) => void;
@@ -49,6 +52,7 @@ export function DayAgendaContent({
   events,
   highlightedEventId,
   financeMetaByEventId,
+  responsibilityMetaByEventId,
   onOpenFinanceTarget,
   onCreateForDate,
   onEditEvent,
@@ -155,6 +159,7 @@ export function DayAgendaContent({
           {events.map((ev) => {
             const meta = CALENDAR_CATEGORY_META[ev.category];
             const finMeta = financeMetaByEventId?.[ev.id];
+            const respMeta = responsibilityMetaByEventId?.[ev.id];
             const isDone = ev.status === "COMPLETED";
             const linkUrl = normalizeSafeUrl(ev.location);
             const isHighlighted = highlightedEventId === ev.id;
@@ -200,7 +205,13 @@ export function DayAgendaContent({
                           {finMeta.amountLabel}
                         </span>
                       )}
-                      {!finMeta && ev.source === "AGENT" && (
+                      {respMeta && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/14 px-2 py-0.5 text-[10px] font-semibold text-primary-bright">
+                          <CheckSquare size={9} aria-hidden="true" />
+                          {respMeta.sourceJournalDate ? "Del diario · Por hacer" : "Por hacer"}
+                        </span>
+                      )}
+                      {!finMeta && !respMeta && ev.source === "AGENT" && (
                         <span
                           title="Creado por Colibrí"
                           className="inline-flex items-center gap-0.5 rounded-full border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] text-subtle"

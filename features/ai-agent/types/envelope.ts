@@ -290,4 +290,13 @@ export type ReceiptUndoTarget =
       receivableId: string;
       previousPatch: Record<string, unknown>;
       createdTxId?: string | null;
+    }
+  | {
+      kind: "RESPONSIBILITY_CREATED";
+      recordId: string;
+    }
+  | {
+      kind: "RESPONSIBILITY_RESTORE";
+      recordId: string;
+      previousPatch: Record<string, unknown>;
     };

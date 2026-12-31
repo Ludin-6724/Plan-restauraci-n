@@ -1,6 +1,6 @@
 import type { JournalMood } from "@/lib/types";
 
-export type DiarioTab = "escribir" | "archivo";
+export type DiarioTab = "escribir" | "hacer" | "archivo";
 
 export type JournalSermonBlock = "all" | "gracias" | "verdad" | "manana_hare" | "reflection" | "weekly_notes";
 
@@ -89,7 +89,9 @@ export const SERMON_BLOCK_LABELS: Record<JournalSermonBlock, string> = {
 };
 
 export function parseDiarioTab(value: unknown): DiarioTab {
-  return value === "archivo" ? "archivo" : "escribir";
+  if (value === "archivo") return "archivo";
+  if (value === "hacer" || value === "pendientes") return "hacer";
+  return "escribir";
 }
 
 export function parseDiarioDate(value: unknown, fallbackToday: string): string {

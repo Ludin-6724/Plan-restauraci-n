@@ -9,6 +9,9 @@ import {
   buildFitnessCoachSnapshot,
   formatExerciseContextLine,
 } from "@/features/fitness/engine/coach-brief";
+import { listResponsibilities } from "@/features/responsibilities/services/responsibilities-repository";
+import { formatResponsibilitiesContextLines } from "@/features/responsibilities/utils/responsibility-buckets";
+import type { ResponsibilityItem } from "@/features/responsibilities/types";
 import type {
   AgentContextCatalogs,
   AgentRoutineBlock,
@@ -21,6 +24,7 @@ import type {
   HydratedPartnerItem,
   HydratedPushPrefs,
   HydratedRecentAnalysisItem,
+  HydratedResponsibilityItem,
   HydratedRoutineItem,
   HydratedTradeItem,
   MemoryFactCategory,
@@ -82,6 +86,7 @@ const FULL_SCOPE: AgentContextScope = {
   activity: true,
   reflection: true,
   calendar: true,
+  responsibilities: true,
   palabra: true,
   partner: true,
   settings: true,
@@ -139,6 +144,7 @@ export async function hydrateAgentContext(params: {
     booksRes,
     bookNotesRes,
     calendarRes,
+    responsibilitiesRaw,
     sermonIdeasRes,
     scriptureRes,
     truthSessionsRes,
@@ -307,6 +313,14 @@ export async function hydrateAgentContext(params: {
           .order("starts_at", { ascending: true })
           .limit(scope.compactOverview ? 12 : 40)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    scope.responsibilities
+      ? listResponsibilities({
+          userId,
+          includeDone: true,
+          includeArchived: false,
+          limit: 150,
+        }).catch(() => [] as ResponsibilityItem[])
+      : Promise.resolve([] as ResponsibilityItem[]),
     scope.palabra
       ? admin
           .from("sermon_ideas")
@@ -560,6 +574,19 @@ export async function hydrateAgentContext(params: {
       c.reminder_minutes_before !== null && c.reminder_minutes_before !== undefined
         ? Number(c.reminder_minutes_before)
         : null,
+  }));
+
+  const responsibilities: HydratedResponsibilityItem[] = responsibilitiesRaw.map((r) => ({
+    id: r.id,
+    title: r.title,
+    notes: r.notes,
+    horizon: r.horizon,
+    dueDate: r.due_date,
+    targetWeekStart: r.target_week_start,
+    targetMonth: r.target_month,
+    category: r.category,
+    status: r.status,
+    sourceJournalDate: r.source_journal_date,
   }));
 
   const memoryFacts: HydratedMemoryFactItem[] = (memoryFactsRes.data ?? []).map((m) => ({
@@ -1098,6 +1125,7 @@ export async function hydrateAgentContext(params: {
     routineItems,
     books,
     calendarEvents,
+    responsibilities,
     partners,
     memoryFacts,
     pushPrefs,
@@ -1221,10 +1249,21 @@ export async function hydrateAgentContext(params: {
     ? `${workWeeklyRes.data.deliverable_text} (${workWeeklyRes.data.done ? "COMPLETADA" : "EN PROGRESO"})`
     : null;
 
-  const recentJournalLines = (journalRes.data ?? []).map(
-    (j) =>
-      `- ${j.date}: gracias=${Boolean(j.gracias)}, verdad=${Boolean(j.verdad)}, manana_hare=${Boolean(j.manana_hare)}`
-  );
+  const recentJournalLines = (journalRes.data ?? []).map((j) => {
+    const mananaText = String(j.manana_hare ?? "").trim();
+    const mananaSnippet = mananaText
+      ? ` · manana_hare="${mananaText.slice(0, 80)}"`
+      : "";
+    return `- ${j.date}: gracias=${Boolean(j.gracias)}, verdad=${Boolean(j.verdad)}, manana_hare=${Boolean(j.manana_hare)}${mananaSnippet}`;
+  });
+
+  const responsibilitiesLines = scope.responsibilities
+    ? formatResponsibilitiesContextLines(
+        responsibilitiesRaw,
+        today,
+        scope.compactOverview
+      )
+    : [];
 
   const recentPanicLines = (panicRes.data ?? []).map(
     (p) =>
@@ -1267,6 +1306,7 @@ export async function hydrateAgentContext(params: {
     recentWorkLines,
     weeklyGoalLine,
     recentJournalLines,
+    responsibilitiesLines,
     recentPanicLines,
     recentBookNotesLines,
     activeBookTitles,

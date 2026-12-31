@@ -189,6 +189,20 @@ export const financeReceivableRestorePatchSchema = z
   })
   .strict();
 
+export const responsibilityRestorePatchSchema = z
+  .object({
+    title: z.string().max(200).optional(),
+    notes: optionalString,
+    horizon: z.enum(["today", "week", "month", "season"]).optional(),
+    due_date: nullableString,
+    target_week_start: nullableString,
+    target_month: nullableString,
+    category: z.string().max(40).optional(),
+    status: z.enum(["pending", "done", "archived"]).optional(),
+    completed_at: nullableString,
+  })
+  .strict();
+
 export type UndoPatchTable =
   | "options_trades"
   | "calendar_events"
@@ -196,7 +210,8 @@ export type UndoPatchTable =
   | "finance_recurring_items"
   | "finance_investments"
   | "finance_debts"
-  | "finance_receivables";
+  | "finance_receivables"
+  | "journal_responsibilities";
 
 const ALLOWED_COLUMNS_BY_TABLE: Record<UndoPatchTable, ReadonlySet<string>> = {
   options_trades: new Set(Object.keys(tradeSnapshotPatchSchema.shape)),
@@ -206,6 +221,7 @@ const ALLOWED_COLUMNS_BY_TABLE: Record<UndoPatchTable, ReadonlySet<string>> = {
   finance_investments: new Set(Object.keys(financeInvestmentRestorePatchSchema.shape)),
   finance_debts: new Set(Object.keys(financeDebtRestorePatchSchema.shape)),
   finance_receivables: new Set(Object.keys(financeReceivableRestorePatchSchema.shape)),
+  journal_responsibilities: new Set(Object.keys(responsibilityRestorePatchSchema.shape)),
 };
 
 /**

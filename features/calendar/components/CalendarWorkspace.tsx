@@ -38,16 +38,26 @@ import {
   summarizeCalendarMonth,
 } from "../utils/finance-calendar-overlay";
 import {
+  buildResponsibilityCalendarItems,
+  mergeCalendarWithResponsibilities,
+  selectUnscheduledHorizonResponsibilities,
+  type ResponsibilityCalendarItemMeta,
+} from "../utils/responsibilities-calendar-overlay";
+import {
   openColibriAssistant,
   useCalendarEvents,
 } from "../hooks/use-calendar-events";
+import { useResponsibilities } from "@/features/responsibilities/hooks/use-responsibilities";
+import type { ResponsibilityItem } from "@/features/responsibilities/types";
+import { ResponsibilityEditSheet } from "@/features/responsibilities/components/ResponsibilityEditSheet";
 import { EventFormModal } from "./EventFormModal";
 import { MonthAgendaView } from "./MonthAgendaView";
+import { SeasonResponsibilitiesPanel } from "./SeasonResponsibilitiesPanel";
 import { UpcomingListView } from "./UpcomingListView";
 import { WeekGridView } from "./WeekGridView";
 
 type CalendarViewMode = "month" | "week" | "upcoming";
-type CalendarOriginFilter = "all" | "payments" | "events";
+type CalendarOriginFilter = "all" | "payments" | "events" | "responsibilities";
 
 const GIFT_BANNER_STORAGE_KEY = "colibri-calendar-gift-banner-dismissed:v1";
 const GIFT_BANNER_EVENT = "colibri:calendar-gift-banner-dismissed";
@@ -122,6 +132,8 @@ export function CalendarWorkspace({
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialDate, setModalInitialDate] = useState(validInitialDate);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [editingResponsibility, setEditingResponsibility] =
+    useState<ResponsibilityItem | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const lastCreateTokenRef = useRef(0);
 
@@ -157,24 +169,107 @@ export function CalendarWorkspace({
   const { events, loading, error, saving, createEvent, updateEvent, deleteEvent } =
     useCalendarEvents(rangeWindow);
 
-  const { allMergedEvents, financeMetaByEventId } = useMemo(() => {
-    if (!isSaasMode || !financeOverview) {
+  const {
+    items: responsibilities,
+    saving: respSaving,
+    updateResponsibility,
+    toggleComplete: toggleResponsibilityComplete,
+    deleteResponsibility,
+  } = useResponsibilities({ enabled: !isSaasMode });
+
+  const responsibilityById = useMemo(
+    () => new Map(responsibilities.map((r) => [r.id, r])),
+    [responsibilities]
+  );
+
+  const { allMergedEvents, financeMetaByEventId, responsibilityMetaByEventId } =
+    useMemo(() => {
+      if (isSaasMode) {
+        if (!financeOverview) {
+          return {
+            allMergedEvents: events,
+            financeMetaByEventId: {} as Record<
+              string,
+              ReturnType<typeof buildFinanceCalendarItems>[number]["meta"]
+            >,
+            responsibilityMetaByEventId: {} as Record<
+              string,
+              ResponsibilityCalendarItemMeta
+            >,
+          };
+        }
+        const projected = buildFinanceCalendarItems(
+          financeOverview,
+          rangeWindow.fromYmd,
+          rangeWindow.toYmd
+        );
+        const merged = mergeCalendarWithFinanceOverlay(events, projected);
+        return {
+          allMergedEvents: merged.mergedEvents,
+          financeMetaByEventId: merged.financeMetaByEventId,
+          responsibilityMetaByEventId: {} as Record<
+            string,
+            ResponsibilityCalendarItemMeta
+          >,
+        };
+      }
+
+      const projectedResp = buildResponsibilityCalendarItems(
+        responsibilities,
+        rangeWindow.fromYmd,
+        rangeWindow.toYmd,
+        todayISO()
+      );
+      const mergedResp = mergeCalendarWithResponsibilities(events, projectedResp);
       return {
-        allMergedEvents: events,
-        financeMetaByEventId: {} as Record<string, ReturnType<typeof buildFinanceCalendarItems>[number]["meta"]>,
+        allMergedEvents: mergedResp.mergedEvents,
+        financeMetaByEventId: {} as Record<
+          string,
+          ReturnType<typeof buildFinanceCalendarItems>[number]["meta"]
+        >,
+        responsibilityMetaByEventId: mergedResp.responsibilityMetaByEventId,
+      };
+    }, [
+      events,
+      financeOverview,
+      isSaasMode,
+      rangeWindow.fromYmd,
+      rangeWindow.toYmd,
+      responsibilities,
+    ]);
+
+  const unscheduledResponsibilities = useMemo(() => {
+    if (isSaasMode) {
+      return {
+        overdue: [],
+        week: [],
+        month: [],
+        season: [],
+        totalCount: 0,
       };
     }
-    const projected = buildFinanceCalendarItems(
-      financeOverview,
-      rangeWindow.fromYmd,
-      rangeWindow.toYmd
-    );
-    const merged = mergeCalendarWithFinanceOverlay(events, projected);
-    return {
-      allMergedEvents: merged.mergedEvents,
-      financeMetaByEventId: merged.financeMetaByEventId,
-    };
-  }, [events, financeOverview, isSaasMode, rangeWindow.fromYmd, rangeWindow.toYmd]);
+    const q = searchQuery.trim().toLowerCase();
+    const filteredResp = responsibilities.filter((r) => {
+      if (originFilter === "events") return false;
+      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+      if (q) {
+        const hay = `${r.title} ${r.notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return selectUnscheduledHorizonResponsibilities(filteredResp, {
+      anchorDateYmd: format(anchorDate, "yyyy-MM-dd"),
+      todayYmd: todayISO(),
+    });
+  }, [
+    anchorDate,
+    categoryFilter,
+    isSaasMode,
+    originFilter,
+    responsibilities,
+    searchQuery,
+  ]);
 
   const activeMonthYm = format(anchorDate, "yyyy-MM");
   const monthSummary = useMemo(
@@ -195,10 +290,14 @@ export function CalendarWorkspace({
     return allMergedEvents.filter((ev) => {
       if (ev.status === "CANCELLED") return false;
       const isProjectedFinance = Boolean(financeMetaByEventId[ev.id]);
+      const isProjectedResp = Boolean(responsibilityMetaByEventId[ev.id]);
       if (originFilter === "payments" && !isProjectedFinance && ev.category !== "finanzas") {
         return false;
       }
-      if (originFilter === "events" && isProjectedFinance) {
+      if (originFilter === "responsibilities" && !isProjectedResp) {
+        return false;
+      }
+      if (originFilter === "events" && (isProjectedFinance || isProjectedResp)) {
         return false;
       }
       if (categoryFilter !== "all" && ev.category !== categoryFilter) return false;
@@ -208,7 +307,14 @@ export function CalendarWorkspace({
       }
       return true;
     });
-  }, [allMergedEvents, categoryFilter, financeMetaByEventId, originFilter, searchQuery]);
+  }, [
+    allMergedEvents,
+    categoryFilter,
+    financeMetaByEventId,
+    originFilter,
+    responsibilityMetaByEventId,
+    searchQuery,
+  ]);
 
   const eventsByDay = useMemo(
     () => groupEventsByLocalDay(filteredEvents),
@@ -234,6 +340,12 @@ export function CalendarWorkspace({
       onNavigateFinanceTab?.(finMeta.targetTab);
       return;
     }
+    const respMeta = responsibilityMetaByEventId[ev.id];
+    if (respMeta) {
+      const target = responsibilityById.get(respMeta.responsibilityId);
+      if (target) setEditingResponsibility(target);
+      return;
+    }
     setEditingEvent(ev);
     setModalOpen(true);
   };
@@ -242,6 +354,22 @@ export function CalendarWorkspace({
     const finMeta = financeMetaByEventId[ev.id];
     if (finMeta) {
       onNavigateFinanceTab?.(finMeta.targetTab);
+      return;
+    }
+    const respMeta = responsibilityMetaByEventId[ev.id];
+    if (respMeta) {
+      const target = responsibilityById.get(respMeta.responsibilityId);
+      if (!target) return;
+      try {
+        const updated = await toggleResponsibilityComplete(target);
+        showToast(
+          updated.status === "done"
+            ? `Completada: ${updated.title}`
+            : `Reabierta: ${updated.title}`
+        );
+      } catch {
+        showToast("No se pudo actualizar la responsabilidad.");
+      }
       return;
     }
     const nextStatus = ev.status === "COMPLETED" ? "CONFIRMED" : "COMPLETED";
@@ -254,6 +382,35 @@ export function CalendarWorkspace({
       );
     } catch {
       showToast("No se pudo actualizar el estado del evento.");
+    }
+  };
+
+  const handleToggleSeasonResponsibility = async (item: ResponsibilityItem) => {
+    try {
+      const updated = await toggleResponsibilityComplete(item);
+      showToast(
+        updated.status === "done"
+          ? `Completada: ${updated.title}`
+          : `Reabierta: ${updated.title}`
+      );
+    } catch {
+      showToast("No se pudo actualizar la responsabilidad.");
+    }
+  };
+
+  const handleAssignResponsibilityDate = async (
+    item: ResponsibilityItem,
+    dateYmd: string
+  ) => {
+    try {
+      const nextHorizon = dateYmd === todayISO() ? "today" : item.horizon === "season" ? "month" : item.horizon;
+      await updateResponsibility(item.id, {
+        due_date: dateYmd,
+        horizon: nextHorizon,
+      });
+      showToast(`Ubicada en el calendario (${dateYmd}): ${item.title}`);
+    } catch {
+      showToast("No se pudo asignar la fecha en el calendario.");
     }
   };
 
@@ -360,14 +517,37 @@ export function CalendarWorkspace({
             })}
           </div>
 
-          {/* SaaS Origin Quick Filter (All / Payments / Personal Events) */}
-          {isSaasMode && (
+          {/* Origin Quick Filter */}
+          {isSaasMode ? (
             <div className="inline-flex rounded-xl border border-line bg-surface-soft/55 p-0.5">
               {(
                 [
                   { id: "all", label: "Todo" },
                   { id: "payments", label: "Pagos y cobros" },
                   { id: "events", label: "Eventos" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setOriginFilter(opt.id)}
+                  className={`min-h-9 sm:min-h-8 rounded-lg px-2.5 text-xs font-medium transition cursor-pointer ${
+                    originFilter === opt.id
+                      ? "bg-surface-raised text-ink font-semibold shadow-xs"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="inline-flex rounded-xl border border-line bg-surface-soft/55 p-0.5">
+              {(
+                [
+                  { id: "all", label: "Todo" },
+                  { id: "events", label: "Eventos" },
+                  { id: "responsibilities", label: "Por hacer" },
                 ] as const
               ).map((opt) => (
                 <button
@@ -555,6 +735,7 @@ export function CalendarWorkspace({
           highlightedEventId={initialEventId}
           eventsByDay={eventsByDay}
           financeMetaByEventId={financeMetaByEventId}
+          responsibilityMetaByEventId={responsibilityMetaByEventId}
           onOpenFinanceTarget={onNavigateFinanceTab}
           onChangeMonth={setAnchorDate}
           onSelectDate={setSelectedDate}
@@ -571,6 +752,7 @@ export function CalendarWorkspace({
           highlightedEventId={initialEventId}
           eventsByDay={eventsByDay}
           financeMetaByEventId={financeMetaByEventId}
+          responsibilityMetaByEventId={responsibilityMetaByEventId}
           onOpenFinanceTarget={onNavigateFinanceTab}
           onChangeWeek={setAnchorDate}
           onSelectDate={setSelectedDate}
@@ -584,10 +766,40 @@ export function CalendarWorkspace({
         <UpcomingListView
           events={filteredEvents}
           financeMetaByEventId={financeMetaByEventId}
+          responsibilityMetaByEventId={responsibilityMetaByEventId}
           onOpenFinanceTarget={onNavigateFinanceTab}
           onEditEvent={handleOpenEdit}
           onToggleComplete={handleToggleComplete}
           onAskColibriVoice={() => openColibriAssistant({ voice: true })}
+        />
+      )}
+
+      {/* Undated / Season Responsibilities Panel (Bosque mode only) */}
+      {!isSaasMode && (
+        <SeasonResponsibilitiesPanel
+          groups={unscheduledResponsibilities}
+          onToggleComplete={(item) => void handleToggleSeasonResponsibility(item)}
+          onAssignDate={(item, dateYmd) =>
+            void handleAssignResponsibilityDate(item, dateYmd)
+          }
+          onEdit={(item) => setEditingResponsibility(item)}
+        />
+      )}
+
+      {editingResponsibility && (
+        <ResponsibilityEditSheet
+          key={`${editingResponsibility.id}-${editingResponsibility.updated_at}`}
+          item={editingResponsibility}
+          saving={respSaving}
+          onSave={async (id, patch) => {
+            const updated = await updateResponsibility(id, patch);
+            showToast(`Responsabilidad actualizada: ${updated.title}`);
+          }}
+          onDelete={async (id) => {
+            await deleteResponsibility(id);
+            showToast("Responsabilidad eliminada.");
+          }}
+          onClose={() => setEditingResponsibility(null)}
         />
       )}
 

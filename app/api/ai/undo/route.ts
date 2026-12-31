@@ -11,6 +11,7 @@ import {
   financeReceivableRestorePatchSchema,
   financeRecurringRestorePatchSchema,
   financeTxRestoreSchema,
+  responsibilityRestorePatchSchema,
   tradeSnapshotPatchSchema,
 } from "@/features/ai-agent/utils/undo-sanitizer";
 import type { ReceiptUndoTarget } from "@/features/ai-agent/types/envelope";
@@ -248,6 +249,15 @@ const undoTargetSchema = z.discriminatedUnion("kind", [
     receivableId: z.string().uuid(),
     previousPatch: financeReceivableRestorePatchSchema,
     createdTxId: z.string().uuid().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal("RESPONSIBILITY_CREATED"),
+    recordId: z.string().uuid(),
+  }),
+  z.object({
+    kind: z.literal("RESPONSIBILITY_RESTORE"),
+    recordId: z.string().uuid(),
+    previousPatch: responsibilityRestorePatchSchema,
   }),
 ]);
 

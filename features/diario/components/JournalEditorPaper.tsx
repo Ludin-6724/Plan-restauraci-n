@@ -6,6 +6,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -55,6 +56,7 @@ type Props = {
   onSaveNow: () => void;
   onToggleFocus: () => void;
   onSowSermonIdea: (block: JournalSermonBlock) => void;
+  onCreateResponsibility: (block: JournalSermonBlock) => void;
 };
 
 /**
@@ -75,6 +77,7 @@ export function JournalEditorPaper({
   onSaveNow,
   onToggleFocus,
   onSowSermonIdea,
+  onCreateResponsibility,
 }: Props) {
   const hasPillars = Boolean(
     form.gracias.trim() || form.verdad.trim() || form.manana_hare.trim()
@@ -212,6 +215,15 @@ export function JournalEditorPaper({
           >
             <Pin size={14} aria-hidden="true" />
             <span className="hidden sm:inline">{form.pinned ? "Destacado" : "Destacar"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCreateResponsibility(writeMode === "reflection" ? "reflection" : "manana_hare")}
+            className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-primary/40 bg-primary/14 text-xs font-semibold text-primary-bright hover:bg-primary/22 transition cursor-pointer"
+          >
+            <CheckSquare size={14} aria-hidden="true" />
+            <span>Por hacer</span>
           </button>
 
           <button
@@ -388,6 +400,20 @@ export function JournalEditorPaper({
                 <Compass size={13} aria-hidden="true" />
                 3. Mañana haré solo…
               </label>
+              {form.manana_hare.trim() && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCreateResponsibility("manana_hare");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-primary-bright hover:bg-primary/15 transition-colors cursor-pointer"
+                  title="Llevar este paso a Por hacer y Calendario"
+                >
+                  <CheckSquare size={12} aria-hidden="true" />
+                  A Por hacer
+                </button>
+              )}
             </div>
             <textarea
               ref={mananaRef}
@@ -445,14 +471,24 @@ export function JournalEditorPaper({
             onChange={(md) => onChange({ reflection: md })}
             toolbarExtra={
               form.reflection.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => onSowSermonIdea("reflection")}
-                  className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition"
-                >
-                  <Lightbulb size={14} aria-hidden="true" />
-                  Sembrar idea
-                </button>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onCreateResponsibility("reflection")}
+                    className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg border border-primary/40 bg-primary/14 text-xs font-semibold text-primary-bright hover:bg-primary/22 transition cursor-pointer"
+                  >
+                    <CheckSquare size={14} aria-hidden="true" />
+                    A Por hacer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSowSermonIdea("reflection")}
+                    className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition"
+                  >
+                    <Lightbulb size={14} aria-hidden="true" />
+                    Sembrar idea
+                  </button>
+                </div>
               ) : null
             }
           />

@@ -15,6 +15,7 @@ import {
   toLocalDateKey,
 } from "../utils/calendar-math";
 import type { FinanceCalendarItemMeta } from "../utils/finance-calendar-overlay";
+import type { ResponsibilityCalendarItemMeta } from "../utils/responsibilities-calendar-overlay";
 import { DayAgendaInlineCard } from "./DayAgendaPanel";
 
 interface WeekGridViewProps {
@@ -23,6 +24,7 @@ interface WeekGridViewProps {
   highlightedEventId: string | null;
   eventsByDay: Map<string, CalendarEvent[]>;
   financeMetaByEventId?: Record<string, FinanceCalendarItemMeta>;
+  responsibilityMetaByEventId?: Record<string, ResponsibilityCalendarItemMeta>;
   onOpenFinanceTarget?: (tab: FinanceTabId) => void;
   onChangeWeek: (next: Date) => void;
   onSelectDate: (ymd: string) => void;
@@ -39,6 +41,7 @@ export function WeekGridView({
   highlightedEventId,
   eventsByDay,
   financeMetaByEventId,
+  responsibilityMetaByEventId,
   onOpenFinanceTarget,
   onChangeWeek,
   onSelectDate,
@@ -210,6 +213,7 @@ export function WeekGridView({
                     {dayEvents.map((ev) => {
                       const meta = CALENDAR_CATEGORY_META[ev.category];
                       const finMeta = financeMetaByEventId?.[ev.id];
+                      const respMeta = responsibilityMetaByEventId?.[ev.id];
                       const done = ev.status === "COMPLETED";
                       const linkUrl = normalizeSafeUrl(ev.location);
 
@@ -283,7 +287,11 @@ export function WeekGridView({
                             {ev.title}
                           </p>
                           <p className="text-[10px] text-muted truncate">
-                            {finMeta ? finMeta.kindLabel : meta.label}
+                            {finMeta
+                              ? finMeta.kindLabel
+                              : respMeta
+                                ? `Por hacer · ${meta.label}`
+                                : meta.label}
                           </p>
                         </div>
                       );
@@ -302,6 +310,7 @@ export function WeekGridView({
         events={selectedDayEvents}
         highlightedEventId={highlightedEventId}
         financeMetaByEventId={financeMetaByEventId}
+        responsibilityMetaByEventId={responsibilityMetaByEventId}
         onOpenFinanceTarget={onOpenFinanceTarget}
         onCreateForDate={onCreateForDate}
         onEditEvent={onEditEvent}

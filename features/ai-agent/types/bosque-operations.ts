@@ -29,6 +29,7 @@ export const BOSQUE_OPERATION_TYPES = [
   "FINANCE_INVESTMENT",
   "FINANCE_DEBT",
   "FINANCE_RECEIVABLE",
+  "RESPONSIBILITY_ITEM",
 ] as const;
 export type BosqueOperationType = (typeof BOSQUE_OPERATION_TYPES)[number];
 
@@ -55,6 +56,7 @@ export const BOSQUE_OPERATION_LABELS: Record<BosqueOperationType, string> = {
   FINANCE_INVESTMENT: "Inversión",
   FINANCE_DEBT: "Deuda general",
   FINANCE_RECEIVABLE: "Por cobrar",
+  RESPONSIBILITY_ITEM: "Por hacer",
 };
 
 export const TRADE_REMINDER_SUB_ACTIONS = [
@@ -147,6 +149,23 @@ export const CALENDAR_AGENT_CATEGORIES = [
   "enfoque",
 ] as const;
 export type CalendarAgentCategory = (typeof CALENDAR_AGENT_CATEGORIES)[number];
+
+export const RESPONSIBILITY_SUB_ACTIONS = [
+  "CREATE",
+  "COMPLETE",
+  "UPDATE",
+  "DELETE",
+] as const;
+export type ResponsibilitySubAction = (typeof RESPONSIBILITY_SUB_ACTIONS)[number];
+
+export const RESPONSIBILITY_AGENT_HORIZONS = [
+  "today",
+  "week",
+  "month",
+  "season",
+] as const;
+export type ResponsibilityAgentHorizon =
+  (typeof RESPONSIBILITY_AGENT_HORIZONS)[number];
 
 export const TRADE_OPTION_TYPES = ["CALL", "PUT"] as const;
 export type TradeOptionType = (typeof TRADE_OPTION_TYPES)[number];
@@ -406,6 +425,16 @@ export const journalDataSchema = z.object({
   verdad: z.string().nullable().optional().default(null),
   manana_hare: z.string().nullable().optional().default(null),
   weekly_notes: z.string().nullable().optional().default(null),
+});
+
+export const responsibilityDataSchema = z.object({
+  sub_action: z.enum(RESPONSIBILITY_SUB_ACTIONS).optional().default("CREATE"),
+  responsibility_ref: z.string().nullable().optional().default(null),
+  title: z.string().nullable().optional().default(null),
+  horizon: z.enum(RESPONSIBILITY_AGENT_HORIZONS).nullable().optional().default(null),
+  due_date: z.string().nullable().optional().default(null),
+  category: z.enum(CALENDAR_AGENT_CATEGORIES).nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
 });
 
 export const panicLogDataSchema = z.object({
@@ -780,6 +809,7 @@ export const bosqueOperationSchema = z
     finance_investment_data: financeInvestmentDataSchema.nullable().optional().default(null),
     finance_debt_data: financeDebtDataSchema.nullable().optional().default(null),
     finance_receivable_data: financeReceivableDataSchema.nullable().optional().default(null),
+    responsibility_data: responsibilityDataSchema.nullable().optional().default(null),
   })
   .superRefine((op, ctx) => {
     const requiredFieldByType: Record<BosqueOperationType, keyof typeof op> = {
@@ -805,6 +835,7 @@ export const bosqueOperationSchema = z
       FINANCE_INVESTMENT: "finance_investment_data",
       FINANCE_DEBT: "finance_debt_data",
       FINANCE_RECEIVABLE: "finance_receivable_data",
+      RESPONSIBILITY_ITEM: "responsibility_data",
     };
 
     const key = requiredFieldByType[op.operation_type];
@@ -883,6 +914,19 @@ export interface HydratedCalendarEventItem {
   notes: string;
   status: "CONFIRMED" | "COMPLETED" | "CANCELLED";
   reminderMinutesBefore: number | null;
+}
+
+export interface HydratedResponsibilityItem {
+  id: string;
+  title: string;
+  notes: string;
+  horizon: ResponsibilityAgentHorizon;
+  dueDate: string | null;
+  targetWeekStart: string | null;
+  targetMonth: string | null;
+  category: CalendarAgentCategory;
+  status: "pending" | "done" | "archived";
+  sourceJournalDate: string | null;
 }
 
 export interface HydratedPartnerItem {
@@ -1048,6 +1092,7 @@ export interface AgentContextCatalogs {
   routineItems: HydratedRoutineItem[];
   books?: HydratedBookItem[];
   calendarEvents?: HydratedCalendarEventItem[];
+  responsibilities?: HydratedResponsibilityItem[];
   partners?: HydratedPartnerItem[];
   memoryFacts?: HydratedMemoryFactItem[];
   pushPrefs?: HydratedPushPrefs | null;

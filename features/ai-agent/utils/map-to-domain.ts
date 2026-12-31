@@ -11,9 +11,11 @@ import type {
   HydratedFinanceRecentTxItem,
   HydratedFinanceRecurringItem,
   HydratedPartnerItem,
+  HydratedResponsibilityItem,
   HydratedRoutineItem,
   HydratedTradeItem,
 } from "../types/bosque-operations";
+import { RESPONSIBILITY_HORIZON_META } from "@/features/responsibilities/types";
 import {
   FINANCE_ACCOUNT_TYPE_LABELS,
   FINANCE_ASSET_TYPE_LABELS,
@@ -50,6 +52,7 @@ export interface MappedBosqueDraft {
   resolvedRoutineItem: HydratedRoutineItem | null;
   resolvedBook: HydratedBookItem | null;
   resolvedCalendarEvent: HydratedCalendarEventItem | null;
+  resolvedResponsibility?: HydratedResponsibilityItem | null;
   resolvedPartner: HydratedPartnerItem | null;
   resolvedFinanceAccount?: HydratedFinanceAccountItem | null;
   resolvedFinanceCounterpartyAccount?: HydratedFinanceAccountItem | null;
@@ -682,6 +685,7 @@ export function buildBosqueActionDraft(
   let resolvedRoutineItem: HydratedRoutineItem | null = null;
   let resolvedBook: HydratedBookItem | null = null;
   let resolvedCalendarEvent: HydratedCalendarEventItem | null = null;
+  let resolvedResponsibility: HydratedResponsibilityItem | null = null;
   let resolvedPartner: HydratedPartnerItem | null = null;
   let resolvedFinanceAccount: HydratedFinanceAccountItem | null = null;
   let resolvedFinanceCounterpartyAccount: HydratedFinanceAccountItem | null = null;
@@ -1865,6 +1869,138 @@ export function buildBosqueActionDraft(
         if (d?.content) detailRows.push({ label: "Desarrollo", value: d.content });
         title = ideaTitle ? `Idea · ${ideaTitle}` : "Guardar idea de prédica";
         subtitle = ref || "En /palabra → Ideas";
+      }
+      break;
+    }
+
+    case "RESPONSIBILITY_ITEM": {
+      manualHref = "/diario?tab=hacer";
+      const d = op.responsibility_data;
+      const sub = d?.sub_action ?? "CREATE";
+      const pool = (catalogs.responsibilities ?? []).filter((r) => r.status !== "archived");
+
+      const findResponsibility = (rawRef: string | null | undefined) => {
+        const ref = normalizeVoiceText(rawRef ?? "");
+        const candidates = sub === "COMPLETE" ? pool.filter((r) => r.status === "pending") : pool;
+        if (!ref) {
+          return candidates.length === 1
+            ? { match: candidates[0]!, ambiguous: [] as HydratedResponsibilityItem[] }
+            : { match: null, ambiguous: candidates.slice(0, 5) };
+        }
+        const byId = candidates.find(
+          (r) =>
+            r.id.toLowerCase() === ref ||
+            r.id.toLowerCase().startsWith(ref)
+        );
+        if (byId) return { match: byId, ambiguous: [] as HydratedResponsibilityItem[] };
+
+        const byTitle = candidates.filter((r) => {
+          const normTitle = normalizeVoiceText(r.title);
+          return normTitle.includes(ref) || ref.includes(normTitle);
+        });
+        if (byTitle.length === 1) return { match: byTitle[0]!, ambiguous: [] as HydratedResponsibilityItem[] };
+        if (byTitle.length > 1) return { match: null, ambiguous: byTitle.slice(0, 5) };
+
+        const refTokens = ref.split(" ").filter((t) => t.length >= 3);
+        if (refTokens.length > 0) {
+          const tokenMatches = candidates.filter((r) => {
+            const normTitle = normalizeVoiceText(r.title);
+            return refTokens.every((tok) => normTitle.includes(tok));
+          });
+          if (tokenMatches.length === 1) {
+            return { match: tokenMatches[0]!, ambiguous: [] as HydratedResponsibilityItem[] };
+          }
+          if (tokenMatches.length > 1) {
+            return { match: null, ambiguous: tokenMatches.slice(0, 5) };
+          }
+        }
+        return { match: null, ambiguous: [] as HydratedResponsibilityItem[] };
+      };
+
+      if (sub === "CREATE") {
+        badgeLabel = "Por hacer";
+        const respTitle = d?.title?.trim() || null;
+        if (!respTitle) {
+          missingFields.add("title");
+          fallbackQuestion =
+            fallbackQuestion || "¿Qué responsabilidad quieres agregar a tu lista de Por hacer?";
+        } else {
+          missingFields.delete("title");
+        }
+        const horizon = d?.horizon ?? (d?.due_date ? "today" : "season");
+        const hMeta = RESPONSIBILITY_HORIZON_META[horizon];
+        const catMeta = CALENDAR_CATEGORY_META[d?.category ?? "personal"];
+        title = respTitle ? `Por hacer · ${respTitle}` : "Nueva responsabilidad";
+        subtitle = d?.due_date ? `${hMeta.label} · ${d.due_date}` : hMeta.label;
+        if (respTitle) detailRows.push({ label: "Responsabilidad", value: respTitle });
+        detailRows.push({ label: "Horizonte", value: hMeta.label });
+        if (d?.due_date) detailRows.push({ label: "Fecha", value: d.due_date });
+        detailRows.push({ label: "Área", value: catMeta.label });
+        if (d?.notes) detailRows.push({ label: "Notas", value: d.notes });
+      } else {
+        const res = findResponsibility(d?.responsibility_ref || d?.title);
+        resolvedResponsibility = res.match;
+        if (!resolvedResponsibility) {
+          missingFields.add("responsibility_ref");
+          if (res.ambiguous.length > 0) {
+            ambiguousCandidates = res.ambiguous.map((r) => r.title);
+            fallbackQuestion =
+              fallbackQuestion ||
+              `Encontré varias responsabilidades parecidas: ${res.ambiguous
+                .slice(0, 3)
+                .map((r) => `“${r.title}”`)
+                .join(", ")}. ¿A cuál te refieres?`;
+          } else {
+            fallbackQuestion =
+              fallbackQuestion ||
+              "No encontré esa responsabilidad en tu lista activa. ¿Cuál título exacto deseas actualizar?";
+          }
+        } else {
+          missingFields.delete("responsibility_ref");
+        }
+
+        if (sub === "COMPLETE") {
+          badgeLabel = "Completar";
+          title = resolvedResponsibility
+            ? `Completar · ${resolvedResponsibility.title}`
+            : "Completar responsabilidad";
+          subtitle = "Marcar como hecha";
+          if (resolvedResponsibility) {
+            detailRows.push({ label: "Responsabilidad", value: resolvedResponsibility.title });
+          }
+        } else if (sub === "DELETE") {
+          badgeLabel = "Eliminar";
+          title = resolvedResponsibility
+            ? `Eliminar · ${resolvedResponsibility.title}`
+            : "Eliminar responsabilidad";
+          subtitle = "Quitar de Por hacer";
+          if (resolvedResponsibility) {
+            detailRows.push({ label: "Responsabilidad", value: resolvedResponsibility.title });
+          }
+        } else {
+          badgeLabel = "Actualizar";
+          title = resolvedResponsibility
+            ? `Actualizar · ${resolvedResponsibility.title}`
+            : "Actualizar responsabilidad";
+          subtitle = d?.due_date
+            ? `Nueva fecha: ${d.due_date}`
+            : d?.horizon
+              ? RESPONSIBILITY_HORIZON_META[d.horizon].label
+              : "Ajustar detalles";
+          if (resolvedResponsibility) {
+            detailRows.push({ label: "Actual", value: resolvedResponsibility.title });
+          }
+          if (d?.title && d.title !== resolvedResponsibility?.title) {
+            detailRows.push({ label: "Nuevo título", value: d.title });
+          }
+          if (d?.horizon) {
+            detailRows.push({
+              label: "Horizonte",
+              value: RESPONSIBILITY_HORIZON_META[d.horizon].label,
+            });
+          }
+          if (d?.due_date) detailRows.push({ label: "Fecha", value: d.due_date });
+        }
       }
       break;
     }
@@ -3538,6 +3674,7 @@ export function buildBosqueActionDraft(
     resolvedRoutineItem,
     resolvedBook,
     resolvedCalendarEvent,
+    resolvedResponsibility,
     resolvedPartner,
     resolvedFinanceAccount,
     resolvedFinanceCounterpartyAccount,
@@ -3584,6 +3721,11 @@ export function isAutoExecutableOperation(
   if (op.operation_type === "CALENDAR_EVENT") {
     const sub = op.calendar_event_data?.sub_action ?? "CREATE";
     return sub === "CREATE" || sub === "RESCHEDULE" || sub === "UPDATE" || sub === "COMPLETE";
+  }
+
+  if (op.operation_type === "RESPONSIBILITY_ITEM") {
+    const sub = op.responsibility_data?.sub_action ?? "CREATE";
+    return sub === "CREATE" || sub === "COMPLETE" || sub === "UPDATE";
   }
 
   if (op.operation_type === "TRADE_REMINDER") {

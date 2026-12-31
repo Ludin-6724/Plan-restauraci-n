@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Lightbulb, Pencil, Pin, Search } from "lucide-react";
+import { CheckSquare, Lightbulb, Pencil, Pin, Search } from "lucide-react";
 import type { JournalEntry, JournalMood, SermonIdea } from "@/lib/types";
+import type { ResponsibilityItem } from "@/features/responsibilities/types";
 import { EmptyHint, GlassCard } from "@/components/ui/Glass";
 import { NotesPreview } from "@/components/editor/NotesPreview";
 import { JOURNAL_MOODS, JOURNAL_MOOD_MAP } from "../constants";
@@ -15,18 +16,22 @@ import {
 type Props = {
   entries: JournalEntry[];
   ideasByDate: Map<string, SermonIdea[]>;
+  responsibilitiesByDate?: Map<string, ResponsibilityItem[]>;
   onOpenDate: (date: string) => void;
   onTogglePin: (date: string) => void;
   onSowFromEntry: (entry: JournalEntry) => void;
+  onCreateResponsibilityFromEntry?: (entry: JournalEntry) => void;
   onEditIdea: (idea: SermonIdea) => void;
 };
 
 export function JournalTimeline({
   entries,
   ideasByDate,
+  responsibilitiesByDate,
   onOpenDate,
   onTogglePin,
   onSowFromEntry,
+  onCreateResponsibilityFromEntry,
   onEditIdea,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -157,6 +162,8 @@ export function JournalTimeline({
               {group.entries.map((entry) => {
                 const moodMeta = entry.mood ? JOURNAL_MOOD_MAP[entry.mood] : null;
                 const linkedIdeas = ideasByDate.get(entry.date) ?? [];
+                const linkedResponsibilities =
+                  responsibilitiesByDate?.get(entry.date) ?? [];
                 return (
                   <li key={entry.id}>
                     <GlassCard className="space-y-3">
@@ -208,6 +215,16 @@ export function JournalTimeline({
                             <Pencil size={13} aria-hidden="true" />
                             Editar
                           </button>
+                          {onCreateResponsibilityFromEntry && (
+                            <button
+                              type="button"
+                              onClick={() => onCreateResponsibilityFromEntry(entry)}
+                              className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-primary/40 bg-primary/14 text-xs font-semibold text-primary-bright hover:bg-primary/22 transition cursor-pointer"
+                            >
+                              <CheckSquare size={13} aria-hidden="true" />
+                              <span className="hidden sm:inline">Por hacer</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onSowFromEntry(entry)}
@@ -257,6 +274,27 @@ export function JournalTimeline({
                           <span className="font-semibold text-subtle">Semanal: </span>
                           {entry.weekly_notes}
                         </p>
+                      )}
+
+                      {linkedResponsibilities.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-line/70">
+                          <span className="text-[11px] font-medium text-subtle mr-0.5">
+                            Por hacer:
+                          </span>
+                          {linkedResponsibilities.map((r) => (
+                            <span
+                              key={r.id}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                                r.status === "done"
+                                  ? "border-success-line bg-success-soft text-success line-through"
+                                  : "border-primary/40 bg-primary/12 text-primary-bright"
+                              }`}
+                            >
+                              <CheckSquare size={11} aria-hidden="true" />
+                              {r.title}
+                            </span>
+                          ))}
+                        </div>
                       )}
 
                       {linkedIdeas.length > 0 && (

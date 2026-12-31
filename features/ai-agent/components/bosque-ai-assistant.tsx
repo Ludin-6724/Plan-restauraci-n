@@ -886,13 +886,17 @@ export function BosqueAiAssistant({
   }, []);
 
   const notifyDomainUpdated = useCallback(
-    async (domain: "trading" | "activities" | "calendar" | "finance") => {
+    async (
+      domain: "trading" | "activities" | "calendar" | "finance" | "responsibilities"
+    ) => {
       if (domain === "trading") {
         window.dispatchEvent(new CustomEvent("bosque:trading-updated"));
       } else if (domain === "calendar") {
         window.dispatchEvent(new CustomEvent("bosque:calendar-updated"));
       } else if (domain === "finance") {
         window.dispatchEvent(new CustomEvent("bosque:finance-updated"));
+      } else if (domain === "responsibilities") {
+        window.dispatchEvent(new CustomEvent("bosque:responsibilities-updated"));
       } else {
         await onActivitiesMutated();
       }
@@ -926,7 +930,7 @@ export function BosqueAiAssistant({
           receiptDetail?: string;
           detailLines?: string[];
           undoTarget?: ReceiptUndoTarget;
-          domainRefresh?: "trading" | "activities" | "calendar" | "finance";
+          domainRefresh?: "trading" | "activities" | "calendar" | "finance" | "responsibilities";
           domainHref?: string;
           catalogs?: AgentContextCatalogs;
           advisorUsage?: AiRequestUsageMeta;
@@ -1096,7 +1100,7 @@ export function BosqueAiAssistant({
         const payload = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
-          domainRefresh?: "trading" | "activities" | "calendar" | "finance";
+          domainRefresh?: "trading" | "activities" | "calendar" | "finance" | "responsibilities";
         };
         if (!res.ok) {
           setMessages((prev) => [
@@ -1533,7 +1537,7 @@ export function BosqueAiAssistant({
             receiptDetail: string;
             detailLines: string[];
             undoTarget: ReceiptUndoTarget;
-            domainRefresh: "trading" | "activities" | "calendar" | "finance";
+            domainRefresh: "trading" | "activities" | "calendar" | "finance" | "responsibilities";
             domainHref: string;
             followUpNote?: string | null;
             followUpActions?: CardPaymentFollowUpAction[];

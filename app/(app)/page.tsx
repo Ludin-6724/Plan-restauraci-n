@@ -32,6 +32,7 @@ import { CalendarQuickCard } from "@/features/calendar/components/CalendarQuickC
 import { syncMorningActionToCalendar } from "@/features/calendar/hooks/use-calendar-events";
 import { FinanceQuickCard } from "@/features/finance/components/FinanceQuickCard";
 import { SoftwareQuickCard } from "@/features/software/components/SoftwareQuickCard";
+import { ResponsibilitiesQuickCard } from "@/features/responsibilities/components/ResponsibilitiesQuickCard";
 import {
   ArrowRight,
   Check,
@@ -392,6 +393,7 @@ export default function DashboardPage() {
 
       {/* Quick access cards */}
       <FinanceQuickCard />
+      <ResponsibilitiesQuickCard />
       <CalendarQuickCard />
       <SoftwareQuickCard />
 

@@ -636,5 +636,6 @@ export function buildPrefilledMinimumPaymentOperation(params: {
     finance_investment_data: null,
     finance_debt_data: null,
     finance_receivable_data: null,
+    responsibility_data: null,
   };
 }

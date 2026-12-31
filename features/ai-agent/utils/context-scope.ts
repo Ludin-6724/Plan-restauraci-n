@@ -7,6 +7,7 @@ export interface AgentContextScope {
   activity: boolean;
   reflection: boolean;
   calendar: boolean;
+  responsibilities: boolean;
   palabra: boolean;
   partner: boolean;
   settings: boolean;
@@ -30,6 +31,12 @@ const REFLECTION_RE =
 
 const CALENDAR_RE =
   /\b(calendario|agenda|agendar|agendame|reunion|reuniones|cita|citas|junta|juntas|evento|eventos|llamadas|(?:una|mi|la|tengo|agendar|programar|hacer)\s+llamada|llamada\s+(?:con|telef|a\s+las|de\s+trabajo)|meet|zoom|teams|compromiso|compromisos|posponer|pospon|reprogramar|reprograma|cancelar|cancela|horario|horarios|libre|disponible|ocupado|empresa|cliente|clientes|equipo|socio|contador|doctor|dentista|medico|cumpleanos|vuelo|para manana|manana a las|pasado manana|proxima semana|esta semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|recuerdame|recordarme|recordatorio|recordatorios|recordar|aviso|avisame|pagar|impuestos|nomina|todos los|cada semana|diario|recurrente)\b/;
+
+const RESPONSIBILITIES_RE =
+  /\b(responsabilidad|responsabilidades|cosas por hacer|por hacer|tarea|tareas|mis pendientes|pendientes de hoy|pendientes de la semana|pendientes del mes|de la temporada|que tengo que hacer|que debo hacer|que me toca hacer|tengo por hacer)\b/;
+
+const RESPONSIBILITIES_EXPLICIT_RE =
+  /\b(responsabilidad|responsabilidades|cosas por hacer|por hacer|tarea|tareas|de la temporada|que tengo que hacer|que debo hacer|que me toca hacer|tengo por hacer)\b/;
 
 const PALABRA_RE =
   /\b(palabra|biblia|biblico|predica|predicas|sermon|sermones|bosquejo|versiculo|versiculos|pasaje|pasajes|escritura|devocional|mateo|marcos|lucas|juan|hechos|romanos|corintios|galatas|efesios|filipenses|colosenses|tesalonicenses|timoteo|tito|filemon|hebreos|santiago|pedro|judas|apocalipsis|salmo|salmos|proverbios)\b/;
@@ -92,6 +99,8 @@ function scopeFromOperationType(opType: BosqueOperationType): Partial<AgentConte
       return { reflection: true };
     case "CALENDAR_EVENT":
       return { calendar: true };
+    case "RESPONSIBILITY_ITEM":
+      return { responsibilities: true };
     case "WORD_CAPTURE":
       return { palabra: true };
     case "PARTNER_ACTION":
@@ -126,6 +135,7 @@ export function resolveContextScope(input: {
     activity: false,
     reflection: false,
     calendar: false,
+    responsibilities: false,
     palabra: false,
     partner: false,
     settings: false,
@@ -137,6 +147,7 @@ export function resolveContextScope(input: {
 
   let hasFinanceDraft = false;
   let hasCalendarDraft = false;
+  let hasResponsibilityDraft = false;
   let hasActivityDraft = false;
   let hasReflectionDraft = false;
   for (const opType of input.draftQueueTypes ?? []) {
@@ -154,6 +165,10 @@ export function resolveContextScope(input: {
     if (patch.calendar) {
       scope.calendar = true;
       hasCalendarDraft = true;
+    }
+    if (patch.responsibilities) {
+      scope.responsibilities = true;
+      hasResponsibilityDraft = true;
     }
     if (patch.palabra) scope.palabra = true;
     if (patch.partner) scope.partner = true;
@@ -177,6 +192,12 @@ export function resolveContextScope(input: {
   }
   if (REFLECTION_RE.test(combined)) scope.reflection = true;
   if (CALENDAR_RE.test(combined)) scope.calendar = true;
+  if (RESPONSIBILITIES_RE.test(combined)) {
+    scope.responsibilities = true;
+    if (!scope.finance && !scope.trading) {
+      scope.calendar = true;
+    }
+  }
   if (PALABRA_RE.test(combined)) scope.palabra = true;
   if (PARTNER_RE.test(combined)) scope.partner = true;
   if (SETTINGS_RE.test(combined)) scope.settings = true;
@@ -219,6 +240,14 @@ export function resolveContextScope(input: {
   ) {
     scope.reflection = false;
   }
+  if (
+    scope.finance &&
+    scope.responsibilities &&
+    !hasResponsibilityDraft &&
+    !RESPONSIBILITIES_EXPLICIT_RE.test(combined)
+  ) {
+    scope.responsibilities = false;
+  }
 
   // Universal multimodal capture: when an image is shared without explicit domain keywords,
   // hydrate compact trading + finance + activity (Strava/Garmin/fitness OCR) + calendar + reflection + palabra
@@ -247,6 +276,7 @@ export function resolveContextScope(input: {
     scope.activity ||
     scope.reflection ||
     scope.calendar ||
+    scope.responsibilities ||
     scope.palabra ||
     scope.partner ||
     scope.settings ||
@@ -262,6 +292,7 @@ export function resolveContextScope(input: {
     scope.activity = true;
     scope.reflection = true;
     scope.calendar = true;
+    scope.responsibilities = true;
     scope.palabra = true;
     scope.finance = true;
     scope.progress = true;
@@ -275,6 +306,7 @@ export function resolveContextScope(input: {
     scope.activity = true;
     scope.reflection = true;
     scope.calendar = true;
+    scope.responsibilities = true;
     scope.palabra = true;
     scope.finance = true;
     scope.progress = true;
@@ -294,6 +326,7 @@ export function resolveContextScope(input: {
     scope.activity = true;
     scope.reflection = true;
     scope.calendar = true;
+    scope.responsibilities = true;
     scope.palabra = true;
     scope.finance = true;
     scope.progress = true;
@@ -311,6 +344,7 @@ export function scopeForSingleOperation(opType: BosqueOperationType): AgentConte
     activity: Boolean(patch.activity),
     reflection: Boolean(patch.reflection),
     calendar: Boolean(patch.calendar),
+    responsibilities: Boolean(patch.responsibilities),
     palabra: Boolean(patch.palabra),
     partner: Boolean(patch.partner),
     settings: Boolean(patch.settings),
@@ -338,6 +372,7 @@ export function resolveFinanceSaasAgentScope(
     activity: false,
     reflection: false,
     calendar: detected.calendar,
+    responsibilities: false,
     palabra: false,
     partner: false,
     settings: false,

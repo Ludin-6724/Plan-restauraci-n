@@ -40,6 +40,7 @@ export const FINANCE_ONLY_AGENT_SCOPE: AgentContextScope = {
   activity: false,
   reflection: false,
   calendar: false,
+  responsibilities: false,
   palabra: false,
   partner: false,
   settings: false,

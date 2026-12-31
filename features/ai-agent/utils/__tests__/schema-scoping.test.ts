@@ -101,6 +101,7 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
       activity: true,
       reflection: true,
       calendar: true,
+      responsibilities: true,
       palabra: false,
       partner: false,
       settings: false,
@@ -454,6 +455,7 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
       activity: false,
       reflection: false,
       calendar: false,
+      responsibilities: false,
       palabra: false,
       partner: false,
       settings: false,
@@ -474,6 +476,29 @@ describe("Gemini scoped responseSchema builder & FSM guardrails", () => {
     expect(saasRules).not.toMatch(/IBKR|TRADING_EXPOSURE|operar opciones/i);
     expect(saasRules).not.toMatch(/WORD_CAPTURE|pasaje bíblico|santuario_nocturno|mayordomía/i);
     expect(saasRules).not.toMatch(/arqueo de caja/i);
+  });
+
+  it("activates responsibilities + calendar within FSM budget for '¿qué responsabilidades tengo hoy por hacer?' and keeps SaaS isolated", () => {
+    const scope = resolveContextScope({
+      message: "¿qué responsabilidades tengo hoy por hacer?",
+    });
+    expect(scope.responsibilities).toBe(true);
+    expect(scope.calendar).toBe(true);
+    expect(scope.finance).toBe(false);
+
+    const built = buildAgentResponseSchema(scope);
+    expect(built.mode).toBe("scoped");
+    expect(built.schema).toBeDefined();
+    expect(built.activeOperations).toContain("RESPONSIBILITY_ITEM");
+    expect(built.activeOperations).toContain("CALENDAR_EVENT");
+    expect(built.propertyCount).toBeLessThanOrEqual(
+      MAX_CONSTRAINED_SCHEMA_PROPERTIES
+    );
+
+    const saasScope = resolveFinanceSaasAgentScope({
+      message: "¿qué responsabilidades tengo hoy por hacer?",
+    });
+    expect(saasScope.responsibilities).toBe(false);
   });
 
   it("enables CALENDAR_EVENT on demand for SaaS customers while keeping Bosque modules isolated and pure finance turns within schema budget", () => {
