@@ -11,6 +11,7 @@ import {
   CheckSquare,
   Lightbulb,
   ListTodo,
+  Mic,
 } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { todayISO } from "@/lib/plan-calendar";
@@ -41,7 +42,11 @@ import {
   RESPONSIBILITY_HORIZON_META,
   type ResponsibilityItem,
 } from "@/features/responsibilities/types";
-import { bucketResponsibilities } from "@/features/responsibilities/utils/responsibility-buckets";
+import {
+  bucketResponsibilities,
+  formatShortDateEs,
+} from "@/features/responsibilities/utils/responsibility-buckets";
+import { openColibriAssistant } from "@/features/calendar/hooks/use-calendar-events";
 
 type Props = {
   initialDate: string | null;
@@ -402,9 +407,17 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
     return map;
   }, [responsibilities]);
 
-  const activeDayResponsibilities = useMemo(
-    () => responsibilitiesByDate.get(selectedDate) ?? [],
-    [responsibilitiesByDate, selectedDate]
+  const allSidebarResponsibilities = useMemo(
+    () => [
+      ...responsibilityBuckets.overdue,
+      ...responsibilityBuckets.today,
+      ...responsibilityBuckets.week,
+      ...responsibilityBuckets.month,
+      ...responsibilityBuckets.season,
+      ...responsibilityBuckets.upcoming,
+      ...responsibilityBuckets.completedToday,
+    ],
+    [responsibilityBuckets]
   );
 
   const recentJournalIdeas = useMemo(
@@ -559,41 +572,57 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
                     <div>
                       <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
                         <CheckSquare size={15} aria-hidden="true" className="text-primary-bright" />
-                        Por hacer de este día
+                        Por hacer
                       </h3>
                       <p className="text-xs text-subtle mt-0.5">
-                        Responsabilidades que nacieron aquí y viven en Por hacer y Calendario.
+                        Todas tus responsabilidades en lista — marca aquí o díselo a Colibrí.
                       </p>
                     </div>
                     <span className="tag tag--accent tabular-nums">
-                      {activeDayResponsibilities.length}
+                      {responsibilityBuckets.activeTotal}
                     </span>
                   </div>
 
-                  {activeDayResponsibilities.length === 0 ? (
+                  {allSidebarResponsibilities.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-primary/40 bg-primary/8 p-3 space-y-2">
                       <p className="text-xs text-muted leading-relaxed">
                         Convierte cualquier compromiso de hoy, esta semana, este mes o de la temporada en una responsabilidad rastreable.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => openResponsibilityFromCurrent("manana_hare")}
-                        className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-primary/45 bg-primary/14 text-xs font-semibold text-primary-bright hover:bg-primary/22 transition cursor-pointer"
-                      >
-                        <CheckSquare size={13} aria-hidden="true" />
-                        Crear responsabilidad
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openResponsibilityFromCurrent("manana_hare")}
+                          className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-primary/45 bg-primary/14 text-xs font-semibold text-primary-bright hover:bg-primary/22 transition cursor-pointer"
+                        >
+                          <CheckSquare size={13} aria-hidden="true" />
+                          Crear responsabilidad
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openColibriAssistant({ voice: true })}
+                          className="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl border border-line bg-surface-soft text-xs font-medium text-ink hover:bg-hover transition cursor-pointer"
+                        >
+                          <Mic size={13} aria-hidden="true" className="text-primary-bright" />
+                          Decirle a Colibrí
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      <ul className="space-y-1.5">
-                        {activeDayResponsibilities.map((item) => {
+                    <div className="space-y-2.5">
+                      <ul className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-0.5">
+                        {allSidebarResponsibilities.map((item) => {
                           const done = item.status === "done";
+                          const isOverdue =
+                            !done && Boolean(item.due_date && item.due_date < today);
                           const hMeta = RESPONSIBILITY_HORIZON_META[item.horizon];
                           return (
                             <li
                               key={item.id}
-                              className="flex items-start gap-2 rounded-xl border border-line bg-surface-soft/55 p-2"
+                              className={`flex items-start gap-2 rounded-xl border p-2 transition-colors ${
+                                isOverdue
+                                  ? "border-warning-line bg-warning-soft/35"
+                                  : "border-line bg-surface-soft/55"
+                              } ${done ? "opacity-65" : ""}`}
                             >
                               <button
                                 type="button"
@@ -613,28 +642,46 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
                               </button>
                               <div className="min-w-0 flex-1">
                                 <p
-                                  className={`text-xs font-medium leading-snug ${
+                                  className={`text-xs font-medium leading-snug break-words ${
                                     done ? "line-through text-muted" : "text-ink"
                                   }`}
                                 >
                                   {item.title}
                                 </p>
-                                <p className="text-[10px] text-subtle mt-0.5">
-                                  {hMeta.label}
-                                  {item.due_date ? ` · ${item.due_date}` : ""}
+                                <p
+                                  className={`text-[10px] mt-0.5 ${
+                                    isOverdue ? "text-warning font-medium" : "text-subtle"
+                                  }`}
+                                >
+                                  {isOverdue && item.due_date
+                                    ? `Atrasada · ${formatShortDateEs(item.due_date)}`
+                                    : item.due_date
+                                      ? `${hMeta.label} · ${formatShortDateEs(item.due_date)}`
+                                      : hMeta.label}
                                 </p>
                               </div>
                             </li>
                           );
                         })}
                       </ul>
-                      <button
-                        type="button"
-                        onClick={() => openResponsibilityFromCurrent("manana_hare")}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary-bright hover:underline cursor-pointer"
-                      >
-                        + Agregar otra desde este día
-                      </button>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => openResponsibilityFromCurrent("manana_hare")}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary-bright hover:underline cursor-pointer"
+                        >
+                          + Agregar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openColibriAssistant({ voice: true })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-primary/20 transition cursor-pointer ml-auto"
+                        >
+                          <Mic size={12} aria-hidden="true" className="text-primary-bright" />
+                          Decirle a Colibrí
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -643,7 +690,7 @@ export function DiarioScreen({ initialDate, initialTab }: Props) {
                     onClick={() => setTab("hacer")}
                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-bright underline underline-offset-4 pt-1 cursor-pointer"
                   >
-                    Ver todas en Por hacer ({responsibilityBuckets.activeTotal})
+                    Abrir pestaña Por hacer
                     <ArrowUpRight size={13} aria-hidden="true" />
                   </button>
                 </GlassCard>
