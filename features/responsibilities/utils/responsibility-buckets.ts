@@ -372,16 +372,58 @@ export function formatResponsibilitiesContextLines(
   return sections;
 }
 
-function firstActionSentence(text: string, max = 110): string {
-  const plain = text
-    .replace(/^#+\s*/gm, "")
-    .replace(/^[-*]\s+/gm, "")
-    .replace(/^>\s?/gm, "")
-    .replace(/\*\*|__|\*|_/g, "")
+const REFLECTION_STARTER_HEADINGS = new Set([
+  "donde vi la gracia de dios hoy",
+  "que aprendi hoy que podria edificar a otros",
+  "oracion honesta de cierre",
+  "la lucha de hoy y la verdad que vencio",
+]);
+
+function normalizeHeadingProbe(line: string): string {
+  return line
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Strips inline HTML alignment wrappers (e.g. `<h2 align="center">…</h2>`,
+ * `<p align="center">…</p>`) and common Markdown syntax into clean plain text.
+ */
+export function stripRichTextToPlain(raw: string): string {
+  return raw
+    .replace(/<\/(?:h[1-6]|p|div|li|blockquote)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/\\$/gm, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(/^[-*•]\s+/gm, "")
+    .replace(/\*\*|__|\*|_/g, "")
+    .replace(/^---+$/gm, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function firstActionSentence(text: string, max = 110): string {
+  const plain = stripRichTextToPlain(text);
   if (!plain) return "";
-  const firstBreak = plain.split(/[.!?\n]/)[0]?.trim() || plain;
+  const lines = plain
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+
+  const candidate =
+    lines.length > 1 && REFLECTION_STARTER_HEADINGS.has(normalizeHeadingProbe(lines[0]!))
+      ? lines[1]!
+      : lines[0]!;
+
+  const firstBreak = candidate.split(/[.!?]/)[0]?.trim() || candidate;
   return firstBreak.length > max
     ? `${firstBreak.slice(0, max - 1).trimEnd()}…`
     : firstBreak;
@@ -401,11 +443,11 @@ export function buildResponsibilityDraftFromJournal(
   >,
   focusBlock: JournalSermonBlock = "manana_hare"
 ): { title: string; notes: string; suggestedHorizon: ResponsibilityHorizon } {
-  const cleanManana = entry.manana_hare?.trim() ?? "";
-  const cleanWeekly = entry.weekly_notes?.trim() ?? "";
-  const cleanReflection = entry.reflection?.trim() ?? "";
-  const cleanVerdad = entry.verdad?.trim() ?? "";
-  const cleanGracias = entry.gracias?.trim() ?? "";
+  const cleanManana = stripRichTextToPlain(entry.manana_hare ?? "");
+  const cleanWeekly = stripRichTextToPlain(entry.weekly_notes ?? "");
+  const cleanReflection = stripRichTextToPlain(entry.reflection ?? "");
+  const cleanVerdad = stripRichTextToPlain(entry.verdad ?? "");
+  const cleanGracias = stripRichTextToPlain(entry.gracias ?? "");
 
   if (focusBlock === "manana_hare" && cleanManana) {
     return {
@@ -460,7 +502,7 @@ export function buildResponsibilityDraftFromJournal(
   }
   if (entry.title?.trim()) {
     return {
-      title: entry.title.trim().slice(0, 110),
+      title: stripRichTextToPlain(entry.title).slice(0, 110),
       notes: cleanReflection.slice(0, 400),
       suggestedHorizon: "season",
     };

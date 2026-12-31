@@ -243,6 +243,9 @@ export function groupEntriesByMonth(entries: JournalEntry[]): JournalMonthGroup[
 
 function firstCleanSentence(text: string, max = 72): string {
   const plain = text
+    .replace(/<\/(?:h[1-6]|p|div|li|blockquote)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
     .replace(/^#+\s*/gm, "")
     .replace(/^>\s?/gm, "")
     .replace(/\*\*|__|\*|_/g, "")

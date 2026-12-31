@@ -170,6 +170,27 @@ describe("responsibility-buckets", () => {
     expect(fromReflection.title).toContain("Reflexión");
   });
 
+  it("strips centered HTML heading tags like <h2 align=\"center\"> and skips starter headings", () => {
+    const entry = {
+      date: TODAY,
+      title: "",
+      gracias: "",
+      verdad: "",
+      manana_hare: "",
+      reflection:
+        '<h2 align="center">Dónde vi la gracia de Dios hoy</h2>\n\nLa verdad es que hoy quiero caminar con integridad.',
+      weekly_notes: "",
+    };
+
+    const draft = buildResponsibilityDraftFromJournal(entry, "reflection");
+    expect(draft.title).not.toContain("<h2");
+    expect(draft.title).not.toContain("</h2>");
+    expect(draft.title).toBe("La verdad es que hoy quiero caminar con integridad");
+    expect(draft.notes).not.toContain("<h2");
+    expect(draft.notes).toContain("Dónde vi la gracia de Dios hoy");
+    expect(draft.notes).toContain("La verdad es que hoy quiero caminar con integridad.");
+  });
+
   it("parses 'hacer' and 'pendientes' journal tabs cleanly", () => {
     expect(parseDiarioTab("hacer")).toBe("hacer");
     expect(parseDiarioTab("pendientes")).toBe("hacer");
