@@ -50,7 +50,11 @@ export function BookSynthesisPanel({ book, busy, onSaveSynthesis }: Props) {
       />
 
       <div className="flex items-center gap-2">
-        <PrimaryButton onClick={handleSave} disabled={busy || !isDirty} className="min-h-11">
+        <PrimaryButton
+          onClick={handleSave}
+          disabled={busy || !isDirty}
+          className="min-h-11 w-full sm:w-auto justify-center"
+        >
           {busy ? "Guardando…" : "Guardar síntesis"}
         </PrimaryButton>
       </div>

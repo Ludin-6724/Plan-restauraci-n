@@ -53,12 +53,12 @@ export function SlideSheet({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel ?? title}
-        className="relative mobile-sheet overflow-hidden flex flex-col rounded-t-3xl border border-line shadow-2xl pointer-events-auto lg:ml-auto lg:h-full lg:!max-h-none lg:w-[min(36rem,100%)] lg:rounded-none lg:rounded-l-3xl"
+        className="relative mobile-sheet w-full max-w-full overflow-hidden flex flex-col rounded-t-3xl border border-line shadow-2xl pointer-events-auto lg:ml-auto lg:h-full lg:!max-h-none lg:w-[min(36rem,100%)] lg:rounded-none lg:rounded-l-3xl"
       >
         <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2.5 border-b border-line shrink-0">
           <div className="min-w-0">
             <p className="text-base font-semibold text-ink truncate">{title}</p>
-            {subtitle && <div className="text-xs text-primary-bright">{subtitle}</div>}
+            {subtitle && <div className="text-xs text-primary-bright truncate">{subtitle}</div>}
           </div>
           <button
             type="button"
@@ -69,7 +69,7 @@ export function SlideSheet({
             <X size={18} aria-hidden="true" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 pb-5 space-y-3 touch-pan-y">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3 pb-5 space-y-3 touch-pan-y">
           {children}
         </div>
         {footer && <div className="shrink-0 border-t border-line px-4 py-3">{footer}</div>}

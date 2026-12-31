@@ -67,7 +67,7 @@ export function BookFinishSheet({ book, noteCount, busy, onConfirm, onClose }: P
           name="finished_date"
           value={dateStr}
           onChange={(e) => setDateStr(e.target.value)}
-          className="input-field max-w-[14rem] tabular-nums"
+          className="input-field w-full sm:max-w-[14rem] text-base sm:text-sm tabular-nums"
         />
       </label>
 

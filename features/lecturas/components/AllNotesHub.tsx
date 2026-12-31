@@ -50,8 +50,8 @@ export function AllNotesHub({
   const pinnedTotal = useMemo(() => notes.filter((n) => n.pinned).length, [notes]);
 
   return (
-    <div className="space-y-4">
-      <GlassCard className="space-y-3">
+    <div className="space-y-4 min-w-0 max-w-full">
+      <GlassCard className="space-y-3 min-w-0 max-w-full overflow-hidden">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">Todas las notas de lectura</h2>
           <p className="text-xs text-muted tabular-nums">
@@ -60,8 +60,8 @@ export function AllNotesHub({
           </p>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-2.5">
-          <label className="relative block sm:col-span-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
+          <label className="relative block sm:col-span-2 min-w-0">
             <span className="sr-only">Buscar en todas las notas de lectura</span>
             <Search
               size={15}
@@ -75,17 +75,17 @@ export function AllNotesHub({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por libro, título, cita o palabra…"
-              className="input-field !pl-9 text-sm"
+              className="input-field !pl-9 text-base sm:text-sm"
             />
           </label>
 
-          <label className="block">
+          <label className="block min-w-0">
             <span className="sr-only">Filtrar por libro</span>
             <select
               name="filter_book_id"
               value={bookFilter}
               onChange={(e) => setBookFilter(e.target.value)}
-              className="input-field text-sm bg-surface-1 text-ink"
+              className="input-field text-base sm:text-sm bg-surface-1 text-ink"
             >
               <option value="all">Todos los libros</option>
               {books.map((b) => (
@@ -97,7 +97,11 @@ export function AllNotesHub({
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por tipo">
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible sm:pb-0"
+          role="group"
+          aria-label="Filtrar por tipo"
+        >
           <button
             type="button"
             aria-pressed={kindFilter === "all" && !pinnedOnly}
@@ -105,7 +109,7 @@ export function AllNotesHub({
               setKindFilter("all");
               setPinnedOnly(false);
             }}
-            className={`min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
+            className={`shrink-0 min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
               kindFilter === "all" && !pinnedOnly
                 ? "border-primary bg-primary text-on-primary font-semibold"
                 : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
@@ -118,7 +122,7 @@ export function AllNotesHub({
               type="button"
               aria-pressed={pinnedOnly}
               onClick={() => setPinnedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1 min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
+              className={`shrink-0 inline-flex items-center gap-1 min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
                 pinnedOnly
                   ? "border-spiritual-line bg-spiritual-soft text-spiritual font-semibold"
                   : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
@@ -136,7 +140,7 @@ export function AllNotesHub({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setKindFilter(active ? "all" : k.key)}
-                className={`min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
+                className={`shrink-0 min-h-10 px-3 rounded-xl border text-xs font-medium transition-colors ${
                   active
                     ? "border-primary bg-primary text-on-primary font-semibold"
                     : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
@@ -157,11 +161,11 @@ export function AllNotesHub({
       ) : results.length === 0 ? (
         <EmptyHint>No hay notas que coincidan con esa búsqueda o filtro.</EmptyHint>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 min-w-0">
           {results.map((note) => {
             const book = booksById.get(note.book_id);
             return (
-              <li key={note.id}>
+              <li key={note.id} className="min-w-0">
                 <BookNoteCard
                   note={note}
                   bookTitle={book?.title ?? "Libro"}

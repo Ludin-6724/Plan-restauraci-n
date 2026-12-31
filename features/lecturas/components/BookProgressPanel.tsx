@@ -36,14 +36,14 @@ export function BookProgressPanel({ bookId, logs, busy, onAddLog, onDeleteLog }:
     <div className="space-y-4">
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-line bg-surface-soft p-4 space-y-3"
+        className="rounded-2xl border border-line bg-surface-soft p-3.5 sm:p-4 space-y-3 min-w-0"
       >
         <div className="flex items-center gap-2 text-ink">
-          <BookmarkCheck size={16} className="text-primary-bright" aria-hidden="true" />
+          <BookmarkCheck size={16} className="text-primary-bright shrink-0" aria-hidden="true" />
           <h3 className="text-sm font-semibold">Registrar avance de hoy</h3>
         </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <label className="block space-y-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block space-y-1 min-w-0">
             <span className="text-xs font-medium text-muted">Capítulo / páginas</span>
             <input
               type="text"
@@ -52,10 +52,10 @@ export function BookProgressPanel({ bookId, logs, busy, onAddLog, onDeleteLog }:
               value={progressLabel}
               onChange={(e) => setProgressLabel(e.target.value)}
               placeholder="Ej. Cap. 4 · págs. 80–95…"
-              className="input-field text-sm"
+              className="input-field text-base sm:text-sm"
             />
           </label>
-          <label className="block space-y-1">
+          <label className="block space-y-1 min-w-0">
             <span className="text-xs font-medium text-muted">Resumen breve (opcional)</span>
             <input
               type="text"
@@ -64,14 +64,14 @@ export function BookProgressPanel({ bookId, logs, busy, onAddLog, onDeleteLog }:
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Idea rápida de la sesión…"
-              className="input-field text-sm"
+              className="input-field text-base sm:text-sm"
             />
           </label>
         </div>
         <PrimaryButton
           type="submit"
           disabled={busy || (!progressLabel.trim() && !notes.trim())}
-          className="min-h-11"
+          className="min-h-11 w-full sm:w-auto justify-center"
         >
           {busy ? "Guardando…" : "Guardar avance"}
         </PrimaryButton>
@@ -93,7 +93,7 @@ export function BookProgressPanel({ bookId, logs, busy, onAddLog, onDeleteLog }:
                   <span className="text-xs font-medium text-primary-bright tabular-nums">
                     {log.date}
                   </span>
-                  <span className="text-sm font-medium text-ink">
+                  <span className="text-sm font-medium text-ink break-words">
                     {log.progress_label || "Sesión de lectura"}
                   </span>
                 </div>

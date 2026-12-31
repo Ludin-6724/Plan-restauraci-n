@@ -55,7 +55,7 @@ export function BookFormSheet({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Ej. Hábitos Atómicos…"
-            className="input-field"
+            className="input-field text-base sm:text-sm"
           />
         </label>
 
@@ -68,12 +68,16 @@ export function BookFormSheet({
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
             placeholder="Ej. James Clear…"
-            className="input-field"
+            className="input-field text-base sm:text-sm"
           />
         </label>
 
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <PrimaryButton type="submit" disabled={busy || !title.trim()} className="min-h-11">
+          <PrimaryButton
+            type="submit"
+            disabled={busy || !title.trim()}
+            className="min-h-11 flex-1 sm:flex-none justify-center"
+          >
             {busy
               ? "Guardando…"
               : mode === "create"

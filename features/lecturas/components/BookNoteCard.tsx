@@ -83,7 +83,7 @@ export function BookNoteCard({
 
   return (
     <article
-      className={`rounded-2xl border border-line border-l-4 ${kindMeta.cardAccentClass} bg-sunken px-4 py-3.5 space-y-2.5 transition-colors hover:border-line-strong`}
+      className={`rounded-2xl border border-line border-l-4 ${kindMeta.cardAccentClass} bg-sunken px-3.5 sm:px-4 py-3 sm:py-3.5 space-y-2.5 min-w-0 max-w-full overflow-hidden transition-colors hover:border-line-strong`}
     >
       {/* Card eyebrow: kind pill, book link (optional), location, pin indicator */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -125,13 +125,13 @@ export function BookNoteCard({
 
       {/* Optional structured title */}
       {note.title?.trim() && (
-        <h4 className="text-base font-semibold text-ink leading-snug text-pretty">
+        <h4 className="text-base font-semibold text-ink leading-snug text-pretty break-words">
           {note.title}
         </h4>
       )}
 
       {/* Rich Markdown body with editorial quote treatment */}
-      <div className={isQuote ? "font-serif" : ""}>
+      <div className={`min-w-0 break-words ${isQuote ? "font-serif" : ""}`}>
         <NotesPreview
           text={note.content}
           maxBlocks={isLong && !expanded ? 6 : undefined}

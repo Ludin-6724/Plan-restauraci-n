@@ -48,7 +48,7 @@ export function BookShelf({
   const meta = BOOK_STATUS_META[statusFilter];
 
   return (
-    <GlassCard className="space-y-3 lg:sticky lg:top-20">
+    <GlassCard className="space-y-3 min-w-0 w-full max-w-full overflow-hidden lg:sticky lg:top-20">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">Estantería</h2>
         <button
@@ -79,14 +79,14 @@ export function BookShelf({
               role="tab"
               aria-selected={selected}
               onClick={() => onSelectStatus(status)}
-              className={`min-h-11 px-2 py-1.5 rounded-xl border text-xs font-medium transition-colors flex flex-col items-center justify-center gap-0.5 ${
+              className={`min-h-11 min-w-0 px-1.5 sm:px-2 py-1.5 rounded-xl border text-[11px] sm:text-xs font-medium transition-colors flex flex-col items-center justify-center gap-0.5 ${
                 selected
                   ? "border-primary bg-primary text-on-primary font-semibold"
                   : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
               }`}
             >
-              <span className="inline-flex items-center gap-1">
-                <Icon size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                <Icon size={12} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{item.pluralLabel}</span>
               </span>
               <span
@@ -120,7 +120,7 @@ export function BookShelf({
       ) : (
         <ul
           aria-label={`Libros en ${meta.pluralLabel}`}
-          className="flex gap-2 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1 lg:flex-col lg:overflow-x-visible lg:overflow-y-auto lg:max-h-[calc(100vh-19rem)] lg:overscroll-contain lg:mx-0 lg:px-0 lg:pb-0"
+          className="flex gap-2 w-full max-w-full min-w-0 overflow-x-auto pb-1 scrollbar-none lg:flex-col lg:overflow-x-visible lg:overflow-y-auto lg:max-h-[calc(100vh-19rem)] lg:overscroll-contain lg:pb-0"
         >
           {books.map((book) => {
             const active = book.id === activeBookId;
@@ -136,7 +136,7 @@ export function BookShelf({
                     : null;
 
             return (
-              <li key={book.id} className="shrink-0 w-[220px] lg:w-full">
+              <li key={book.id} className="shrink-0 w-[min(220px,78vw)] lg:w-full">
                 <button
                   type="button"
                   onClick={() => onSelectBook(book.id)}

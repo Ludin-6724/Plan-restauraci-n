@@ -64,12 +64,12 @@ function ToolButton({ label, active, disabled, compact = false, onClick, childre
       // Keep the editor selection while clicking toolbar buttons
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`inline-flex items-center justify-center rounded-lg transition-colors disabled:opacity-35 ${
+      className={`shrink-0 inline-flex items-center justify-center rounded-lg transition-colors disabled:opacity-35 ${
         compact
           ? active
             ? "h-8 w-8 border border-primary/50 bg-primary/15 text-primary-bright"
             : "h-8 w-8 border border-transparent text-muted hover:bg-hover hover:text-ink"
-          : `min-h-11 min-w-11 border ${
+          : `min-h-10 min-w-10 sm:min-h-11 sm:min-w-11 border ${
               active
                 ? "border-primary bg-primary/20 text-primary-bright"
                 : "border-line bg-surface-soft text-ink hover:bg-hover"
@@ -233,7 +233,7 @@ export function LiveNotesEditor({
       >
         <Heading3 size={iconSize} aria-hidden="true" />
       </ToolButton>
-      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
+      <span className={`shrink-0 mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
       <ToolButton
         label="Alinear a la izquierda"
         compact={quietChrome}
@@ -250,7 +250,7 @@ export function LiveNotesEditor({
       >
         <AlignCenter size={iconSize} aria-hidden="true" />
       </ToolButton>
-      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
+      <span className={`shrink-0 mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
       <ToolButton
         label="Negrita"
         compact={quietChrome}
@@ -298,7 +298,7 @@ export function LiveNotesEditor({
       >
         <Minus size={iconSize} aria-hidden="true" />
       </ToolButton>
-      <span className={`mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
+      <span className={`shrink-0 mx-0.5 ${quietChrome ? "h-4" : "h-6"} w-px bg-line`} aria-hidden="true" />
       <ToolButton
         label="Deshacer"
         compact={quietChrome}
@@ -322,7 +322,7 @@ export function LiveNotesEditor({
   const showHint = shortcutHint !== null && (!quietChrome || toolsOpen);
 
   return (
-    <div className={quietChrome ? "space-y-1.5" : "space-y-2"}>
+    <div className={`${quietChrome ? "space-y-1.5" : "space-y-2"} min-w-0 max-w-full`}>
       {quietChrome ? (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -382,7 +382,7 @@ export function LiveNotesEditor({
         <div
           role="toolbar"
           aria-label="Formato de notas"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible sm:pb-0 min-w-0 max-w-full"
         >
           {toolbarButtons}
         </div>

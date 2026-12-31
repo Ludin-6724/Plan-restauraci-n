@@ -320,12 +320,15 @@ export function LecturasScreen({ initialTab, initialStatus, initialBookId }: Pro
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5 min-w-0 max-w-full">
       <PageHeader
         title="Lecturas"
         subtitle="Tu biblioteca viva y cuaderno de citas, ideas clave y aplicaciones."
         action={
-          <PrimaryButton onClick={() => setBookForm({ mode: "create" })} className="min-h-11">
+          <PrimaryButton
+            onClick={() => setBookForm({ mode: "create" })}
+            className="min-h-11 w-full sm:w-auto justify-center"
+          >
             <Plus size={16} aria-hidden="true" />
             Nuevo libro
           </PrimaryButton>
@@ -336,23 +339,23 @@ export function LecturasScreen({ initialTab, initialStatus, initialBookId }: Pro
       <div
         role="tablist"
         aria-label="Vistas de lecturas"
-        className="flex flex-wrap items-center gap-2"
+        className="grid grid-cols-2 sm:inline-flex items-center gap-2 w-full sm:w-auto"
       >
         <button
           type="button"
           role="tab"
           aria-selected={tab === "biblioteca"}
           onClick={() => setTab("biblioteca")}
-          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-11 px-3 sm:px-4 rounded-xl border text-xs sm:text-sm font-medium transition-colors min-w-0 ${
             tab === "biblioteca"
               ? "border-primary bg-primary text-on-primary font-semibold"
               : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
           }`}
         >
-          <Library size={16} aria-hidden="true" />
-          Biblioteca
+          <Library size={15} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">Biblioteca</span>
           <span
-            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] ${
+            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] shrink-0 ${
               tab === "biblioteca" ? "bg-on-primary-soft text-on-primary" : "bg-sunken text-subtle"
             }`}
           >
@@ -365,16 +368,16 @@ export function LecturasScreen({ initialTab, initialStatus, initialBookId }: Pro
           role="tab"
           aria-selected={tab === "notas"}
           onClick={() => setTab("notas")}
-          className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-xl border text-sm font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-11 px-3 sm:px-4 rounded-xl border text-xs sm:text-sm font-medium transition-colors min-w-0 ${
             tab === "notas"
               ? "border-primary bg-primary text-on-primary font-semibold"
               : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
           }`}
         >
-          <NotebookText size={16} aria-hidden="true" />
-          Todas las notas
+          <NotebookText size={15} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">Notas</span>
           <span
-            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] ${
+            className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] shrink-0 ${
               tab === "notas" ? "bg-on-primary-soft text-on-primary" : "bg-sunken text-subtle"
             }`}
           >
@@ -402,7 +405,7 @@ export function LecturasScreen({ initialTab, initialStatus, initialBookId }: Pro
             </div>
           </GlassCard>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[minmax(17rem,20rem)_minmax(0,1fr)] items-start">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-[minmax(17rem,20rem)_minmax(0,1fr)] items-start min-w-0">
             <BookShelf
               books={shelfBooks}
               statusFilter={statusFilter}

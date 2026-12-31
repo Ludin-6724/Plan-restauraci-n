@@ -116,7 +116,7 @@ export function BookWorkspace({
   const hasFilters = Boolean(query.trim()) || kindFilter !== "all" || pinnedOnly;
 
   return (
-    <GlassCard className="space-y-5">
+    <GlassCard className="space-y-4 sm:space-y-5 min-w-0 w-full max-w-full overflow-hidden">
       {/* Book header & lifecycle actions */}
       <div className="space-y-3 border-b border-line pb-4">
         <div className="flex items-start justify-between gap-3">
@@ -138,10 +138,10 @@ export function BookWorkspace({
                 </span>
               ) : null}
             </div>
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink text-balance">
+            <h2 className="text-lg sm:text-2xl font-semibold tracking-tight text-ink text-balance break-words">
               {book.title}
             </h2>
-            {book.author ? <p className="text-sm text-muted">{book.author}</p> : null}
+            {book.author ? <p className="text-sm text-muted break-words">{book.author}</p> : null}
           </div>
 
           {/* Overflow menu: Edit & Protected Delete */}
@@ -192,26 +192,26 @@ export function BookWorkspace({
         </div>
 
         {/* Direct lifecycle controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           {status === "reading" && (
             <>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onOpenFinish}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition-colors disabled:opacity-50"
               >
-                <Award size={15} aria-hidden="true" />
-                Marcar terminado
+                <Award size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Terminado</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onArchiveBook}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-line bg-surface-soft text-xs font-medium text-muted hover:bg-hover hover:text-ink transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-line bg-surface-soft text-xs font-medium text-muted hover:bg-hover hover:text-ink transition-colors disabled:opacity-50"
               >
-                <Archive size={15} aria-hidden="true" />
-                Archivar
+                <Archive size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Archivar</span>
               </button>
             </>
           )}
@@ -222,19 +222,19 @@ export function BookWorkspace({
                 type="button"
                 disabled={busy}
                 onClick={onReopenBook}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-primary/40 bg-primary/15 text-xs font-semibold text-primary-bright hover:bg-primary/20 transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-primary/40 bg-primary/15 text-xs font-semibold text-primary-bright hover:bg-primary/20 transition-colors disabled:opacity-50"
               >
-                <RotateCcw size={15} aria-hidden="true" />
-                Volver a leer
+                <RotateCcw size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Volver a leer</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onArchiveBook}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-line bg-surface-soft text-xs font-medium text-muted hover:bg-hover hover:text-ink transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-line bg-surface-soft text-xs font-medium text-muted hover:bg-hover hover:text-ink transition-colors disabled:opacity-50"
               >
-                <Archive size={15} aria-hidden="true" />
-                Archivar
+                <Archive size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Archivar</span>
               </button>
             </>
           )}
@@ -245,19 +245,19 @@ export function BookWorkspace({
                 type="button"
                 disabled={busy}
                 onClick={onReopenBook}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-primary/40 bg-primary/15 text-xs font-semibold text-primary-bright hover:bg-primary/20 transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-primary/40 bg-primary/15 text-xs font-semibold text-primary-bright hover:bg-primary/20 transition-colors disabled:opacity-50"
               >
-                <BookOpen size={15} aria-hidden="true" />
-                Retomar lectura
+                <BookOpen size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Retomar</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onOpenFinish}
-                className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition-colors disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-3.5 rounded-xl border border-spiritual-line bg-spiritual-soft text-xs font-semibold text-spiritual hover:brightness-110 transition-colors disabled:opacity-50"
               >
-                <Award size={15} aria-hidden="true" />
-                Marcar terminado
+                <Award size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">Terminado</span>
               </button>
             </>
           )}
@@ -267,7 +267,7 @@ export function BookWorkspace({
         <div
           role="tablist"
           aria-label="Secciones del libro"
-          className="flex flex-wrap gap-1.5 pt-1"
+          className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5 pt-1"
         >
           {(
             [
@@ -284,13 +284,13 @@ export function BookWorkspace({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setInnerTab(t.key)}
-                className={`inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl border text-xs font-medium transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 min-h-11 min-w-0 px-2 sm:px-3.5 rounded-xl border text-xs font-medium transition-colors ${
                   active
                     ? "border-primary bg-primary text-on-primary font-semibold"
                     : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
-                <span>{t.label}</span>
+                <span className="truncate">{t.label}</span>
                 {t.key !== "sintesis" ? (
                   <span
                     className={`tabular-nums rounded-full px-1.5 py-0.5 text-[10px] ${
@@ -339,27 +339,27 @@ export function BookWorkspace({
           )}
 
           {/* Zero-friction quick-capture launcher */}
-          <div className="rounded-2xl border border-primary/35 bg-surface-soft p-3.5 space-y-2.5">
+          <div className="rounded-2xl border border-primary/35 bg-surface-soft p-3 sm:p-3.5 space-y-2.5 min-w-0">
             <button
               type="button"
               onClick={() => onNewNote("note")}
-              className="w-full min-h-12 flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken px-3.5 py-2.5 text-left text-sm text-muted hover:border-primary/50 hover:text-ink transition-colors"
+              className="w-full min-h-12 flex items-center justify-between gap-2.5 rounded-xl border border-line bg-sunken px-3 sm:px-3.5 py-2.5 text-left text-xs sm:text-sm text-muted hover:border-primary/50 hover:text-ink transition-colors min-w-0"
             >
-              <span className="truncate">
-                Escribe una cita, idea clave o reflexión de «{book.title}»…
+              <span className="truncate min-w-0 flex-1">
+                Escribe una cita, idea o reflexión…
               </span>
-              <span className="inline-flex items-center gap-1 shrink-0 rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary">
+              <span className="inline-flex items-center gap-1 shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary">
                 <Plus size={14} aria-hidden="true" />
-                Nueva nota
+                <span>Nueva nota</span>
               </span>
             </button>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-subtle mr-1">Atajos rápidos:</span>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none sm:flex-wrap sm:overflow-visible">
+              <span className="text-[11px] text-subtle mr-0.5 shrink-0 hidden sm:inline">Atajos rápidos:</span>
               <button
                 type="button"
                 onClick={() => onNewNote("quote")}
-                className="inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-spiritual-line bg-spiritual-soft text-xs font-medium text-spiritual hover:brightness-110 transition-colors"
+                className="shrink-0 inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-spiritual-line bg-spiritual-soft text-xs font-medium text-spiritual hover:brightness-110 transition-colors"
               >
                 <Quote size={12} aria-hidden="true" />
                 Cita
@@ -367,7 +367,7 @@ export function BookWorkspace({
               <button
                 type="button"
                 onClick={() => onNewNote("insight")}
-                className="inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-info-line bg-info-soft text-xs font-medium text-info hover:brightness-110 transition-colors"
+                className="shrink-0 inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-info-line bg-info-soft text-xs font-medium text-info hover:brightness-110 transition-colors"
               >
                 <Lightbulb size={12} aria-hidden="true" />
                 Idea clave
@@ -375,7 +375,7 @@ export function BookWorkspace({
               <button
                 type="button"
                 onClick={() => onNewNote("action")}
-                className="inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-success-line bg-success-soft text-xs font-medium text-success hover:brightness-110 transition-colors"
+                className="shrink-0 inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border border-success-line bg-success-soft text-xs font-medium text-success hover:brightness-110 transition-colors"
               >
                 <Target size={12} aria-hidden="true" />
                 Aplicación
@@ -385,7 +385,7 @@ export function BookWorkspace({
 
           {/* Search & filter controls (only when the book has notes) */}
           {notes.length > 0 && (
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               <label className="relative block">
                 <span className="sr-only">Buscar notas en este libro</span>
                 <Search
@@ -400,11 +400,15 @@ export function BookWorkspace({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Buscar por título, palabra o capítulo…"
-                  className="input-field !pl-9 text-sm"
+                  className="input-field !pl-9 text-base sm:text-sm"
                 />
               </label>
 
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar notas">
+              <div
+                className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible sm:pb-0"
+                role="group"
+                aria-label="Filtrar notas"
+              >
                 <button
                   type="button"
                   aria-pressed={kindFilter === "all" && !pinnedOnly}
@@ -412,7 +416,7 @@ export function BookWorkspace({
                     setKindFilter("all");
                     setPinnedOnly(false);
                   }}
-                  className={`min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                  className={`shrink-0 min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
                     kindFilter === "all" && !pinnedOnly
                       ? "border-primary bg-primary text-on-primary font-semibold"
                       : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
@@ -425,7 +429,7 @@ export function BookWorkspace({
                     type="button"
                     aria-pressed={pinnedOnly}
                     onClick={() => setPinnedOnly((v) => !v)}
-                    className={`inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                    className={`shrink-0 inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
                       pinnedOnly
                         ? "border-spiritual-line bg-spiritual-soft text-spiritual font-semibold"
                         : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
@@ -443,7 +447,7 @@ export function BookWorkspace({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setKindFilter(active ? "all" : k.key)}
-                      className={`min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                      className={`shrink-0 min-h-9 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
                         active
                           ? "border-primary bg-primary text-on-primary font-semibold"
                           : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"

@@ -85,7 +85,11 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
       onClose={handleClose}
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <PrimaryButton onClick={handleSave} disabled={!canSave} className="min-h-11">
+          <PrimaryButton
+            onClick={handleSave}
+            disabled={!canSave}
+            className="min-h-11 flex-1 sm:flex-none justify-center"
+          >
             {busy ? "Guardando…" : draft.id ? "Guardar cambios" : "Guardar nota"}
           </PrimaryButton>
           <SecondaryButton onClick={onClose} className="min-h-11">
@@ -98,22 +102,22 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
               setPinned((v) => !v);
               setDirty(true);
             }}
-            className={`ml-auto inline-flex items-center gap-1.5 min-h-11 px-3 rounded-xl border text-xs font-medium transition-colors ${
+            className={`sm:ml-auto inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-xl border text-xs font-medium transition-colors ${
               pinned
                 ? "border-spiritual-line bg-spiritual-soft text-spiritual"
                 : "border-line bg-surface-soft text-muted hover:bg-hover hover:text-ink"
             }`}
           >
             <Pin size={14} aria-hidden="true" />
-            {pinned ? "Destacada" : "Destacar"}
+            <span className="hidden sm:inline">{pinned ? "Destacada" : "Destacar"}</span>
           </button>
         </div>
       }
     >
       {/* Note type selector */}
-      <fieldset className="space-y-1.5">
+      <fieldset className="space-y-1.5 min-w-0">
         <legend className="text-xs font-medium text-muted">Tipo de nota</legend>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible sm:pb-0">
           {BOOK_NOTE_KINDS.map((item) => {
             const active = kind === item.key;
             return (
@@ -125,7 +129,7 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
                   setKind(item.key);
                   setDirty(true);
                 }}
-                className={`min-h-11 px-3 rounded-xl border text-xs font-medium transition-colors ${
+                className={`shrink-0 min-h-10 sm:min-h-11 px-3 rounded-xl border text-xs font-medium transition-colors ${
                   active
                     ? "border-primary bg-primary text-on-primary font-semibold"
                     : "border-line bg-surface-soft text-ink hover:bg-hover"
@@ -139,8 +143,8 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
       </fieldset>
 
       {/* Compact optional metadata row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <label className="block space-y-1 sm:col-span-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
+        <label className="block space-y-1 sm:col-span-2 min-w-0">
           <span className="text-xs font-medium text-muted">Título (opcional)</span>
           <input
             type="text"
@@ -152,10 +156,10 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
               setTitle(e.target.value);
               setDirty(true);
             }}
-            className="input-field text-sm"
+            className="input-field text-base sm:text-sm"
           />
         </label>
-        <label className="block space-y-1">
+        <label className="block space-y-1 min-w-0">
           <span className="text-xs font-medium text-muted">Cap. / página</span>
           <input
             type="text"
@@ -167,7 +171,7 @@ export function BookNoteSheet({ draft, bookTitle, busy, onSave, onClose }: Props
               setLocation(e.target.value);
               setDirty(true);
             }}
-            className="input-field text-sm"
+            className="input-field text-base sm:text-sm"
           />
         </label>
       </div>
