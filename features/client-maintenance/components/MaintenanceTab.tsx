@@ -42,6 +42,7 @@ import { MaintenanceContractModal } from "./MaintenanceContractModal";
 interface MaintenanceTabProps {
   onToast: (msg: string) => void;
   onMutated?: () => void;
+  compactConfigMode?: boolean;
 }
 
 function statusBadgeClass(status: ClientMaintenanceStatus): string {
@@ -100,7 +101,11 @@ function formatYmdShort(ymd: string | null): string {
   });
 }
 
-export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
+export function MaintenanceTab({
+  onToast,
+  onMutated,
+  compactConfigMode = false,
+}: MaintenanceTabProps) {
   const [contracts, setContracts] = useState<ClientMaintenanceContract[]>([]);
   const [apps, setApps] = useState<ExternalBillingApp[]>([]);
   const [summary, setSummary] = useState<ClientMaintenanceSummary | null>(null);
@@ -398,6 +403,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
           : "Contrato marcado como cancelado."
       );
       void loadData(true);
+      onMutated?.();
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : "Error al cancelar el contrato."
@@ -431,6 +437,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
           : "Contrato eliminado."
       );
       void loadData(true);
+      onMutated?.();
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : "Error al eliminar el contrato."
@@ -456,6 +463,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
       onToast(`App «${app.display_name}» eliminada.`);
       if (appFilter === app.id) setAppFilter("all");
       void loadData(true);
+      onMutated?.();
     } catch (err) {
       onToast(
         err instanceof Error ? err.message : "Error al eliminar la app."
@@ -493,10 +501,20 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
             aria-hidden="true"
           />
           <span>
-            Hub central de cobros vía <strong className="text-ink">Recurrente</strong>{" "}
-            para contratos de mantenimiento y apps SaaS conectadas. Cada pago entra
-            en <strong className="text-ink">Cuenta Recurrente</strong> y genera la
-            siguiente cuenta por cobrar.
+            {compactConfigMode ? (
+              <>
+                Configuración técnica de <strong className="text-ink">Apps SaaS conectadas</strong>{" "}
+                (llaves API, precios y orígenes) y contratos de mantenimiento directos vía{" "}
+                <strong className="text-ink">Recurrente</strong>.
+              </>
+            ) : (
+              <>
+                Hub central de cobros vía <strong className="text-ink">Recurrente</strong>{" "}
+                para contratos de mantenimiento y apps SaaS conectadas. Cada pago entra
+                en <strong className="text-ink">Cuenta Recurrente</strong> y genera la
+                siguiente cuenta por cobrar.
+              </>
+            )}
           </span>
         </div>
 
@@ -636,7 +654,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
       )}
 
       {/* KPI Strip */}
-      {summary && (
+      {!compactConfigMode && summary && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div className="rounded-xl border border-line bg-surface-soft/45 p-3">
             <span className="block text-[11px] text-subtle">
@@ -1133,6 +1151,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
               onToast("Contrato actualizado.");
             }
             void loadData(true);
+            onMutated?.();
           }}
         />
       )}
@@ -1161,6 +1180,7 @@ export function MaintenanceTab({ onToast, onMutated }: MaintenanceTabProps) {
               onToast("App SaaS actualizada.");
             }
             void loadData(true);
+            onMutated?.();
           }}
         />
       )}

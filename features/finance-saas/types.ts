@@ -255,6 +255,7 @@ export interface SaasBillingEventAdminView {
   claimed_at: string | null;
   created_at: string;
   source_scope?: "colibri" | "maintenance";
+  source_app_id?: string | null;
   source_app_label?: string;
   contract_id?: string | null;
   gateway_fee_gtq?: number | null;
@@ -362,6 +363,7 @@ export interface SaasDashboardSummary {
   collectedThisMonthGtq: number;
   maintenanceActiveCount?: number;
   maintenanceTrialingCount?: number;
+  maintenanceExpiredTrialCount?: number;
   maintenancePendingCount?: number;
   maintenancePastDueCount?: number;
   maintenanceMrrGtq?: number;
@@ -370,6 +372,7 @@ export interface SaasDashboardSummary {
   totalCollectedThisMonthGtq?: number;
   totalFeesThisMonthGtq?: number;
   totalNetCollectedThisMonthGtq?: number;
+  selectedMonth?: string;
   recurrenteAccount?: SaasRecurrenteAccountSnapshot | null;
 }
 

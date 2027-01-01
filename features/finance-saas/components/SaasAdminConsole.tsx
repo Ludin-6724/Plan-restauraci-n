@@ -7,21 +7,24 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRightLeft,
+  Boxes,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Landmark,
   MessageCircle,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   Users,
   Wallet,
-  Wrench,
   X,
 } from "lucide-react";
 import { GlassCard, PrimaryButton, TextInput } from "@/components/ui/Glass";
@@ -30,12 +33,26 @@ import {
   formatMoney,
   type FinanceAccountWithCycle,
 } from "@/features/finance/types";
+import {
+  CLIENT_MAINTENANCE_EVENT_KIND_LABELS,
+  CLIENT_MAINTENANCE_STATUS_LABELS,
+  type ClientMaintenanceContract,
+  type ClientMaintenanceEvent,
+  type ExternalBillingApp,
+} from "@/features/client-maintenance/types";
+import { MaintenanceContractModal } from "@/features/client-maintenance/components/MaintenanceContractModal";
 import { pickDefaultSaasBankAccountId } from "../utils/saas-admin-metrics";
 import {
   buildCancellationFeedbackCsv,
-  buildPaymentsLedgerCsv,
-  buildSubscribersCsv,
+  buildUnifiedPaymentsCsv,
+  buildUnifiedSubscriptionsCsv,
 } from "../utils/saas-csv";
+import {
+  computeSaasHubView,
+  formatGuatemalaShortDateEs,
+  toGuatemalaMonthKey,
+  type SaasSystemScope,
+} from "../utils/saas-hub-metrics";
 import {
   DEFAULT_FOUNDER_PRICE_GTQ,
   type FinancePaymentProofWithCustomer,
@@ -47,16 +64,17 @@ import {
   type SaasSubscriberAdminView,
   type SaasSystemHealthStatus,
 } from "../types";
-import { SaasCardEventsTab } from "./SaasCardEventsTab";
 import { SaasChurnFeedbackTab } from "./SaasChurnFeedbackTab";
 import { SaasDeleteSubscriberModal } from "./SaasDeleteSubscriberModal";
 import { SaasGrantPaymentModal } from "./SaasGrantPaymentModal";
+import { SaasHubFilterBar } from "./SaasHubFilterBar";
 import { SaasKpiStrip, type KpiDrilldownKey } from "./SaasKpiStrip";
-import { SaasProofsTab } from "./SaasProofsTab";
+import { SaasSystemsBreakdown } from "./SaasSystemsBreakdown";
+import { SaasUnifiedPaymentsTab } from "./SaasUnifiedPaymentsTab";
 import {
-  SaasSubscribersTab,
-  type SubscriberFilter,
-} from "./SaasSubscribersTab";
+  SaasUnifiedSubscriptionsTab,
+  type UnifiedSubscriptionFilter,
+} from "./SaasUnifiedSubscriptionsTab";
 import { SubscriberEditModal } from "./SubscriberEditModal";
 
 const MaintenanceTab = dynamic(
@@ -92,12 +110,11 @@ const SatInvoicesTab = dynamic(
 );
 
 type ConsoleTab =
-  | "subscribers"
-  | "proofs"
-  | "card"
+  | "subscriptions"
+  | "payments"
+  | "invoices"
   | "cancellations"
-  | "maintenance"
-  | "invoices";
+  | "apps";
 
 function triggerCsvDownload(filename: string, csvContent: string) {
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -109,6 +126,20 @@ function triggerCsvDownload(filename: string, csvContent: string) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+function eventStatusBadgeClass(status: ClientMaintenanceEvent["status"]): string {
+  switch (status) {
+    case "processed":
+      return "border-success-line bg-success-soft text-success";
+    case "failed":
+      return "border-danger-line bg-danger-soft text-danger-text";
+    case "ignored":
+      return "border-line bg-surface-soft text-subtle";
+    case "received":
+    default:
+      return "border-warning-line bg-warning-soft text-warning";
+  }
 }
 
 export function SaasAdminConsole({
@@ -125,9 +156,19 @@ export function SaasAdminConsole({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [selectedScope, setSelectedScope] = useState<SaasSystemScope>("all");
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    toGuatemalaMonthKey(new Date())
+  );
+  const [fxUsdToGtq, setFxUsdToGtq] = useState<number>(7.75);
+
   const [proofs, setProofs] = useState<FinancePaymentProofWithCustomer[]>([]);
   const [subscribers, setSubscribers] = useState<SaasSubscriberAdminView[]>([]);
   const [billingEvents, setBillingEvents] = useState<SaasBillingEventAdminView[]>([]);
+  const [maintenanceContracts, setMaintenanceContracts] = useState<
+    ClientMaintenanceContract[]
+  >([]);
+  const [externalApps, setExternalApps] = useState<ExternalBillingApp[]>([]);
   const [cancellationFeedback, setCancellationFeedback] = useState<
     SaasCancellationFeedbackAdminView[]
   >([]);
@@ -140,14 +181,14 @@ export function SaasAdminConsole({
 
   const [targetAccountId, setTargetAccountId] = useState<string>("");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ConsoleTab>("subscribers");
-  const [initialTabChosen, setInitialTabChosen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ConsoleTab>("subscriptions");
+  const initialTabChosenRef = useRef(false);
   const [pendingFelCount, setPendingFelCount] = useState<number | undefined>(
     undefined
   );
 
   const [subSearch, setSubSearch] = useState("");
-  const [subFilter, setSubFilter] = useState<SubscriberFilter>("all");
+  const [subFilter, setSubFilter] = useState<UnifiedSubscriptionFilter>("all");
   const [activeDrilldown, setActiveDrilldown] = useState<KpiDrilldownKey | null>(
     null
   );
@@ -158,7 +199,7 @@ export function SaasAdminConsole({
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
 
-  // Modals
+  // Colibrí modals
   const [inspectingProof, setInspectingProof] =
     useState<FinancePaymentProofWithCustomer | null>(null);
   const [editingSubscriberId, setEditingSubscriberId] = useState<string | null>(null);
@@ -166,6 +207,26 @@ export function SaasAdminConsole({
     useState<SaasSubscriberAdminView | null>(null);
   const [deletingSubscriber, setDeletingSubscriber] =
     useState<SaasSubscriberAdminView | null>(null);
+
+  // Connected App / Contract modals (used directly from unified Subscriptions tab)
+  const [editingContract, setEditingContract] =
+    useState<ClientMaintenanceContract | null>(null);
+  const [inspectingContract, setInspectingContract] =
+    useState<ClientMaintenanceContract | null>(null);
+  const [contractEvents, setContractEvents] = useState<ClientMaintenanceEvent[]>([]);
+  const [loadingContractEvents, setLoadingContractEvents] = useState(false);
+  const [confirmContractAction, setConfirmContractAction] = useState<
+    | { type: "rotate"; contract: ClientMaintenanceContract }
+    | { type: "cancel"; contract: ClientMaintenanceContract }
+    | { type: "delete"; contract: ClientMaintenanceContract }
+    | null
+  >(null);
+  const [deletePendingReceivable, setDeletePendingReceivable] = useState(true);
+  const [tokenReveal, setTokenReveal] = useState<{
+    subtitle: string;
+    secret: string;
+  } | null>(null);
+  const [copiedToken, setCopiedToken] = useState(false);
 
   // Bank & pricing config state
   const [bankName, setBankName] = useState("");
@@ -200,15 +261,23 @@ export function SaasAdminConsole({
   }, [exportMenuOpen]);
 
   const loadDashboard = useCallback(
-    async (isManualRefresh = false) => {
+    async (monthOverride?: string, isManualRefresh = false) => {
+      const targetMonth = monthOverride ?? selectedMonth;
       setLoadError(null);
       if (isManualRefresh) setRefreshing(true);
       try {
-        const res = await fetch("/api/saas/admin/proofs", { cache: "no-store" });
+        const res = await fetch(
+          `/api/saas/admin/proofs?month=${encodeURIComponent(targetMonth)}`,
+          { cache: "no-store" }
+        );
         const body = (await res.json().catch(() => null)) as {
+          selectedMonth?: string;
+          fxUsdToGtq?: number;
           proofs?: FinancePaymentProofWithCustomer[];
           subscribers?: SaasSubscriberAdminView[];
           billingEvents?: SaasBillingEventAdminView[];
+          maintenanceContracts?: ClientMaintenanceContract[];
+          externalApps?: ExternalBillingApp[];
           cancellationFeedback?: SaasCancellationFeedbackAdminView[];
           churnSummary?: SaasChurnSummary;
           summary?: SaasDashboardSummary;
@@ -229,7 +298,12 @@ export function SaasAdminConsole({
         setProofs(nextProofs);
         setSubscribers(body.subscribers ?? []);
         setBillingEvents(nextEvents);
+        setMaintenanceContracts(body.maintenanceContracts ?? []);
+        setExternalApps(body.externalApps ?? []);
         setCancellationFeedback(body.cancellationFeedback ?? []);
+        if (body.fxUsdToGtq && Number.isFinite(body.fxUsdToGtq)) {
+          setFxUsdToGtq(body.fxUsdToGtq);
+        }
         if (body.churnSummary) setChurnSummary(body.churnSummary);
         if (body.summary) setSummary(body.summary);
         if (body.health) setHealth(body.health);
@@ -250,16 +324,14 @@ export function SaasAdminConsole({
           );
         }
 
-        if (!initialTabChosen) {
-          setInitialTabChosen(true);
+        if (!initialTabChosenRef.current) {
+          initialTabChosenRef.current = true;
           const hasPending = nextProofs.some((p) => p.status === "pending");
           const hasUnclaimed = nextEvents.some((e) => e.status === "unclaimed");
-          if (hasPending) {
-            setActiveTab("proofs");
-          } else if (hasUnclaimed) {
-            setActiveTab("card");
+          if (hasPending || hasUnclaimed) {
+            setActiveTab("payments");
           } else {
-            setActiveTab("subscribers");
+            setActiveTab("subscriptions");
           }
         }
       } catch (err) {
@@ -273,19 +345,57 @@ export function SaasAdminConsole({
         setRefreshing(false);
       }
     },
-    [initialTabChosen]
+    [selectedMonth]
   );
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       if (cancelled) return;
-      await loadDashboard();
+      await loadDashboard(selectedMonth, false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [loadDashboard]);
+  }, [loadDashboard, selectedMonth]);
+
+  const effectiveScope: SaasSystemScope = useMemo(() => {
+    if (selectedScope === "all" || selectedScope === "colibri") {
+      return selectedScope;
+    }
+    if (selectedScope === "direct") {
+      return maintenanceContracts.some((c) => !c.app_id) ? "direct" : "all";
+    }
+    const appId = selectedScope.slice("app:".length);
+    return externalApps.some((a) => a.id === appId) ? selectedScope : "all";
+  }, [selectedScope, externalApps, maintenanceContracts]);
+
+  // Single Source of Truth computation across KPIs, System Breakdown, Trend, Subscriptions & Payments
+  const hubView = useMemo(
+    () =>
+      computeSaasHubView({
+        subscribers,
+        proofs,
+        billingEvents,
+        maintenanceContracts,
+        externalApps,
+        churnSummary,
+        selectedMonth,
+        scope: effectiveScope,
+        fxUsdToGtq,
+      }),
+    [
+      subscribers,
+      proofs,
+      billingEvents,
+      maintenanceContracts,
+      externalApps,
+      churnSummary,
+      selectedMonth,
+      effectiveScope,
+      fxUsdToGtq,
+    ]
+  );
 
   const smartDefaultAccountId = useMemo(
     () => pickDefaultSaasBankAccountId(liquidAccounts, bankDetails?.bankName),
@@ -297,16 +407,8 @@ export function SaasAdminConsole({
     () => proofs.filter((p) => p.status === "pending"),
     [proofs]
   );
-  const resolvedProofs = useMemo(
-    () => proofs.filter((p) => p.status !== "pending"),
-    [proofs]
-  );
   const unclaimedEvents = useMemo(
     () => billingEvents.filter((e) => e.status === "unclaimed"),
-    [billingEvents]
-  );
-  const regularCardEvents = useMemo(
-    () => billingEvents.filter((e) => e.status !== "unclaimed"),
     [billingEvents]
   );
 
@@ -329,6 +431,48 @@ export function SaasAdminConsole({
   const healthyCount = healthItems.filter((h) => h.ok).length;
   const allSystemsHealthy =
     healthItems.length > 0 && healthyCount === healthItems.length;
+
+  const pendingPaymentsAttention =
+    hubView.kpis.pendingProofsCount + hubView.kpis.unclaimedEventsCount;
+  const paymentsTabCount =
+    pendingPaymentsAttention > 0
+      ? pendingPaymentsAttention
+      : hubView.kpis.paymentsCount;
+
+  const handleSelectMonth = (nextMonth: string) => {
+    if (nextMonth === selectedMonth) return;
+    setSelectedMonth(nextMonth);
+    setRefreshing(true);
+  };
+
+  const handleSelectDrilldown = (key: KpiDrilldownKey) => {
+    setActiveDrilldown(key);
+    if (key === "collected") {
+      setActiveTab("payments");
+    } else if (key === "mrr") {
+      setActiveTab("subscriptions");
+      setSubFilter("active");
+    } else if (key === "trial") {
+      setActiveTab("subscriptions");
+      setSubFilter(hubView.kpis.expiringSoonCount > 0 ? "expiring" : "trial");
+    } else if (key === "attention") {
+      if (pendingPaymentsAttention > 0) {
+        setActiveTab("payments");
+      } else if (
+        hubView.kpis.pastDueCount > 0 ||
+        hubView.kpis.expiredCount > 0 ||
+        hubView.kpis.expiredTrialCount > 0
+      ) {
+        setActiveTab("subscriptions");
+        setSubFilter("attention");
+      } else if (hubView.kpis.unreviewedFeedbackCount > 0) {
+        setActiveTab("cancellations");
+      } else {
+        setActiveTab("subscriptions");
+        setSubFilter(hubView.kpis.pausedCount > 0 ? "paused" : "all");
+      }
+    }
+  };
 
   const handleRecordMaintenanceFees = async (
     contractId: string,
@@ -361,7 +505,10 @@ export function SaasAdminConsole({
           ? "Estas comisiones ya estaban registradas en Cuenta Recurrente."
           : `Comisiones (${formatMoney(body?.totalFees ?? 0, body?.currency ?? "GTQ")}) descontadas de Cuenta Recurrente.`
       );
-      await loadDashboard(true);
+      await loadDashboard(selectedMonth, true);
+      if (inspectingContract?.id === contractId) {
+        void openContractHistory(inspectingContract);
+      }
       onMutated?.();
     } catch (err) {
       setActionError(
@@ -372,38 +519,107 @@ export function SaasAdminConsole({
     }
   };
 
-  const handleSelectDrilldown = (key: KpiDrilldownKey) => {
-    setActiveDrilldown(key);
-    if (key === "mrr") {
-      if ((summary?.maintenanceMrrGtq ?? 0) > summary!.activeMrrGtq) {
-        setActiveTab("maintenance");
-      } else {
-        setActiveTab("subscribers");
-        setSubFilter("active");
+  const openContractHistory = async (contract: ClientMaintenanceContract) => {
+    setInspectingContract(contract);
+    setContractEvents([]);
+    setLoadingContractEvents(true);
+    try {
+      const res = await fetch(`/api/maintenance/contracts/${contract.id}`, {
+        cache: "no-store",
+      });
+      const body = (await res.json().catch(() => null)) as {
+        contract?: ClientMaintenanceContract;
+        events?: ClientMaintenanceEvent[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(body?.error || "No se pudo cargar el historial.");
       }
-    } else if (key === "collected") {
-      setActiveTab(pendingProofs.length > 0 ? "proofs" : "card");
-    } else if (key === "trial") {
-      setActiveTab("subscribers");
-      setSubFilter(
-        (summary?.expiringSoonCount ?? 0) > 0 ? "expiring" : "trial"
+      if (body?.contract) setInspectingContract(body.contract);
+      setContractEvents(body?.events ?? []);
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : "Error al cargar el historial."
       );
-    } else if (key === "attention") {
-      if ((summary?.maintenancePastDueCount ?? 0) > 0) {
-        setActiveTab("maintenance");
-      } else if (pendingProofs.length > 0) {
-        setActiveTab("proofs");
-      } else if (unclaimedEvents.length > 0) {
-        setActiveTab("card");
-      } else if ((summary?.expiredCount ?? 0) > 0) {
-        setActiveTab("subscribers");
-        setSubFilter("expired");
-      } else if ((churnSummary?.unreviewedCount ?? 0) > 0) {
-        setActiveTab("cancellations");
-      } else {
-        setActiveTab("subscribers");
-        setSubFilter((summary?.suspendedCount ?? 0) > 0 ? "suspended" : "all");
+    } finally {
+      setLoadingContractEvents(false);
+    }
+  };
+
+  const handleContractConfirmAction = async () => {
+    if (!confirmContractAction) return;
+    const { type, contract } = confirmContractAction;
+    setConfirmContractAction(null);
+    setActionError(null);
+    setBusyId(`${type}:${contract.id}`);
+
+    try {
+      if (type === "rotate") {
+        const res = await fetch(`/api/maintenance/contracts/${contract.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "rotate_token" }),
+        });
+        const body = (await res.json().catch(() => null)) as {
+          contract?: ClientMaintenanceContract;
+          plain_token?: string;
+          error?: string;
+        } | null;
+        if (!res.ok || !body?.plain_token) {
+          throw new Error(body?.error || "No se pudo rotar el token.");
+        }
+        setTokenReveal({
+          subtitle: `${contract.client_name} · ${contract.project_name}`,
+          secret: body.plain_token,
+        });
+        onToast("Token rotado. Actualiza BOSQUE_MAINTENANCE_TOKEN en la app cliente.");
+      } else if (type === "cancel") {
+        const res = await fetch(`/api/maintenance/contracts/${contract.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "cancel" }),
+        });
+        const body = (await res.json().catch(() => null)) as {
+          recurrenteCancelMode?: string;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(body?.error || "No se pudo cancelar el contrato.");
+        }
+        onToast(
+          body?.recurrenteCancelMode && body.recurrenteCancelMode !== "none"
+            ? "Contrato y suscripción de Recurrente cancelados."
+            : "Contrato marcado como cancelado."
+        );
+      } else if (type === "delete") {
+        const res = await fetch(`/api/maintenance/contracts/${contract.id}`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            delete_pending_receivable: deletePendingReceivable,
+          }),
+        });
+        const body = (await res.json().catch(() => null)) as {
+          deletedPendingReceivable?: boolean;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(body?.error || "No se pudo eliminar el contrato.");
+        }
+        onToast(
+          body?.deletedPendingReceivable
+            ? "Contrato y cuenta por cobrar pendiente eliminados."
+            : "Contrato eliminado."
+        );
       }
+      await loadDashboard(selectedMonth, true);
+      onMutated?.();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error actualizando contrato."
+      );
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -437,7 +653,7 @@ export function SaasAdminConsole({
           ? `Pago confirmado (${proof.customer_name} · Q${proof.amount_gtq.toFixed(2)}). Plan activado 30 días e ingreso registrado.`
           : `Comprobante de ${proof.customer_name} rechazado.`
       );
-      await loadDashboard();
+      await loadDashboard(selectedMonth, true);
       onMutated?.();
     } catch (err) {
       setActionError(
@@ -480,7 +696,7 @@ export function SaasAdminConsole({
       } else {
         onToast(`${label}: acceso reactivado.`);
       }
-      await loadDashboard();
+      await loadDashboard(selectedMonth, true);
       onMutated?.();
     } catch (err) {
       setActionError(
@@ -520,7 +736,7 @@ export function SaasAdminConsole({
         throw new Error(body?.error || "No se pudo vincular el pago.");
       }
       onToast("Pago con tarjeta vinculado y 30 días activados correctamente.");
-      await loadDashboard();
+      await loadDashboard(selectedMonth, true);
       onMutated?.();
     } catch (err) {
       setActionError(
@@ -561,7 +777,7 @@ export function SaasAdminConsole({
             ? "Enlace de factura FEL guardado y visible para el cliente."
             : "Enlace de factura eliminado."
       );
-      await loadDashboard();
+      await loadDashboard(selectedMonth, true);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Error con factura FEL."
@@ -605,7 +821,7 @@ export function SaasAdminConsole({
       setBankDetails(body.bankDetails);
       setConfigOpen(false);
       onToast("Configuración de cobros SaaS guardada.");
-      await loadDashboard();
+      await loadDashboard(selectedMonth, true);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Error guardando datos."
@@ -615,30 +831,35 @@ export function SaasAdminConsole({
     }
   };
 
-  const handleExportSubscribers = () => {
-    const stamp = new Date().toISOString().slice(0, 10);
+  const handleExportSubscriptions = () => {
+    const scopeSlug =
+      effectiveScope === "all"
+        ? "hub-saas"
+        : effectiveScope.replace(/[^a-z0-9]+/gi, "-");
     triggerCsvDownload(
-      `suscriptores-colibri-${stamp}.csv`,
-      buildSubscribersCsv(subscribers)
+      `suscripciones-${scopeSlug}-${selectedMonth}.csv`,
+      buildUnifiedSubscriptionsCsv(hubView.scopedSubscriptions)
     );
     setExportMenuOpen(false);
-    onToast("CSV de suscriptores descargado.");
+    onToast("CSV de suscripciones descargado.");
   };
 
   const handleExportPayments = () => {
-    const stamp = new Date().toISOString().slice(0, 10);
+    const scopeSlug =
+      effectiveScope === "all"
+        ? "hub-saas"
+        : effectiveScope.replace(/[^a-z0-9]+/gi, "-");
     triggerCsvDownload(
-      `pagos-colibri-${stamp}.csv`,
-      buildPaymentsLedgerCsv({ proofs, billingEvents })
+      `cobros-${scopeSlug}-${selectedMonth}.csv`,
+      buildUnifiedPaymentsCsv(hubView.scopedPayments)
     );
     setExportMenuOpen(false);
-    onToast("CSV de pagos e ingresos descargado.");
+    onToast("CSV de cobros, comisiones y neto descargado.");
   };
 
   const handleExportCancellationFeedback = () => {
-    const stamp = new Date().toISOString().slice(0, 10);
     triggerCsvDownload(
-      `colibri-cancelaciones-feedback-${stamp}.csv`,
+      `cancelaciones-feedback-${selectedMonth}.csv`,
       buildCancellationFeedbackCsv(cancellationFeedback)
     );
     setExportMenuOpen(false);
@@ -654,6 +875,7 @@ export function SaasAdminConsole({
         aria-label="Cargando panel de suscriptores"
       >
         <div className="h-14 rounded-2xl border border-line bg-surface-raised animate-pulse" />
+        <div className="h-12 rounded-2xl border border-line bg-surface-raised animate-pulse" />
         <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div
@@ -689,7 +911,7 @@ export function SaasAdminConsole({
             type="button"
             onClick={() => {
               setLoading(true);
-              void loadDashboard();
+              void loadDashboard(selectedMonth, false);
             }}
             className="btn-primary min-h-10 px-4 text-xs inline-flex items-center gap-1.5 cursor-pointer"
           >
@@ -744,9 +966,7 @@ export function SaasAdminConsole({
                 <AlertTriangle size={13} aria-hidden="true" />
               )}
               <span>
-                {allSystemsHealthy
-                  ? `Sistemas ${healthyCount}/${healthItems.length}`
-                  : `Sistemas ${healthyCount}/${healthItems.length}`}
+                Sistemas {healthyCount}/{healthItems.length}
               </span>
               <ChevronDown
                 size={12}
@@ -797,16 +1017,16 @@ export function SaasAdminConsole({
             {exportMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-10 z-30 w-48 rounded-xl border border-line-strong bg-surface-raised p-1.5 shadow-xl space-y-0.5 text-xs"
+                className="absolute right-0 top-10 z-30 w-52 rounded-xl border border-line-strong bg-surface-raised p-1.5 shadow-xl space-y-0.5 text-xs"
               >
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={handleExportSubscribers}
+                  onClick={handleExportSubscriptions}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-surface-soft cursor-pointer"
                 >
                   <Users size={13} className="text-muted" aria-hidden="true" />
-                  <span>Clientes (CSV)</span>
+                  <span>Suscripciones (CSV)</span>
                 </button>
                 <button
                   type="button"
@@ -819,7 +1039,7 @@ export function SaasAdminConsole({
                     className="text-muted"
                     aria-hidden="true"
                   />
-                  <span>Pagos e ingresos (CSV)</span>
+                  <span>Cobros y neto (CSV)</span>
                 </button>
                 <button
                   type="button"
@@ -841,7 +1061,7 @@ export function SaasAdminConsole({
           <button
             type="button"
             disabled={refreshing}
-            onClick={() => void loadDashboard(true)}
+            onClick={() => void loadDashboard(selectedMonth, true)}
             aria-label="Actualizar panel de suscriptores"
             title="Actualizar datos"
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface-raised text-muted hover:text-ink hover:border-line-strong transition cursor-pointer disabled:opacity-50"
@@ -855,7 +1075,7 @@ export function SaasAdminConsole({
         </div>
       </div>
 
-      {/* Expandable System Health Drawer (only shown on click or if degraded) */}
+      {/* Expandable System Health Drawer */}
       {(healthExpanded || (!allSystemsHealthy && healthItems.length > 0)) && (
         <div
           aria-label="Diagnóstico de pasarela y notificaciones"
@@ -887,7 +1107,7 @@ export function SaasAdminConsole({
           <form onSubmit={(e) => void handleSaveBank(e)} className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-ink">
-                Cuenta bancaria para transferencias (0% comisión) y precios mensuales
+                Cuenta bancaria para transferencias (0% comisión) y precios mensuales de Colibrí
               </p>
               <span className="text-[11px] text-subtle">
                 Se muestra al cliente dentro de «Mi Plan»
@@ -945,18 +1165,42 @@ export function SaasAdminConsole({
         </GlassCard>
       )}
 
-      {/* 4 Balanced, Clickable KPI Drilldown Cards */}
-      {summary && (
-        <SaasKpiStrip
-          summary={summary}
-          pendingProofsCount={pendingProofs.length}
-          unclaimedEventsCount={unclaimedEvents.length}
-          activeDrilldown={activeDrilldown}
-          onSelectDrilldown={handleSelectDrilldown}
-        />
-      )}
+      {/* Global System Scope + Guatemala Period Month Bar */}
+      <SaasHubFilterBar
+        systems={hubView.systems}
+        selectedScope={effectiveScope}
+        onSelectScope={(next) => {
+          setSelectedScope(next);
+          setActiveDrilldown(null);
+        }}
+        selectedMonth={selectedMonth}
+        currentMonthGt={hubView.currentMonthGt}
+        onSelectMonth={handleSelectMonth}
+        loadingMonth={refreshing}
+      />
 
-      {/* Live Cuenta Recurrente & Receivables Quick Strip */}
+      {/* 4 Balanced, Scoped & Contradiction-Free KPI Cards */}
+      <SaasKpiStrip
+        kpis={hubView.kpis}
+        systems={hubView.systems}
+        activeDrilldown={activeDrilldown}
+        onSelectDrilldown={handleSelectDrilldown}
+      />
+
+      {/* Comparative Multi-SaaS Breakdown + 6-Month Trend */}
+      <SaasSystemsBreakdown
+        systems={hubView.systems}
+        monthlyTrend={hubView.monthlyTrend}
+        selectedScope={effectiveScope}
+        selectedMonth={selectedMonth}
+        onSelectScope={(next) => {
+          setSelectedScope(next);
+          setActiveDrilldown(null);
+        }}
+        onSelectMonth={handleSelectMonth}
+      />
+
+      {/* Live Cuenta Recurrente & Period Reconciliation Strip */}
       {summary?.recurrenteAccount && (
         <div
           aria-label="Estado de Cuenta Recurrente y accesos rápidos a Finanzas"
@@ -979,11 +1223,21 @@ export function SaasAdminConsole({
                 </strong>
               </div>
             </div>
-            {(summary.totalFeesThisMonthGtq ?? 0) > 0 && (
+
+            {hubView.kpis.cardCollectedGrossGtq > 0 && (
               <span className="text-[11px] text-muted">
-                Comisiones mes (Recurrente + FEL):{" "}
+                Neto tarjeta ({hubView.kpis.selectedMonthLabel}):{" "}
+                <strong className="text-success">
+                  {formatMoney(hubView.kpis.cardCollectedNetGtq, "GTQ")}
+                </strong>
+              </span>
+            )}
+
+            {hubView.kpis.cardFeesGtq > 0 && (
+              <span className="text-[11px] text-muted">
+                Comisiones ({hubView.kpis.selectedMonthLabel}):{" "}
                 <strong className="text-warning">
-                  −{formatMoney(summary.totalFeesThisMonthGtq ?? 0, "GTQ")}
+                  −{formatMoney(hubView.kpis.cardFeesGtq, "GTQ")}
                 </strong>
               </span>
             )}
@@ -1031,7 +1285,7 @@ export function SaasAdminConsole({
         </div>
       )}
 
-      {/* Main Console Card */}
+      {/* Main Console Card — 5 Clean, Non-Overflowing Tabs */}
       <GlassCard className="border-line-strong space-y-4">
         <div className="border-b border-line pb-3 overflow-x-auto">
           <div
@@ -1040,40 +1294,40 @@ export function SaasAdminConsole({
             className="inline-flex flex-nowrap rounded-xl border border-line bg-surface-soft p-0.5 gap-0.5 min-w-max"
           >
             <TabButton
-              active={activeTab === "subscribers"}
+              active={activeTab === "subscriptions"}
               onClick={() => {
-                setActiveTab("subscribers");
+                setActiveTab("subscriptions");
                 setActiveDrilldown(null);
               }}
               icon={Users}
-              label="Clientes"
-              count={subscribers.length}
+              label="Suscripciones"
+              count={hubView.scopedSubscriptions.length}
+              highlight={
+                hubView.kpis.pastDueCount > 0 ||
+                hubView.kpis.expiredTrialCount > 0
+              }
             />
             <TabButton
-              active={activeTab === "proofs"}
+              active={activeTab === "payments"}
               onClick={() => {
-                setActiveTab("proofs");
-                setActiveDrilldown(null);
-              }}
-              icon={Landmark}
-              label="Boletas"
-              count={pendingProofs.length}
-              highlight={pendingProofs.length > 0}
-            />
-            <TabButton
-              active={activeTab === "card"}
-              onClick={() => {
-                setActiveTab("card");
+                setActiveTab("payments");
                 setActiveDrilldown(null);
               }}
               icon={CreditCard}
-              label="Tarjeta (Recurrente)"
-              count={
-                unclaimedEvents.length > 0
-                  ? unclaimedEvents.length
-                  : billingEvents.length
-              }
-              highlight={unclaimedEvents.length > 0}
+              label="Cobros y Pagos"
+              count={paymentsTabCount}
+              highlight={pendingPaymentsAttention > 0}
+            />
+            <TabButton
+              active={activeTab === "invoices"}
+              onClick={() => {
+                setActiveTab("invoices");
+                setActiveDrilldown(null);
+              }}
+              icon={FileText}
+              label="Facturas SAT"
+              count={pendingFelCount}
+              highlight={(pendingFelCount ?? 0) > 0}
             />
             <TabButton
               active={activeTab === "cancellations"}
@@ -1091,78 +1345,78 @@ export function SaasAdminConsole({
               highlight={(churnSummary?.unreviewedCount ?? 0) > 0}
             />
             <TabButton
-              active={activeTab === "maintenance"}
+              active={activeTab === "apps"}
               onClick={() => {
-                setActiveTab("maintenance");
+                setActiveTab("apps");
                 setActiveDrilldown(null);
               }}
-              icon={Wrench}
-              label="Mantenimientos"
-              count={
-                (summary?.maintenanceActiveCount ?? 0) +
-                (summary?.maintenanceTrialingCount ?? 0) +
-                (summary?.maintenancePendingCount ?? 0) +
-                (summary?.maintenancePastDueCount ?? 0) || undefined
-              }
-              highlight={(summary?.maintenancePastDueCount ?? 0) > 0}
-            />
-            <TabButton
-              active={activeTab === "invoices"}
-              onClick={() => {
-                setActiveTab("invoices");
-                setActiveDrilldown(null);
-              }}
-              icon={FileText}
-              label="Facturas SAT"
-              count={pendingFelCount}
-              highlight={(pendingFelCount ?? 0) > 0}
+              icon={Boxes}
+              label="Apps y Contratos"
+              count={externalApps.length || undefined}
             />
           </div>
         </div>
 
-        {activeTab === "subscribers" && (
-          <SaasSubscribersTab
-            subscribers={subscribers}
-            subSearch={subSearch}
-            onSubSearchChange={setSubSearch}
-            subFilter={subFilter}
-            onSubFilterChange={(f) => {
+        {activeTab === "subscriptions" && (
+          <SaasUnifiedSubscriptionsTab
+            items={hubView.scopedSubscriptions}
+            selectedScope={effectiveScope}
+            search={subSearch}
+            onSearchChange={setSubSearch}
+            filter={subFilter}
+            onFilterChange={(f) => {
               setSubFilter(f);
               setActiveDrilldown(null);
             }}
             busyId={busyId}
-            onOpenEdit={(uid) => setEditingSubscriberId(uid)}
+            onOpenEditSubscriber={(uid) => setEditingSubscriberId(uid)}
             onOpenGrantPayment={(sub) => setGrantingSubscriber(sub)}
-            onOpenDelete={(sub) => setDeletingSubscriber(sub)}
-            onQuickAction={handleQuickSubscriberAction}
-            onGoToProofs={() => setActiveTab("proofs")}
+            onOpenDeleteSubscriber={(sub) => setDeletingSubscriber(sub)}
+            onQuickSubscriberAction={handleQuickSubscriberAction}
+            onOpenContractHistory={(c) => void openContractHistory(c)}
+            onOpenEditContract={(c) => setEditingContract(c)}
+            onRequestCancelContract={(c) =>
+              setConfirmContractAction({ type: "cancel", contract: c })
+            }
+            onRequestDeleteContract={(c) => {
+              setDeletePendingReceivable(true);
+              setConfirmContractAction({ type: "delete", contract: c });
+            }}
+            onRequestRotateContractToken={(c) =>
+              setConfirmContractAction({ type: "rotate", contract: c })
+            }
+            onRecordMaintenanceFees={handleRecordMaintenanceFees}
+            onGoToPayments={() => setActiveTab("payments")}
             onGoToCancellations={() => setActiveTab("cancellations")}
           />
         )}
 
-        {activeTab === "proofs" && (
-          <SaasProofsTab
+        {activeTab === "payments" && (
+          <SaasUnifiedPaymentsTab
+            payments={hubView.scopedPayments}
             pendingProofs={pendingProofs}
-            resolvedProofs={resolvedProofs}
+            unclaimedEvents={unclaimedEvents}
+            subscribers={subscribers}
             liquidAccounts={liquidAccounts}
             targetAccountId={effectiveTargetAccountId}
             onTargetAccountChange={setTargetAccountId}
+            selectedScope={effectiveScope}
+            selectedMonth={selectedMonth}
             busyId={busyId}
             onInspectProof={(p) => setInspectingProof(p)}
             onReviewProof={handleReviewProof}
-            onSaveInvoice={handleInvoiceAction}
-          />
-        )}
-
-        {activeTab === "card" && (
-          <SaasCardEventsTab
-            unclaimedEvents={unclaimedEvents}
-            regularCardEvents={regularCardEvents}
-            subscribers={subscribers}
-            busyId={busyId}
             onClaimUnclaimed={handleClaimUnclaimed}
             onInvoiceAction={handleInvoiceAction}
             onRecordMaintenanceFees={handleRecordMaintenanceFees}
+          />
+        )}
+
+        {activeTab === "invoices" && (
+          <SatInvoicesTab
+            periodMonth={selectedMonth}
+            onPeriodMonthChange={handleSelectMonth}
+            onToast={onToast}
+            onPendingCountChange={setPendingFelCount}
           />
         )}
 
@@ -1182,25 +1436,19 @@ export function SaasAdminConsole({
               }
             }
             onExportCsv={handleExportCancellationFeedback}
-            onUpdated={() => loadDashboard()}
+            onUpdated={() => loadDashboard(selectedMonth, true)}
             onToast={onToast}
           />
         )}
 
-        {activeTab === "maintenance" && (
+        {activeTab === "apps" && (
           <MaintenanceTab
+            compactConfigMode
             onToast={onToast}
             onMutated={() => {
-              void loadDashboard(true);
+              void loadDashboard(selectedMonth, true);
               onMutated?.();
             }}
-          />
-        )}
-
-        {activeTab === "invoices" && (
-          <SatInvoicesTab
-            onToast={onToast}
-            onPendingCountChange={setPendingFelCount}
           />
         )}
       </GlassCard>
@@ -1253,30 +1501,28 @@ export function SaasAdminConsole({
               </div>
             ) : (
               <p className="text-xs text-subtle">
-                Este comprobante fue enviado manualmente sin imagen adjunta.
+                Este comprobante fue registrado manualmente sin imagen adjunta.
               </p>
             )}
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface-soft/45 p-3 text-xs tabular-nums">
               <div>
-                <span className="block text-[11px] text-subtle">Banco emisor</span>
+                <span className="block text-[11px] text-subtle">Banco / Canal</span>
                 <strong className="text-ink">{inspectingProof.bank_name}</strong>
               </div>
               <div>
-                <span className="block text-[11px] text-subtle">Monto leído</span>
+                <span className="block text-[11px] text-subtle">Monto</span>
                 <strong className="text-success">
                   {formatMoney(inspectingProof.amount_gtq, "GTQ")}
                 </strong>
               </div>
               <div>
-                <span className="block text-[11px] text-subtle">
-                  Fecha transferencia
-                </span>
+                <span className="block text-[11px] text-subtle">Fecha</span>
                 <strong className="text-ink">
                   {inspectingProof.transfer_date || "No leída"}
                 </strong>
               </div>
               <div>
-                <span className="block text-[11px] text-subtle">Destino leído</span>
+                <span className="block text-[11px] text-subtle">Destino</span>
                 <strong className="text-ink">
                   {inspectingProof.destination_hint || "—"}
                 </strong>
@@ -1286,7 +1532,7 @@ export function SaasAdminConsole({
         </FinanceModalFrame>
       )}
 
-      {/* SUBSCRIBER FULL EDIT MODAL */}
+      {/* COLIBRÍ SUBSCRIBER EDIT MODAL */}
       {editingSubscriber && (
         <SubscriberEditModal
           subscriber={editingSubscriber}
@@ -1295,7 +1541,7 @@ export function SaasAdminConsole({
           targetAccountId={effectiveTargetAccountId || null}
           onClose={() => setEditingSubscriberId(null)}
           onSaved={async () => {
-            await loadDashboard();
+            await loadDashboard(selectedMonth, true);
             onMutated?.();
           }}
           onToast={onToast}
@@ -1306,7 +1552,7 @@ export function SaasAdminConsole({
         />
       )}
 
-      {/* SAFE GRANT PAYMENT MODAL */}
+      {/* COLIBRÍ GRANT PAYMENT MODAL */}
       {grantingSubscriber && (
         <SaasGrantPaymentModal
           subscriber={grantingSubscriber}
@@ -1314,24 +1560,310 @@ export function SaasAdminConsole({
           defaultAccountId={effectiveTargetAccountId}
           onClose={() => setGrantingSubscriber(null)}
           onCompleted={async () => {
-            await loadDashboard();
+            await loadDashboard(selectedMonth, true);
             onMutated?.();
           }}
           onToast={onToast}
         />
       )}
 
-      {/* GUARDED PERMANENT DELETION MODAL */}
+      {/* COLIBRÍ DELETE SUBSCRIBER MODAL */}
       {deletingSubscriber && (
         <SaasDeleteSubscriberModal
           subscriber={deletingSubscriber}
           onClose={() => setDeletingSubscriber(null)}
           onDeleted={async () => {
-            await loadDashboard();
+            await loadDashboard(selectedMonth, true);
             onMutated?.();
           }}
           onToast={onToast}
         />
+      )}
+
+      {/* CONNECTED APP / CONTRACT EDIT MODAL */}
+      {editingContract && (
+        <MaintenanceContractModal
+          contract={editingContract}
+          onClose={() => setEditingContract(null)}
+          onSaved={() => {
+            setEditingContract(null);
+            onToast("Contrato / suscripción actualizado.");
+            void loadDashboard(selectedMonth, true);
+            onMutated?.();
+          }}
+        />
+      )}
+
+      {/* CONNECTED APP / CONTRACT HISTORY MODAL */}
+      {inspectingContract && (
+        <FinanceModalFrame
+          title={`Historial · ${inspectingContract.client_name}`}
+          subtitle={`${inspectingContract.project_name} · ${formatMoney(inspectingContract.amount, inspectingContract.currency)} cada ${inspectingContract.billing_interval_days}d`}
+          onClose={() => setInspectingContract(null)}
+          maxWidthClass="max-w-2xl"
+        >
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl border border-line bg-surface-soft/45 p-3">
+              <div>
+                <span className="block text-[11px] text-subtle">Estado</span>
+                <strong className="text-ink">
+                  {CLIENT_MAINTENANCE_STATUS_LABELS[inspectingContract.status]}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[11px] text-subtle">Facturado SAT</span>
+                <strong className="text-ink">
+                  {inspectingContract.is_invoiced ? "Sí" : "No"}
+                </strong>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <span className="block text-[11px] text-subtle">
+                  ID Suscripción
+                </span>
+                <strong className="text-ink break-all font-mono text-[11px]">
+                  {inspectingContract.provider_subscription_id || "—"}
+                </strong>
+              </div>
+            </div>
+
+            {loadingContractEvents ? (
+              <div className="h-32 rounded-xl border border-line bg-surface-soft/50 animate-pulse" />
+            ) : contractEvents.length === 0 ? (
+              <p className="rounded-xl border border-line bg-surface-soft/35 p-4 text-center text-muted">
+                Aún no se han recibido eventos de cobro para este cliente.
+              </p>
+            ) : (
+              <ul className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
+                {contractEvents.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="rounded-xl border border-line bg-surface-raised p-3 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-ink">
+                          {CLIENT_MAINTENANCE_EVENT_KIND_LABELS[ev.kind]}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${eventStatusBadgeClass(ev.status)}`}
+                        >
+                          {ev.status}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-subtle tabular-nums">
+                        {formatGuatemalaShortDateEs(ev.processed_at || ev.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                      <span className="tabular-nums">
+                        {ev.amount !== null
+                          ? formatMoney(ev.amount, ev.currency)
+                          : "—"}{" "}
+                        · <code>{ev.event_type}</code>
+                        {ev.receipt_number ? ` · #${ev.receipt_number}` : ""}
+                        {ev.card_label ? ` · ${ev.card_label}` : ""}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ev.kind === "payment_succeeded" &&
+                          ev.status === "processed" &&
+                          ev.total_fees &&
+                          ev.total_fees > 0 &&
+                          (ev.fee_recorded ? (
+                            <span className="text-success font-medium">
+                              Comisiones descontadas
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyId === `fees:${ev.id}`}
+                              onClick={() =>
+                                void handleRecordMaintenanceFees(
+                                  inspectingContract.id,
+                                  ev.id
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-warning underline font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {busyId === `fees:${ev.id}`
+                                ? "Registrando…"
+                                : `Descontar ${formatMoney(ev.total_fees, ev.currency)}`}
+                            </button>
+                          ))}
+                        {ev.invoice_url && (
+                          <a
+                            href={ev.invoice_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-info underline"
+                          >
+                            Ver FEL
+                            <ExternalLink size={11} aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {ev.kind === "payment_succeeded" &&
+                      ev.total_fees !== null &&
+                      ev.total_fees !== undefined &&
+                      ev.total_fees > 0 && (
+                        <p className="text-[11px] text-subtle tabular-nums">
+                          {ev.gateway_fee
+                            ? `Recurrente −${formatMoney(ev.gateway_fee, "GTQ")}`
+                            : ""}
+                          {ev.gateway_fee && ev.fel_fee ? " · " : ""}
+                          {ev.fel_fee
+                            ? `FEL INFILE −${formatMoney(ev.fel_fee, "GTQ")}`
+                            : ""}
+                          {ev.net_amount !== null && ev.net_amount !== undefined
+                            ? ` → Neto ${formatMoney(ev.net_amount, ev.currency)}`
+                            : ""}
+                        </p>
+                      )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </FinanceModalFrame>
+      )}
+
+      {/* CONTRACT CONFIRMATION MODAL */}
+      {confirmContractAction && (
+        <FinanceModalFrame
+          title={
+            confirmContractAction.type === "rotate"
+              ? "¿Rotar token del contrato?"
+              : confirmContractAction.type === "delete"
+                ? "¿Eliminar contrato permanentemente?"
+                : "¿Cancelar suscripción?"
+          }
+          subtitle={`${confirmContractAction.contract.client_name} · ${confirmContractAction.contract.project_name}`}
+          onClose={() => setConfirmContractAction(null)}
+          maxWidthClass="max-w-md"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmContractAction(null)}
+                className="min-h-9 rounded-xl border border-line bg-surface-soft px-3.5 text-xs font-medium text-muted hover:text-ink cursor-pointer"
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleContractConfirmAction()}
+                className={`min-h-9 rounded-xl px-3.5 text-xs font-semibold cursor-pointer ${
+                  confirmContractAction.type === "rotate"
+                    ? "btn-primary"
+                    : "border border-danger-line bg-danger-soft text-danger-text"
+                }`}
+              >
+                {confirmContractAction.type === "cancel"
+                  ? "Sí, cancelar"
+                  : confirmContractAction.type === "delete"
+                    ? "Sí, eliminar"
+                    : "Sí, rotar ahora"}
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs text-muted leading-relaxed">
+            <p>
+              {confirmContractAction.type === "rotate"
+                ? "El token anterior dejará de funcionar de inmediato hasta actualizar BOSQUE_MAINTENANCE_TOKEN en la app del cliente."
+                : confirmContractAction.type === "delete"
+                  ? "Se borrará este contrato. Los cobros e ingresos contables ya registrados se conservan intactos."
+                  : confirmContractAction.contract.provider_subscription_id
+                    ? "Se cancelará la suscripción automática en Recurrente y pasará a estado Cancelado."
+                    : "El contrato pasará a estado Cancelado y ya no permitirá nuevos checkouts."}
+            </p>
+            {confirmContractAction.type === "delete" &&
+              confirmContractAction.contract.current_receivable_id && (
+                <label className="flex items-center gap-2 rounded-xl border border-line bg-surface-soft/50 px-3 py-2 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deletePendingReceivable}
+                    onChange={(e) =>
+                      setDeletePendingReceivable(e.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-line accent-primary"
+                  />
+                  <span>
+                    También eliminar su cuenta por cobrar pendiente (si no tiene abonos).
+                  </span>
+                </label>
+              )}
+          </div>
+        </FinanceModalFrame>
+      )}
+
+      {/* ONE-TIME TOKEN REVEAL MODAL */}
+      {tokenReveal && (
+        <FinanceModalFrame
+          title="Token de contrato (se muestra una sola vez)"
+          subtitle={tokenReveal.subtitle}
+          onClose={() => {
+            setTokenReveal(null);
+            setCopiedToken(false);
+          }}
+          maxWidthClass="max-w-lg"
+          footer={
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setTokenReveal(null);
+                  setCopiedToken(false);
+                }}
+                className="btn-primary min-h-10 px-4 text-xs font-semibold cursor-pointer"
+              >
+                Ya lo guardé
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl border border-warning-line bg-warning-soft/35 px-3 py-2.5 text-warning flex items-start gap-2">
+              <ShieldAlert size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Actualiza <code>BOSQUE_MAINTENANCE_TOKEN</code> en Vercel como variable
+                solo de servidor.
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-muted">
+                BOSQUE_MAINTENANCE_TOKEN
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(tokenReveal.secret);
+                    setCopiedToken(true);
+                  } catch {
+                    onToast("No se pudo copiar al portapapeles.");
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-ink underline cursor-pointer"
+              >
+                {copiedToken ? (
+                  <>
+                    <Check size={12} aria-hidden="true" /> Copiado
+                  </>
+                ) : (
+                  <>
+                    <Copy size={12} aria-hidden="true" /> Copiar
+                  </>
+                )}
+              </button>
+            </div>
+            <pre className="rounded-xl border border-line bg-surface-soft p-2.5 text-[11px] text-ink overflow-x-auto select-all">
+              {tokenReveal.secret}
+            </pre>
+          </div>
+        </FinanceModalFrame>
       )}
     </div>
   );

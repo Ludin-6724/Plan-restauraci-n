@@ -283,13 +283,17 @@ export function normalizeSafeInvoiceUrl(raw: string | null | undefined): string 
 
 /**
  * Aggregates KPI metrics across an owner's maintenance contracts.
+ * Evaluates real-time trial expiration via `evaluateTenantAccess` so expired trials
+ * are never falsely counted as active trials.
  * Recurring totals are normalized to a 30-day equivalent (`amount * (30 / billing_interval_days)`).
  */
 export function computeMaintenanceSummary(
-  contracts: ClientMaintenanceContract[]
+  contracts: ClientMaintenanceContract[],
+  now: Date = new Date()
 ): ClientMaintenanceSummary {
   let activeCount = 0;
   let trialingCount = 0;
+  let expiredTrialCount = 0;
   let pendingCount = 0;
   let pastDueCount = 0;
   let cancelledCount = 0;
@@ -299,7 +303,15 @@ export function computeMaintenanceSummary(
   let nextDueClient: string | null = null;
 
   for (const c of contracts) {
-    if (c.status === "active") {
+    const { effectiveStatus } = evaluateTenantAccess({
+      status: c.status,
+      trialEndsAt: c.trial_ends_at,
+      now,
+    });
+    const isExpiredTrial =
+      c.status === "trialing" && effectiveStatus === "pending_activation";
+
+    if (effectiveStatus === "active") {
       activeCount += 1;
       const normalized =
         Math.round(c.amount * (30 / Math.max(1, c.billing_interval_days)) * 100) /
@@ -309,17 +321,18 @@ export function computeMaintenanceSummary(
       } else {
         recurring30dGtq = Math.round((recurring30dGtq + normalized) * 100) / 100;
       }
-    } else if (c.status === "trialing") {
+    } else if (effectiveStatus === "trialing") {
       trialingCount += 1;
-    } else if (c.status === "pending_activation") {
+    } else if (effectiveStatus === "pending_activation") {
       pendingCount += 1;
-    } else if (c.status === "past_due") {
+      if (isExpiredTrial) expiredTrialCount += 1;
+    } else if (effectiveStatus === "past_due") {
       pastDueCount += 1;
-    } else if (c.status === "cancelled") {
+    } else if (effectiveStatus === "cancelled") {
       cancelledCount += 1;
     }
 
-    if (c.status !== "cancelled" && c.next_due_date) {
+    if (effectiveStatus !== "cancelled" && c.next_due_date) {
       if (!nextDueDate || c.next_due_date < nextDueDate) {
         nextDueDate = c.next_due_date;
         nextDueClient = c.client_name;
@@ -331,6 +344,7 @@ export function computeMaintenanceSummary(
     totalContracts: contracts.length,
     activeCount,
     trialingCount,
+    expiredTrialCount,
     pendingCount,
     pastDueCount,
     cancelledCount,

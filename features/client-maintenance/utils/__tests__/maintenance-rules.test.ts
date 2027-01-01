@@ -226,21 +226,48 @@ describe("return URL & allowed origin validation", () => {
 });
 
 describe("computeMaintenanceSummary", () => {
-  it("computes counts, 30-day normalized recurring totals, and earliest due date", () => {
-    const summary = computeMaintenanceSummary([
-      makeContract({ id: "c1", amount: 250, billing_interval_days: 30, currency: "GTQ", status: "active", next_due_date: "2027-01-27", client_name: "Cliente A" }),
-      makeContract({ id: "c2", amount: 50, billing_interval_days: 30, currency: "USD", status: "active", next_due_date: "2027-01-15", client_name: "Cliente B" }),
-      makeContract({ id: "c3", amount: 300, billing_interval_days: 30, currency: "GTQ", status: "past_due", next_due_date: "2027-01-05", client_name: "Cliente C" }),
-      makeContract({ id: "c4", amount: 250, billing_interval_days: 30, currency: "GTQ", status: "cancelled", next_due_date: "2026-12-01", client_name: "Cliente D" }),
-    ]);
+  it("computes counts, 30-day normalized recurring totals, real-time expired trials, and earliest due date", () => {
+    const now = new Date("2026-12-31T23:00:00.000Z");
+    const summary = computeMaintenanceSummary(
+      [
+        makeContract({ id: "c1", amount: 250, billing_interval_days: 30, currency: "GTQ", status: "active", next_due_date: "2027-01-27", client_name: "Cliente A" }),
+        makeContract({ id: "c2", amount: 50, billing_interval_days: 30, currency: "USD", status: "active", next_due_date: "2027-01-15", client_name: "Cliente B" }),
+        makeContract({ id: "c3", amount: 300, billing_interval_days: 30, currency: "GTQ", status: "past_due", next_due_date: "2027-01-05", client_name: "Cliente C" }),
+        makeContract({ id: "c4", amount: 250, billing_interval_days: 30, currency: "GTQ", status: "cancelled", next_due_date: "2026-12-01", client_name: "Cliente D" }),
+        makeContract({
+          id: "c5",
+          amount: 250,
+          billing_interval_days: 30,
+          currency: "GTQ",
+          status: "trialing",
+          trial_ends_at: "2026-12-29T22:57:34.000Z", // expired 2 days ago
+          next_due_date: "2026-12-29",
+          client_name: "Granja Ludin",
+        }),
+        makeContract({
+          id: "c6",
+          amount: 250,
+          billing_interval_days: 30,
+          currency: "GTQ",
+          status: "trialing",
+          trial_ends_at: "2027-01-10T00:00:00.000Z", // still active trial
+          next_due_date: "2027-01-10",
+          client_name: "Cliente Trial Vigente",
+        }),
+      ],
+      now
+    );
 
-    expect(summary.totalContracts).toBe(4);
+    expect(summary.totalContracts).toBe(6);
     expect(summary.activeCount).toBe(2);
+    expect(summary.trialingCount).toBe(1);
+    expect(summary.expiredTrialCount).toBe(1);
+    expect(summary.pendingCount).toBe(1);
     expect(summary.pastDueCount).toBe(1);
     expect(summary.cancelledCount).toBe(1);
     expect(summary.recurring30dGtq).toBe(250);
     expect(summary.recurring30dUsd).toBe(50);
-    expect(summary.nextDueDate).toBe("2027-01-05");
-    expect(summary.nextDueClient).toBe("Cliente C");
+    expect(summary.nextDueDate).toBe("2026-12-29");
+    expect(summary.nextDueClient).toBe("Granja Ludin");
   });
 });

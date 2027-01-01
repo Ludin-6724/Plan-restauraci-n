@@ -175,6 +175,7 @@ export interface ClientMaintenanceSummary {
   totalContracts: number;
   activeCount: number;
   trialingCount: number;
+  expiredTrialCount?: number;
   pendingCount: number;
   pastDueCount: number;
   cancelledCount: number;

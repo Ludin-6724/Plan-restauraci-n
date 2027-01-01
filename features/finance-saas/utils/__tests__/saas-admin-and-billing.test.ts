@@ -714,5 +714,46 @@ describe("saas-csv, receipts & billing summary", () => {
     const ledgerCsv = buildPaymentsLedgerCsv({ proofs: [], billingEvents: events });
     expect(ledgerCsv).toContain("COL-202612-000PA1");
     expect(ledgerCsv).toContain("https://fel.example.com/1.pdf");
+    expect(ledgerCsv).toContain("Sistema SaaS");
+  });
+
+  it("counts late-evening Dec 31 Guatemala payments (UTC Jan 1) inside December GT", () => {
+    // 2026-12-31 19:30 Guatemala === 2027-01-01 01:30 UTC
+    const now = new Date("2027-01-01T01:30:00.000Z");
+    const paid = makeSub({
+      user_id: "u-late",
+      price_gtq: 100,
+      status: "active",
+      current_period_end: "2027-01-31T00:00:00.000Z",
+    });
+    const lateEvent: SaasBillingEventAdminView = {
+      id: "ev-late",
+      provider: "recurrente",
+      provider_event_id: "pa_late",
+      provider_intent_id: "pa_late",
+      event_type: "payment_intent.succeeded",
+      user_id: "u-late",
+      customer_email: "late@ejemplo.com",
+      customer_name: "Pago Nocturno",
+      provider_subscription_id: "sub_late",
+      provider_customer_id: "cus_late",
+      amount_gtq: 100,
+      currency: "GTQ",
+      status: "processed",
+      tax_invoice_url: "",
+      receipt_number: "COL-202612-00LATE",
+      error_message: "",
+      claimed_by_user_id: null,
+      claimed_at: null,
+      created_at: "2027-01-01T01:15:00.000Z", // 2026-12-31 19:15 GT
+    };
+
+    const { summary } = computeSaasSubscriberMetrics({
+      subscribers: [paid],
+      proofs: [],
+      billingEvents: [lateEvent],
+      now,
+    });
+    expect(summary.collectedThisMonthGtq).toBe(100);
   });
 });

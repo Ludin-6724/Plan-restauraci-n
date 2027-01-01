@@ -20,7 +20,12 @@ const updateBankSchema = z.object({
   cardPriceGtq: z.number().min(0).max(10_000).optional(),
 });
 
-export async function GET() {
+const monthParamSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}$/, "Formato de mes inválido (YYYY-MM).");
+
+export async function GET(request: Request) {
   const startedAt = performance.now();
   let outcome = "error";
 
@@ -36,13 +41,33 @@ export async function GET() {
     }
     if (!isBosqueOwnerEmail(user.email)) {
       outcome = "forbidden";
-      return NextResponse.json({ error: "Acceso restringido al propietario." }, { status: 403 });
+      return NextResponse.json(
+        { error: "Acceso restringido al propietario." },
+        { status: 403 }
+      );
     }
 
-    const dashboard = await listOwnerSaasDashboard(user.id);
+    const url = new URL(request.url);
+    const rawMonth = url.searchParams.get("month");
+    let month: string | undefined;
+    if (rawMonth !== null && rawMonth.trim() !== "") {
+      const parsedMonth = monthParamSchema.safeParse(rawMonth);
+      if (!parsedMonth.success) {
+        outcome = "bad_request";
+        return NextResponse.json(
+          { error: "Parámetro month inválido. Usa YYYY-MM." },
+          { status: 400 }
+        );
+      }
+      month = parsedMonth.data;
+    }
+
+    const dashboard = await listOwnerSaasDashboard(user.id, { month });
     outcome = "success";
     metric("finance_saas.admin.loaded", 1, { outcome: "success" });
-    return NextResponse.json(dashboard);
+    return NextResponse.json(dashboard, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     metric("finance_saas.admin.loaded", 1, { outcome: "error" });
     return NextResponse.json(

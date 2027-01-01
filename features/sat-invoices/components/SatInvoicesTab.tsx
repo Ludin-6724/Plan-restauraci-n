@@ -39,14 +39,26 @@ import { UploadSatInvoiceModal } from "./UploadSatInvoiceModal";
 interface SatInvoicesTabProps {
   onToast: (msg: string) => void;
   onPendingCountChange?: (count: number) => void;
+  periodMonth?: string;
+  onPeriodMonthChange?: (month: string) => void;
 }
 
 export function SatInvoicesTab({
   onToast,
   onPendingCountChange,
+  periodMonth: controlledMonth,
+  onPeriodMonthChange,
 }: SatInvoicesTabProps) {
-  const [periodMonth, setPeriodMonth] = useState(() =>
-    todayInGuatemala().slice(0, 7)
+  const [localPeriodMonth, setLocalPeriodMonth] = useState(
+    () => controlledMonth || todayInGuatemala().slice(0, 7)
+  );
+  const periodMonth = controlledMonth || localPeriodMonth;
+  const setPeriodMonth = useCallback(
+    (nextMonth: string) => {
+      setLocalPeriodMonth(nextMonth);
+      onPeriodMonthChange?.(nextMonth);
+    },
+    [onPeriodMonthChange]
   );
   const [dashboard, setDashboard] = useState<SatInvoicesDashboard | null>(null);
   const [loading, setLoading] = useState(true);

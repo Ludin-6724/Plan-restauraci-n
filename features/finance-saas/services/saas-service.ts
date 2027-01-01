@@ -61,6 +61,7 @@ import {
   isPaymentAmountShort,
   validateSuspendedSubscriberDeletion,
 } from "../utils/saas-admin-metrics";
+import { toGuatemalaMonthKey } from "../utils/saas-hub-metrics";
 import {
   buildSaasReceiptNumber,
   normalizeSafeInvoiceUrl,
@@ -87,6 +88,11 @@ import {
   type ParsedRecurrenteWebhookEvent,
 } from "./recurrente-client";
 import { computeMaintenanceSummary } from "@/features/client-maintenance/utils/maintenance-rules";
+import type {
+  ClientMaintenanceContract,
+  ClientMaintenanceEvent,
+  ExternalBillingApp,
+} from "@/features/client-maintenance/types";
 import {
   listConfirmedMaintenanceEventsForContracts,
   listMaintenanceContractsByOwner,
@@ -1089,10 +1095,17 @@ export async function listCustomerPaymentProofs(
   return ((data ?? []) as Array<Record<string, unknown>>).map(mapProof);
 }
 
-export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
+export async function listOwnerSaasDashboard(
+  ownerUserId: string,
+  options?: { month?: string }
+): Promise<{
+  selectedMonth: string;
+  fxUsdToGtq: number;
   proofs: FinancePaymentProofWithCustomer[];
   subscribers: SaasSubscriberAdminView[];
   billingEvents: SaasBillingEventAdminView[];
+  maintenanceContracts: ClientMaintenanceContract[];
+  externalApps: ExternalBillingApp[];
   cancellationFeedback: SaasCancellationFeedbackAdminView[];
   churnSummary: SaasChurnSummary;
   summary: SaasDashboardSummary;
@@ -1102,6 +1115,10 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   const admin = createAdminClient();
   const now = new Date();
   const { monthStartIso } = getMonthBoundariesUtc(now);
+  const selectedMonth =
+    options?.month && /^\d{4}-\d{2}$/.test(options.month.trim())
+      ? options.month.trim()
+      : toGuatemalaMonthKey(now);
 
   const [
     proofsRes,
@@ -1119,7 +1136,7 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       .from("finance_payment_proofs")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(80),
+      .limit(250),
     admin
       .from("finance_subscriptions")
       .select("*")
@@ -1129,7 +1146,7 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       .from("finance_billing_events")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(250),
     admin
       .from("finance_cancellation_feedback")
       .select("*")
@@ -1145,7 +1162,7 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
 
   const maintEvents = await listConfirmedMaintenanceEventsForContracts(
     maintContracts.map((c) => c.id),
-    100
+    250
   ).catch(() => []);
 
   if (proofsRes.error) {
@@ -1316,27 +1333,34 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     billingEvents: colibriBillingEvents,
     cancellationFeedback: rawFeedback,
     usageByUser,
+    monthKey: selectedMonth,
     now,
   });
 
   // Consolidate connected SaaS Apps / Maintenance contracts & Recurrente events
+  // using America/Guatemala calendar month boundaries (never UTC month boundaries)
   const contractById = new Map(maintContracts.map((c) => [c.id, c]));
   const appById = new Map(maintApps.map((a) => [a.id, a]));
-  const maintSummary = computeMaintenanceSummary(maintContracts);
+  const maintSummary = computeMaintenanceSummary(maintContracts, now);
+  const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
 
-  const monthStartMs = Date.parse(monthStartIso);
   let maintenanceCollectedThisMonthGtq = 0;
   let totalFeesThisMonthGtq = 0;
 
   for (const ev of colibriBillingEvents) {
     const isPaid =
-      (ev.status === "processed" || ev.status === "claimed") &&
+      (ev.status === "processed" || ev.status === "claimed" || ev.status === "unclaimed") &&
       (ev.event_type.includes("succeeded") || ev.event_type === "checkout.completed");
-    if (isPaid && Date.parse(ev.created_at) >= monthStartMs && ev.total_fees_gtq) {
+    if (
+      isPaid &&
+      toGuatemalaMonthKey(ev.created_at) === selectedMonth &&
+      ev.total_fees_gtq
+    ) {
       totalFeesThisMonthGtq += ev.total_fees_gtq;
     }
   }
 
+  const latestEventByContract = new Map<string, ClientMaintenanceEvent>();
   const maintBillingEvents: SaasBillingEventAdminView[] = [];
   const seenMaintIntents = new Set<string>();
   for (const ev of maintEvents) {
@@ -1344,17 +1368,20 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     if (intentKey && seenMaintIntents.has(intentKey)) continue;
     if (intentKey) seenMaintIntents.add(intentKey);
 
+    if (ev.contract_id && !latestEventByContract.has(ev.contract_id)) {
+      latestEventByContract.set(ev.contract_id, ev);
+    }
+
     const contract = ev.contract_id ? contractById.get(ev.contract_id) : undefined;
     const app = contract?.app_id ? appById.get(contract.app_id) : undefined;
     const amount = ev.amount ?? contract?.amount ?? 0;
-    const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
     const amountGtq =
       (ev.currency || contract?.currency || "GTQ").toUpperCase() === "USD"
         ? Math.round(amount * fxUsd * 100) / 100
         : amount;
 
-    const eventTs = Date.parse(ev.processed_at || ev.created_at);
-    if (Number.isFinite(eventTs) && eventTs >= monthStartMs) {
+    const eventStamp = ev.processed_at || ev.created_at;
+    if (toGuatemalaMonthKey(eventStamp) === selectedMonth) {
       maintenanceCollectedThisMonthGtq += amountGtq;
       if (ev.total_fees) totalFeesThisMonthGtq += ev.total_fees;
     }
@@ -1378,9 +1405,10 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       error_message: ev.error_message || "",
       claimed_by_user_id: null,
       claimed_at: null,
-      created_at: ev.processed_at || ev.created_at,
+      created_at: eventStamp,
       source_scope: "maintenance",
-      source_app_label: app?.display_name || contract?.project_name || "Mantenimiento",
+      source_app_id: contract?.app_id ?? null,
+      source_app_label: app?.display_name || contract?.project_name || "Contratos directos",
       contract_id: ev.contract_id,
       gateway_fee_gtq: ev.gateway_fee ?? null,
       fel_fee_gtq: ev.fel_fee ?? null,
@@ -1390,6 +1418,39 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
       fee_recorded: feeEventIds.has(ev.id),
     });
   }
+
+  const enrichedMaintContracts: ClientMaintenanceContract[] = maintContracts.map(
+    (c) => {
+      const latest = latestEventByContract.get(c.id) ?? null;
+      const gross = latest?.amount ?? c.last_payment_amount ?? c.amount;
+      const totalFees = latest?.total_fees ?? null;
+      const net =
+        totalFees !== null
+          ? Math.round(Math.max(0, gross - totalFees) * 100) / 100
+          : gross;
+      return {
+        ...c,
+        latest_payment: latest
+          ? {
+              event_id: latest.id,
+              paid_at: latest.processed_at || latest.created_at,
+              gross_amount: gross,
+              currency: latest.currency || c.currency,
+              gateway_fee: latest.gateway_fee ?? null,
+              fel_fee: latest.fel_fee ?? null,
+              total_fees: totalFees,
+              net_amount: net,
+              invoice_url: latest.invoice_url || "",
+              receipt_number: latest.receipt_number || "",
+              card_label: latest.card_label || "",
+              transaction_id: latest.transaction_id,
+              receivable_id: latest.receivable_id,
+              fee_recorded: feeEventIds.has(latest.id),
+            }
+          : null,
+      };
+    }
+  );
 
   const billingEvents: SaasBillingEventAdminView[] = [
     ...colibriBillingEvents,
@@ -1401,7 +1462,6 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
     ownerPrefs?.recurrente_holding_account_id ?? null
   );
 
-  const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
   const maintenanceMrrGtq =
     Math.round(
       (maintSummary.recurring30dGtq + maintSummary.recurring30dUsd * fxUsd) * 100
@@ -1420,8 +1480,10 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
 
   const summary: SaasDashboardSummary = {
     ...baseSummary,
+    selectedMonth,
     maintenanceActiveCount: maintSummary.activeCount,
     maintenanceTrialingCount: maintSummary.trialingCount,
+    maintenanceExpiredTrialCount: maintSummary.expiredTrialCount ?? 0,
     maintenancePendingCount: maintSummary.pendingCount,
     maintenancePastDueCount: maintSummary.pastDueCount,
     maintenanceMrrGtq,
@@ -1451,9 +1513,13 @@ export async function listOwnerSaasDashboard(ownerUserId: string): Promise<{
   };
 
   return {
+    selectedMonth,
+    fxUsdToGtq: fxUsd,
     proofs,
     subscribers: subscriberViews,
     billingEvents,
+    maintenanceContracts: enrichedMaintContracts,
+    externalApps: maintApps,
     cancellationFeedback,
     churnSummary,
     summary,
@@ -1999,6 +2065,55 @@ export async function manageSubscriberAsOwner(params: {
       console.warn(
         "[finance-saas] manual grant income skipped:",
         finErr instanceof Error ? finErr.message : "unknown"
+      );
+    }
+
+    // Record an approved manual payment entry in finance_payment_proofs so the
+    // Hub's monthly collected totals, payment ledger, customer history, and CSV
+    // stay 100% consistent with owner finance income.
+    try {
+      let accountLabel = "Pago manual";
+      if (params.toAccountId) {
+        const { data: accRow } = await admin
+          .from("finance_accounts")
+          .select("name")
+          .eq("id", params.toAccountId)
+          .eq("user_id", params.ownerUserId)
+          .maybeSingle();
+        if (accRow && typeof accRow.name === "string" && accRow.name.trim()) {
+          accountLabel = `Manual · ${accRow.name.trim()}`.slice(0, 120);
+        }
+      }
+      const manualSeed = randomUUID();
+      const manualRef = `MANUAL-${todayGt.replace(/-/g, "")}-${manualSeed
+        .replace(/-/g, "")
+        .slice(0, 6)
+        .toUpperCase()}`;
+      const manualHash = computeTransferReferenceHash({
+        bankName: accountLabel,
+        referenceNumber: manualRef,
+        amountGtq: chargeAmount,
+      });
+      const receiptNumber = buildSaasReceiptNumber(now, manualSeed);
+
+      await admin.from("finance_payment_proofs").insert({
+        user_id: sub.user_id,
+        bank_name: accountLabel,
+        amount_gtq: chargeAmount,
+        transfer_date: todayGt,
+        reference_number: manualRef,
+        normalized_reference_hash: manualHash,
+        ocr_confidence: "manual",
+        ocr_summary: `Activación manual (${addDays}d) registrada por el propietario`,
+        receipt_number: receiptNumber,
+        status: "approved",
+        reviewed_at: now.toISOString(),
+        notes: (params.adminNotes ?? "").trim().slice(0, 500) || notes.slice(0, 500),
+      });
+    } catch (proofErr) {
+      console.warn(
+        "[finance-saas] manual grant proof mirror skipped:",
+        proofErr instanceof Error ? proofErr.message : "unknown"
       );
     }
   }

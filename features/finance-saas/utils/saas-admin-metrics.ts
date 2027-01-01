@@ -13,6 +13,7 @@ import {
   type SaasSubscriberMonthlyUsage,
 } from "../types";
 import { evaluateSubscriptionAccess, matchesOwnerEmail } from "./access-rules";
+import { toGuatemalaMonthKey } from "./saas-hub-metrics";
 
 export const EXPIRING_SOON_DAYS = 3;
 
@@ -225,6 +226,7 @@ export function computeSaasSubscriberMetrics(params: {
   billingEvents?: SaasBillingEventAdminView[];
   cancellationFeedback?: FinanceCancellationFeedback[];
   usageByUser?: Map<string, SaasSubscriberMonthlyUsage>;
+  monthKey?: string;
   now?: Date;
 }): {
   subscriberViews: SaasSubscriberAdminView[];
@@ -237,11 +239,7 @@ export function computeSaasSubscriberMetrics(params: {
   const cancellationFeedback = params.cancellationFeedback ?? [];
   const churnSummary = computeSaasChurnInsights(cancellationFeedback, now);
 
-  const currentMonthKey = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Guatemala",
-    year: "numeric",
-    month: "2-digit",
-  }).format(now);
+  const currentMonthKey = params.monthKey?.trim() || toGuatemalaMonthKey(now);
   const thirtyDaysAgoMs = now.getTime() - 30 * 86_400_000;
 
   const pendingByUser = new Map<string, number>();
@@ -256,7 +254,7 @@ export function computeSaasSubscriberMetrics(params: {
     } else if (p.status === "approved") {
       approvedByUser.set(p.user_id, (approvedByUser.get(p.user_id) ?? 0) + 1);
       const stamp = p.reviewed_at || p.created_at;
-      if (stamp && stamp.slice(0, 7) === currentMonthKey) {
+      if (stamp && toGuatemalaMonthKey(stamp) === currentMonthKey) {
         collectedThisMonthGtq += Number(p.amount_gtq || 0);
       }
     }
@@ -275,7 +273,7 @@ export function computeSaasSubscriberMetrics(params: {
       if (ev.user_id && (ev.status === "processed" || ev.status === "claimed")) {
         approvedByUser.set(ev.user_id, (approvedByUser.get(ev.user_id) ?? 0) + 1);
       }
-      if (ev.created_at.slice(0, 7) === currentMonthKey) {
+      if (toGuatemalaMonthKey(ev.created_at) === currentMonthKey) {
         collectedThisMonthGtq += Number(ev.amount_gtq);
       }
     }
