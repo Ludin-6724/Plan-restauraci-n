@@ -5,6 +5,19 @@ import {
   type SubscriptionAccessEvaluation,
 } from "../types";
 
+const INTERNAL_DEMO_EMAIL_DOMAIN = "@colibri-finanzas.local";
+
+/**
+ * Pure helper to identify internal demo/video/tour accounts (`@colibri-finanzas.local`)
+ * that must NEVER create owner receivables, trigger signup alerts, or inflate SaaS MRR/KPIs.
+ */
+export function isInternalDemoEmail(
+  email: string | null | undefined
+): boolean {
+  const normalized = (email ?? "").trim().toLowerCase();
+  return normalized.endsWith(INTERNAL_DEMO_EMAIL_DOMAIN);
+}
+
 /**
  * Pure helper to check whether an authenticated user email matches one or more
  * server-configured Bosque owner emails (supports comma/semicolon-separated strings or arrays).

@@ -54,7 +54,10 @@ import {
   type SaasSystemHealthStatus,
   type SaasWouldReturn,
 } from "../types";
-import { evaluateSubscriptionAccess } from "../utils/access-rules";
+import {
+  evaluateSubscriptionAccess,
+  isInternalDemoEmail,
+} from "../utils/access-rules";
 import { computeTransferReferenceHash } from "../utils/receipt-hash";
 import {
   computeSaasSubscriberMetrics,
@@ -567,29 +570,12 @@ export async function ensureCustomerSubscriptionAndLead(user: {
 
   let sub = mapSubscription(insertedRow as Record<string, unknown>);
 
-  // Auto-register lead as receivable in owner's Por cobrar + notify owner via Web Push
-  if (ownerId && ownerId !== user.id && !sub.owner_receivable_id) {
+  // Free trials and internal demo accounts must NOT create owner `finance_receivables`
+  // so Por cobrar always reflects real committed/active subscriptions.
+  // Notify the owner on real signups so leads remain visible in the Hub SaaS.
+  if (ownerId && ownerId !== user.id && !isInternalDemoEmail(cleanEmail)) {
     try {
       const expectedDate = addDaysYmd(now, TRIAL_DURATION_DAYS);
-      const receivable = await createFinanceReceivable(ownerId, {
-        client_name: derivedName.slice(0, 120),
-        project_title: "Suscripción Colibrí Finanzas (Fundador)",
-        category: "retainer",
-        currency: "GTQ",
-        original_amount: founderPrice,
-        expected_date: expectedDate,
-        reminder_days_before: [2, 0],
-        notes: `Nuevo registro SaaS · Correo: ${cleanEmail || "sin correo"} · Prueba 14 días (vence ${expectedDate})`,
-      });
-
-      const { data: linked } = await admin
-        .from("finance_subscriptions")
-        .update({ owner_receivable_id: receivable.id })
-        .eq("user_id", user.id)
-        .select("*")
-        .maybeSingle();
-      if (linked) sub = mapSubscription(linked as Record<string, unknown>);
-
       await notifyOwnerNewSignup({
         ownerId,
         ownerEmail: getConfiguredOwnerEmail(),
@@ -601,7 +587,7 @@ export async function ensureCustomerSubscriptionAndLead(user: {
       });
     } catch (leadErr) {
       console.warn(
-        "[finance-saas] auto receivable/push skipped:",
+        "[finance-saas] signup push notification skipped:",
         leadErr instanceof Error ? leadErr.message : "unknown"
       );
     }
@@ -613,20 +599,85 @@ export async function ensureCustomerSubscriptionAndLead(user: {
   return sub;
 }
 
+async function cleanupUncollectedOwnerReceivableSafe(
+  ownerUserId: string | null,
+  receivableId: string | null
+): Promise<boolean> {
+  if (!ownerUserId || !receivableId) return false;
+  try {
+    const rec = await getFinanceReceivableById(ownerUserId, receivableId);
+    if (rec && rec.status === "pending" && Number(rec.received_amount ?? 0) === 0) {
+      await deleteFinanceReceivable(ownerUserId, rec.id);
+      return true;
+    }
+  } catch (err) {
+    console.warn(
+      "[finance-saas] cleanup pending renewal receivable skipped:",
+      err instanceof Error ? err.message : "unknown"
+    );
+  }
+  return false;
+}
+
+async function scheduleNextColibriRenewalReceivableSafe(params: {
+  ownerUserId: string;
+  sub: FinanceSubscription;
+  nextDueYmd: string;
+  amountGtq: number;
+  isInvoiced: boolean;
+  projectTitle: string;
+  notes: string;
+}): Promise<string | null> {
+  if (
+    isInternalDemoEmail(params.sub.customer_email) ||
+    !Number.isFinite(params.amountGtq) ||
+    params.amountGtq <= 0
+  ) {
+    return null;
+  }
+  const customerLabel =
+    params.sub.customer_name || params.sub.customer_email || "Cliente SaaS";
+  try {
+    const nextRec = await createFinanceReceivable(params.ownerUserId, {
+      client_name: customerLabel.slice(0, 120),
+      project_title: params.projectTitle.slice(0, 160),
+      category: "retainer",
+      currency: "GTQ",
+      original_amount: Math.round(params.amountGtq * 100) / 100,
+      expected_date: params.nextDueYmd,
+      reminder_days_before: [2, 0],
+      is_invoiced: params.isInvoiced,
+      invoice_source: params.isInvoiced ? "subscription" : undefined,
+      notes: params.notes,
+    });
+    return nextRec.id;
+  } catch (err) {
+    console.warn(
+      "[finance-saas] schedule next renewal receivable skipped:",
+      err instanceof Error ? err.message : "unknown"
+    );
+    return null;
+  }
+}
+
 async function recordOwnerCardIncomeSafe(params: {
   sub: FinanceSubscription;
   paidGtq: number;
   eventId: string;
   feeEventId?: string;
   todayGt: string;
+  nextDueYmd?: string;
   invoiceUrl?: string;
   gatewayFeeGtq?: number | null;
   felFeeGtq?: number | null;
   receiptNumber?: string;
-}): Promise<string | null> {
+}): Promise<{ ownerId: string | null; nextReceivableId: string | null }> {
   const ownerId = await resolveOwnerUserId();
-  if (!ownerId || ownerId === params.sub.user_id) return ownerId;
+  if (!ownerId || ownerId === params.sub.user_id) {
+    return { ownerId, nextReceivableId: null };
+  }
 
+  let nextReceivableId: string | null = null;
   try {
     const [ownerPrefs, ownerAccounts] = await Promise.all([
       getOrInitFinancePreferences(ownerId),
@@ -705,13 +756,29 @@ async function recordOwnerCardIncomeSafe(params: {
         source: "RECURRING",
       });
     }
+
+    // Schedule next month's automatic renewal receivable so active subscribers
+    // stay visible in Finanzas -> Por cobrar for their next billing date.
+    if (params.nextDueYmd) {
+      const renewalAmount =
+        params.sub.price_gtq > 0 ? params.sub.price_gtq : params.paidGtq;
+      nextReceivableId = await scheduleNextColibriRenewalReceivableSafe({
+        ownerUserId: ownerId,
+        sub: params.sub,
+        nextDueYmd: params.nextDueYmd,
+        amountGtq: renewalAmount,
+        isInvoiced: true,
+        projectTitle: "Renovación Colibrí Finanzas (Tarjeta auto)",
+        notes: `Próximo cobro automático cada 30 días · Colibrí Finanzas (${params.sub.customer_email})`,
+      });
+    }
   } catch (finErr) {
     console.warn(
       "[recurrente-webhook] owner income recording skipped:",
       finErr instanceof Error ? finErr.message : "unknown"
     );
   }
-  return ownerId;
+  return { ownerId, nextReceivableId };
 }
 
 /**
@@ -776,12 +843,13 @@ async function claimUnclaimedCardPaymentsForSubscriber(
         : null;
     const rawMeta = extractRecurrentePaymentMeta(rawPayloadObj);
 
-    await recordOwnerCardIncomeSafe({
+    const { nextReceivableId } = await recordOwnerCardIncomeSafe({
       sub: currentSub,
       paidGtq,
       eventId: providerEventId,
       feeEventId: eventRowId,
       todayGt,
+      nextDueYmd,
       invoiceUrl: String(raw.tax_invoice_url ?? ""),
       gatewayFeeGtq: rawMeta.gatewayFeeGtq,
       felFeeGtq: rawMeta.felFeeGtq,
@@ -805,7 +873,7 @@ async function claimUnclaimedCardPaymentsForSubscriber(
         cancel_at_period_end: false,
         last_payment_at: now.toISOString(),
         last_payment_method: "card",
-        owner_receivable_id: null,
+        owner_receivable_id: nextReceivableId,
       })
       .eq("user_id", currentSub.user_id)
       .select("*")
@@ -1180,15 +1248,25 @@ export async function listOwnerSaasDashboard(
     );
   }
 
-  const rawSubscribers = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map(
+  const allSubscribers = ((subsRes.data ?? []) as Array<Record<string, unknown>>).map(
     mapSubscription
   );
-  const rawProofs = ((proofsRes.data ?? []) as Array<Record<string, unknown>>).map(
-    mapProof
+  // Exclude internal demo accounts (`@colibri-finanzas.local`) so Hub KPIs, MRR,
+  // and subscriber directories always reflect real customers only.
+  const demoUserIds = new Set(
+    allSubscribers
+      .filter((s) => isInternalDemoEmail(s.customer_email))
+      .map((s) => s.user_id)
   );
+  const rawSubscribers = allSubscribers.filter((s) => !demoUserIds.has(s.user_id));
+  const rawProofs = ((proofsRes.data ?? []) as Array<Record<string, unknown>>)
+    .map(mapProof)
+    .filter((p) => !demoUserIds.has(p.user_id));
   const rawFeedback = (
     (feedbackRes.data ?? []) as Array<Record<string, unknown>>
-  ).map(mapCancellationFeedback);
+  )
+    .map(mapCancellationFeedback)
+    .filter((fb) => !demoUserIds.has(fb.user_id));
 
   const subIds = rawSubscribers.map((s) => s.user_id);
   const receiptPaths = [
@@ -1261,7 +1339,14 @@ export async function listOwnerSaasDashboard(
 
   const colibriBillingEvents: SaasBillingEventAdminView[] = (
     (eventsRes.data ?? []) as Array<Record<string, unknown>>
-  ).map((row) => {
+  )
+    .filter((row) => {
+      const uid = typeof row.user_id === "string" ? row.user_id : null;
+      if (uid && demoUserIds.has(uid)) return false;
+      if (isInternalDemoEmail(String(row.customer_email ?? ""))) return false;
+      return true;
+    })
+    .map((row) => {
     const uid = typeof row.user_id === "string" ? row.user_id : null;
     const sub = uid ? subByUser.get(uid) : undefined;
     const payloadObj =
@@ -1682,17 +1767,15 @@ export async function reviewPaymentProofAsOwner(params: {
     }
 
     // Create next 30-day renewal receivable automatically for professional tracking
-    const nextRec = await createFinanceReceivable(params.ownerUserId, {
-      client_name: customerLabel.slice(0, 120),
-      project_title: "Renovación Colibrí Finanzas (Fundador)",
-      category: "retainer",
-      currency: "GTQ",
-      original_amount: sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ,
-      expected_date: nextDueYmd,
-      reminder_days_before: [2, 0],
+    nextReceivableId = await scheduleNextColibriRenewalReceivableSafe({
+      ownerUserId: params.ownerUserId,
+      sub,
+      nextDueYmd,
+      amountGtq: sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ,
+      isInvoiced: false,
+      projectTitle: "Renovación Colibrí Finanzas (Fundador)",
       notes: `Renovación mensual SaaS · Correo: ${sub.customer_email}`,
     });
-    nextReceivableId = nextRec.id;
   } catch (finErr) {
     console.warn(
       "[finance-saas] owner receivable collection skipped:",
@@ -1812,6 +1895,10 @@ export async function manageSubscriberAsOwner(params: {
   }
 
   if (params.action === "suspend") {
+    await cleanupUncollectedOwnerReceivableSafe(
+      params.ownerUserId,
+      sub.owner_receivable_id
+    );
     const { data, error } = await admin
       .from("finance_subscriptions")
       .update({
@@ -1819,6 +1906,7 @@ export async function manageSubscriberAsOwner(params: {
         status: "cancelled",
         auto_renew: false,
         provisional_until: null,
+        owner_receivable_id: null,
         admin_notes:
           params.adminNotes !== undefined ? params.adminNotes.slice(0, 600) : sub.admin_notes,
       })
@@ -2050,17 +2138,15 @@ export async function manageSubscriberAsOwner(params: {
         });
         recordedIncomeAmountGtq = chargeAmount;
       }
-      const nextRec = await createFinanceReceivable(params.ownerUserId, {
-        client_name: customerLabel.slice(0, 120),
-        project_title: "Renovación Colibrí Finanzas (Fundador)",
-        category: "retainer",
-        currency: "GTQ",
-        original_amount: sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ,
-        expected_date: nextDueYmd,
-        reminder_days_before: [2, 0],
+      nextReceivableId = await scheduleNextColibriRenewalReceivableSafe({
+        ownerUserId: params.ownerUserId,
+        sub,
+        nextDueYmd,
+        amountGtq: sub.price_gtq || DEFAULT_FOUNDER_PRICE_GTQ,
+        isInvoiced: Boolean(params.isInvoiced),
+        projectTitle: "Renovación Colibrí Finanzas (Fundador)",
         notes: `Renovación mensual SaaS · Correo: ${sub.customer_email}`,
       });
-      nextReceivableId = nextRec.id;
     } catch (finErr) {
       console.warn(
         "[finance-saas] manual grant income skipped:",
@@ -2488,7 +2574,7 @@ export async function processRecurrenteWebhookEvent(
         }
       }
 
-      const ownerId = await recordOwnerCardIncomeSafe({
+      const { ownerId, nextReceivableId } = await recordOwnerCardIncomeSafe({
         sub,
         paidGtq,
         eventId: event.eventId,
@@ -2496,6 +2582,7 @@ export async function processRecurrenteWebhookEvent(
           ? String(insertedBillingEvent.id)
           : event.eventId,
         todayGt,
+        nextDueYmd,
         invoiceUrl: resolvedInvoiceUrl,
         gatewayFeeGtq: event.gatewayFeeGtq,
         felFeeGtq: event.felFeeGtq,
@@ -2520,7 +2607,7 @@ export async function processRecurrenteWebhookEvent(
           cancel_at_period_end: false,
           last_payment_at: now.toISOString(),
           last_payment_method: "card",
-          owner_receivable_id: null,
+          owner_receivable_id: nextReceivableId,
         })
         .eq("user_id", sub.user_id);
 
@@ -2566,12 +2653,15 @@ export async function processRecurrenteWebhookEvent(
       });
     } else if (event.normalizedKind === "subscription_cancelled") {
       const nowIso = new Date().toISOString();
+      const ownerId = await resolveOwnerUserId();
+      await cleanupUncollectedOwnerReceivableSafe(ownerId, sub.owner_receivable_id);
       await admin
         .from("finance_subscriptions")
         .update({
           auto_renew: false,
           cancel_at_period_end: true,
           cancelled_at: sub.cancelled_at ?? nowIso,
+          owner_receivable_id: null,
         })
         .eq("user_id", sub.user_id);
 
@@ -2844,6 +2934,9 @@ export async function cancelCustomerAutoRenew(
   const reasonDetail = (feedback?.reasonDetail ?? "").trim().slice(0, 1000);
   const wouldReturn: SaasWouldReturn = feedback?.wouldReturn ?? "";
 
+  const ownerId = await resolveOwnerUserId();
+  await cleanupUncollectedOwnerReceivableSafe(ownerId, sub.owner_receivable_id);
+
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("finance_subscriptions")
@@ -2852,6 +2945,7 @@ export async function cancelCustomerAutoRenew(
       cancel_at_period_end: true,
       cancelled_at: nowIso,
       last_cancel_reason: reasonCode === "skipped" ? "" : reasonCode,
+      owner_receivable_id: null,
     })
     .eq("user_id", sub.user_id)
     .select("*")
@@ -3095,6 +3189,7 @@ export async function claimUnclaimedEventAsOwner(params: {
   const nextPeriodEnd = new Date(anchorMs + PAID_PERIOD_DAYS * 86_400_000);
   const nextDueYmd = todayInGuatemala(nextPeriodEnd);
 
+  let nextReceivableId: string | null = null;
   try {
     const ownerPrefs = await getOrInitFinancePreferences(params.ownerUserId);
     const holdingAccountId =
@@ -3148,6 +3243,16 @@ export async function claimUnclaimedEventAsOwner(params: {
         source: "MANUAL",
       });
     }
+
+    nextReceivableId = await scheduleNextColibriRenewalReceivableSafe({
+      ownerUserId: params.ownerUserId,
+      sub,
+      nextDueYmd,
+      amountGtq: sub.price_gtq > 0 ? sub.price_gtq : paidGtq,
+      isInvoiced: true,
+      projectTitle: "Renovación Colibrí Finanzas (Tarjeta auto)",
+      notes: `Próximo cobro automático cada 30 días · Colibrí Finanzas (${sub.customer_email})`,
+    });
   } catch (finErr) {
     console.warn(
       "[finance-saas] owner manual claim income skipped:",
@@ -3172,7 +3277,7 @@ export async function claimUnclaimedEventAsOwner(params: {
       cancel_at_period_end: false,
       last_payment_at: now.toISOString(),
       last_payment_method: "card",
-      owner_receivable_id: null,
+      owner_receivable_id: nextReceivableId,
     })
     .eq("user_id", sub.user_id)
     .select("*")

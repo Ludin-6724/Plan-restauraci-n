@@ -676,4 +676,97 @@ describe("deleteMaintenanceContractForOwner (guarded delete)", () => {
       source: "RECURRING",
     });
   });
+
+  it("cleans up uncollected future renewal receivable when subscription_cancelled arrives", async () => {
+    const deleteReceivable = vi.fn(async () => undefined);
+    const deps = makeDeps({
+      findContractById: vi.fn(async () =>
+        makeContract({
+          status: "active",
+          current_receivable_id: "rec-next-cycle",
+        })
+      ),
+      getReceivable: vi.fn(async () => ({
+        id: "rec-next-cycle",
+        status: "pending",
+        received_amount: 0,
+      })),
+      deleteReceivable,
+    });
+
+    const cancelEvent = parseRecurrenteWebhookPayload(
+      {
+        id: "evt_cancel_1",
+        event_type: "subscription.cancelled",
+        live_mode: true,
+        metadata: {
+          purpose: "client_maintenance",
+          contract_id: "11111111-2222-3333-4444-555555555555",
+        },
+      },
+      "fb-cancel-1"
+    );
+
+    const res = await processMaintenanceWebhookEvent(cancelEvent, deps);
+    expect(res.handled).toBe(true);
+    expect(res.reason).toBe("subscription_cancelled");
+    expect(deleteReceivable).toHaveBeenCalledWith("owner-uuid", "rec-next-cycle");
+    expect(deps.updateContract).toHaveBeenCalledWith(
+      "11111111-2222-3333-4444-555555555555",
+      expect.objectContaining({
+        status: "cancelled",
+        current_receivable_id: null,
+      })
+    );
+  });
+
+  it("creates+collects current payment and schedules next +30d renewal when a trial tenant pays for the first time (current_receivable_id = null)", async () => {
+    let createCall = 0;
+    const deps = makeDeps({
+      findContractById: vi.fn(async () =>
+        makeContract({
+          status: "trialing",
+          current_receivable_id: null,
+          last_payment_at: null,
+        })
+      ),
+      createReceivable: vi.fn(async () => {
+        createCall += 1;
+        return { id: createCall === 1 ? "rec-paid-now" : "rec-next-month" };
+      }),
+    });
+
+    const firstPay = parseRecurrenteWebhookPayload(
+      {
+        id: "evt_trial_first_pay",
+        event_type: "payment_intent.succeeded",
+        live_mode: true,
+        amount_in_cents: 25000,
+        currency: "GTQ",
+        payment_intent: { id: "pi_trial_first" },
+        metadata: {
+          purpose: "client_maintenance",
+          contract_id: "11111111-2222-3333-4444-555555555555",
+        },
+      },
+      "fb-trial-1"
+    );
+
+    const res = await processMaintenanceWebhookEvent(firstPay, deps);
+    expect(res.handled).toBe(true);
+    expect(deps.createReceivable).toHaveBeenCalledTimes(2);
+    expect(deps.collectReceivable).toHaveBeenCalledWith(
+      "owner-uuid",
+      "rec-paid-now",
+      expect.objectContaining({ amount: 250 })
+    );
+    expect(deps.updateContract).toHaveBeenCalledWith(
+      "11111111-2222-3333-4444-555555555555",
+      expect.objectContaining({
+        status: "active",
+        current_receivable_id: "rec-next-month",
+        next_due_date: "2027-01-27",
+      })
+    );
+  });
 });

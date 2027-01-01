@@ -92,7 +92,8 @@ export interface MaintenanceWebhookDeps {
   getReceivable: (
     userId: string,
     receivableId: string
-  ) => Promise<{ id: string; status: string } | null>;
+  ) => Promise<{ id: string; status: string; received_amount?: number } | null>;
+  deleteReceivable?: (userId: string, receivableId: string) => Promise<unknown>;
   createReceivable: (
     userId: string,
     input: {
@@ -173,6 +174,7 @@ const defaultDeps: MaintenanceWebhookDeps = {
   updateContract: updateMaintenanceContract,
   resolveHoldingAccountId: defaultResolveHoldingAccountId,
   getReceivable: getFinanceReceivableById,
+  deleteReceivable: deleteFinanceReceivable,
   createReceivable: createFinanceReceivable,
   collectReceivable: recordFinanceReceivableCollection,
   recordFees: recordRecurrentePaymentFeesForOwner,
@@ -363,9 +365,24 @@ export async function processMaintenanceWebhookEvent(
     }
 
     if (kind === "subscription_cancelled") {
+      // Clean up any uncollected future renewal receivable so cancelled contracts
+      // never inflate the owner's Finanzas -> Por cobrar totals.
+      let clearedReceivable = false;
+      if (contract.current_receivable_id && deps.deleteReceivable) {
+        const rec = await deps
+          .getReceivable(contract.owner_user_id, contract.current_receivable_id)
+          .catch(() => null);
+        if (rec && rec.status === "pending" && Number(rec.received_amount ?? 0) === 0) {
+          await deps
+            .deleteReceivable(contract.owner_user_id, rec.id)
+            .catch(() => undefined);
+          clearedReceivable = true;
+        }
+      }
       await deps.updateContract(contract.id, {
         status: nextContractStatus(contract.status, "subscription_cancelled"),
         cancelled_at: now.toISOString(),
+        ...(clearedReceivable ? { current_receivable_id: null } : {}),
       });
       await deps.markProcessed(event.eventId, {
         contractId: contract.id,
@@ -683,9 +700,21 @@ export async function updateMaintenanceContractForOwner(
       );
       recurrenteCancelMode = res.mode;
     }
+    let clearedReceivable = false;
+    if (existing.current_receivable_id) {
+      const rec = await getFinanceReceivableById(
+        ownerUserId,
+        existing.current_receivable_id
+      ).catch(() => null);
+      if (rec && rec.status === "pending" && Number(rec.received_amount ?? 0) === 0) {
+        await deleteFinanceReceivable(ownerUserId, rec.id).catch(() => undefined);
+        clearedReceivable = true;
+      }
+    }
     const updated = await updateMaintenanceContract(contractId, {
       status: "cancelled",
       cancelled_at: new Date().toISOString(),
+      ...(clearedReceivable ? { current_receivable_id: null } : {}),
     });
     return { contract: updated, recurrenteCancelMode };
   }

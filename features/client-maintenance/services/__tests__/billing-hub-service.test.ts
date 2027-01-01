@@ -138,7 +138,7 @@ describe("billing hub rules", () => {
 });
 
 describe("ensureTenantForApp", () => {
-  it("provisions a new farm tenant with 14-day trial and initial receivable, idempotently", async () => {
+  it("provisions a new farm tenant with 14-day trial WITHOUT creating a premature receivable, idempotently", async () => {
     const store = new Map<string, ClientMaintenanceContract>();
     const deps = makeDeps({
       findContractByAppAndTenant: vi.fn(async (appId, tenantId) => {
@@ -153,6 +153,7 @@ describe("ensureTenantForApp", () => {
           status: input.status ?? "trialing",
           next_due_date: input.next_due_date,
           trial_ends_at: input.trial_ends_at ?? null,
+          current_receivable_id: input.current_receivable_id,
         });
         store.set(`${created.app_id}:${created.external_tenant_id}`, created);
         return created;
@@ -174,9 +175,10 @@ describe("ensureTenantForApp", () => {
     expect(first.status.status).toBe("trialing");
     expect(first.status.access_allowed).toBe(true);
     expect(first.status.next_due_date).toBe("2027-01-11");
-    expect(deps.createReceivable).toHaveBeenCalledTimes(1);
+    expect(first.contract.current_receivable_id).toBeNull();
+    expect(deps.createReceivable).not.toHaveBeenCalled();
 
-    // Calling again for the same farm_id must NOT create a duplicate receivable or contract
+    // Calling again for the same farm_id must NOT create a duplicate contract or receivable
     const second = await ensureTenantForApp(
       app,
       {
@@ -188,11 +190,11 @@ describe("ensureTenantForApp", () => {
     );
 
     expect(second.created).toBe(false);
-    expect(deps.createReceivable).toHaveBeenCalledTimes(1);
+    expect(deps.createReceivable).not.toHaveBeenCalled();
     expect(deps.insertContract).toHaveBeenCalledTimes(1);
   });
 
-  it("starts immediately in pending_activation when trial_days is 0", async () => {
+  it("starts immediately in pending_activation when trial_days is 0 without creating a receivable", async () => {
     const deps = makeDeps();
     const app = makeApp({ trial_days: 0 });
     const res = await ensureTenantForApp(
@@ -204,6 +206,8 @@ describe("ensureTenantForApp", () => {
     expect(res.status.status).toBe("pending_activation");
     expect(res.status.access_allowed).toBe(false);
     expect(res.status.next_due_date).toBe("2026-12-28");
+    expect(res.contract.current_receivable_id).toBeNull();
+    expect(deps.createReceivable).not.toHaveBeenCalled();
   });
 });
 

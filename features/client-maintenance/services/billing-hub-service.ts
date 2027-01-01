@@ -223,10 +223,11 @@ export async function deleteExternalBillingAppForOwner(
   return { deletedAppId: existing.id };
 }
 
-/**
- * Idempotently provisions (or updates metadata for) a SaaS tenant under a connected app.
- * Creates an initial receivable dated at trial end (or today if trial_days = 0).
- */
+  /**
+   * Idempotently provisions (or updates metadata for) a SaaS tenant under a connected app.
+   * Does NOT create a `finance_receivables` entry while the tenant is trialing or pending
+   * activation; the first real payment webhook collects income and schedules the next cycle.
+   */
 export async function ensureTenantForApp(
   app: ExternalBillingApp,
   input: {
@@ -279,21 +280,7 @@ export async function ensureTenantForApp(
     trialDays > 0 ? addDaysToYmd(todayGt, trialDays) : todayGt;
 
   const clientName = input.client_name.trim().slice(0, 120);
-  const projectTitle = `${app.display_name} · ${clientName}`.slice(0, 160);
   const clientEmail = (input.client_email ?? "").trim().toLowerCase();
-
-  const receivable = await deps.createReceivable(app.owner_user_id, {
-    client_name: clientName,
-    project_title: projectTitle,
-    category: "retainer",
-    currency: app.default_currency,
-    original_amount: app.default_amount,
-    expected_date: nextDueDate,
-    reminder_days_before: [2, 0],
-    is_invoiced: app.is_invoiced,
-    invoice_source: "development",
-    notes: `SaaS ${app.display_name} (Tenant ${tenantId}) · ${trialDays > 0 ? `Prueba ${trialDays}d` : "Activación inicial"}`,
-  });
 
   const { tokenHash } = generatePublicToken();
   try {
@@ -311,7 +298,7 @@ export async function ensureTenantForApp(
       is_invoiced: app.is_invoiced,
       next_due_date: nextDueDate,
       trial_ends_at: trialEndsAt,
-      current_receivable_id: receivable.id,
+      current_receivable_id: null,
       allowed_return_origin: app.allowed_return_origin,
       public_token_hash: tokenHash,
       notes: `Tenant ${tenantId} · ${app.slug}`,

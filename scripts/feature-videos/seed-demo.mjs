@@ -313,7 +313,7 @@ export async function seedDemoAccount() {
       user_id: uid,
       plan_code: "founder",
       status: "active",
-      price_gtq: 100,
+      price_gtq: 0,
       trial_ends_at: nextYearIso,
       current_period_end: nextYearIso,
       monthly_chat_limit: 500,

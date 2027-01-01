@@ -3,6 +3,7 @@ import type { FinanceSubscription } from "../../types";
 import {
   evaluateQuotaDecision,
   evaluateSubscriptionAccess,
+  isInternalDemoEmail,
   matchesOwnerEmail,
 } from "../access-rules";
 import {
@@ -49,6 +50,21 @@ describe("matchesOwnerEmail", () => {
     expect(
       matchesOwnerEmail("alguien@gmail.com", null, { allowWhenUnconfigured: true })
     ).toBe(true);
+  });
+});
+
+describe("isInternalDemoEmail", () => {
+  it("identifies internal @colibri-finanzas.local demo accounts and ignores real emails", () => {
+    expect(isInternalDemoEmail("demo-videos@colibri-finanzas.local")).toBe(true);
+    expect(
+      isInternalDemoEmail("  DEMO-TOUR-PREVIEW-123@Colibri-Finanzas.Local ")
+    ).toBe(true);
+    expect(isInternalDemoEmail("demo-day0-tour@colibri-finanzas.local")).toBe(
+      true
+    );
+    expect(isInternalDemoEmail("henrydiazstunt123@gmail.com")).toBe(false);
+    expect(isInternalDemoEmail("")).toBe(false);
+    expect(isInternalDemoEmail(null)).toBe(false);
   });
 });
 
