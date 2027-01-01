@@ -70,8 +70,8 @@ function AiCapacityMeter({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-subtle">
         <span>
           {remaining === 0
-            ? `Capacidad mensual alcanzada · se reinicia el ${formatShortDateEs(resetsAt)}`
-            : `${remaining}% disponible este mes · incluye Voz, Chat, OCR y Coach IA`}
+            ? `Capacidad del ciclo alcanzada · se reinicia el ${formatShortDateEs(resetsAt)}`
+            : `${remaining}% disponible en tu ciclo actual · incluye Voz, Chat, OCR y Coach IA`}
         </span>
       </div>
     </div>

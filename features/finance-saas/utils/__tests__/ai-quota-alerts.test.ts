@@ -15,6 +15,7 @@ import {
   getGuatemalaMonthBoundaries,
   isAiStudioBillingOrQuotaError,
   resolveSubscriberMonthlyBudgetGtq,
+  resolveSubscriberUsageWindow,
 } from "../ai-quota-alerts";
 
 function makePaidSub(
@@ -221,5 +222,107 @@ describe("Google AI Studio low-balance & outage sentinel helpers", () => {
     expect(
       isAiStudioBillingOrQuotaError({ errorMessage: "Network timeout" })
     ).toBe(false);
+  });
+});
+
+describe("resolveSubscriberUsageWindow (billing-cycle anchoring)", () => {
+  it("anchors paid subscribers at last_payment_at -> current_period_end so trial calls never carry over (Henry regression)", () => {
+    const henry = makePaidSub({
+      created_at: "2026-12-29T22:02:51.185Z",
+      trial_ends_at: "2027-01-12T22:02:50.899Z",
+      last_payment_at: "2026-12-31T23:55:46.922Z",
+      current_period_end: "2027-01-30T23:55:46.922Z",
+    });
+    const now = new Date("2027-01-01T02:05:00.000Z"); // Dec 31 20:05 GT
+    const win = resolveSubscriberUsageWindow(
+      henry,
+      { effectiveTier: "paid" },
+      now
+    );
+
+    expect(win).toEqual({
+      mode: "paid_cycle",
+      cycleKey: "paid:2026-12-31",
+      windowStartIso: "2026-12-31T23:55:46.922Z",
+      resetsAtIso: "2027-01-30T23:55:46.922Z",
+    });
+
+    // Trial call at 22:14Z is EXCLUDED; post-payment call at 23:56Z is INCLUDED
+    expect("2026-12-31T22:14:22.366Z" >= win.windowStartIso).toBe(false);
+    expect("2026-12-31T23:56:57.401Z" >= win.windowStartIso).toBe(true);
+  });
+
+  it("keeps mid-month payers inside one 30-day cycle across the 1st of the month (no double budget)", () => {
+    const midMonth = makePaidSub({
+      last_payment_at: "2027-01-15T18:00:00.000Z",
+      current_period_end: "2027-02-14T18:00:00.000Z",
+    });
+    const feb2 = new Date("2027-02-02T15:00:00.000Z");
+    const win = resolveSubscriberUsageWindow(
+      midMonth,
+      { effectiveTier: "paid" },
+      feb2
+    );
+    expect(win.cycleKey).toBe("paid:2027-01-15");
+    expect(win.windowStartIso).toBe("2027-01-15T18:00:00.000Z");
+    expect(win.resetsAtIso).toBe("2027-02-14T18:00:00.000Z");
+  });
+
+  it("advances multi-month prepaid/courtesy grants into 30-day slices", () => {
+    const prepaid = makePaidSub({
+      last_payment_at: "2027-01-01T18:00:00.000Z",
+      current_period_end: "2027-03-02T18:00:00.000Z", // 60 days
+    });
+    const day35 = new Date("2027-02-05T18:00:00.000Z");
+    const win = resolveSubscriberUsageWindow(
+      prepaid,
+      { effectiveTier: "paid" },
+      day35
+    );
+    expect(win.cycleKey).toBe("paid:2027-01-31");
+    expect(win.windowStartIso).toBe("2027-01-31T18:00:00.000Z");
+    expect(win.resetsAtIso).toBe("2027-03-02T18:00:00.000Z");
+  });
+
+  it("keeps 14-day trials continuous across calendar month-end (Dec 28 -> Jan 11)", () => {
+    const trialSub = makePaidSub({
+      plan_code: "trial",
+      status: "trialing",
+      created_at: "2026-12-28T00:48:06.653Z",
+      trial_ends_at: "2027-01-11T00:48:06.325Z",
+      last_payment_at: null,
+      current_period_end: null,
+    });
+    const jan2 = new Date("2027-01-02T16:00:00.000Z");
+    const win = resolveSubscriberUsageWindow(
+      trialSub,
+      { effectiveTier: "trial" },
+      jan2
+    );
+    expect(win).toEqual({
+      mode: "trial_cycle",
+      cycleKey: "trial:2026-12-27",
+      windowStartIso: "2026-12-28T00:48:06.653Z",
+      resetsAtIso: "2027-01-11T00:48:06.325Z",
+    });
+  });
+
+  it("bounds 48h provisional passes to [provisional_until - 48h, provisional_until]", () => {
+    const provSub = makePaidSub({
+      status: "pending_verification",
+      created_at: "2026-12-10T12:00:00.000Z",
+      provisional_until: "2027-01-02T18:00:00.000Z",
+    });
+    const win = resolveSubscriberUsageWindow(
+      provSub,
+      { effectiveTier: "provisional" },
+      new Date("2027-01-01T12:00:00.000Z")
+    );
+    expect(win).toEqual({
+      mode: "provisional_cycle",
+      cycleKey: "prov:2026-12-31",
+      windowStartIso: "2026-12-31T18:00:00.000Z",
+      resetsAtIso: "2027-01-02T18:00:00.000Z",
+    });
   });
 });

@@ -18,6 +18,7 @@ import {
   getGuatemalaDayStartIso,
   isAiStudioBillingOrQuotaError,
   resolveSubscriberMonthlyBudgetGtq,
+  resolveSubscriberUsageWindow,
 } from "@/features/finance-saas/utils/ai-quota-alerts";
 import {
   getFinanceSubscriptionByUserId,
@@ -221,8 +222,9 @@ async function checkAndNotifySubscriberAiQuota80Pct(userId: string): Promise<voi
   );
   if (budgetGtq <= 0) return;
 
+  const usageWindow = resolveSubscriberUsageWindow(sub, access, now);
   const [usage, fxUsdToGtq] = await Promise.all([
-    getMonthlyAiUsageCounts(userId, now),
+    getMonthlyAiUsageCounts(userId, now, usageWindow),
     getOwnerUsdToGtqRate(),
   ]);
   const costGtq = convertAiUsdToGtq(usage.estimatedCostUsd, fxUsdToGtq);
@@ -238,7 +240,7 @@ async function checkAndNotifySubscriberAiQuota80Pct(userId: string): Promise<voi
 
   const copy = buildOwnerAiQuota80AlertCopy({
     customerName: sub.customer_name || sub.customer_email || "Cliente Colibrí",
-    monthKey: usage.monthKey,
+    monthKey: usageWindow.cycleKey,
     usagePct: check.usagePct,
     costGtq,
     budgetGtq,
@@ -255,7 +257,7 @@ async function checkAndNotifySubscriberAiQuota80Pct(userId: string): Promise<voi
     ownerUserId: ownerId,
     targetKind: "saas_ai_quota_80",
     targetId: userId,
-    cycleKey: usage.monthKey,
+    cycleKey: usageWindow.cycleKey,
     daysBefore: AI_QUOTA_ALERT_THRESHOLD_PCT,
     title: copy.title,
     body: copy.body,
@@ -267,7 +269,7 @@ async function checkAndNotifySubscriberAiQuota80Pct(userId: string): Promise<voi
     ownerId,
     ownerEmail: getConfiguredOwnerEmail(),
     customerId: userId,
-    monthKey: usage.monthKey,
+    monthKey: usageWindow.cycleKey,
     title: copy.title,
     body: copy.body,
     emailLines: copy.emailLines,

@@ -1,10 +1,138 @@
-import { PLAN_AI_BUDGET_GTQ, type SubscriptionAccessEvaluation } from "../types";
+import {
+  PAID_PERIOD_DAYS,
+  PLAN_AI_BUDGET_GTQ,
+  PROVISIONAL_PASS_HOURS,
+  type FinanceSubscription,
+  type SubscriptionAccessEvaluation,
+} from "../types";
 
 export const AI_QUOTA_ALERT_THRESHOLD_PCT = 80;
 export const DEFAULT_USD_TO_GTQ_RATE = 7.75;
 const GUATEMALA_UTC_OFFSET_HOURS = 6; // America/Guatemala is fixed UTC-6 year-round (no DST)
 const GUATEMALA_OFFSET_MS = GUATEMALA_UTC_OFFSET_HOURS * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTH_KEY_RE = /^(\d{4})-(\d{2})$/;
+
+function toGuatemalaYmdFromMs(ms: number): string {
+  return new Date(ms - GUATEMALA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export interface SubscriberUsageWindow {
+  mode: "paid_cycle" | "trial_cycle" | "provisional_cycle" | "calendar_month";
+  cycleKey: string;
+  windowStartIso: string;
+  resetsAtIso: string;
+}
+
+/**
+ * Resolves the exact AI usage & budget window anchored to the subscriber's active
+ * billing or trial cycle (preventing trial-to-paid carryover and calendar-flip double budgets).
+ *
+ * - Paid: anchored at `last_payment_at` (rolled in 30-day slices if multi-month/prepaid)
+ *   until `current_period_end`. Paying/renewing immediately resets usage to 0%.
+ * - Provisional 48h pass: `[provisional_until - 48h, provisional_until]`.
+ * - Trial: full 14-day trial `[created_at, trial_ends_at]`.
+ * - Expired: falls back to Guatemala calendar month boundaries.
+ */
+export function resolveSubscriberUsageWindow(
+  sub: Pick<
+    FinanceSubscription,
+    | "created_at"
+    | "trial_ends_at"
+    | "last_payment_at"
+    | "current_period_end"
+    | "provisional_until"
+  >,
+  access: Pick<SubscriptionAccessEvaluation, "effectiveTier">,
+  now: Date = new Date()
+): SubscriberUsageWindow {
+  const nowMs = now.getTime();
+  const sliceMs = PAID_PERIOD_DAYS * DAY_MS;
+
+  if (access.effectiveTier === "paid") {
+    const periodEndMs = sub.current_period_end
+      ? Date.parse(sub.current_period_end)
+      : NaN;
+    const lastPayMs = sub.last_payment_at ? Date.parse(sub.last_payment_at) : NaN;
+    const createdMs = Date.parse(sub.created_at);
+
+    let baseStartMs: number;
+    if (Number.isFinite(lastPayMs) && lastPayMs <= nowMs) {
+      baseStartMs = lastPayMs;
+    } else if (Number.isFinite(periodEndMs)) {
+      baseStartMs = periodEndMs - sliceMs;
+      if (Number.isFinite(createdMs) && baseStartMs < createdMs) {
+        baseStartMs = createdMs;
+      }
+    } else if (Number.isFinite(createdMs)) {
+      baseStartMs = createdMs;
+    } else {
+      const cal = getGuatemalaMonthBoundaries(now);
+      return {
+        mode: "calendar_month",
+        cycleKey: cal.monthKey,
+        windowStartIso: cal.monthStartIso,
+        resetsAtIso: cal.resetsAtIso,
+      };
+    }
+
+    const elapsedMs = Math.max(0, nowMs - baseStartMs);
+    const sliceIndex = Math.floor(elapsedMs / sliceMs);
+    const windowStartMs = baseStartMs + sliceIndex * sliceMs;
+    const candidateEndMs = windowStartMs + sliceMs;
+    const resetsAtMs =
+      Number.isFinite(periodEndMs) && periodEndMs > windowStartMs
+        ? Math.min(candidateEndMs, periodEndMs)
+        : candidateEndMs;
+
+    return {
+      mode: "paid_cycle",
+      cycleKey: `paid:${toGuatemalaYmdFromMs(windowStartMs)}`,
+      windowStartIso: new Date(windowStartMs).toISOString(),
+      resetsAtIso: new Date(resetsAtMs).toISOString(),
+    };
+  }
+
+  if (access.effectiveTier === "provisional") {
+    const provEndMs = sub.provisional_until
+      ? Date.parse(sub.provisional_until)
+      : NaN;
+    if (Number.isFinite(provEndMs)) {
+      const createdMs = Date.parse(sub.created_at);
+      const rawStartMs = provEndMs - PROVISIONAL_PASS_HOURS * 3_600_000;
+      const windowStartMs = Number.isFinite(createdMs)
+        ? Math.max(createdMs, rawStartMs)
+        : rawStartMs;
+      return {
+        mode: "provisional_cycle",
+        cycleKey: `prov:${toGuatemalaYmdFromMs(windowStartMs)}`,
+        windowStartIso: new Date(windowStartMs).toISOString(),
+        resetsAtIso: new Date(provEndMs).toISOString(),
+      };
+    }
+  }
+
+  if (access.effectiveTier === "trial") {
+    const createdMs = Date.parse(sub.created_at);
+    const trialEndMs = sub.trial_ends_at ? Date.parse(sub.trial_ends_at) : NaN;
+    if (Number.isFinite(createdMs) && Number.isFinite(trialEndMs)) {
+      return {
+        mode: "trial_cycle",
+        cycleKey: `trial:${toGuatemalaYmdFromMs(createdMs)}`,
+        windowStartIso: new Date(createdMs).toISOString(),
+        resetsAtIso: new Date(trialEndMs).toISOString(),
+      };
+    }
+  }
+
+  const cal = getGuatemalaMonthBoundaries(now);
+  return {
+    mode: "calendar_month",
+    cycleKey: cal.monthKey,
+    windowStartIso: cal.monthStartIso,
+    resetsAtIso: cal.resetsAtIso,
+  };
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -218,12 +346,19 @@ export function buildOwnerAiQuota80AlertCopy(params: {
         : "Prueba gratis";
   const tokLabel = formatCompactTokenCount(params.totalTokens);
   const featureSummary = `${params.chatUsed} chat · ${params.ocrUsed} OCR · ${params.coachUsed} coach`;
+  const cycleDisplay = params.monthKey.startsWith("paid:")
+    ? `ciclo desde ${params.monthKey.slice(5)}`
+    : params.monthKey.startsWith("trial:")
+      ? `prueba desde ${params.monthKey.slice(6)}`
+      : params.monthKey.startsWith("prov:")
+        ? `pase desde ${params.monthKey.slice(5)}`
+        : params.monthKey;
 
   const title = `Consumo IA al ${params.usagePct}% · ${who}`;
-  const body = `Lleva Q${params.costGtq.toFixed(2)} de Q${params.budgetGtq.toFixed(2)} (${params.usagePct}%) en ${params.monthKey} · ${tokLabel} tok (${featureSummary}) · ${tierLabel}.`;
+  const body = `Lleva Q${params.costGtq.toFixed(2)} de Q${params.budgetGtq.toFixed(2)} (${params.usagePct}%) en ${cycleDisplay} · ${tokLabel} tok (${featureSummary}) · ${tierLabel}.`;
 
   const emailLines = [
-    `${who} alcanzó el ${params.usagePct}% de su presupuesto mensual de Colibrí IA en ${params.monthKey}.`,
+    `${who} alcanzó el ${params.usagePct}% de su presupuesto de Colibrí IA (${cycleDisplay}).`,
     `Costo Gemini acumulado: Q${params.costGtq.toFixed(2)} / Q${params.budgetGtq.toFixed(2)} (US$${params.costUsd.toFixed(4)}) · ${tokLabel} tokens totales.`,
     `Desglose de uso: ${featureSummary} · Suscripción: ${tierLabel}.`,
     "Esta alerta es privada solo para ti. Si deseas darle más capacidad antes de que llegue al 100%, puedes ajustar su tope mensual en /suscriptores.",

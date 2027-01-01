@@ -65,6 +65,8 @@ import {
   getGuatemalaDayStartIso,
   getGuatemalaMonthBoundaries,
   resolveSubscriberMonthlyBudgetGtq,
+  resolveSubscriberUsageWindow,
+  type SubscriberUsageWindow,
 } from "../utils/ai-quota-alerts";
 import { computeTransferReferenceHash } from "../utils/receipt-hash";
 import {
@@ -361,9 +363,11 @@ export async function getOwnerUsdToGtqRate(): Promise<number> {
 
 export async function getMonthlyAiUsageCounts(
   userId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  windowOverride?: SubscriberUsageWindow
 ): Promise<{
   monthKey: string;
+  cycleKey: string;
   resetsAt: string;
   chatUsed: number;
   ocrUsed: number;
@@ -372,8 +376,10 @@ export async function getMonthlyAiUsageCounts(
   estimatedCostUsd: number;
   dailyTotalCount: number;
 }> {
-  const { monthKey, monthStartIso, resetsAtIso } =
-    getGuatemalaMonthBoundaries(now);
+  const cal = getGuatemalaMonthBoundaries(now);
+  const windowStartIso = windowOverride?.windowStartIso ?? cal.monthStartIso;
+  const resetsAtIso = windowOverride?.resetsAtIso ?? cal.resetsAtIso;
+  const cycleKey = windowOverride?.cycleKey ?? cal.monthKey;
   const startOfDayIso = getGuatemalaDayStartIso(now);
   const admin = createAdminClient();
   const { data } = await admin
@@ -382,7 +388,7 @@ export async function getMonthlyAiUsageCounts(
       "created_at, status, feature_source, conversation_action, total_tokens, estimated_cost_usd"
     )
     .eq("user_id", userId)
-    .gte("created_at", monthStartIso)
+    .gte("created_at", windowStartIso)
     .lt("created_at", resetsAtIso)
     .limit(2000);
 
@@ -408,7 +414,8 @@ export async function getMonthlyAiUsageCounts(
   }
 
   return {
-    monthKey,
+    monthKey: cycleKey,
+    cycleKey,
     resetsAt: resetsAtIso,
     chatUsed,
     ocrUsed,
@@ -1011,17 +1018,18 @@ export async function getSaasSessionPayload(user: {
   }
 
   const now = new Date();
-  const [bankDetails, sub, usage, fxUsdToGtq] = await Promise.all([
+  const [bankDetails, sub, fxUsdToGtq] = await Promise.all([
     resolveOwnerUserId().then((ownerId) => getSaasBankTransferDetails(ownerId)),
     ensureCustomerSubscriptionAndLead({
       id: user.id,
       email,
       displayName,
     }),
-    getMonthlyAiUsageCounts(user.id, now),
     getOwnerUsdToGtqRate(),
   ]);
   const access = evaluateSubscriptionAccess(sub, now);
+  const usageWindow = resolveSubscriberUsageWindow(sub, access, now);
+  const usage = await getMonthlyAiUsageCounts(user.id, now, usageWindow);
   const budgetGtq =
     access.monthlyBudgetGtq ??
     resolveSubscriberMonthlyBudgetGtq(access.effectiveTier, sub.monthly_ai_budget_gtq);
@@ -1370,23 +1378,55 @@ export async function listOwnerSaasDashboard(
   ];
 
   const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? DEFAULT_USD_TO_GTQ_RATE);
+  const isCurrentMonthView = selectedMonth === toGuatemalaMonthKey(now);
 
-  // Fetch monthly AI usage (Guatemala boundaries for selectedMonth) + signed receipt URLs in parallel (no N+1)
+  // When viewing the active current month, measure each subscriber against their real
+  // active billing/trial cycle (e.g. last_payment_at -> current_period_end) so upgrading
+  // from trial immediately starts fresh at 0% and matches `Mi Plan` + `quota-guard` 1:1.
+  // For historical months, query that Guatemala calendar month's actual spend.
+  const evalByUser = new Map<string, ReturnType<typeof evaluateSubscriptionAccess>>();
+  const windowByUser = new Map<string, SubscriberUsageWindow>();
+  let minQueryStartIso = monthStartIso;
+
+  for (const sub of rawSubscribers) {
+    const evalAccess = evaluateSubscriptionAccess(sub, now);
+    evalByUser.set(sub.user_id, evalAccess);
+    const win: SubscriberUsageWindow = isCurrentMonthView
+      ? resolveSubscriberUsageWindow(sub, evalAccess, now)
+      : {
+          mode: "calendar_month",
+          cycleKey: selectedMonth,
+          windowStartIso: monthStartIso,
+          resetsAtIso,
+        };
+    windowByUser.set(sub.user_id, win);
+    if (win.windowStartIso < minQueryStartIso) {
+      minQueryStartIso = win.windowStartIso;
+    }
+  }
+
+  // Single batched query for AI usage + signed receipt URLs in parallel (zero N+1)
   const [usageRes, signedRes] = await Promise.all([
     subIds.length > 0
-      ? admin
-          .from("ai_usage_logs")
-          .select(
-            "user_id, feature_source, conversation_action, total_tokens, estimated_cost_usd"
-          )
-          .in("user_id", subIds)
-          .eq("status", "ok")
-          .gte("created_at", monthStartIso)
-          .lt("created_at", resetsAtIso)
-          .limit(5000)
+      ? (() => {
+          let q = admin
+            .from("ai_usage_logs")
+            .select(
+              "user_id, created_at, feature_source, conversation_action, total_tokens, estimated_cost_usd"
+            )
+            .in("user_id", subIds)
+            .eq("status", "ok")
+            .gte("created_at", minQueryStartIso)
+            .limit(5000);
+          if (!isCurrentMonthView) {
+            q = q.lt("created_at", resetsAtIso);
+          }
+          return q;
+        })()
       : Promise.resolve({
           data: [] as Array<{
             user_id?: string;
+            created_at?: string | null;
             feature_source?: string;
             conversation_action?: string | null;
             total_tokens?: number | string | null;
@@ -1412,6 +1452,7 @@ export async function listOwnerSaasDashboard(
   >();
   for (const row of (usageRes.data ?? []) as Array<{
     user_id?: string;
+    created_at?: string | null;
     feature_source?: string | null;
     conversation_action?: string | null;
     total_tokens?: number | string | null;
@@ -1419,6 +1460,13 @@ export async function listOwnerSaasDashboard(
   }>) {
     const uid = row.user_id ? String(row.user_id) : "";
     if (!uid) continue;
+    const win = windowByUser.get(uid);
+    const createdAt = typeof row.created_at === "string" ? row.created_at : "";
+    if (win && createdAt) {
+      if (createdAt < win.windowStartIso || createdAt >= win.resetsAtIso) {
+        continue;
+      }
+    }
     const list = rowsByUser.get(uid) ?? [];
     list.push(row);
     rowsByUser.set(uid, list);
@@ -1428,7 +1476,8 @@ export async function listOwnerSaasDashboard(
   for (const sub of rawSubscribers) {
     const rows = rowsByUser.get(sub.user_id) ?? [];
     const summary = summarizeBillableMonthlyAiUsage(rows);
-    const evalAccess = evaluateSubscriptionAccess(sub, now);
+    const evalAccess =
+      evalByUser.get(sub.user_id) ?? evaluateSubscriptionAccess(sub, now);
     const budgetGtq = resolveSubscriberMonthlyBudgetGtq(
       evalAccess.effectiveTier,
       sub.monthly_ai_budget_gtq
@@ -2124,6 +2173,7 @@ export async function manageSubscriberAsOwner(params: {
         monthly_ocr_limit: Math.max(sub.monthly_ocr_limit, PLAN_AI_LIMITS.paid.ocr),
         monthly_coach_limit: Math.max(sub.monthly_coach_limit, PLAN_AI_LIMITS.paid.coach),
         billing_provider: sub.auto_renew ? sub.billing_provider : "manual",
+        last_payment_at: now.toISOString(),
         last_payment_method: "courtesy",
         admin_notes:
           params.adminNotes !== undefined
