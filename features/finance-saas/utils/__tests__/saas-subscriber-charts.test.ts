@@ -162,9 +162,56 @@ describe("saas-subscriber-charts data builders", () => {
     expect(chart.bars[0]?.isHigh).toBe(true);
     expect(chart.bars[1]?.userId).toBe("u1");
     expect(chart.nearLimitCount).toBe(1);
+    expect(chart.paidCount).toBe(1);
+    expect(chart.trialCount).toBe(1);
     expect(chart.totalAiCostGtq).toBe(0.87);
     expect(chart.totalColibriMrrGtq).toBe(100);
     expect(chart.aiCostShareOfMrrPct).toBe(0.9);
+
+    // Under normal usage (<80%), paid subscribers sort above free trials and external apps are counted separately
+    const normalTrial = makeItem({
+      id: "normal-trial",
+      clientName: "Eisy Daniela",
+      status: "trialing",
+      colibriSubscriber: {
+        ...makeItem().colibriSubscriber!,
+        user_id: "u-eisy-normal",
+        effective_tier: "trial",
+        monthly_usage: {
+          chatUsed: 8,
+          ocrUsed: 0,
+          coachUsed: 1,
+          totalTokens: 69_340,
+          estimatedCostUsd: 0.023,
+          estimatedCostGtq: 0.18,
+          budgetGtq: 1,
+          usagePct: 18,
+        },
+      },
+    });
+    const externalApp = makeItem({
+      id: "granja",
+      source: "maintenance",
+      scopeKey: "app:granja",
+      systemLabel: "Granja la Bendición",
+      status: "active",
+      amountGtqNormalized30d: 250,
+      colibriSubscriber: undefined,
+    });
+
+    const allNormal = buildSubscriberAiUsageChart([normalTrial, lowPaid, externalApp]);
+    expect(allNormal.bars.map((b) => b.userId)).toEqual(["u1", "u-eisy-normal"]);
+    expect(allNormal.nonAiSystemsCount).toBe(1);
+
+    const paidOnly = buildSubscriberAiUsageChart([normalTrial, lowPaid, externalApp], {
+      tierFilter: "paid",
+    });
+    expect(paidOnly.bars.map((b) => b.userId)).toEqual(["u1"]);
+
+    const trialOnly = buildSubscriberAiUsageChart([normalTrial, lowPaid, externalApp], {
+      tierFilter: "trial",
+    });
+    expect(trialOnly.bars.map((b) => b.userId)).toEqual(["u-eisy-normal"]);
   });
 
   it("computes cycle timeline progress accurately for paid, expiring trial, expired, and paused items", () => {

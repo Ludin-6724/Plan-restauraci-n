@@ -526,7 +526,7 @@ export function SaasUnifiedSubscriptionsTab({
             type="search"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Buscar por cliente, correo, sistema SaaS o nota interna…"
+            placeholder="Buscar cliente, correo o sistema…"
             className="input-field min-h-10 w-full !pl-9 !py-1.5 text-xs"
           />
         </div>

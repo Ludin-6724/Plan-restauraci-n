@@ -37,6 +37,8 @@ export interface SubscriberAiUsageBar {
   isExhausted: boolean;
 }
 
+export type AiChartTierFilter = "all" | "paid" | "trial";
+
 export interface SubscriberAiUsageChartData {
   bars: SubscriberAiUsageBar[];
   totalAiCostGtq: number;
@@ -44,6 +46,9 @@ export interface SubscriberAiUsageChartData {
   aiCostShareOfMrrPct: number;
   totalTokens: number;
   nearLimitCount: number;
+  paidCount: number;
+  trialCount: number;
+  nonAiSystemsCount: number;
 }
 
 export interface SubscriberRevenueBar {
@@ -168,22 +173,45 @@ export function buildSubscriberPortfolioDonut(
 /**
  * Ranks non-suspended Colibrí Finanzas subscribers by active cycle AI budget consumption
  * and aggregates total AI COGS against active Colibrí MRR.
+ *
+ * Ordering priority:
+ * 1) Subscribers at >= 80% threshold always surface first.
+ * 2) In `"all"` mode, paid subscribers appear before free trials so paying accounts
+ *    (e.g. Q5.00 budget) are never buried under Q1.00 trial accounts.
+ * 3) Higher usagePct -> higher costGtq -> higher tokens -> name.
  */
 export function buildSubscriberAiUsageChart(
-  items: ReadonlyArray<UnifiedSubscriptionItem>
+  items: ReadonlyArray<UnifiedSubscriptionItem>,
+  options?: { tierFilter?: AiChartTierFilter }
 ): SubscriberAiUsageChartData {
-  const bars: SubscriberAiUsageBar[] = [];
+  const tierFilter = options?.tierFilter ?? "all";
+  const allBars: SubscriberAiUsageBar[] = [];
   let totalAiCostGtq = 0;
   let totalColibriMrrGtq = 0;
   let totalTokens = 0;
   let nearLimitCount = 0;
+  let paidCount = 0;
+  let trialCount = 0;
+  let nonAiSystemsCount = 0;
 
   for (const item of items) {
     const sub = item.colibriSubscriber;
-    if (!sub || sub.is_suspended) continue;
+    if (!sub) {
+      if (!item.isPaused) nonAiSystemsCount += 1;
+      continue;
+    }
+    if (sub.is_suspended) continue;
 
-    if (sub.effective_tier === "paid" && !item.isCourtesy) {
-      totalColibriMrrGtq += item.amountGtqNormalized30d;
+    if (sub.effective_tier === "paid") {
+      paidCount += 1;
+      if (!item.isCourtesy) {
+        totalColibriMrrGtq += item.amountGtqNormalized30d;
+      }
+    } else if (
+      sub.effective_tier === "trial" ||
+      sub.effective_tier === "provisional"
+    ) {
+      trialCount += 1;
     }
 
     const budgetGtq =
@@ -217,7 +245,7 @@ export function buildSubscriberAiUsageChart(
             ? "Prueba"
             : "Vencido";
 
-    bars.push({
+    allBars.push({
       userId: sub.user_id,
       name: item.clientName,
       initials: computeInitials(item.clientName, item.clientEmail),
@@ -235,13 +263,28 @@ export function buildSubscriberAiUsageChart(
     });
   }
 
-  bars.sort(
-    (a, b) =>
+  const filtered = allBars.filter((bar) => {
+    if (tierFilter === "paid") return bar.tier === "paid";
+    if (tierFilter === "trial") {
+      return bar.tier === "trial" || bar.tier === "provisional";
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (a.isHigh !== b.isHigh) return a.isHigh ? -1 : 1;
+    if (tierFilter === "all") {
+      const aPaid = a.tier === "paid" ? 0 : 1;
+      const bPaid = b.tier === "paid" ? 0 : 1;
+      if (aPaid !== bPaid) return aPaid - bPaid;
+    }
+    return (
       b.usagePct - a.usagePct ||
       b.costGtq - a.costGtq ||
       b.tokens - a.tokens ||
       a.name.localeCompare(b.name)
-  );
+    );
+  });
 
   const safeCost = round2(totalAiCostGtq);
   const safeMrr = round2(totalColibriMrrGtq);
@@ -249,12 +292,15 @@ export function buildSubscriberAiUsageChart(
     safeMrr > 0 ? Math.round((safeCost / safeMrr) * 1000) / 10 : 0;
 
   return {
-    bars,
+    bars: filtered,
     totalAiCostGtq: safeCost,
     totalColibriMrrGtq: safeMrr,
     aiCostShareOfMrrPct,
     totalTokens,
     nearLimitCount,
+    paidCount,
+    trialCount,
+    nonAiSystemsCount,
   };
 }
 
