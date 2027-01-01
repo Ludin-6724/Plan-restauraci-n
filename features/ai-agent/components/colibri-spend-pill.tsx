@@ -244,13 +244,22 @@ export function ColibriSpendPill({
                       data.usdToLocalRate,
                       data.localCurrencyCode
                     )
-                  : "Sin tope"}
+                  : "Sin saldo"}
               </p>
               <p className="text-[9px] text-subtle tabular-nums">
-                Caché {data.last30d.cacheHitPct}%
+                {data.budget.projectedDaysRemaining !== null
+                  ? `~${data.budget.projectedDaysRemaining}d est.`
+                  : `Caché ${data.last30d.cacheHitPct}%`}
               </p>
             </div>
           </div>
+
+          {data.byAudience && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line/70 bg-surface-soft/35 px-2.5 py-1.5 text-[10px] font-mono text-muted tabular-nums">
+              <span>Tú 30d: <strong className="text-ink">{formatUsd(data.byAudience.owner.costUsd)}</strong></span>
+              <span>Clientes: <strong className="text-ink">{formatUsd(data.byAudience.subscribers.costUsd)}</strong></span>
+            </div>
+          )}
 
           {/* Budget Progress Bar */}
           {data.budget.budgetUsd !== null && data.budget.budgetUsd > 0 && (

@@ -112,6 +112,49 @@ describe("sat-tax-summary engine", () => {
     expect(resolveEffectiveReminderDaysForMonth(2026, 12, [25, 28, 31])).toEqual([
       25, 28, 31,
     ]);
+
+    // Default last-day-only cadence ([31]) avoids premature SAT form rectifications
+    expect(resolveEffectiveReminderDaysForMonth(2026, 2)).toEqual([28]);
+    expect(resolveEffectiveReminderDaysForMonth(2028, 2)).toEqual([29]);
+    expect(resolveEffectiveReminderDaysForMonth(2026, 4)).toEqual([30]);
+    expect(resolveEffectiveReminderDaysForMonth(2026, 12)).toEqual([31]);
+  });
+
+  it("does not fire on days 25 or 28 under default last-day-only cadence ([31]), and fires on the exact last day", () => {
+    expect(
+      evaluateSatReminderTriggersForDate({
+        localDate: "2026-12-25",
+        configuredDays: [31],
+        currentMonthStatus: "pending",
+        previousMonthStatus: "paid",
+        previousMonthHasInvoicedOrEnabled: true,
+      })
+    ).toEqual([]);
+    expect(
+      evaluateSatReminderTriggersForDate({
+        localDate: "2026-12-28",
+        configuredDays: [31],
+        currentMonthStatus: "pending",
+        previousMonthStatus: "paid",
+        previousMonthHasInvoicedOrEnabled: true,
+      })
+    ).toEqual([]);
+    expect(
+      evaluateSatReminderTriggersForDate({
+        localDate: "2026-04-30",
+        configuredDays: [31],
+        currentMonthStatus: "pending",
+        previousMonthStatus: "paid",
+        previousMonthHasInvoicedOrEnabled: true,
+      })
+    ).toEqual([
+      {
+        kind: "month_end_closing",
+        periodMonth: "2026-04",
+        triggerDay: 30,
+        daysLeftInMonth: 0,
+      },
+    ]);
   });
 
   it("evaluates end-of-month closing reminders and start-of-month previous-period pending alerts", () => {

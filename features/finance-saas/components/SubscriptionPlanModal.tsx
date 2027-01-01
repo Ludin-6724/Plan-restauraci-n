@@ -30,41 +30,50 @@ import type { SaasCustomerBillingRecord, SaasSessionPayload } from "../types";
 import { CancelSubscriptionModal } from "./CancelSubscriptionModal";
 import { CustomerReceiptModal } from "./CustomerReceiptModal";
 
-function QuotaMeter({
-  label,
-  used,
-  limit,
+function AiCapacityMeter({
+  usagePct,
+  remainingPct,
+  resetsAt,
 }: {
-  label: string;
-  used: number;
-  limit: number;
+  usagePct: number;
+  remainingPct: number;
+  resetsAt: string;
 }) {
-  const safeLimit = Math.max(1, limit);
-  const pct = Math.min(100, Math.round((used / safeLimit) * 100));
-  const isHigh = pct >= 85;
-  const remaining = Math.max(0, limit - used);
+  const pct = Math.min(100, Math.max(0, Math.round(usagePct)));
+  const remaining = Math.min(100, Math.max(0, Math.round(remainingPct)));
+  const isHigh = pct >= 80;
 
   return (
-    <div className="rounded-xl border border-line bg-surface-soft/45 p-3 space-y-1.5 tabular-nums">
+    <div className="rounded-xl border border-line bg-surface-soft/45 p-3.5 space-y-2 tabular-nums">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-ink">{label}</span>
-        <span className={isHigh ? "font-semibold text-warning" : "text-muted"}>
-          {used} / {limit}
+        <span className="font-semibold text-ink">Capacidad mensual de Colibrí IA</span>
+        <span
+          className={
+            pct >= 100
+              ? "font-semibold text-danger-text"
+              : isHigh
+                ? "font-semibold text-warning"
+                : "font-semibold text-ink"
+          }
+        >
+          {pct}% usado
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-raised">
         <div
           className={`h-full rounded-full transition-[width] duration-300 ${
             pct >= 100 ? "bg-danger-solid" : isHigh ? "bg-warning" : "bg-primary"
           }`}
-          style={{ width: `${pct}%` }}
+          style={{ width: `${Math.max(pct > 0 ? 3 : 0, pct)}%` }}
         />
       </div>
-      <p className="text-[11px] text-subtle">
-        {remaining === 0
-          ? "Límite mensual alcanzado"
-          : `${remaining} ${remaining === 1 ? "disponible" : "disponibles"} este mes`}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-subtle">
+        <span>
+          {remaining === 0
+            ? `Capacidad mensual alcanzada · se reinicia el ${formatShortDateEs(resetsAt)}`
+            : `${remaining}% disponible este mes · incluye Voz, Chat, OCR y Coach IA`}
+        </span>
+      </div>
     </div>
   );
 }
@@ -235,13 +244,16 @@ export function SubscriptionPlanModal({
       };
     }
     if (access.effectiveTier === "paid") {
+      const rateCopy = isAutoRenewCard
+        ? `Tarifa congelada de Q${price}/mes con renovación automática.`
+        : `Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`;
       return {
         badge: "Plan Fundador activo",
         tone: "border-success-line bg-success-soft text-success",
         headline: `Suscripción activa · ${access.daysRemaining} días restantes`,
         detail: access.accessUntil
-          ? `Vigente hasta el ${formatShortDateEs(access.accessUntil)}. Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`
-          : `Tarifa congelada de Q${price}/mes sin recargos de tarjeta.`,
+          ? `Vigente hasta el ${formatShortDateEs(access.accessUntil)}. ${rateCopy}`
+          : rateCopy,
         ctaLabel: "Renovar o adelantar mes por transferencia",
         isPrimaryCta: false,
       };
@@ -271,8 +283,8 @@ export function SubscriptionPlanModal({
 
   return (
     <FinanceModalFrame
-      title="Mi Plan y Cuotas IA"
-      subtitle="Estado de tu suscripción, consumo mensual e historial de pagos."
+      title="Mi Plan y Colibrí IA"
+      subtitle="Estado de tu suscripción, capacidad mensual de IA e historial de pagos."
       onClose={onClose}
       stickyLayout
       footer={
@@ -458,34 +470,24 @@ export function SubscriptionPlanModal({
           </section>
         )}
 
-        {/* Monthly AI Quotas */}
+        {/* Unified Monthly AI Capacity (%) */}
         {quota && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-ink">
-                Consumo mensual de Colibrí IA
+                Uso mensual de Colibrí IA
               </h3>
               <span className="text-[11px] text-subtle">
                 Registro manual siempre ilimitado
               </span>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <QuotaMeter
-                label="Voz y Chat IA"
-                used={quota.chatUsed}
-                limit={quota.chatLimit}
-              />
-              <QuotaMeter
-                label="OCR Bancario"
-                used={quota.ocrUsed}
-                limit={quota.ocrLimit}
-              />
-              <QuotaMeter
-                label="Coach IA"
-                used={quota.coachUsed}
-                limit={quota.coachLimit}
-              />
-            </div>
+            <AiCapacityMeter
+              usagePct={quota.usagePct ?? 0}
+              remainingPct={
+                quota.remainingPct ?? Math.max(0, 100 - (quota.usagePct ?? 0))
+              }
+              resetsAt={quota.resetsAt}
+            />
           </section>
         )}
 

@@ -11,7 +11,9 @@ import {
 import {
   ensureCustomerSubscriptionAndLead,
   getMonthlyAiUsageCounts,
+  getOwnerUsdToGtqRate,
 } from "@/features/finance-saas/services/saas-service";
+import { convertAiUsdToGtq } from "@/features/finance-saas/utils/ai-quota-alerts";
 import { claimOnboardingQuotaExemption } from "@/features/finance/services/finance-repository";
 
 export const FINANCE_SAAS_ALLOWED_OPERATIONS = new Set<BosqueOperationType>([
@@ -120,13 +122,22 @@ export async function assertAiQuota(params: {
     }
   }
 
-  const usage = await getMonthlyAiUsageCounts(params.userId, now);
+  const [usage, fxUsdToGtq] = await Promise.all([
+    getMonthlyAiUsageCounts(params.userId, now),
+    getOwnerUsdToGtqRate(),
+  ]);
+  const estimatedCostGtq = convertAiUsdToGtq(usage.estimatedCostUsd, fxUsdToGtq);
 
   const decision = evaluateQuotaDecision({
     isOwner: false,
     access,
     feature: params.feature,
-    monthlyUsage: usage,
+    monthlyUsage: {
+      chatUsed: usage.chatUsed,
+      ocrUsed: usage.ocrUsed,
+      coachUsed: usage.coachUsed,
+      estimatedCostGtq,
+    },
     resetsAt: usage.resetsAt,
   });
 

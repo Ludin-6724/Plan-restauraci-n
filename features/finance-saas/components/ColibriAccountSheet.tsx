@@ -124,7 +124,6 @@ export function ColibriAccountSheet({
     .toUpperCase();
 
   const access = session.access;
-  const quota = session.quota;
   const support = getColibriSupportLinks(
     `Hola, necesito soporte en Colibrí Finanzas (${session.userEmail}).`
   );
@@ -203,11 +202,10 @@ export function ColibriAccountSheet({
                 </span>
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-ink">
-                    Mi Plan y Cuotas IA
+                    Mi Plan y Colibrí IA
                   </span>
                   <span className="block text-[11px] text-subtle truncate tabular-nums">
                     {planSummary}
-                    {quota ? ` · ${quota.chatUsed}/${quota.chatLimit} chats` : ""}
                   </span>
                 </span>
               </span>

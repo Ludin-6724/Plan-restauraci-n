@@ -82,6 +82,8 @@ describe("usage-pricing & usage-access", () => {
     expect(summary.remainingUsd).toBe(75);
     expect(summary.usedPct).toBe(25);
     expect(summary.projectedMonthsRemaining).toBe(15);
+    expect(summary.projectedDaysRemaining).toBe(450);
+    expect(summary.burnRateDailyUsd).toBeCloseTo(5 / 30, 5);
     expect(summary.remainingLocal).toBe(577.5);
     expect(formatLocalCurrency(1.5, 7.7, "GTQ")).toBe("Q11.55");
     expect(formatLocalCurrency(0.012, 1, "USD")).toBe("$0.012");

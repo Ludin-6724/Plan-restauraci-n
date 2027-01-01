@@ -22,14 +22,17 @@ async function sendEmailSafe(params: {
   bodyLines: string[];
   ctaLabel?: string;
   ctaPath?: string;
+  ctaUrl?: string;
 }): Promise<void> {
   const to = (params.to ?? "").trim();
   if (!to || !to.includes("@") || !isSmtpConfigured()) return;
 
   const baseUrl = getAppBaseUrl();
-  const fullUrl = params.ctaPath
-    ? `${baseUrl}${params.ctaPath.startsWith("/") ? params.ctaPath : `/${params.ctaPath}`}`
-    : baseUrl;
+  const fullUrl = params.ctaUrl
+    ? params.ctaUrl
+    : params.ctaPath
+      ? `${baseUrl}${params.ctaPath.startsWith("/") ? params.ctaPath : `/${params.ctaPath}`}`
+      : baseUrl;
 
   const { html, text } = renderColibriTransactionalEmail({
     headline: params.headline,
@@ -534,6 +537,119 @@ export async function notifyOwnerSubscriptionCancelled(params: {
       bodyLines,
       ctaLabel: "Ver feedback en Suscriptores",
       ctaPath: "/suscriptores",
+    }),
+  ]);
+}
+
+export async function notifyOwnerAiQuota80Pct(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  customerId: string;
+  monthKey: string;
+  title: string;
+  body: string;
+  emailLines: string[];
+}): Promise<void> {
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title: params.title,
+          body: params.body,
+          url: "/suscriptores",
+          tag: `saas-ai-80-${params.customerId}-${params.monthKey}`,
+          urgency: "normal",
+          actionLabel: "Revisar consumo",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Colibrí IA] ${params.title}`,
+      headline: params.title,
+      bodyLines: params.emailLines,
+      ctaLabel: "Ver suscriptores y costos IA",
+      ctaPath: "/suscriptores",
+    }),
+  ]);
+}
+
+export async function notifyOwnerAiStudioLowBalance(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  level: "warning" | "critical";
+  remainingUsd: number;
+  remainingGtq: number;
+  budgetUsd: number;
+  remainingPct: number;
+  projectedDaysRemaining: number | null;
+  tagKey: string;
+}): Promise<void> {
+  const isCritical = params.level === "critical";
+  const title = isCritical
+    ? `Saldo crítico Google AI Studio (${params.remainingPct}% · $${params.remainingUsd.toFixed(2)})`
+    : `Saldo bajo Google AI Studio (${params.remainingPct}% · $${params.remainingUsd.toFixed(2)})`;
+  const daysHint =
+    params.projectedDaysRemaining !== null
+      ? ` · ~${params.projectedDaysRemaining} días estimados al ritmo actual`
+      : "";
+  const body = `Quedan $${params.remainingUsd.toFixed(2)} (Q${params.remainingGtq.toFixed(2)}) de $${params.budgetUsd.toFixed(2)}${daysHint}. Abona saldo para que Colibrí y Bosque nunca se detengan.`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/suscriptores",
+          tag: `ai-studio-low-${params.tagKey}`,
+          urgency: isCritical ? "high" : "normal",
+          actionLabel: "Ver saldo AI Studio",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: `[Bosque · AI Studio] ${title}`,
+      headline: title,
+      bodyLines: [
+        body,
+        "Puedes abonar créditos directamente en Google AI Studio / Cloud Billing y luego registrar el abono en 1 clic desde /suscriptores o /ajustes.",
+      ],
+      ctaLabel: "Abrir Facturación Google AI Studio",
+      ctaUrl: "https://aistudio.google.com/spend",
+    }),
+  ]);
+}
+
+export async function notifyOwnerAiStudioApiError(params: {
+  ownerId: string | null;
+  ownerEmail: string | null;
+  featureSource: string;
+  model: string;
+  errorSummary: string;
+  bucketKey: string;
+}): Promise<void> {
+  const title = "Alerta Google AI Studio · Posible saldo o cuota agotada";
+  const body = `Gemini devolvió error en ${params.featureSource} (${params.model}): ${params.errorSummary.slice(0, 140)}. Revisa tu facturación en AI Studio.`;
+
+  await Promise.all([
+    params.ownerId && isWebPushConfigured()
+      ? sendPushToUser(params.ownerId, {
+          title,
+          body,
+          url: "/suscriptores",
+          tag: `ai-studio-err-${params.bucketKey}`,
+          urgency: "high",
+          actionLabel: "Revisar AI Studio",
+        }).catch(() => undefined)
+      : Promise.resolve(),
+    sendEmailSafe({
+      to: params.ownerEmail,
+      subject: "[URGENTE · AI Studio] Gemini devolvió error de cuota o facturación",
+      headline: title,
+      bodyLines: [
+        body,
+        "Verifica inmediatamente tu saldo y tarjeta en Google Cloud Billing / AI Studio para evitar interrupciones a los clientes de Colibrí Finanzas.",
+      ],
+      ctaLabel: "Revisar Google AI Studio",
+      ctaUrl: "https://aistudio.google.com/spend",
     }),
   ]);
 }

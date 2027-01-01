@@ -201,7 +201,7 @@ function mapPreferences(userId: string, row: Record<string, unknown> | null): Fi
     sat_tax_rate_pct: round2(
       Math.max(0, Math.min(50, num(row?.sat_tax_rate_pct, 5)))
     ),
-    sat_reminder_days: dayOfMonthArray(row?.sat_reminder_days, [25, 28, 31]),
+    sat_reminder_days: dayOfMonthArray(row?.sat_reminder_days, [31]),
     recurrente_holding_account_id: row?.recurrente_holding_account_id
       ? String(row.recurrente_holding_account_id)
       : null,
@@ -572,8 +572,8 @@ export async function updateFinancePreferences(
             : (current.sat_tax_rate_pct ?? 5),
         sat_reminder_days:
           patch.sat_reminder_days !== undefined
-            ? dayOfMonthArray(patch.sat_reminder_days, [25, 28, 31])
-            : (current.sat_reminder_days ?? [25, 28, 31]),
+            ? dayOfMonthArray(patch.sat_reminder_days, [31])
+            : (current.sat_reminder_days ?? [31]),
         recurrente_holding_account_id:
           patch.recurrente_holding_account_id !== undefined
             ? patch.recurrente_holding_account_id
@@ -4883,7 +4883,7 @@ async function buildFinanceSatOverview(params: {
     enabled: Boolean(params.prefs.sat_tax_enabled),
     regime: params.prefs.sat_tax_regime ?? "pequeno_contribuyente",
     taxRatePct,
-    reminderDays: params.prefs.sat_reminder_days ?? [25, 28, 31],
+    reminderDays: params.prefs.sat_reminder_days ?? [31],
     recurrenteInvoiceMode:
       params.prefs.recurrente_invoice_mode ?? "all_card_charges",
     recurrenteAccountId: recurrenteAcc?.id ?? null,

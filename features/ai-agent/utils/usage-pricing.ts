@@ -229,6 +229,8 @@ export interface CreditBudgetSummary {
   usedPct: number | null;
   estimatedMonthlyBurnUsd: number;
   estimatedMonthlyBurnLocal: number;
+  burnRateDailyUsd: number;
+  projectedDaysRemaining: number | null;
   projectedMonthsRemaining: number | null;
 }
 
@@ -245,6 +247,7 @@ export function computeCreditBudgetSummary(input: {
   const estimatedMonthlyBurnUsd = roundUsd6(input.spentLast30dUsd);
   const estimatedMonthlyBurnLocal =
     Math.round(estimatedMonthlyBurnUsd * rate * 100) / 100;
+  const burnRateDailyUsd = roundUsd6(estimatedMonthlyBurnUsd / 30);
 
   if (input.budgetUsd === null || !Number.isFinite(input.budgetUsd)) {
     return {
@@ -256,6 +259,8 @@ export function computeCreditBudgetSummary(input: {
       usedPct: null,
       estimatedMonthlyBurnUsd,
       estimatedMonthlyBurnLocal,
+      burnRateDailyUsd,
+      projectedDaysRemaining: null,
       projectedMonthsRemaining: null,
     };
   }
@@ -267,6 +272,10 @@ export function computeCreditBudgetSummary(input: {
     budgetUsd > 0
       ? Math.min(100, Math.round((spentSinceStartUsd / budgetUsd) * 1000) / 10)
       : 0;
+  const projectedDaysRemaining =
+    burnRateDailyUsd > 0 && remainingUsd > 0
+      ? Math.max(1, Math.round(remainingUsd / burnRateDailyUsd))
+      : null;
   const projectedMonthsRemaining =
     estimatedMonthlyBurnUsd > 0 && remainingUsd > 0
       ? Math.round((remainingUsd / estimatedMonthlyBurnUsd) * 10) / 10
@@ -281,6 +290,8 @@ export function computeCreditBudgetSummary(input: {
     usedPct,
     estimatedMonthlyBurnUsd,
     estimatedMonthlyBurnLocal,
+    burnRateDailyUsd,
+    projectedDaysRemaining,
     projectedMonthsRemaining,
   };
 }

@@ -1,5 +1,34 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGeminiModel, isGeminiConfigured } from "@/lib/gemini/client";
+import {
+  getConfiguredOwnerEmail,
+  resolveOwnerUserId,
+} from "@/lib/auth/owner";
+import {
+  evaluateSubscriptionAccess,
+  isInternalDemoEmail,
+} from "@/features/finance-saas/utils/access-rules";
+import {
+  AI_QUOTA_ALERT_THRESHOLD_PCT,
+  buildOwnerAiQuota80AlertCopy,
+  convertAiUsdToGtq,
+  DEFAULT_USD_TO_GTQ_RATE,
+  evaluateAiBudgetThreshold,
+  evaluateAiStudioLowBalance,
+  getGuatemalaDayStartIso,
+  isAiStudioBillingOrQuotaError,
+  resolveSubscriberMonthlyBudgetGtq,
+} from "@/features/finance-saas/utils/ai-quota-alerts";
+import {
+  getFinanceSubscriptionByUserId,
+  getMonthlyAiUsageCounts,
+  getOwnerUsdToGtqRate,
+} from "@/features/finance-saas/services/saas-service";
+import {
+  notifyOwnerAiQuota80Pct,
+  notifyOwnerAiStudioApiError,
+  notifyOwnerAiStudioLowBalance,
+} from "@/features/finance-saas/services/saas-notifications";
 import type { AiRequestUsageMeta } from "../types/envelope";
 import {
   AI_FEATURE_SOURCE_LABELS,
@@ -11,15 +40,29 @@ import {
   type CreditBudgetSummary,
 } from "../utils/usage-pricing";
 
+export interface AiCreditTopupEntry {
+  kind: "sync" | "topup";
+  amountUsd: number;
+  resultingBalanceUsd: number;
+  at: string;
+  note: string;
+}
+
 export interface AiUsageDashboardData {
   apiKeyConfigured: boolean;
   configuredModel: string;
+  /** True once the operator has saved/synced a real Google AI Studio balance. */
+  isConfigured: boolean;
   budgetUsd: number | null;
   budgetStartDate: string;
+  balanceSyncedAt: string | null;
+  lowBalanceAlertUsd: number;
+  topupHistory: AiCreditTopupEntry[];
   usdToLocalRate: number;
   localCurrencyCode: string;
   billingProjectLabel: string;
   budget: CreditBudgetSummary;
+  recentApiErrors24h: number;
   today: {
     requests: number;
     costUsd: number;
@@ -36,6 +79,21 @@ export interface AiUsageDashboardData {
     cacheSavingsUsd: number;
     avgLatencyMs: number;
     avgCostPerRequestUsd: number;
+  };
+  byAudience: {
+    owner: {
+      requests: number;
+      totalTokens: number;
+      costUsd: number;
+      costLocal: number;
+    };
+    subscribers: {
+      requests: number;
+      totalTokens: number;
+      costUsd: number;
+      costLocal: number;
+      activeUsersCount: number;
+    };
   };
   allTime: {
     requests: number;
@@ -75,8 +133,299 @@ export interface CompactAiSpendSummary {
   promptLine: string;
 }
 
+const METERED_COLIBRI_FEATURES = new Set<string>([
+  "colibri_chat",
+  "finance_statement_ocr",
+  "finance_stewardship_coach",
+]);
+
+function parseTopupHistory(raw: unknown): AiCreditTopupEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: AiCreditTopupEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const kind = rec.kind === "topup" ? "topup" : "sync";
+    const amountUsd = Number(rec.amountUsd ?? 0);
+    const resultingBalanceUsd = Number(rec.resultingBalanceUsd ?? 0);
+    const at = typeof rec.at === "string" ? rec.at : "";
+    if (!at || !Number.isFinite(amountUsd) || !Number.isFinite(resultingBalanceUsd)) {
+      continue;
+    }
+    entries.push({
+      kind,
+      amountUsd: Math.round(amountUsd * 100) / 100,
+      resultingBalanceUsd: Math.round(resultingBalanceUsd * 100) / 100,
+      at,
+      note: typeof rec.note === "string" ? rec.note.slice(0, 120) : "",
+    });
+  }
+  return entries.slice(0, 20);
+}
+
+function todayGuatemalaYmd(now: Date = new Date()): string {
+  const gt = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+  return gt.toISOString().slice(0, 10);
+}
+
+/**
+ * Atomically claims a notification slot in `finance_reminder_log`.
+ * Returns true ONLY for the first caller (Postgres unique index blocks concurrent duplicates).
+ */
+async function claimOwnerAiAlertSlot(params: {
+  ownerUserId: string;
+  targetKind: "saas_ai_quota_80" | "ai_studio_low_balance" | "ai_studio_api_error";
+  targetId: string;
+  cycleKey: string;
+  daysBefore: number;
+  title: string;
+  body: string;
+  actionUrl: string;
+}): Promise<boolean> {
+  const admin = createAdminClient();
+  const { error } = await admin.from("finance_reminder_log").insert({
+    user_id: params.ownerUserId,
+    target_kind: params.targetKind,
+    target_id: params.targetId,
+    cycle_key: params.cycleKey,
+    days_before: params.daysBefore,
+    title: params.title,
+    body: params.body,
+    action_url: params.actionUrl,
+    status: "SENT",
+    execution_id: "ai-telemetry",
+  });
+  if (error) {
+    if (error.code === "23505") return false; // already delivered
+    console.warn("[ai-agent] alert slot insert skipped:", error.message);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Owner-only check: fires once per `(subscriber, Guatemala month)` when a real
+ * Colibrí subscriber reaches >= 80% of their monthly GTQ AI budget.
+ */
+async function checkAndNotifySubscriberAiQuota80Pct(userId: string): Promise<void> {
+  const sub = await getFinanceSubscriptionByUserId(userId);
+  if (!sub || isInternalDemoEmail(sub.customer_email)) return;
+
+  const now = new Date();
+  const access = evaluateSubscriptionAccess(sub, now);
+  if (!access.hasAiAccess) return;
+
+  const budgetGtq = resolveSubscriberMonthlyBudgetGtq(
+    access.effectiveTier,
+    sub.monthly_ai_budget_gtq
+  );
+  if (budgetGtq <= 0) return;
+
+  const [usage, fxUsdToGtq] = await Promise.all([
+    getMonthlyAiUsageCounts(userId, now),
+    getOwnerUsdToGtqRate(),
+  ]);
+  const costGtq = convertAiUsdToGtq(usage.estimatedCostUsd, fxUsdToGtq);
+  const check = evaluateAiBudgetThreshold({
+    costGtq,
+    budgetGtq,
+    thresholdPct: AI_QUOTA_ALERT_THRESHOLD_PCT,
+  });
+  if (!check.crossed) return;
+
+  const ownerId = await resolveOwnerUserId();
+  if (!ownerId) return;
+
+  const copy = buildOwnerAiQuota80AlertCopy({
+    customerName: sub.customer_name || sub.customer_email || "Cliente Colibrí",
+    monthKey: usage.monthKey,
+    usagePct: check.usagePct,
+    costGtq,
+    budgetGtq,
+    costUsd: usage.estimatedCostUsd,
+    totalTokens: usage.totalTokens,
+    chatUsed: usage.chatUsed,
+    ocrUsed: usage.ocrUsed,
+    coachUsed: usage.coachUsed,
+    planPriceGtq: sub.price_gtq,
+    effectiveTier: access.effectiveTier,
+  });
+
+  const claimed = await claimOwnerAiAlertSlot({
+    ownerUserId: ownerId,
+    targetKind: "saas_ai_quota_80",
+    targetId: userId,
+    cycleKey: usage.monthKey,
+    daysBefore: AI_QUOTA_ALERT_THRESHOLD_PCT,
+    title: copy.title,
+    body: copy.body,
+    actionUrl: "/suscriptores",
+  });
+  if (!claimed) return;
+
+  await notifyOwnerAiQuota80Pct({
+    ownerId,
+    ownerEmail: getConfiguredOwnerEmail(),
+    customerId: userId,
+    monthKey: usage.monthKey,
+    title: copy.title,
+    body: copy.body,
+    emailLines: copy.emailLines,
+  });
+}
+
+/**
+ * Owner-only check: fires when global Google AI Studio remaining balance crosses
+ * <= 20% / <= lowBalanceAlertUsd (warning) or <= 5% / <= $1.00 (critical).
+ * Automatically re-arms when the owner syncs a new balance or records a top-up.
+ */
+async function checkAndNotifyAiStudioLowBalance(): Promise<void> {
+  const ownerId = await resolveOwnerUserId();
+  if (!ownerId) return;
+
+  const admin = createAdminClient();
+  const { data: settings } = await admin
+    .from("ai_usage_settings")
+    .select(
+      "ai_credit_budget_usd, ai_credit_balance_synced_at, ai_low_balance_alert_usd, ai_usd_to_local_rate"
+    )
+    .eq("user_id", ownerId)
+    .maybeSingle();
+
+  if (
+    !settings ||
+    settings.ai_credit_budget_usd === null ||
+    settings.ai_credit_budget_usd === undefined ||
+    !settings.ai_credit_balance_synced_at
+  ) {
+    return;
+  }
+
+  const budgetUsd = Number(settings.ai_credit_budget_usd);
+  const syncedAt = String(settings.ai_credit_balance_synced_at);
+  const lowBalanceAlertUsd = Number(settings.ai_low_balance_alert_usd ?? 2);
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) return;
+
+  const cutoff30dIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const minIso = syncedAt < cutoff30dIso ? syncedAt : cutoff30dIso;
+  const { data: logRows } = await admin
+    .from("ai_usage_logs")
+    .select("created_at, estimated_cost_usd")
+    .gte("created_at", minIso)
+    .limit(10000);
+
+  let spentSinceSyncUsd = 0;
+  let spentLast30dUsd = 0;
+  for (const row of logRows ?? []) {
+    const cost = Number(row.estimated_cost_usd ?? 0) || 0;
+    const ts = String(row.created_at ?? "");
+    if (ts >= syncedAt) spentSinceSyncUsd += cost;
+    if (ts >= cutoff30dIso) spentLast30dUsd += cost;
+  }
+
+  const remainingUsd = Math.max(0, roundUsd6(budgetUsd - spentSinceSyncUsd));
+  const check = evaluateAiStudioLowBalance({
+    budgetUsd,
+    remainingUsd,
+    lowBalanceAlertUsd,
+    balanceSyncedAt: syncedAt,
+  });
+  if (check.level === "none" || check.thresholdKey === null) return;
+
+  const fxRate =
+    Number(settings.ai_usd_to_local_rate) > 1
+      ? Number(settings.ai_usd_to_local_rate)
+      : await getOwnerUsdToGtqRate();
+  const remainingGtq = convertAiUsdToGtq(remainingUsd, fxRate);
+  const burnDailyUsd = spentLast30dUsd / 30;
+  const projectedDaysRemaining =
+    burnDailyUsd > 0 && remainingUsd > 0
+      ? Math.max(1, Math.round(remainingUsd / burnDailyUsd))
+      : null;
+
+  const title =
+    check.level === "critical"
+      ? `Saldo crítico Google AI Studio (${check.remainingPct}% · $${remainingUsd.toFixed(2)})`
+      : `Saldo bajo Google AI Studio (${check.remainingPct}% · $${remainingUsd.toFixed(2)})`;
+  const body = `Quedan $${remainingUsd.toFixed(2)} (Q${remainingGtq.toFixed(2)}) de $${budgetUsd.toFixed(2)}${
+    projectedDaysRemaining !== null ? ` · ~${projectedDaysRemaining} días estimados` : ""
+  }. Abona saldo para evitar interrupciones.`;
+
+  const claimed = await claimOwnerAiAlertSlot({
+    ownerUserId: ownerId,
+    targetKind: "ai_studio_low_balance",
+    targetId: ownerId,
+    cycleKey: syncedAt,
+    daysBefore: check.thresholdKey,
+    title,
+    body,
+    actionUrl: "/suscriptores",
+  });
+  if (!claimed) return;
+
+  await notifyOwnerAiStudioLowBalance({
+    ownerId,
+    ownerEmail: getConfiguredOwnerEmail(),
+    level: check.level,
+    remainingUsd,
+    remainingGtq,
+    budgetUsd,
+    remainingPct: check.remainingPct,
+    projectedDaysRemaining,
+    tagKey: `${syncedAt.slice(0, 19)}-${check.thresholdKey}`,
+  });
+}
+
+/**
+ * Instant outage sentinel: notifies the owner at most once per 6-hour bucket
+ * when Gemini returns a 429 / RESOURCE_EXHAUSTED / billing failure.
+ */
+async function checkAndNotifyAiStudioApiError(params: {
+  featureSource: string;
+  model: string;
+  errorMessage?: string | null;
+  errorStatus?: number | null;
+}): Promise<void> {
+  if (!isAiStudioBillingOrQuotaError(params)) return;
+  const ownerId = await resolveOwnerUserId();
+  if (!ownerId) return;
+
+  const now = new Date();
+  const bucketHour = Math.floor(now.getUTCHours() / 6) * 6;
+  const bucketKey = `${now.toISOString().slice(0, 10)}-H${String(bucketHour).padStart(2, "0")}`;
+  const errorSummary =
+    (params.errorMessage ?? "").trim() ||
+    (params.errorStatus ? `HTTP ${params.errorStatus}` : "Cuota o facturación agotada");
+
+  const title = "Alerta Google AI Studio · Posible saldo o cuota agotada";
+  const body = `Gemini devolvió error en ${params.featureSource} (${params.model}): ${errorSummary.slice(0, 140)}.`;
+
+  const claimed = await claimOwnerAiAlertSlot({
+    ownerUserId: ownerId,
+    targetKind: "ai_studio_api_error",
+    targetId: ownerId,
+    cycleKey: bucketKey,
+    daysBefore: 0,
+    title,
+    body,
+    actionUrl: "/suscriptores",
+  });
+  if (!claimed) return;
+
+  await notifyOwnerAiStudioApiError({
+    ownerId,
+    ownerEmail: getConfiguredOwnerEmail(),
+    featureSource: params.featureSource,
+    model: params.model,
+    errorSummary,
+    bucketKey,
+  });
+}
+
 /**
  * Silent, non-blocking append-only telemetry writer meant to run inside `after()`.
+ * Also evaluates owner-only 80% subscriber quota alerts, global AI Studio low-balance alerts,
+ * and Gemini 429/billing outage sentinel notifications.
  */
 export async function logAiUsageSafely(params: {
   userId: string;
@@ -86,13 +435,18 @@ export async function logAiUsageSafely(params: {
   operationsCount?: number;
   usage?: Partial<AiRequestUsageMeta>;
   hasImage?: boolean;
+  errorMessage?: string | null;
+  errorStatus?: number | null;
 }): Promise<void> {
+  const featureSource = params.featureSource ?? "colibri_chat";
+  const model = params.usage?.model || getGeminiModel();
+
   try {
     const admin = createAdminClient();
     await admin.from("ai_usage_logs").insert({
       user_id: params.userId,
-      feature_source: params.featureSource ?? "colibri_chat",
-      model: params.usage?.model || getGeminiModel(),
+      feature_source: featureSource,
+      model,
       used_fallback: Boolean(params.usage?.usedFallback),
       status: params.status,
       conversation_action: params.conversationAction ?? null,
@@ -112,60 +466,125 @@ export async function logAiUsageSafely(params: {
       err instanceof Error ? err.message : "unknown"
     );
   }
+
+  // Non-blocking owner alerts (never throw)
+  try {
+    if (params.status === "ok") {
+      await Promise.all([
+        METERED_COLIBRI_FEATURES.has(featureSource)
+          ? checkAndNotifySubscriberAiQuota80Pct(params.userId).catch((e) =>
+              console.warn(
+                "[ai-agent] 80% subscriber alert skipped:",
+                e instanceof Error ? e.message : "unknown"
+              )
+            )
+          : Promise.resolve(),
+        checkAndNotifyAiStudioLowBalance().catch((e) =>
+          console.warn(
+            "[ai-agent] AI Studio low-balance check skipped:",
+            e instanceof Error ? e.message : "unknown"
+          )
+        ),
+      ]);
+    } else if (params.status === "error") {
+      await checkAndNotifyAiStudioApiError({
+        featureSource,
+        model,
+        errorMessage: params.errorMessage,
+        errorStatus: params.errorStatus,
+      }).catch((e) =>
+        console.warn(
+          "[ai-agent] AI Studio outage sentinel skipped:",
+          e instanceof Error ? e.message : "unknown"
+        )
+      );
+    }
+  } catch {
+    /* strictly silent */
+  }
 }
 
+/**
+ * Operator-level global AI spend & Google AI Studio balance telemetry across ALL users
+ * sharing the server's `GEMINI_API_KEY` (split cleanly between owner and Colibrí subscribers).
+ */
 export async function getAiUsageDashboardData(
-  userId: string
+  ownerUserId: string
 ): Promise<AiUsageDashboardData> {
   const admin = createAdminClient();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayGtYmd = todayGuatemalaYmd(now);
+  const todayGtStartIso = getGuatemalaDayStartIso(now);
 
-  const [settingsRes, logsRes] = await Promise.all([
+  const [settingsRes, logsRes, defaultFx] = await Promise.all([
     admin
       .from("ai_usage_settings")
       .select("*")
-      .eq("user_id", userId)
+      .eq("user_id", ownerUserId)
       .maybeSingle(),
     admin
       .from("ai_usage_logs")
       .select(
-        "feature_source, model, prompt_tokens, cached_tokens, candidates_tokens, thoughts_tokens, total_tokens, estimated_cost_usd, latency_ms, created_at"
+        "user_id, status, feature_source, model, prompt_tokens, cached_tokens, candidates_tokens, thoughts_tokens, total_tokens, estimated_cost_usd, latency_ms, created_at"
       )
-      .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(2000),
+      .limit(10000),
+    getOwnerUsdToGtqRate(),
   ]);
 
   const s = settingsRes.data;
+  const isConfigured = Boolean(
+    s &&
+      s.ai_credit_budget_usd !== null &&
+      s.ai_credit_budget_usd !== undefined
+  );
   const budgetUsd =
     s?.ai_credit_budget_usd !== null && s?.ai_credit_budget_usd !== undefined
       ? Number(s.ai_credit_budget_usd)
-      : 100;
+      : null;
   const budgetStartDate = s?.ai_credit_budget_start_date
     ? String(s.ai_credit_budget_start_date)
-    : todayIso;
-  const usdToLocalRate = s?.ai_usd_to_local_rate ? Number(s.ai_usd_to_local_rate) : 1;
-  const localCurrencyCode = s?.ai_local_currency_code ? String(s.ai_local_currency_code) : "USD";
+    : todayGtYmd;
+  const balanceSyncedAt =
+    typeof s?.ai_credit_balance_synced_at === "string"
+      ? s.ai_credit_balance_synced_at
+      : null;
+  const lowBalanceAlertUsd =
+    s?.ai_low_balance_alert_usd !== null &&
+    s?.ai_low_balance_alert_usd !== undefined
+      ? Number(s.ai_low_balance_alert_usd)
+      : 2;
+  const topupHistory = parseTopupHistory(s?.ai_credit_topup_history);
+  const usdToLocalRate = s?.ai_usd_to_local_rate
+    ? Number(s.ai_usd_to_local_rate)
+    : defaultFx;
+  const localCurrencyCode = s?.ai_local_currency_code
+    ? String(s.ai_local_currency_code)
+    : "GTQ";
   const billingProjectLabel = s?.ai_billing_project_label
     ? String(s.ai_billing_project_label)
-    : "";
+    : "Bosque resstauracion";
 
-  const nowMs = Date.now();
+  const nowMs = now.getTime();
+  const cutoff24hMs = nowMs - 24 * 60 * 60 * 1000;
   const cutoff30dMs = nowMs - 30 * 24 * 60 * 60 * 1000;
-  const budgetStartMs = new Date(`${budgetStartDate}T00:00:00.000Z`).getTime();
+  const budgetStartMs = balanceSyncedAt
+    ? new Date(balanceSyncedAt).getTime()
+    : new Date(`${budgetStartDate}T06:00:00.000Z`).getTime();
 
   const dailyMap = new Map<
     string,
     { date: string; requests: number; totalTokens: number; costUsd: number }
   >();
   for (let i = 13; i >= 0; i -= 1) {
-    const d = new Date(nowMs - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const d = todayGuatemalaYmd(new Date(nowMs - i * 24 * 60 * 60 * 1000));
     dailyMap.set(d, { date: d, requests: 0, totalTokens: 0, costUsd: 0 });
   }
 
   let allTimeRequests = 0;
   let allTimeCostUsd = 0;
   let spentSinceStartUsd = 0;
+  let recentApiErrors24h = 0;
 
   let todayRequests = 0;
   let todayCostUsd = 0;
@@ -179,6 +598,14 @@ export async function getAiUsageDashboardData(
   let r30LatencySum = 0;
   let r30CacheSavings = 0;
 
+  let owner30Requests = 0;
+  let owner30Tokens = 0;
+  let owner30CostUsd = 0;
+  let subs30Requests = 0;
+  let subs30Tokens = 0;
+  let subs30CostUsd = 0;
+  const activeSubscriberIds30d = new Set<string>();
+
   const modelMap = new Map<
     string,
     { label: string; requests: number; totalTokens: number; costUsd: number }
@@ -190,8 +617,10 @@ export async function getAiUsageDashboardData(
 
   for (const row of logsRes.data ?? []) {
     const createdIso = String(row.created_at);
-    const dayKey = createdIso.slice(0, 10);
     const createdMs = new Date(createdIso).getTime();
+    const rowUserId = String(row.user_id ?? "");
+    const status = String(row.status ?? "ok");
+    const dayKeyGt = todayGuatemalaYmd(new Date(createdMs));
     const cost = Number(row.estimated_cost_usd ?? 0);
     const total = Number(row.total_tokens ?? 0);
     const prompt = Number(row.prompt_tokens ?? 0);
@@ -202,13 +631,17 @@ export async function getAiUsageDashboardData(
     const featureLabel =
       AI_FEATURE_SOURCE_LABELS[rawSource as AiFeatureSource] ?? rawSource;
 
+    if (status === "error" && createdMs >= cutoff24hMs) {
+      recentApiErrors24h += 1;
+    }
+
     allTimeRequests += 1;
     allTimeCostUsd += cost;
 
-    if (createdMs >= budgetStartMs) {
+    if (Number.isFinite(budgetStartMs) && createdMs >= budgetStartMs) {
       spentSinceStartUsd += cost;
     }
-    if (dayKey === todayIso) {
+    if (createdIso >= todayGtStartIso) {
       todayRequests += 1;
       todayCostUsd += cost;
       todayTokens += total;
@@ -230,6 +663,17 @@ export async function getAiUsageDashboardData(
         },
         model
       );
+
+      if (rowUserId === ownerUserId) {
+        owner30Requests += 1;
+        owner30Tokens += total;
+        owner30CostUsd += cost;
+      } else if (rowUserId) {
+        subs30Requests += 1;
+        subs30Tokens += total;
+        subs30CostUsd += cost;
+        activeSubscriberIds30d.add(rowUserId);
+      }
 
       const mEntry = modelMap.get(model) ?? {
         label: model,
@@ -255,7 +699,7 @@ export async function getAiUsageDashboardData(
       featureMap.set(rawSource, fEntry);
     }
 
-    const dEntry = dailyMap.get(dayKey);
+    const dEntry = dailyMap.get(dayKeyGt);
     if (dEntry) {
       dEntry.requests += 1;
       dEntry.totalTokens += total;
@@ -273,12 +717,17 @@ export async function getAiUsageDashboardData(
   return {
     apiKeyConfigured: isGeminiConfigured(),
     configuredModel: getGeminiModel(),
+    isConfigured,
     budgetUsd,
     budgetStartDate,
+    balanceSyncedAt,
+    lowBalanceAlertUsd,
+    topupHistory,
     usdToLocalRate,
     localCurrencyCode,
     billingProjectLabel,
     budget,
+    recentApiErrors24h,
     today: {
       requests: todayRequests,
       costUsd: roundUsd6(todayCostUsd),
@@ -298,12 +747,29 @@ export async function getAiUsageDashboardData(
       avgCostPerRequestUsd:
         r30Requests > 0 ? roundUsd6(r30CostUsd / r30Requests) : 0,
     },
+    byAudience: {
+      owner: {
+        requests: owner30Requests,
+        totalTokens: owner30Tokens,
+        costUsd: roundUsd6(owner30CostUsd),
+        costLocal: Math.round(owner30CostUsd * usdToLocalRate * 100) / 100,
+      },
+      subscribers: {
+        requests: subs30Requests,
+        totalTokens: subs30Tokens,
+        costUsd: roundUsd6(subs30CostUsd),
+        costLocal: Math.round(subs30CostUsd * usdToLocalRate * 100) / 100,
+        activeUsersCount: activeSubscriberIds30d.size,
+      },
+    },
     allTime: {
       requests: allTimeRequests,
       costUsd: roundUsd6(allTimeCostUsd),
     },
     dailySeries: [...dailyMap.values()],
-    byModel: [...modelMap.values()].sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests),
+    byModel: [...modelMap.values()].sort(
+      (a, b) => b.costUsd - a.costUsd || b.requests - a.requests
+    ),
     byFeature: [...featureMap.values()].sort(
       (a, b) => b.costUsd - a.costUsd || b.requests - a.requests
     ),
@@ -330,7 +796,7 @@ export async function getCompactAiSpendSummary(
       ? ` | local_30d=${data.localCurrencyCode} ${data.last30d.costLocal.toFixed(2)}`
       : "";
 
-  const promptLine = `AI_SPEND_SUMMARY: today=${formatUsd(data.today.costUsd)} (${data.today.requests} req, ${data.today.totalTokens} tok) | 30d=${formatUsd(data.last30d.costUsd)} (${data.last30d.requests} req, ${data.last30d.totalTokens} tok, cache=${data.last30d.cacheHitPct}%)${localPart} | all_time=${formatUsd(data.allTime.costUsd)} (${data.allTime.requests} req) | ${budgetPart}${featureParts ? ` | by_feature: ${featureParts}` : ""}`;
+  const promptLine = `AI_SPEND_SUMMARY: today=${formatUsd(data.today.costUsd)} (${data.today.requests} req, ${data.today.totalTokens} tok) | 30d=${formatUsd(data.last30d.costUsd)} (${data.last30d.requests} req, ${data.last30d.totalTokens} tok, cache=${data.last30d.cacheHitPct}%)${localPart} | owner_30d=${formatUsd(data.byAudience.owner.costUsd)}, subscribers_30d=${formatUsd(data.byAudience.subscribers.costUsd)} | all_time=${formatUsd(data.allTime.costUsd)} (${data.allTime.requests} req) | ${budgetPart}${featureParts ? ` | by_feature: ${featureParts}` : ""}`;
 
   return {
     todayRequests: data.today.requests,
@@ -354,22 +820,162 @@ export async function updateAiUsageSettings(
     aiUsdToLocalRate: number;
     aiLocalCurrencyCode: string;
     aiBillingProjectLabel: string;
+    aiLowBalanceAlertUsd?: number;
   }
 ): Promise<void> {
   const admin = createAdminClient();
+  const payload: Record<string, unknown> = {
+    user_id: userId,
+    ai_credit_budget_usd: patch.aiCreditBudgetUsd,
+    ai_credit_budget_start_date: patch.aiCreditBudgetStartDate,
+    ai_usd_to_local_rate: patch.aiUsdToLocalRate,
+    ai_local_currency_code:
+      patch.aiLocalCurrencyCode.trim().toUpperCase() || "GTQ",
+    ai_billing_project_label: patch.aiBillingProjectLabel.trim(),
+  };
+  if (
+    typeof patch.aiLowBalanceAlertUsd === "number" &&
+    Number.isFinite(patch.aiLowBalanceAlertUsd) &&
+    patch.aiLowBalanceAlertUsd >= 0
+  ) {
+    payload.ai_low_balance_alert_usd =
+      Math.round(patch.aiLowBalanceAlertUsd * 100) / 100;
+  }
+  const { error } = await admin
+    .from("ai_usage_settings")
+    .upsert(payload, { onConflict: "user_id" });
+
+  if (error) {
+    throw new Error(`No se pudo guardar el presupuesto IA: ${error.message}`);
+  }
+}
+
+/**
+ * Anchors the operator's exact Google AI Studio USD balance at `now()` so every
+ * subsequent token across owner + all subscribers deducts cleanly in real time.
+ */
+export async function syncAiStudioBalance(
+  userId: string,
+  params: {
+    exactBalanceUsd: number;
+    lowBalanceAlertUsd?: number;
+    note?: string;
+    aiUsdToLocalRate?: number;
+    aiLocalCurrencyCode?: string;
+    aiBillingProjectLabel?: string;
+  }
+): Promise<void> {
+  const admin = createAdminClient();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const todayGt = todayGuatemalaYmd(now);
+
+  const [{ data: existing }, defaultFx] = await Promise.all([
+    admin
+      .from("ai_usage_settings")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    getOwnerUsdToGtqRate(),
+  ]);
+
+  const roundedBalance = Math.max(0, Math.round(params.exactBalanceUsd * 100) / 100);
+  const prevHistory = parseTopupHistory(existing?.ai_credit_topup_history);
+  const nextHistory: AiCreditTopupEntry[] = [
+    {
+      kind: "sync" as const,
+      amountUsd: roundedBalance,
+      resultingBalanceUsd: roundedBalance,
+      at: nowIso,
+      note: (params.note ?? "").trim().slice(0, 120) || "Saldo sincronizado con AI Studio",
+    },
+    ...prevHistory,
+  ].slice(0, 20);
+
   const { error } = await admin.from("ai_usage_settings").upsert(
     {
       user_id: userId,
-      ai_credit_budget_usd: patch.aiCreditBudgetUsd,
-      ai_credit_budget_start_date: patch.aiCreditBudgetStartDate,
-      ai_usd_to_local_rate: patch.aiUsdToLocalRate,
-      ai_local_currency_code: patch.aiLocalCurrencyCode.trim().toUpperCase() || "USD",
-      ai_billing_project_label: patch.aiBillingProjectLabel.trim(),
+      ai_credit_budget_usd: roundedBalance,
+      ai_credit_budget_start_date: todayGt,
+      ai_credit_balance_synced_at: nowIso,
+      ai_low_balance_alert_usd:
+        typeof params.lowBalanceAlertUsd === "number" &&
+        Number.isFinite(params.lowBalanceAlertUsd) &&
+        params.lowBalanceAlertUsd >= 0
+          ? Math.round(params.lowBalanceAlertUsd * 100) / 100
+          : Number(existing?.ai_low_balance_alert_usd ?? 2),
+      ai_usd_to_local_rate:
+        params.aiUsdToLocalRate && params.aiUsdToLocalRate > 0
+          ? params.aiUsdToLocalRate
+          : Number(existing?.ai_usd_to_local_rate ?? defaultFx ?? DEFAULT_USD_TO_GTQ_RATE),
+      ai_local_currency_code:
+        (params.aiLocalCurrencyCode?.trim().toUpperCase()) ||
+        (existing?.ai_local_currency_code ? String(existing.ai_local_currency_code) : "GTQ"),
+      ai_billing_project_label:
+        params.aiBillingProjectLabel !== undefined
+          ? params.aiBillingProjectLabel.trim()
+          : existing?.ai_billing_project_label
+            ? String(existing.ai_billing_project_label)
+            : "Bosque resstauracion",
+      ai_credit_topup_history: nextHistory,
     },
     { onConflict: "user_id" }
   );
 
   if (error) {
-    throw new Error(`No se pudo guardar el presupuesto IA: ${error.message}`);
+    throw new Error(`No se pudo sincronizar el saldo de AI Studio: ${error.message}`);
+  }
+}
+
+/**
+ * Records a new credit deposit/top-up (+USD) in Google AI Studio.
+ * Re-anchors `ai_credit_balance_synced_at = now()` at `remaining + topup`, which both
+ * preserves exact remaining balance and automatically re-arms low-balance alerts.
+ */
+export async function recordAiStudioTopup(
+  userId: string,
+  params: {
+    topupAmountUsd: number;
+    note?: string;
+  }
+): Promise<void> {
+  const current = await getAiUsageDashboardData(userId);
+  const addUsd = Math.max(0, Math.round(params.topupAmountUsd * 100) / 100);
+  const baseRemaining = current.budget.remainingUsd ?? 0;
+  const nextBalance = Math.round((baseRemaining + addUsd) * 100) / 100;
+
+  const admin = createAdminClient();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const todayGt = todayGuatemalaYmd(now);
+
+  const nextHistory: AiCreditTopupEntry[] = [
+    {
+      kind: "topup" as const,
+      amountUsd: addUsd,
+      resultingBalanceUsd: nextBalance,
+      at: nowIso,
+      note: (params.note ?? "").trim().slice(0, 120) || `Abono +$${addUsd.toFixed(2)} USD`,
+    },
+    ...current.topupHistory,
+  ].slice(0, 20);
+
+  const { error } = await admin.from("ai_usage_settings").upsert(
+    {
+      user_id: userId,
+      ai_credit_budget_usd: nextBalance,
+      ai_credit_budget_start_date: todayGt,
+      ai_credit_balance_synced_at: nowIso,
+      ai_low_balance_alert_usd: current.lowBalanceAlertUsd,
+      ai_usd_to_local_rate: current.usdToLocalRate,
+      ai_local_currency_code: current.localCurrencyCode,
+      ai_billing_project_label: current.billingProjectLabel,
+      ai_credit_topup_history: nextHistory,
+    },
+    { onConflict: "user_id" }
+  );
+
+  if (error) {
+    throw new Error(`No se pudo registrar el abono de AI Studio: ${error.message}`);
   }
 }

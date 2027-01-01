@@ -1054,7 +1054,7 @@ export const POST = handleSchedule(async (metadata) => {
           localDate: clock.localDate,
           configuredDays: Array.isArray(satPref.sat_reminder_days)
             ? satPref.sat_reminder_days
-            : [25, 28, 31],
+            : [31],
           currentMonthStatus: curSummary.status,
           previousMonthStatus: prevSummary.status,
           previousMonthHasInvoicedOrEnabled: true,
@@ -1107,10 +1107,14 @@ export const POST = handleSchedule(async (metadata) => {
             pendingFelForPeriod > 0
               ? ` · ${pendingFelForPeriod} cobro(s) sin FEL subida`
               : "";
+          const lastDayHint =
+            trigger.kind === "month_end_closing" && trigger.daysLeftInMonth === 0
+              ? " Hoy es el último día del mes: declara al cierre del día para incluir todas tus FEL y evitar rectificar el formulario."
+              : "";
           const body =
             targetSummary.totalInvoicedGtq > 0
-              ? `Facturado: ${formatMoney(targetSummary.totalInvoicedGtq, "GTQ")} (${breakdownParts.join(" + ")}) → Impuesto est. (${ratePct}%): ${formatMoney(targetSummary.estimatedTaxGtq, "GTQ")}${pendingFelHint}${recHint}.`
-              : `Sin facturas registradas en ${periodLabel}. Recuerda presentar declaración a cero en Declaraguate si corresponde${pendingFelHint}${recHint}.`;
+              ? `Facturado: ${formatMoney(targetSummary.totalInvoicedGtq, "GTQ")} (${breakdownParts.join(" + ")}) → Impuesto est. (${ratePct}%): ${formatMoney(targetSummary.estimatedTaxGtq, "GTQ")}${pendingFelHint}${recHint}.${lastDayHint}`
+              : `Sin facturas registradas en ${periodLabel}. Recuerda presentar declaración a cero en Declaraguate si corresponde${pendingFelHint}${recHint}.${lastDayHint}`;
 
           const actionUrl = "/finanzas?tab=resumen&sat=1";
           const claimed = await claimFinanceReminderSlot({

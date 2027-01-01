@@ -39,9 +39,12 @@ export function AiUsagePanel() {
 
   const [budgetInput, setBudgetInput] = useState("100");
   const [startDateInput, setStartDateInput] = useState("");
-  const [rateInput, setRateInput] = useState("1");
-  const [currencyInput, setCurrencyInput] = useState("USD");
+  const [rateInput, setRateInput] = useState("7.75");
+  const [currencyInput, setCurrencyInput] = useState("GTQ");
   const [projectLabelInput, setProjectLabelInput] = useState("");
+  const [lowBalanceAlertInput, setLowBalanceAlertInput] = useState("2");
+  const [quickTopupInput, setQuickTopupInput] = useState("10");
+  const [quickActionBusy, setQuickActionBusy] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -63,6 +66,7 @@ export function AiUsagePanel() {
         setRateInput(String(payload.data.usdToLocalRate));
         setCurrencyInput(payload.data.localCurrencyCode);
         setProjectLabelInput(payload.data.billingProjectLabel);
+        setLowBalanceAlertInput(String(payload.data.lowBalanceAlertUsd ?? 2));
       } catch {
         /* non-admin or unavailable -> stay hidden */
       }
@@ -89,17 +93,21 @@ export function AiUsagePanel() {
     setFeedback(null);
     try {
       const budgetNum = budgetInput.trim() === "" ? null : Number(budgetInput);
-      const rateNum = Number(rateInput) || 1;
+      const rateNum = Number(rateInput) || 7.75;
+      const alertNum = Number(lowBalanceAlertInput);
       const res = await fetch("/api/ai/usage", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: "settings",
           aiCreditBudgetUsd:
             budgetNum !== null && Number.isFinite(budgetNum) ? budgetNum : null,
           aiCreditBudgetStartDate: startDateInput,
-          aiUsdToLocalRate: rateNum > 0 ? rateNum : 1,
-          aiLocalCurrencyCode: currencyInput.trim() || "USD",
+          aiUsdToLocalRate: rateNum > 0 ? rateNum : 7.75,
+          aiLocalCurrencyCode: currencyInput.trim() || "GTQ",
           aiBillingProjectLabel: projectLabelInput.trim(),
+          aiLowBalanceAlertUsd:
+            Number.isFinite(alertNum) && alertNum >= 0 ? alertNum : 2,
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as {
@@ -118,6 +126,70 @@ export function AiUsagePanel() {
       setFeedback({ type: "err", text: "Error de red al guardar presupuesto." });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickBalanceAction = async (mode: "sync_balance" | "add_topup") => {
+    const rawNum =
+      mode === "sync_balance" ? Number(budgetInput) : Number(quickTopupInput);
+    if (!Number.isFinite(rawNum) || (mode === "add_topup" ? rawNum <= 0 : rawNum < 0)) {
+      setFeedback({
+        type: "err",
+        text:
+          mode === "add_topup"
+            ? "Ingresa un abono válido mayor a $0."
+            : "Ingresa un saldo exacto en USD válido.",
+      });
+      return;
+    }
+    setQuickActionBusy(mode);
+    setFeedback(null);
+    try {
+      const alertNum = Number(lowBalanceAlertInput);
+      const res = await fetch("/api/ai/usage", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          mode === "sync_balance"
+            ? {
+                mode: "sync_balance",
+                exactBalanceUsd: rawNum,
+                lowBalanceAlertUsd:
+                  Number.isFinite(alertNum) && alertNum >= 0 ? alertNum : 2,
+              }
+            : {
+                mode: "add_topup",
+                topupAmountUsd: rawNum,
+              }
+        ),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        data?: AiUsageDashboardData;
+      };
+      if (!res.ok || !payload.data) {
+        setFeedback({
+          type: "err",
+          text: payload.error || "No se pudo actualizar el saldo.",
+        });
+        return;
+      }
+      setData(payload.data);
+      setBudgetInput(
+        payload.data.budgetUsd !== null ? String(payload.data.budgetUsd) : ""
+      );
+      setStartDateInput(payload.data.budgetStartDate);
+      setFeedback({
+        type: "ok",
+        text:
+          mode === "sync_balance"
+            ? `Saldo sincronizado en ${formatUsd(rawNum, 2)}. Cada nuevo token se descontará en tiempo real.`
+            : `Abono de +${formatUsd(rawNum, 2)} sumado al saldo disponible.`,
+      });
+    } catch {
+      setFeedback({ type: "err", text: "Error de red actualizando saldo." });
+    } finally {
+      setQuickActionBusy(null);
     }
   };
 
@@ -146,13 +218,13 @@ export function AiUsagePanel() {
             )}
           </div>
           <p className="text-xs text-subtle">
-            Tokens exactos reportados por Gemini, desglose por función (Colibrí y Trading OCR), caché y control de créditos.
+            Consumo global de tu clave Gemini (tú + suscriptores Colibrí), saldo restante estimado y alertas automáticas de recarga.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <a
-            href="https://aistudio.google.com/app/apikey"
+            href="https://aistudio.google.com/spend"
             target="_blank"
             rel="noopener noreferrer"
             className="btn-secondary !py-1.5 !px-2.5 text-[11px]"
@@ -236,11 +308,13 @@ export function AiUsagePanel() {
             </span>
             <span className="font-mono text-muted">
               {usedPct.toFixed(1)}%
-              {data.budget.projectedMonthsRemaining !== null
-                ? data.budget.projectedMonthsRemaining > 24
-                  ? " · > 24 meses"
-                  : ` · ~${data.budget.projectedMonthsRemaining} meses`
-                : ""}
+              {data.budget.projectedDaysRemaining !== null
+                ? ` · ~${data.budget.projectedDaysRemaining} días restantes`
+                : data.budget.projectedMonthsRemaining !== null
+                  ? data.budget.projectedMonthsRemaining > 24
+                    ? " · > 24 meses"
+                    : ` · ~${data.budget.projectedMonthsRemaining} meses`
+                  : ""}
             </span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-surface-raised">
@@ -287,6 +361,52 @@ export function AiUsagePanel() {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Global Split: Owner vs Colibrí Subscribers (30d) */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 tabular-nums">
+        <div className="rounded-xl border border-line bg-surface-soft/35 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <p className="font-semibold text-ink">Tu uso (Bosque + Trading · 30d)</p>
+            <p className="text-[11px] text-subtle">
+              {data.byAudience.owner.requests} req ·{" "}
+              {formatCompactTokens(data.byAudience.owner.totalTokens)} tok
+            </p>
+          </div>
+          <div className="text-right font-mono">
+            <p className="font-bold text-ink">
+              {formatUsd(data.byAudience.owner.costUsd)}
+            </p>
+            <p className="text-[10px] text-subtle">
+              {formatLocalAmount(
+                data.byAudience.owner.costLocal,
+                data.localCurrencyCode
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="rounded-xl border border-line bg-surface-soft/35 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <p className="font-semibold text-ink">
+              Suscriptores Colibrí ({data.byAudience.subscribers.activeUsersCount} activos · 30d)
+            </p>
+            <p className="text-[11px] text-subtle">
+              {data.byAudience.subscribers.requests} req ·{" "}
+              {formatCompactTokens(data.byAudience.subscribers.totalTokens)} tok
+            </p>
+          </div>
+          <div className="text-right font-mono">
+            <p className="font-bold text-ink">
+              {formatUsd(data.byAudience.subscribers.costUsd)}
+            </p>
+            <p className="text-[10px] text-subtle">
+              {formatLocalAmount(
+                data.byAudience.subscribers.costLocal,
+                data.localCurrencyCode
+              )}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -383,7 +503,7 @@ export function AiUsagePanel() {
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-[11px] text-subtle">Moneda local (ej. USD, GTQ, MXN)</span>
+              <span className="text-[11px] text-subtle">Moneda local (ej. GTQ, USD, MXN)</span>
               <input
                 type="text"
                 maxLength={8}
@@ -392,6 +512,38 @@ export function AiUsagePanel() {
                 className="input-field !py-1.5 text-xs font-mono"
               />
             </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] text-subtle">Alertarme cuando baje de (USD)</span>
+              <input
+                type="number"
+                step="0.50"
+                min="0"
+                value={lowBalanceAlertInput}
+                onChange={(e) => setLowBalanceAlertInput(e.target.value)}
+                className="input-field !py-1.5 text-xs font-mono"
+              />
+            </label>
+            <div className="space-y-1">
+              <span className="block text-[11px] text-subtle">Registrar abono rápido (+USD)</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={quickTopupInput}
+                  onChange={(e) => setQuickTopupInput(e.target.value)}
+                  className="input-field !py-1.5 text-xs font-mono w-24"
+                />
+                <button
+                  type="button"
+                  disabled={quickActionBusy !== null}
+                  onClick={() => void handleQuickBalanceAction("add_topup")}
+                  className="btn-secondary !py-1.5 !px-2.5 text-xs cursor-pointer"
+                >
+                  {quickActionBusy === "add_topup" ? "Sumando…" : "Sumar abono"}
+                </button>
+              </div>
+            </div>
             <label className="block space-y-1 sm:col-span-2">
               <span className="text-[11px] text-subtle">Etiqueta de proyecto Google (opcional)</span>
               <input
@@ -399,22 +551,32 @@ export function AiUsagePanel() {
                 maxLength={80}
                 value={projectLabelInput}
                 onChange={(e) => setProjectLabelInput(e.target.value)}
-                placeholder="Ej. Bosque · Google AI Studio"
+                placeholder="Ej. Bosque resstauracion"
                 className="input-field !py-1.5 text-xs"
               />
             </label>
-            <div className="flex justify-end gap-2 sm:col-span-2">
+            <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
               <button
                 type="button"
                 onClick={() => setShowConfig(false)}
-                className="btn-secondary !py-1.5 !px-3 text-xs"
+                className="btn-secondary !py-1.5 !px-3 text-xs cursor-pointer"
               >
                 Cancelar
               </button>
               <button
+                type="button"
+                disabled={quickActionBusy !== null || saving}
+                onClick={() => void handleQuickBalanceAction("sync_balance")}
+                className="btn-secondary !py-1.5 !px-3 text-xs cursor-pointer"
+              >
+                {quickActionBusy === "sync_balance"
+                  ? "Sincronizando…"
+                  : "Sincronizar saldo desde hoy"}
+              </button>
+              <button
                 type="submit"
-                disabled={saving}
-                className="btn-primary !py-1.5 !px-3.5 text-xs"
+                disabled={saving || quickActionBusy !== null}
+                className="btn-primary !py-1.5 !px-3.5 text-xs cursor-pointer"
               >
                 {saving ? "Guardando…" : "Guardar presupuesto"}
               </button>

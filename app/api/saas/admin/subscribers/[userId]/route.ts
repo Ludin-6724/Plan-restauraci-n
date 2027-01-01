@@ -39,6 +39,7 @@ const manageSchema = z.object({
   monthlyChatLimit: z.number().int().min(0).max(5000).optional(),
   monthlyOcrLimit: z.number().int().min(0).max(1000).optional(),
   monthlyCoachLimit: z.number().int().min(0).max(500).optional(),
+  monthlyAiBudgetGtq: z.number().min(0.5).max(500).nullable().optional(),
 });
 
 export async function POST(
@@ -106,6 +107,7 @@ export async function POST(
       monthlyChatLimit: parsed.data.monthlyChatLimit,
       monthlyOcrLimit: parsed.data.monthlyOcrLimit,
       monthlyCoachLimit: parsed.data.monthlyCoachLimit,
+      monthlyAiBudgetGtq: parsed.data.monthlyAiBudgetGtq,
     });
 
     outcome = "success";

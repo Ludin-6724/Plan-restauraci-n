@@ -2204,6 +2204,14 @@ export function FinancePrefsModal({
   const [satTaxRatePct, setSatTaxRatePct] = useState(
     String(preferences.sat_tax_rate_pct ?? 5)
   );
+  const [satReminderCadence, setSatReminderCadence] = useState<
+    "last_day" | "early_and_last_day"
+  >(() => {
+    const days = preferences.sat_reminder_days ?? [31];
+    return days.length === 1 && days[0] === 31
+      ? "last_day"
+      : "early_and_last_day";
+  });
   const [recurrenteAccountId, setRecurrenteAccountId] = useState(
     preferences.recurrente_holding_account_id ?? ""
   );
@@ -2245,6 +2253,8 @@ export function FinancePrefsModal({
         sat_tax_enabled: satTaxEnabled,
         sat_tax_regime: satTaxRegime,
         sat_tax_rate_pct: Number.isFinite(taxRate) ? taxRate : 5,
+        sat_reminder_days:
+          satReminderCadence === "last_day" ? [31] : [25, 28, 31],
         recurrente_holding_account_id: recurrenteAccountId || null,
         recurrente_invoice_mode: recurrenteInvoiceMode,
       });
@@ -2462,9 +2472,34 @@ export function FinancePrefsModal({
                 </>
               )}
 
+              <label className="block space-y-1">
+                <span className="text-[11px] text-muted">
+                  Cuándo recordarte declarar ante la SAT
+                </span>
+                <select
+                  value={satReminderCadence}
+                  onChange={(e) =>
+                    setSatReminderCadence(
+                      e.target.value === "early_and_last_day"
+                        ? "early_and_last_day"
+                        : "last_day"
+                    )
+                  }
+                  className="input-field text-xs"
+                >
+                  <option value="last_day">
+                    Último día del mes (recomendado — evita rectificar formulario)
+                  </option>
+                  <option value="early_and_last_day">
+                    Anticipado (días 25, 28 y último día del mes)
+                  </option>
+                </select>
+              </label>
+
               <p className="text-[11px] text-subtle">
-                Te avisa los días 25, 28 y cierre de mes (y los primeros días del mes
-                siguiente si quedó pendiente). Solo suma ingresos facturados.
+                {satReminderCadence === "last_day"
+                  ? "Te avisa el último día calendario de cada mes (28/29 en feb, 30 o 31) y los días 1, 3 y 5 si quedó pendiente. Solo suma ingresos facturados."
+                  : "Te avisa los días 25, 28 y cierre de mes (y los primeros días del mes siguiente si quedó pendiente). Solo suma ingresos facturados."}
               </p>
             </div>
           )}

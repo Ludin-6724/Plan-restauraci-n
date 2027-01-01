@@ -64,6 +64,7 @@ import {
   type SaasSubscriberAdminView,
   type SaasSystemHealthStatus,
 } from "../types";
+import { SaasAiStudioBalanceCard } from "./SaasAiStudioBalanceCard";
 import { SaasChurnFeedbackTab } from "./SaasChurnFeedbackTab";
 import { SaasDeleteSubscriberModal } from "./SaasDeleteSubscriberModal";
 import { SaasGrantPaymentModal } from "./SaasGrantPaymentModal";
@@ -1268,6 +1269,9 @@ export function SaasAdminConsole({
           </div>
         </div>
       )}
+
+      {/* Real-Time Global Google AI Studio Balance & Low-Balance Monitor */}
+      <SaasAiStudioBalanceCard onToast={onToast} />
 
       {actionError && (
         <div

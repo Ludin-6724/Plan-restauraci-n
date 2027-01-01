@@ -146,6 +146,17 @@ export const PLAN_AI_LIMITS = {
   paid: { chat: 150, ocr: 20, coach: 10 },
 } as const;
 
+/**
+ * Default monthly Gemini AI cost budgets in GTQ per tier.
+ * At Q7.75/USD on gemini-3.5-flash-lite, Q5.00 (~US$0.65, 5% of Q100/mo)
+ * covers ~210 avg chats (~142 heavy P90 chats) while capping AI COGS at 5%.
+ */
+export const PLAN_AI_BUDGET_GTQ = {
+  trial: 1.0,
+  provisional: 1.5,
+  paid: 5.0,
+} as const;
+
 export interface FinanceSubscription {
   user_id: string;
   plan_code: FinanceSaasPlanCode;
@@ -157,6 +168,7 @@ export interface FinanceSubscription {
   monthly_chat_limit: number;
   monthly_ocr_limit: number;
   monthly_coach_limit: number;
+  monthly_ai_budget_gtq?: number | null;
   customer_email: string;
   customer_name: string;
   customer_phone?: string;
@@ -211,6 +223,11 @@ export interface SaasSubscriberMonthlyUsage {
   chatUsed: number;
   ocrUsed: number;
   coachUsed: number;
+  totalTokens?: number;
+  estimatedCostUsd?: number;
+  estimatedCostGtq?: number;
+  budgetGtq?: number;
+  usagePct?: number;
 }
 
 export interface SaasSubscriberAdminView extends FinanceSubscription {
@@ -396,6 +413,10 @@ export interface AiQuotaUsageSnapshot {
   ocrLimit: number;
   coachUsed: number;
   coachLimit: number;
+  /** Unified percentage (0..100) of monthly AI capacity consumed. Never exposes internal costs. */
+  usagePct?: number;
+  /** Remaining percentage (0..100) of monthly AI capacity. */
+  remainingPct?: number;
 }
 
 export interface SubscriptionAccessEvaluation {
@@ -409,6 +430,7 @@ export interface SubscriptionAccessEvaluation {
     ocr: number;
     coach: number;
   };
+  monthlyBudgetGtq?: number;
   reason: string | null;
 }
 

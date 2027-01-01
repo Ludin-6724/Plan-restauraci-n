@@ -20,11 +20,16 @@ import { FinanceModalFrame } from "@/features/finance/components/FinanceModalFra
 import { formatMoney } from "@/features/finance/types";
 import { formatShortDateEs } from "../navigation";
 import {
+  PLAN_AI_BUDGET_GTQ,
   PLAN_AI_LIMITS,
   type FinancePaymentProofWithCustomer,
   type SaasBillingEventAdminView,
   type SaasSubscriberAdminView,
 } from "../types";
+import {
+  formatCompactTokenCount,
+  resolveSubscriberMonthlyBudgetGtq,
+} from "../utils/ai-quota-alerts";
 
 export function SubscriberEditModal({
   subscriber,
@@ -52,6 +57,12 @@ export function SubscriberEditModal({
   const [chatLimit, setChatLimit] = useState(String(subscriber.monthly_chat_limit));
   const [ocrLimit, setOcrLimit] = useState(String(subscriber.monthly_ocr_limit));
   const [coachLimit, setCoachLimit] = useState(String(subscriber.monthly_coach_limit));
+  const [aiBudgetGtq, setAiBudgetGtq] = useState(
+    subscriber.monthly_ai_budget_gtq !== null &&
+      subscriber.monthly_ai_budget_gtq !== undefined
+      ? String(subscriber.monthly_ai_budget_gtq)
+      : ""
+  );
   const [customerPhone, setCustomerPhone] = useState(subscriber.customer_phone ?? "");
   const [customerNit, setCustomerNit] = useState(subscriber.customer_nit ?? "CF");
   const [adminNotes, setAdminNotes] = useState(subscriber.admin_notes ?? "");
@@ -158,6 +169,17 @@ export function SubscriberEditModal({
       ? `${periodEndYmd.trim()}T23:59:59.000Z`
       : null;
 
+    const trimmedBudget = aiBudgetGtq.trim();
+    let parsedBudget: number | null = null;
+    if (trimmedBudget !== "") {
+      const num = Number(trimmedBudget);
+      if (!Number.isFinite(num) || num < 0.5 || num > 500) {
+        setError("Ingresa un tope mensual IA entre Q0.50 y Q500.00 (o déjalo vacío para usar el automático).");
+        return;
+      }
+      parsedBudget = Math.round(num * 100) / 100;
+    }
+
     await runSubscriberAction(
       "update_details",
       {
@@ -166,6 +188,7 @@ export function SubscriberEditModal({
         monthlyChatLimit: Math.max(0, Math.round(Number(chatLimit) || 0)),
         monthlyOcrLimit: Math.max(0, Math.round(Number(ocrLimit) || 0)),
         monthlyCoachLimit: Math.max(0, Math.round(Number(coachLimit) || 0)),
+        monthlyAiBudgetGtq: parsedBudget,
         customerPhone: customerPhone.trim(),
         customerNit: customerNit.trim().toUpperCase() || "CF",
         adminNotes: adminNotes.trim(),
@@ -356,10 +379,68 @@ export function SubscriberEditModal({
             </label>
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">
-                Cuotas mensuales de Colibrí IA
+          <div className="space-y-2.5 rounded-xl border border-line bg-surface-soft/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">
+                Tope mensual de IA (presupuesto real en GTQ)
+              </span>
+              <span className="text-[11px] text-subtle tabular-nums">
+                Mes actual:{" "}
+                <strong className="text-ink">
+                  {formatMoney(subscriber.monthly_usage.estimatedCostGtq ?? 0, "GTQ")}
+                </strong>{" "}
+                /{" "}
+                {formatMoney(
+                  subscriber.monthly_usage.budgetGtq ??
+                    resolveSubscriberMonthlyBudgetGtq(
+                      subscriber.effective_tier,
+                      subscriber.monthly_ai_budget_gtq
+                    ),
+                  "GTQ"
+                )}{" "}
+                ({subscriber.monthly_usage.usagePct ?? 0}%)
+                {(subscriber.monthly_usage.totalTokens ?? 0) > 0
+                  ? ` · ${formatCompactTokenCount(subscriber.monthly_usage.totalTokens ?? 0)} tok`
+                  : ""}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-end">
+              <TextInput
+                label="Tope mensual IA en GTQ (vacío = automático)"
+                type="number"
+                value={aiBudgetGtq}
+                onChange={setAiBudgetGtq}
+                placeholder={`Auto (Q${PLAN_AI_BUDGET_GTQ.paid.toFixed(2)} pago / Q${PLAN_AI_BUDGET_GTQ.trial.toFixed(2)} prueba)`}
+              />
+              <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setAiBudgetGtq("")}
+                  className="btn-secondary min-h-9 px-2.5 text-[11px] cursor-pointer"
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiBudgetGtq("5")}
+                  className="btn-secondary min-h-9 px-2.5 text-[11px] cursor-pointer"
+                >
+                  Q5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiBudgetGtq("10")}
+                  className="btn-secondary min-h-9 px-2.5 text-[11px] cursor-pointer"
+                >
+                  Q10
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-line/60">
+              <span className="text-[11px] font-medium text-muted">
+                Límites de referencia por función (solo auditoría)
               </span>
               <button
                 type="button"

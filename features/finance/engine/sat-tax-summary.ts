@@ -48,17 +48,20 @@ export function formatPeriodMonthLabelEs(periodMonth: string): string {
   return Number.isFinite(yRaw) ? `${name} ${yRaw}` : name;
 }
 
+export const DEFAULT_SAT_REMINDER_DAYS: readonly number[] = [31];
+
 /**
- * Clamps configured day-of-month reminder triggers (e.g. [25, 28, 31]) to the actual
- * length of the target month so day 31 fires on Feb 28/29 or Apr 30.
+ * Clamps configured day-of-month reminder triggers (default [31] = last day of month)
+ * to the actual length of the target month so day 31 fires on Feb 28/29 or Apr 30.
  */
 export function resolveEffectiveReminderDaysForMonth(
   year: number,
   month1To12: number,
-  configuredDays: number[] = [25, 28, 31]
+  configuredDays: number[] = [...DEFAULT_SAT_REMINDER_DAYS]
 ): number[] {
   const maxDay = daysInYearMonth(year, month1To12);
-  const source = configuredDays.length > 0 ? configuredDays : [25, 28, 31];
+  const source =
+    configuredDays.length > 0 ? configuredDays : [...DEFAULT_SAT_REMINDER_DAYS];
   const clamped = source
     .map((d) => Math.round(Number(d)))
     .filter((d) => Number.isFinite(d) && d >= 1 && d <= 31)
@@ -82,7 +85,7 @@ export type SatReminderTrigger =
 
 /**
  * Evaluates whether a SAT monthly tax reminder should fire on `localDate` (YYYY-MM-DD):
- * 1) End-of-month closing reminders for `currentMonth` on configured reminder days (e.g. 25, 28, last day)
+ * 1) End-of-month closing reminder for `currentMonth` on configured reminder days (default: last day of month)
  *    if `currentMonthStatus === "pending"`.
  * 2) Start-of-month follow-up reminders (days 1, 3, 5) for `previousMonth` if `previousMonthStatus === "pending"`.
  */

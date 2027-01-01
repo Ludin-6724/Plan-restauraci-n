@@ -490,12 +490,19 @@ export async function POST(request: Request) {
 
     if (userId) {
       const uid = userId;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const errStatus =
+        typeof (err as { status?: unknown })?.status === "number"
+          ? ((err as { status: number }).status)
+          : null;
       after(async () => {
         await logAiUsageSafely({
           userId: uid,
           status: "error",
           usage: { latencyMs: Math.round(performance.now() - startedAt) },
           hasImage,
+          errorMessage: errMsg,
+          errorStatus: errStatus,
         });
       });
     }

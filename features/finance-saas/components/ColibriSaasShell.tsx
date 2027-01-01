@@ -598,7 +598,7 @@ export function ColibriSaasShell({
             ) : (
               quota && (
                 <p className="text-[11px] text-subtle tabular-nums">
-                  IA mes: {quota.chatUsed}/{quota.chatLimit} chats · {quota.ocrUsed}/{quota.ocrLimit} fotos
+                  Capacidad IA: {quota.usagePct ?? 0}% del mes
                 </p>
               )
             )}

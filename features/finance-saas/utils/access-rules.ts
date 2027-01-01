@@ -4,6 +4,7 @@ import {
   type FinanceSubscription,
   type SubscriptionAccessEvaluation,
 } from "../types";
+import { resolveSubscriberMonthlyBudgetGtq } from "./ai-quota-alerts";
 
 const INTERNAL_DEMO_EMAIL_DOMAIN = "@colibri-finanzas.local";
 
@@ -66,6 +67,7 @@ export function evaluateSubscriptionAccess(
       hoursRemaining: 0,
       accessUntil: null,
       limits: { chat: 0, ocr: 0, coach: 0 },
+      monthlyBudgetGtq: 0,
       reason: "No tienes una suscripción activa de Colibrí Finanzas.",
     };
   }
@@ -78,6 +80,7 @@ export function evaluateSubscriptionAccess(
       hoursRemaining: 0,
       accessUntil: null,
       limits: { chat: 0, ocr: 0, coach: 0 },
+      monthlyBudgetGtq: 0,
       reason: "Tu acceso de IA está pausado. Sube tu comprobante de transferencia para reactivarlo.",
     };
   }
@@ -105,6 +108,10 @@ export function evaluateSubscriptionAccess(
         ocr: Math.max(sub.monthly_ocr_limit, PLAN_AI_LIMITS.paid.ocr),
         coach: Math.max(sub.monthly_coach_limit, PLAN_AI_LIMITS.paid.coach),
       },
+      monthlyBudgetGtq: resolveSubscriberMonthlyBudgetGtq(
+        "paid",
+        sub.monthly_ai_budget_gtq
+      ),
       reason: null,
     };
   }
@@ -127,6 +134,10 @@ export function evaluateSubscriptionAccess(
         ocr: Math.max(sub.monthly_ocr_limit, PLAN_AI_LIMITS.provisional.ocr),
         coach: Math.max(sub.monthly_coach_limit, PLAN_AI_LIMITS.provisional.coach),
       },
+      monthlyBudgetGtq: resolveSubscriberMonthlyBudgetGtq(
+        "provisional",
+        sub.monthly_ai_budget_gtq
+      ),
       reason: null,
     };
   }
@@ -145,6 +156,10 @@ export function evaluateSubscriptionAccess(
         ocr: sub.monthly_ocr_limit || PLAN_AI_LIMITS.trial.ocr,
         coach: sub.monthly_coach_limit || PLAN_AI_LIMITS.trial.coach,
       },
+      monthlyBudgetGtq: resolveSubscriberMonthlyBudgetGtq(
+        "trial",
+        sub.monthly_ai_budget_gtq
+      ),
       reason: null,
     };
   }
@@ -156,6 +171,7 @@ export function evaluateSubscriptionAccess(
     hoursRemaining: 0,
     accessUntil: sub.current_period_end || sub.trial_ends_at || null,
     limits: { chat: 0, ocr: 0, coach: 0 },
+    monthlyBudgetGtq: 0,
     reason:
       `Tu período de prueba o mensualidad venció. Activa tu Plan Fundador (Q${DEFAULT_FOUNDER_PRICE_GTQ}/mes) con tarjeta o transferencia para reactivar Colibrí IA al instante.`,
   };
@@ -186,6 +202,8 @@ export function evaluateQuotaDecision(params: {
     chatUsed: number;
     ocrUsed: number;
     coachUsed: number;
+    /** Server-computed GTQ cost of billable AI calls in the current Guatemala month. */
+    estimatedCostGtq?: number;
   };
   resetsAt: string;
 }): QuotaCheckResult {
@@ -209,6 +227,45 @@ export function evaluateQuotaDecision(params: {
         "Tu acceso a funciones de IA venció. Activa tu plan por transferencia para continuar.",
       used: 0,
       limit: 0,
+      resetsAt: params.resetsAt,
+    };
+  }
+
+  // Primary enforcement: real monthly GTQ AI cost budget (e.g. Q5.00 paid / Q1.00 trial).
+  // Never exposes internal quetzal amounts to customers — only unified capacity percentage.
+  const budgetGtq =
+    params.access.monthlyBudgetGtq ??
+    resolveSubscriberMonthlyBudgetGtq(params.access.effectiveTier);
+  if (
+    typeof params.monthlyUsage.estimatedCostGtq === "number" &&
+    Number.isFinite(params.monthlyUsage.estimatedCostGtq) &&
+    budgetGtq > 0
+  ) {
+    const costCents = Math.round(Math.max(0, params.monthlyUsage.estimatedCostGtq) * 100);
+    const budgetCents = Math.round(budgetGtq * 100);
+    const usedPct = Math.min(100, Math.round((costCents / budgetCents) * 100));
+
+    if (costCents >= budgetCents) {
+      const tierHint =
+        params.access.effectiveTier === "trial"
+          ? ` Activa tu Plan Fundador (Q${DEFAULT_FOUNDER_PRICE_GTQ}/mes) para ampliar tu capacidad mensual.`
+          : ` Tu capacidad se reinicia el ${params.resetsAt.slice(0, 10)}.`;
+      return {
+        allowed: false,
+        httpStatus: 429,
+        errorMessage: `Alcanzaste el 100% de tu capacidad mensual de Colibrí IA.${tierHint} Puedes seguir registrando tus movimientos manualmente sin límite.`,
+        used: 100,
+        limit: 100,
+        resetsAt: params.resetsAt,
+      };
+    }
+
+    return {
+      allowed: true,
+      httpStatus: 200,
+      errorMessage: null,
+      used: usedPct,
+      limit: 100,
       resetsAt: params.resetsAt,
     };
   }

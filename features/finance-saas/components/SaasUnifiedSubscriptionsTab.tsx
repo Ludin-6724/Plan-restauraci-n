@@ -28,6 +28,10 @@ import {
   type SaasCancelReasonCode,
   type SaasSubscriberAdminView,
 } from "../types";
+import {
+  formatCompactTokenCount,
+  resolveSubscriberMonthlyBudgetGtq,
+} from "../utils/ai-quota-alerts";
 import { buildWhatsAppRenewalUrl } from "../utils/saas-admin-metrics";
 import {
   formatGuatemalaShortDateEs,
@@ -388,17 +392,35 @@ export function SaasUnifiedSubscriptionsTab({
                   busyId === `delete:${contract.id}`
                 : false;
 
-            const chatPct =
-              colibriSub && colibriSub.monthly_chat_limit > 0
-                ? Math.min(
-                    100,
-                    Math.round(
-                      (colibriSub.monthly_usage.chatUsed /
-                        colibriSub.monthly_chat_limit) *
-                        100
+            const aiBudgetGtq = colibriSub
+              ? (colibriSub.monthly_usage.budgetGtq ??
+                resolveSubscriberMonthlyBudgetGtq(
+                  colibriSub.effective_tier,
+                  colibriSub.monthly_ai_budget_gtq
+                ))
+              : 0;
+            const aiCostGtq = colibriSub
+              ? (colibriSub.monthly_usage.estimatedCostGtq ?? 0)
+              : 0;
+            const aiTokens = colibriSub
+              ? (colibriSub.monthly_usage.totalTokens ?? 0)
+              : 0;
+            const aiPct = colibriSub
+              ? typeof colibriSub.monthly_usage.usagePct === "number"
+                ? colibriSub.monthly_usage.usagePct
+                : colibriSub.monthly_chat_limit > 0
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        (colibriSub.monthly_usage.chatUsed /
+                          colibriSub.monthly_chat_limit) *
+                          100
+                      )
                     )
-                  )
-                : 0;
+                  : 0
+              : 0;
+            const aiHigh = aiPct >= 80;
+            const aiExhausted = aiPct >= 100;
 
             const waUrl = colibriSub
               ? buildWhatsAppRenewalUrl({
@@ -502,6 +524,18 @@ export function SaasUnifiedSubscriptionsTab({
                           </span>
                         )}
 
+                        {colibriSub && !colibriSub.is_suspended && aiHigh && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              aiExhausted
+                                ? "border-danger-line bg-danger-soft text-danger-text"
+                                : "border-warning-line bg-warning-soft text-warning"
+                            }`}
+                          >
+                            {aiExhausted ? "Tope IA 100%" : `IA ${aiPct}%`}
+                          </span>
+                        )}
+
                         {item.pendingProofsCount > 0 && (
                           <button
                             type="button"
@@ -553,21 +587,43 @@ export function SaasUnifiedSubscriptionsTab({
                         )}
 
                         {colibriSub && !colibriSub.is_suspended && (
-                          <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={
+                                aiExhausted
+                                  ? "font-semibold text-danger-text"
+                                  : aiHigh
+                                    ? "font-semibold text-warning"
+                                    : undefined
+                              }
+                            >
+                              IA: {aiPct}%
+                              {aiBudgetGtq > 0
+                                ? ` (${formatMoney(aiCostGtq, "GTQ")}/${formatMoney(aiBudgetGtq, "GTQ")})`
+                                : ""}
+                            </span>
                             <span>
-                              IA: {colibriSub.monthly_usage.chatUsed}/
-                              {colibriSub.monthly_chat_limit} chat ·{" "}
-                              {colibriSub.monthly_usage.ocrUsed}/
-                              {colibriSub.monthly_ocr_limit} OCR
+                              · {colibriSub.monthly_usage.chatUsed} chat ·{" "}
+                              {colibriSub.monthly_usage.ocrUsed} OCR ·{" "}
+                              {colibriSub.monthly_usage.coachUsed} coach
+                              {aiTokens > 0
+                                ? ` · ${formatCompactTokenCount(aiTokens)} tok`
+                                : ""}
                             </span>
                             <span
                               aria-hidden="true"
                               className="hidden sm:inline-block h-1.5 w-12 overflow-hidden rounded-full bg-surface-raised"
                             >
                               <span
-                                className="block h-full rounded-full bg-primary"
+                                className={`block h-full rounded-full ${
+                                  aiExhausted
+                                    ? "bg-danger-solid"
+                                    : aiHigh
+                                      ? "bg-warning"
+                                      : "bg-primary"
+                                }`}
                                 style={{
-                                  width: `${Math.max(chatPct > 0 ? 8 : 0, chatPct)}%`,
+                                  width: `${Math.max(aiPct > 0 ? 8 : 0, aiPct)}%`,
                                 }}
                               />
                             </span>

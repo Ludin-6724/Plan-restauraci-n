@@ -58,6 +58,14 @@ import {
   evaluateSubscriptionAccess,
   isInternalDemoEmail,
 } from "../utils/access-rules";
+import {
+  computeAiBudgetUsagePct,
+  convertAiUsdToGtq,
+  DEFAULT_USD_TO_GTQ_RATE,
+  getGuatemalaDayStartIso,
+  getGuatemalaMonthBoundaries,
+  resolveSubscriberMonthlyBudgetGtq,
+} from "../utils/ai-quota-alerts";
 import { computeTransferReferenceHash } from "../utils/receipt-hash";
 import {
   computeSaasSubscriberMetrics,
@@ -145,6 +153,12 @@ function mapSubscription(row: Record<string, unknown>): FinanceSubscription {
     monthly_chat_limit: Number(row.monthly_chat_limit ?? PLAN_AI_LIMITS.trial.chat),
     monthly_ocr_limit: Number(row.monthly_ocr_limit ?? PLAN_AI_LIMITS.trial.ocr),
     monthly_coach_limit: Number(row.monthly_coach_limit ?? PLAN_AI_LIMITS.trial.coach),
+    monthly_ai_budget_gtq:
+      row.monthly_ai_budget_gtq !== null &&
+      row.monthly_ai_budget_gtq !== undefined &&
+      Number.isFinite(Number(row.monthly_ai_budget_gtq))
+        ? Number(row.monthly_ai_budget_gtq)
+        : null,
     customer_email: String(row.customer_email ?? ""),
     customer_name: String(row.customer_name ?? ""),
     customer_phone: String(row.customer_phone ?? ""),
@@ -241,29 +255,30 @@ export function getMonthBoundariesUtc(now: Date = new Date()): {
   monthStartIso: string;
   resetsAtIso: string;
 } {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const monthStart = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
-  const nextMonthStart = new Date(Date.UTC(year, month + 1, 1, 0, 0, 0, 0));
-  const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
-  return {
-    monthKey,
-    monthStartIso: monthStart.toISOString(),
-    resetsAtIso: nextMonthStart.toISOString(),
-  };
+  return getGuatemalaMonthBoundaries(now);
 }
 
 export const ONBOARDING_FREE_ACTION_PREFIX = "ONBOARDING_FREE:";
 
-export function countBillableMonthlyAiUsage(
+export function summarizeBillableMonthlyAiUsage(
   rows: ReadonlyArray<{
     feature_source?: string | null;
     conversation_action?: string | null;
+    total_tokens?: number | string | null;
+    estimated_cost_usd?: number | string | null;
   }>
-): { chatUsed: number; ocrUsed: number; coachUsed: number } {
+): {
+  chatUsed: number;
+  ocrUsed: number;
+  coachUsed: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+} {
   let chatUsed = 0;
   let ocrUsed = 0;
   let coachUsed = 0;
+  let totalTokens = 0;
+  let estimatedCostUsd = 0;
   let exemptedChat = 0;
   let exemptedOcr = 0;
 
@@ -272,24 +287,76 @@ export function countBillableMonthlyAiUsage(
     const isOnboardingFree = Boolean(
       row.conversation_action?.startsWith(ONBOARDING_FREE_ACTION_PREFIX)
     );
+    const rowTokens = Math.max(0, Number(row.total_tokens ?? 0) || 0);
+    const rowCost = Math.max(0, Number(row.estimated_cost_usd ?? 0) || 0);
+
     if (src === "colibri_chat") {
       if (isOnboardingFree && exemptedChat < 1) {
         exemptedChat += 1;
-      } else {
-        chatUsed += 1;
+        continue;
       }
+      chatUsed += 1;
+      totalTokens += rowTokens;
+      estimatedCostUsd += rowCost;
     } else if (src === "finance_statement_ocr") {
       if (isOnboardingFree && exemptedOcr < 1) {
         exemptedOcr += 1;
-      } else {
-        ocrUsed += 1;
+        continue;
       }
+      ocrUsed += 1;
+      totalTokens += rowTokens;
+      estimatedCostUsd += rowCost;
     } else if (src === "finance_stewardship_coach") {
       coachUsed += 1;
+      totalTokens += rowTokens;
+      estimatedCostUsd += rowCost;
     }
   }
 
+  return {
+    chatUsed,
+    ocrUsed,
+    coachUsed,
+    totalTokens: Math.round(totalTokens),
+    estimatedCostUsd: Math.round(estimatedCostUsd * 1_000_000) / 1_000_000,
+  };
+}
+
+export function countBillableMonthlyAiUsage(
+  rows: ReadonlyArray<{
+    feature_source?: string | null;
+    conversation_action?: string | null;
+  }>
+): { chatUsed: number; ocrUsed: number; coachUsed: number } {
+  const { chatUsed, ocrUsed, coachUsed } = summarizeBillableMonthlyAiUsage(rows);
   return { chatUsed, ocrUsed, coachUsed };
+}
+
+const OWNER_FX_CACHE_TTL_MS = 5 * 60_000;
+let cachedOwnerFx: { rate: number; expiresAt: number } | null = null;
+
+/**
+ * Returns the owner's configured USD -> GTQ exchange rate (cached 5 min, defaults to 7.75).
+ */
+export async function getOwnerUsdToGtqRate(): Promise<number> {
+  if (cachedOwnerFx && cachedOwnerFx.expiresAt > Date.now()) {
+    return cachedOwnerFx.rate;
+  }
+  try {
+    const ownerId = await resolveOwnerUserId();
+    if (!ownerId) return DEFAULT_USD_TO_GTQ_RATE;
+    const prefs = await getOrInitFinancePreferences(ownerId);
+    const rate = Number(prefs?.fx_rates?.USD ?? DEFAULT_USD_TO_GTQ_RATE);
+    const safeRate =
+      Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_USD_TO_GTQ_RATE;
+    cachedOwnerFx = {
+      rate: safeRate,
+      expiresAt: Date.now() + OWNER_FX_CACHE_TTL_MS,
+    };
+    return safeRate;
+  } catch {
+    return DEFAULT_USD_TO_GTQ_RATE;
+  }
 }
 
 export async function getMonthlyAiUsageCounts(
@@ -301,16 +368,22 @@ export async function getMonthlyAiUsageCounts(
   chatUsed: number;
   ocrUsed: number;
   coachUsed: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
   dailyTotalCount: number;
 }> {
-  const { monthKey, monthStartIso, resetsAtIso } = getMonthBoundariesUtc(now);
-  const startOfDayIso = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const { monthKey, monthStartIso, resetsAtIso } =
+    getGuatemalaMonthBoundaries(now);
+  const startOfDayIso = getGuatemalaDayStartIso(now);
   const admin = createAdminClient();
   const { data } = await admin
     .from("ai_usage_logs")
-    .select("created_at, status, feature_source, conversation_action")
+    .select(
+      "created_at, status, feature_source, conversation_action, total_tokens, estimated_cost_usd"
+    )
     .eq("user_id", userId)
     .gte("created_at", monthStartIso)
+    .lt("created_at", resetsAtIso)
     .limit(2000);
 
   const rows = (data ?? []) as Array<{
@@ -318,10 +391,13 @@ export async function getMonthlyAiUsageCounts(
     status?: string | null;
     feature_source?: string | null;
     conversation_action?: string | null;
+    total_tokens?: number | string | null;
+    estimated_cost_usd?: number | string | null;
   }>;
 
   const okRows = rows.filter((r) => r.status === "ok");
-  const { chatUsed, ocrUsed, coachUsed } = countBillableMonthlyAiUsage(okRows);
+  const { chatUsed, ocrUsed, coachUsed, totalTokens, estimatedCostUsd } =
+    summarizeBillableMonthlyAiUsage(okRows);
 
   let dailyTotalCount = 0;
   for (let i = 0; i < rows.length; i += 1) {
@@ -337,6 +413,8 @@ export async function getMonthlyAiUsageCounts(
     chatUsed,
     ocrUsed,
     coachUsed,
+    totalTokens,
+    estimatedCostUsd,
     dailyTotalCount,
   };
 }
@@ -933,7 +1011,7 @@ export async function getSaasSessionPayload(user: {
   }
 
   const now = new Date();
-  const [bankDetails, sub, usage] = await Promise.all([
+  const [bankDetails, sub, usage, fxUsdToGtq] = await Promise.all([
     resolveOwnerUserId().then((ownerId) => getSaasBankTransferDetails(ownerId)),
     ensureCustomerSubscriptionAndLead({
       id: user.id,
@@ -941,8 +1019,19 @@ export async function getSaasSessionPayload(user: {
       displayName,
     }),
     getMonthlyAiUsageCounts(user.id, now),
+    getOwnerUsdToGtqRate(),
   ]);
   const access = evaluateSubscriptionAccess(sub, now);
+  const budgetGtq =
+    access.monthlyBudgetGtq ??
+    resolveSubscriberMonthlyBudgetGtq(access.effectiveTier, sub.monthly_ai_budget_gtq);
+  const estimatedCostGtq = convertAiUsdToGtq(usage.estimatedCostUsd, fxUsdToGtq);
+  const { usagePct, remainingPct } =
+    budgetGtq > 0
+      ? computeAiBudgetUsagePct(estimatedCostGtq, budgetGtq)
+      : { usagePct: 0, remainingPct: 100 };
+
+  // Customer payload exposes ONLY unified percentage (never GTQ/USD costs or token counts).
   const quota: AiQuotaUsageSnapshot = {
     monthKey: usage.monthKey,
     resetsAt: usage.resetsAt,
@@ -952,6 +1041,8 @@ export async function getSaasSessionPayload(user: {
     ocrLimit: access.limits.ocr,
     coachUsed: usage.coachUsed,
     coachLimit: access.limits.coach,
+    usagePct,
+    remainingPct,
   };
 
   return {
@@ -1182,11 +1273,12 @@ export async function listOwnerSaasDashboard(
 }> {
   const admin = createAdminClient();
   const now = new Date();
-  const { monthStartIso } = getMonthBoundariesUtc(now);
   const selectedMonth =
     options?.month && /^\d{4}-\d{2}$/.test(options.month.trim())
       ? options.month.trim()
       : toGuatemalaMonthKey(now);
+  const { monthStartIso, resetsAtIso } =
+    getGuatemalaMonthBoundaries(selectedMonth);
 
   const [
     proofsRes,
@@ -1277,17 +1369,30 @@ export async function listOwnerSaasDashboard(
     ),
   ];
 
-  // Fetch monthly AI usage per subscriber + signed receipt URLs in parallel (no N+1)
+  const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? DEFAULT_USD_TO_GTQ_RATE);
+
+  // Fetch monthly AI usage (Guatemala boundaries for selectedMonth) + signed receipt URLs in parallel (no N+1)
   const [usageRes, signedRes] = await Promise.all([
     subIds.length > 0
       ? admin
           .from("ai_usage_logs")
-          .select("user_id, feature_source")
+          .select(
+            "user_id, feature_source, conversation_action, total_tokens, estimated_cost_usd"
+          )
           .in("user_id", subIds)
           .eq("status", "ok")
           .gte("created_at", monthStartIso)
+          .lt("created_at", resetsAtIso)
           .limit(5000)
-      : Promise.resolve({ data: [] as Array<{ user_id?: string; feature_source?: string }> }),
+      : Promise.resolve({
+          data: [] as Array<{
+            user_id?: string;
+            feature_source?: string;
+            conversation_action?: string | null;
+            total_tokens?: number | string | null;
+            estimated_cost_usd?: number | string | null;
+          }>,
+        }),
     receiptPaths.length > 0
       ? admin.storage
           .from(SAAS_PROOF_BUCKET)
@@ -1296,19 +1401,53 @@ export async function listOwnerSaasDashboard(
       : Promise.resolve({ data: null }),
   ]);
 
-  const usageByUser = new Map<string, SaasSubscriberMonthlyUsage>();
+  const rowsByUser = new Map<
+    string,
+    Array<{
+      feature_source?: string | null;
+      conversation_action?: string | null;
+      total_tokens?: number | string | null;
+      estimated_cost_usd?: number | string | null;
+    }>
+  >();
   for (const row of (usageRes.data ?? []) as Array<{
     user_id?: string;
-    feature_source?: string;
+    feature_source?: string | null;
+    conversation_action?: string | null;
+    total_tokens?: number | string | null;
+    estimated_cost_usd?: number | string | null;
   }>) {
     const uid = row.user_id ? String(row.user_id) : "";
     if (!uid) continue;
-    const entry = usageByUser.get(uid) ?? { chatUsed: 0, ocrUsed: 0, coachUsed: 0 };
-    const src = row.feature_source ?? "colibri_chat";
-    if (src === "colibri_chat") entry.chatUsed += 1;
-    else if (src === "finance_statement_ocr") entry.ocrUsed += 1;
-    else if (src === "finance_stewardship_coach") entry.coachUsed += 1;
-    usageByUser.set(uid, entry);
+    const list = rowsByUser.get(uid) ?? [];
+    list.push(row);
+    rowsByUser.set(uid, list);
+  }
+
+  const usageByUser = new Map<string, SaasSubscriberMonthlyUsage>();
+  for (const sub of rawSubscribers) {
+    const rows = rowsByUser.get(sub.user_id) ?? [];
+    const summary = summarizeBillableMonthlyAiUsage(rows);
+    const evalAccess = evaluateSubscriptionAccess(sub, now);
+    const budgetGtq = resolveSubscriberMonthlyBudgetGtq(
+      evalAccess.effectiveTier,
+      sub.monthly_ai_budget_gtq
+    );
+    const estimatedCostGtq = convertAiUsdToGtq(summary.estimatedCostUsd, fxUsd);
+    const { usagePct } =
+      budgetGtq > 0
+        ? computeAiBudgetUsagePct(estimatedCostGtq, budgetGtq)
+        : { usagePct: 0 };
+    usageByUser.set(sub.user_id, {
+      chatUsed: summary.chatUsed,
+      ocrUsed: summary.ocrUsed,
+      coachUsed: summary.coachUsed,
+      totalTokens: summary.totalTokens,
+      estimatedCostUsd: summary.estimatedCostUsd,
+      estimatedCostGtq,
+      budgetGtq,
+      usagePct,
+    });
   }
 
   const signedUrlByPath = new Map<string, string>();
@@ -1427,7 +1566,6 @@ export async function listOwnerSaasDashboard(
   const contractById = new Map(maintContracts.map((c) => [c.id, c]));
   const appById = new Map(maintApps.map((a) => [a.id, a]));
   const maintSummary = computeMaintenanceSummary(maintContracts, now);
-  const fxUsd = Number(ownerPrefs?.fx_rates?.USD ?? 7.75);
 
   let maintenanceCollectedThisMonthGtq = 0;
   let totalFeesThisMonthGtq = 0;
@@ -1853,6 +1991,7 @@ export async function manageSubscriberAsOwner(params: {
   monthlyChatLimit?: number;
   monthlyOcrLimit?: number;
   monthlyCoachLimit?: number;
+  monthlyAiBudgetGtq?: number | null;
 }): Promise<{
   subscription: FinanceSubscription;
   recordedIncomeAmountGtq: number | null;
@@ -2072,6 +2211,19 @@ export async function manageSubscriberAsOwner(params: {
       params.monthlyCoachLimit >= 0
     ) {
       patch.monthly_coach_limit = Math.min(500, Math.round(params.monthlyCoachLimit));
+    }
+    if (params.monthlyAiBudgetGtq !== undefined) {
+      if (params.monthlyAiBudgetGtq === null) {
+        patch.monthly_ai_budget_gtq = null;
+      } else if (
+        typeof params.monthlyAiBudgetGtq === "number" &&
+        Number.isFinite(params.monthlyAiBudgetGtq) &&
+        params.monthlyAiBudgetGtq >= 0.5 &&
+        params.monthlyAiBudgetGtq <= 500
+      ) {
+        patch.monthly_ai_budget_gtq =
+          Math.round(params.monthlyAiBudgetGtq * 100) / 100;
+      }
     }
 
     if (Object.keys(patch).length === 0) {
@@ -2726,7 +2878,7 @@ async function captureSubscriberBehaviorSnapshot(
   accessUntil: string | null;
 }> {
   const admin = createAdminClient();
-  const { monthStartIso } = getMonthBoundariesUtc(now);
+  const { monthStartIso, resetsAtIso } = getGuatemalaMonthBoundaries(now);
   const evalAccess = evaluateSubscriptionAccess(sub, now);
 
   const createdMs = Date.parse(sub.created_at);
@@ -2755,22 +2907,24 @@ async function captureSubscriberBehaviorSnapshot(
       .eq("user_id", userId),
     admin
       .from("ai_usage_logs")
-      .select("feature_source")
+      .select("feature_source, conversation_action")
       .eq("user_id", userId)
       .eq("status", "ok")
       .gte("created_at", monthStartIso)
+      .lt("created_at", resetsAtIso)
       .limit(1000),
   ]);
 
-  let monthlyChatUsed = 0;
-  let monthlyOcrUsed = 0;
-  let monthlyCoachUsed = 0;
-  for (const row of (usageRes.data ?? []) as Array<{ feature_source?: string }>) {
-    const src = row.feature_source ?? "colibri_chat";
-    if (src === "colibri_chat") monthlyChatUsed += 1;
-    else if (src === "finance_statement_ocr") monthlyOcrUsed += 1;
-    else if (src === "finance_stewardship_coach") monthlyCoachUsed += 1;
-  }
+  const {
+    chatUsed: monthlyChatUsed,
+    ocrUsed: monthlyOcrUsed,
+    coachUsed: monthlyCoachUsed,
+  } = countBillableMonthlyAiUsage(
+    (usageRes.data ?? []) as Array<{
+      feature_source?: string | null;
+      conversation_action?: string | null;
+    }>
+  );
 
   return {
     effectiveTier: evalAccess.effectiveTier,

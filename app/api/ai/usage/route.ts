@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { canViewAiUsagePanel } from "@/features/ai-agent/utils/usage-access";
 import {
   getAiUsageDashboardData,
+  recordAiStudioTopup,
+  syncAiStudioBalance,
   updateAiUsageSettings,
 } from "@/features/ai-agent/services/usage-service";
 
@@ -11,12 +13,36 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const updateSettingsSchema = z.object({
+  mode: z.literal("settings").optional(),
   aiCreditBudgetUsd: z.number().nonnegative().nullable(),
   aiCreditBudgetStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   aiUsdToLocalRate: z.number().positive(),
-  aiLocalCurrencyCode: z.string().trim().min(1).max(8).default("USD"),
+  aiLocalCurrencyCode: z.string().trim().min(1).max(8).default("GTQ"),
   aiBillingProjectLabel: z.string().max(80).default(""),
+  aiLowBalanceAlertUsd: z.number().nonnegative().max(10_000).optional(),
 });
+
+const syncBalanceSchema = z.object({
+  mode: z.literal("sync_balance"),
+  exactBalanceUsd: z.number().min(0).max(100_000),
+  lowBalanceAlertUsd: z.number().min(0).max(10_000).optional(),
+  note: z.string().max(120).optional(),
+  aiUsdToLocalRate: z.number().positive().optional(),
+  aiLocalCurrencyCode: z.string().trim().min(1).max(8).optional(),
+  aiBillingProjectLabel: z.string().max(80).optional(),
+});
+
+const addTopupSchema = z.object({
+  mode: z.literal("add_topup"),
+  topupAmountUsd: z.number().positive().max(100_000),
+  note: z.string().max(120).optional(),
+});
+
+const putBodySchema = z.union([
+  syncBalanceSchema,
+  addTopupSchema,
+  updateSettingsSchema,
+]);
 
 export async function GET() {
   try {
@@ -64,7 +90,7 @@ export async function PUT(request: Request) {
     }
 
     const rawBody = await request.json().catch(() => null);
-    const parsed = updateSettingsSchema.safeParse(rawBody);
+    const parsed = putBodySchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Configuración de presupuesto inválida.", issues: parsed.error.issues },
@@ -72,7 +98,14 @@ export async function PUT(request: Request) {
       );
     }
 
-    await updateAiUsageSettings(user.id, parsed.data);
+    if (parsed.data.mode === "sync_balance") {
+      await syncAiStudioBalance(user.id, parsed.data);
+    } else if (parsed.data.mode === "add_topup") {
+      await recordAiStudioTopup(user.id, parsed.data);
+    } else {
+      await updateAiUsageSettings(user.id, parsed.data);
+    }
+
     const data = await getAiUsageDashboardData(user.id);
     return NextResponse.json({ ok: true, data });
   } catch (err) {
