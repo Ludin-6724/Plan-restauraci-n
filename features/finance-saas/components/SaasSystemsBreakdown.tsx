@@ -34,6 +34,12 @@ function barFillClass(index: number, kind: SaasSystemBreakdown["kind"]): string 
   return index % 2 === 1 ? "bg-success" : "bg-info";
 }
 
+function chartFillVar(index: number, kind: SaasSystemBreakdown["kind"]): string {
+  if (kind === "colibri") return "var(--chart-cat-1)";
+  if (kind === "direct") return "var(--chart-cat-2)";
+  return index % 2 === 1 ? "var(--chart-gain)" : "var(--chart-cat-4)";
+}
+
 export function SaasSystemsBreakdown({
   systems,
   monthlyTrend,
@@ -43,6 +49,7 @@ export function SaasSystemsBreakdown({
   onSelectMonth,
 }: SaasSystemsBreakdownProps) {
   const [trendOpen, setTrendOpen] = useState(false);
+  const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
 
   if (systems.length === 0) return null;
 
@@ -241,109 +248,271 @@ export function SaasSystemsBreakdown({
         })}
       </div>
 
-      {/* Collapsible 6-Month Comparative Trend */}
-      {trendOpen && (
-        <div className="rounded-2xl border border-line bg-surface-raised p-3.5 space-y-3 text-xs tabular-nums">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-semibold text-ink">
-                Cobros de los últimos 6 meses (hora Guatemala)
-              </h3>
-              <p className="text-[11px] text-subtle">
-                Haz clic en cualquier mes para inspeccionar su detalle arriba.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
-              <span>
-                Acumulado 6m:{" "}
-                <strong className="text-ink">
-                  {formatMoney(sixMonthGrossTotal, "GTQ")}
-                </strong>
-              </span>
-              <span>
-                Neto 6m:{" "}
-                <strong className="text-success">
-                  {formatMoney(sixMonthNetTotal, "GTQ")}
-                </strong>
-              </span>
-            </div>
-          </div>
+      {/* Collapsible 6-Month Comparative Stacked SVG Column Chart */}
+      {trendOpen && (() => {
+        const focusedPoint =
+          monthlyTrend.find((p) => p.monthKey === hoveredMonth) ??
+          monthlyTrend.find((p) => p.monthKey === selectedMonth) ??
+          monthlyTrend[monthlyTrend.length - 1] ??
+          null;
 
-          {/* Legend when viewing all systems */}
-          {selectedScope === "all" && systems.length > 1 && (
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
-              {systems.map((sys, idx) => (
-                <span key={sys.scopeKey} className="inline-flex items-center gap-1.5">
-                  <span
-                    className={`h-2 w-2 rounded-full ${barFillClass(idx, sys.kind)}`}
-                    aria-hidden="true"
-                  />
-                  <span>{sys.label}</span>
+        const viewW = 540;
+        const viewH = 176;
+        const padTop = 22;
+        const padBottom = 28;
+        const padX = 20;
+        const plotH = viewH - padTop - padBottom;
+        const count = Math.max(1, monthlyTrend.length);
+        const slotW = (viewW - padX * 2) / count;
+        const colW = Math.min(44, Math.max(22, slotW * 0.48));
+
+        return (
+          <div className="rounded-2xl border border-line bg-surface-raised p-4 space-y-3 text-xs tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-ink">
+                  Cobros de los últimos 6 meses (hora Guatemala)
+                </h3>
+                <p className="text-[11px] text-subtle">
+                  Pasa el cursor o haz clic en cualquier columna para inspeccionar ese mes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+                <span>
+                  Acumulado 6m:{" "}
+                  <strong className="text-ink">
+                    {formatMoney(sixMonthGrossTotal, "GTQ")}
+                  </strong>
                 </span>
-              ))}
+                <span>
+                  Neto 6m:{" "}
+                  <strong className="text-success">
+                    {formatMoney(sixMonthNetTotal, "GTQ")}
+                  </strong>
+                </span>
+              </div>
             </div>
-          )}
 
-          <div className="space-y-1.5">
-            {monthlyTrend.map((point) => {
-              const isSelectedMonth = point.monthKey === selectedMonth;
-              const widthPct =
-                point.totalGrossGtq > 0
-                  ? Math.max(4, Math.round((point.totalGrossGtq / maxTrendGross) * 100))
-                  : 0;
-
-              return (
-                <button
-                  key={point.monthKey}
-                  type="button"
-                  onClick={() => onSelectMonth(point.monthKey)}
-                  className={`w-full rounded-xl border px-3 py-2 text-left transition cursor-pointer grid grid-cols-[74px_1fr_auto] items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
-                    isSelectedMonth
-                      ? "border-primary bg-surface-soft/80"
-                      : "border-transparent hover:border-line hover:bg-surface-soft/45"
-                  }`}
-                >
+            {/* System color legend */}
+            {systems.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+                {systems.map((sys, idx) => (
                   <span
-                    className={`text-[11px] font-semibold capitalize ${
-                      isSelectedMonth ? "text-primary-bright" : "text-ink"
-                    }`}
+                    key={sys.scopeKey}
+                    className="inline-flex items-center gap-1.5"
                   >
-                    {point.shortLabel}
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm shrink-0"
+                      style={{ background: chartFillVar(idx, sys.kind) }}
+                      aria-hidden="true"
+                    />
+                    <span>{sys.label}</span>
                   </span>
+                ))}
+              </div>
+            )}
 
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-soft flex">
-                    {widthPct > 0 &&
-                      point.bySystem.map((slice, idx) => {
-                        if (slice.grossGtq <= 0) return null;
-                        const slicePct =
-                          (slice.grossGtq / point.totalGrossGtq) * widthPct;
-                        return (
-                          <span
-                            key={slice.scopeKey}
-                            title={`${slice.label}: ${formatMoney(slice.grossGtq, "GTQ")}`}
-                            className={`block h-full ${barFillClass(idx, slice.kind)}`}
-                            style={{ width: `${Math.max(2, slicePct)}%` }}
-                          />
-                        );
-                      })}
-                  </div>
+            {/* Responsive Interactive SVG Stacked Column Chart */}
+            <div className="w-full overflow-hidden">
+              <svg
+                viewBox={`0 0 ${viewW} ${viewH}`}
+                role="img"
+                aria-label="Gráfico de barras apiladas de cobros de los últimos 6 meses por sistema SaaS"
+                className="w-full h-44 sm:h-48 select-none"
+              >
+                {/* Horizontal gridlines */}
+                {[0.25, 0.5, 0.75, 1].map((step) => {
+                  const y = padTop + plotH * (1 - step);
+                  return (
+                    <line
+                      key={step}
+                      x1={padX}
+                      x2={viewW - padX}
+                      y1={y}
+                      y2={y}
+                      stroke="var(--chart-grid)"
+                      strokeWidth="1"
+                      strokeDasharray={step === 0.5 ? "3 3" : "2 4"}
+                    />
+                  );
+                })}
 
-                  <div className="text-right min-w-[138px]">
-                    <span className="font-semibold text-ink">
-                      {formatMoney(point.totalGrossGtq, "GTQ")}
+                {/* Baseline */}
+                <line
+                  x1={padX}
+                  x2={viewW - padX}
+                  y1={padTop + plotH}
+                  y2={padTop + plotH}
+                  stroke="var(--chart-grid)"
+                  strokeWidth="1"
+                />
+
+                {monthlyTrend.map((point, idx) => {
+                  const slotX = padX + idx * slotW;
+                  const cx = slotX + slotW / 2;
+                  const colX = cx - colW / 2;
+                  const isSelectedMonth = point.monthKey === selectedMonth;
+                  const isHovered = point.monthKey === hoveredMonth;
+                  const totalHeight =
+                    point.totalGrossGtq > 0
+                      ? Math.max(
+                          8,
+                          (point.totalGrossGtq / maxTrendGross) * plotH
+                        )
+                      : 0;
+
+                  let yCursor = padTop + plotH;
+
+                  return (
+                    <g
+                      key={point.monthKey}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${point.longLabel}: ${formatMoney(point.totalGrossGtq, "GTQ")} bruto`}
+                      className="cursor-pointer focus:outline-none"
+                      onMouseEnter={() => setHoveredMonth(point.monthKey)}
+                      onMouseLeave={() => setHoveredMonth(null)}
+                      onFocus={() => setHoveredMonth(point.monthKey)}
+                      onBlur={() => setHoveredMonth(null)}
+                      onClick={() => onSelectMonth(point.monthKey)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelectMonth(point.monthKey);
+                        }
+                      }}
+                    >
+                      {/* Interactive hit & highlight slot */}
+                      <rect
+                        x={slotX + 3}
+                        y={padTop - 8}
+                        width={Math.max(20, slotW - 6)}
+                        height={plotH + 30}
+                        rx="10"
+                        fill={
+                          isSelectedMonth || isHovered
+                            ? "var(--surface-soft)"
+                            : "transparent"
+                        }
+                        fillOpacity={isSelectedMonth ? 0.7 : isHovered ? 0.45 : 0}
+                        stroke={isSelectedMonth ? "var(--primary)" : "none"}
+                        strokeOpacity={isSelectedMonth ? 0.45 : 0}
+                        strokeWidth="1"
+                      />
+
+                      {/* Stacked system segments */}
+                      {totalHeight > 0 ? (
+                        point.bySystem.map((slice, sIdx) => {
+                          if (slice.grossGtq <= 0) return null;
+                          const segH = Math.max(
+                            3,
+                            (slice.grossGtq / point.totalGrossGtq) * totalHeight
+                          );
+                          yCursor -= segH;
+                          const sysIdx = systems.findIndex(
+                            (s) => s.scopeKey === slice.scopeKey
+                          );
+                          return (
+                            <rect
+                              key={slice.scopeKey}
+                              x={colX}
+                              y={Math.max(padTop, yCursor)}
+                              width={colW}
+                              height={segH}
+                              rx="4"
+                              fill={chartFillVar(
+                                sysIdx >= 0 ? sysIdx : sIdx,
+                                slice.kind
+                              )}
+                              opacity={
+                                hoveredMonth && !isHovered && !isSelectedMonth
+                                  ? 0.5
+                                  : 1
+                              }
+                            />
+                          );
+                        })
+                      ) : (
+                        <rect
+                          x={colX}
+                          y={padTop + plotH - 3}
+                          width={colW}
+                          height={3}
+                          rx="1.5"
+                          fill="var(--chart-grid)"
+                        />
+                      )}
+
+                      {/* Value label above bar */}
+                      {point.totalGrossGtq > 0 && (
+                        <text
+                          x={cx}
+                          y={Math.max(12, padTop + plotH - totalHeight - 6)}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight={isSelectedMonth || isHovered ? "700" : "600"}
+                          fill={
+                            isSelectedMonth || isHovered
+                              ? "var(--text)"
+                              : "var(--chart-axis)"
+                          }
+                        >
+                          Q{Math.round(point.totalGrossGtq)}
+                        </text>
+                      )}
+
+                      {/* X-axis month label */}
+                      <text
+                        x={cx}
+                        y={viewH - 8}
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight={isSelectedMonth ? "700" : "500"}
+                        fill={
+                          isSelectedMonth
+                            ? "var(--primary-bright)"
+                            : "var(--chart-axis)"
+                        }
+                      >
+                        {point.shortLabel}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+
+            {/* Focused Month Summary Strip */}
+            {focusedPoint && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-semibold text-ink capitalize">
+                    {focusedPoint.longLabel}
+                  </span>
+                  <span className="text-muted">
+                    Bruto:{" "}
+                    <strong className="text-ink">
+                      {formatMoney(focusedPoint.totalGrossGtq, "GTQ")}
+                    </strong>
+                  </span>
+                  {focusedPoint.totalFeesGtq > 0 && (
+                    <span className="text-warning">
+                      Comisiones: −{formatMoney(focusedPoint.totalFeesGtq, "GTQ")}
                     </span>
-                    <span className="block text-[10px] text-subtle">
-                      {point.paymentsCount > 0
-                        ? `Neto ${formatMoney(point.totalNetGtq, "GTQ")} · ${point.paymentsCount} ${point.paymentsCount === 1 ? "pago" : "pagos"}`
-                        : "Sin cobros"}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+                  )}
+                  <span className="text-success font-semibold">
+                    Neto: {formatMoney(focusedPoint.totalNetGtq, "GTQ")}
+                  </span>
+                </div>
+                <span className="text-subtle">
+                  {focusedPoint.paymentsCount}{" "}
+                  {focusedPoint.paymentsCount === 1 ? "cobro" : "cobros"}
+                </span>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }
